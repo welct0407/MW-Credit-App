@@ -7,10 +7,10 @@
   "scope": "production"
 "verification":
   "status": "documented"
-  "source": "outputs/dictionary-r176-20261119/production-postgresql-observations.json"
+  "source": "outputs/dictionary-r190-20261128/production-postgresql-observations.json"
   "coverage": "catalog metadata"
   "previous_record":
-    "commit": "1b5b51c1bb712357a8734e8056f1c3568fc65304"
+    "commit": "889a721980d685ab5c9cf10f9cdf5d6addbf78a5"
     "path": "Documents/Data Dictionary/systems/postgresql/relations/public-olap-borrowers-analytics-2ac154a3.yaml"
     "identity":
       "system": "postgresql"
@@ -181,7 +181,7 @@
                           count(*) FILTER (WHERE c."Ref Collection Borrower" IS NOT NULL) AS collection_count,
                           count(*) FILTER (WHERE c."Ref Collection Borrower" IS NOT NULL AND c."Charge Date" < ctx.d AND c."Payment Status" IS DISTINCT FROM 'ชำระแล้ว'::text) AS collection_overdue,
                               CASE
-                                  WHEN count(*) FILTER (WHERE c."Ref Collection Borrower" IS NOT NULL AND c."Charge Date" < ctx.d AND c."Payment Status" IS DISTINCT FROM 'ชำระแล้ว'::text) > 0 AND (max(ctx.d) - COALESCE(( SELECT lp.last_paid
+                                  WHEN count(*) FILTER (WHERE c."Ref Collection Borrower" IS NOT NULL AND c."Charge Date" <= (ctx.d - 7) AND c."Payment Status" IS DISTINCT FROM 'ชำระแล้ว'::text) > 0 AND (max(ctx.d) - COALESCE(( SELECT lp.last_paid
                                      FROM lp
                                     WHERE lp.id = l."Ref Borrowers"), ( SELECT fc.first_due
                                      FROM fc

@@ -1,11 +1,13 @@
 # Change notes — R190 Long overdue by charge age and late-days tile wording, 28 November 2026
 
 ## Purpose
-Owner report of 28 November 2026 with a Collection board screenshot: why one borrower with a new loan paid every 7 days was categorized Long overdue, and a proposed solution; then "Shall we standardize wording into something like 'overdue xx day late'?"; then "Go ahead and push to prod" (DEV first, then PROD). Status: Open; code and records committed on the branch (Byte `8aa9714` and `b6939d3`, Chase `e68c9b8`); promotion state [PENDING Forge].
+Owner report of 28 November 2026 with a Collection board screenshot: why one borrower with a new loan paid every 7 days was categorized Long overdue, and a proposed solution; then "Shall we standardize wording into something like 'overdue xx day late'?"; then "Go ahead and push to prod" (DEV first, then PROD). Status: Released to DEV and PROD on 28 November 2026 (V156, the read, command and chat images and PWA Hosting; PR #398, package `c58042f6`; tag `R190`); owner acceptance pending.
 
 Finding (PROD, read-only through the Metabase reader): the borrower's last cash payment was 16 November on a loan closed that day; a new loan of 20 November is charged every 7 days ("Interest Payment Interval" 7); its day-one charge was netted off at disbursement, which R137 does not count as a payment; the first weekly charge of 27 November was unpaid, so on 28 November the charge was 1 day late and the borrower was 12 days from the last payment, which R137 (8 or more days) classes as Long overdue. The 8-day limit assumes a daily payment: a 7-day loan turns Long overdue on its first late day, 3-day and 5-day loans get a shortened Overdue stage, and the never-paid branch has the same flaw. Open auto-charge loans in PROD on 28 November by interval: 1 day 35, 3 days 4, 5 days 2, 7 days 2.
 
 Production instruction: "Go ahead and push to prod" covers the pull request and its merge, the DEV deploy and then PROD promotion, the tag and the closure pull request ([Release workflow](../project/Documents/Rules/Release_Workflow.md#promotion)). It does not cover financial writes, forced notifications or unrelated changes. Components at promotion: SQL V156 (view only), the read and command images (the generic roles decide chat, notify and jobs) and Hosting; no Metabase write, no infrastructure change.
+
+Package: `main` `c58042f6786d106a74838dd5883884d814969081` (PR #398, merged 28 November 2026 17:05Z, tree equal to the tested head `4db5fff8`), baseline R189 `fe931f48`. Freeze 17:06Z. Owner instruction of 28 November 2026 (Asia/Bangkok): "Go ahead and push to prod" (DEV first).
 
 Team: Archie (design), Byte (implementation), Echo (UX review), Chase (review and tests), Dewey (records), Forge (deployment).
 
@@ -29,7 +31,6 @@ Baseline `main` `2509b46` (R189 closed). Scope:
   - Failure B, not caused by R190, a test race present on `main`: `tests/e2e/chat.spec.ts:592` CWR-13 on `mobile-chromium` expected "Saving 41 of 100…" after a reload, a state that lasts only until the card's first read-back returns. The diff touches no chat code. Fix `72fc01ce` (Chase), test only, nothing weakened: the stub holds the proposal read behind a `readGate` until the first state and the missing Confirm button are asserted, then releases it.
 - Known consequences the owner was told: a borrower whose payment covered days ahead stays Overdue until a charge is 7 days late; the groups stay ordered by days since the last payment while the tile leads with days late.
 - Records (Dewey): [Solution design](../project/Documents/Solution_Design.md) R190 clause and pointers in the R102, R182 and R183 clauses; [Database README](../database/README.md) V156 entry; [Read service](../docs/Development_Read_Service.md) ordering sentence and R190 clause; [Development changes](../project/Documents/Development_Changes.md) R190 row; the data dictionary page `systems/pwa/human-api.yaml` (`overdue_since_last_payment`, `overdue_order`); the rule comment in `project/scripts/metabase/CollectionMonitor.mjs`. Checked: `services/chat/assets/schema-digest.json` holds column names and types only, no view text, so V156 changes only its migration number (Byte), the Release tracker (the Open row stands until closure), the PWA data model, the environment inventory (pins only at promotion).
-- Pending: the dictionary relation `public-olap-borrowers-analytics` definition is regenerated from a PROD capture after the V156 apply (the dictionary records `loan_manager_prod` only).
 
 ## Checks
 Each check once.
@@ -59,27 +60,70 @@ Each check once.
 | Chase | Re-verification after fix A: test 377 on `desktop-chromium` and `mobile-chromium` (`--retries=0`); changed tests of `collection-read.spec.ts` on `mobile-chromium` | 1 each passed; 3/3 | `cf4e47c6` |
 | Chase | Failure B reproduced on `main` `2509b46` (`--repeat-each=12 --workers=6 --retries=0`) | 10 passed, 2 failed | `2509b46` |
 | Chase | Same load with fix B (`chat.spec.ts:592`) | 12 of 12 | `72fc01ce` |
-| CI | Second `Development checks` run on the pushed head | [PENDING: run id and result] | |
-| Dewey | `npm run check:docs` | 0 failures, 0 warnings (rerun if a record changes again) | records commit |
+| CI | Pull request #398 `Development checks`, [run 46167222646](https://github.com/welct0407/MW-Credit-App/actions/runs/46167222646) on `4db5fff8` (the one broad run after the two e2e fixes): lint, check, three Chromium e2e shards and nine WebKit shards. The database groups come from [run 46164897122](https://github.com/welct0407/MW-Credit-App/actions/runs/46164897122) on `b80955d`, reused by content; Terraform evidence reused from run 44874582128 (no infrastructure change) | Success | `4db5fff8` |
+| Dewey | `npm run check:docs`; `dictionary.py validate`; `component-versions.mjs render --check` | 0 failures and 0 warnings; 0 errors; ok (R190) | closure commit |
+| Forge | `capture_postgresql.py production`, then `reconcile_captures.py` plan and apply for `relation:public.olap_borrowers_analytics`; `dictionary.py index` and `validate` | 1 file replaced, 0 authored keys preserved or orphaned, index no change, 507 documents, 0 errors; evidence in `project/outputs/dictionary-r190-20261128/` | `846b490f` |
+| Forge | `component-versions.mjs drift --env all --observed` from a clean clone at `c58042f6` with tag `R190` (GET requests only) | Exit 0, drift 0, unverified 2. Matching: PWA R190 in DEV and PROD; read, command and chat on `c58042f6` R190; notify and jobs on `5c5002f0` R175 (jobs has internal-only ingress, so its row is inferred from notify's `/health`, the same image digest in each environment); Flyway 156 in both; PROD integration agent R181 `5042366b` from `/ready`. Unverified: `prod grafana-dashboards` (expected R180; the tags need a Grafana API credential that is a Secret Manager payload no read-only identity may read; R190 changed no dashboard) and `prod metabase-reports` (expected R190 because `CollectionMonitor.mjs` changed; comment only, not stamped by decision, so a read of the stamp would show the earlier stamp; recorded as unchanged in substance) | `c58042f6` |
 
 ## Not run
-- The wide e2e suite locally: the pull request's `Development checks` is the one broad run.
+- The wide e2e suite locally: the pull request's `Development checks` was the one broad run.
 - Coverage limit: `chat.spec.ts` and `phase5-final-ui-independent.spec.ts` skip on WebKit (`test.skip(browserName==='webkit', …)` at line 6 of each), so the WebKit shards never ran those two tests and their green result says nothing about them.
 - A real iPhone and the iPhone Home Screen app; iPad, desktop and VoiceOver. Echo's measurements used Inter and Loma, not iPhone fonts.
-- An authenticated PROD read of the board after promotion: owner acceptance. [PENDING Forge.]
+- An authenticated PROD app read, financial write, notification, job run or Metabase write: none was made. The first PROD view of the Collection board is owner acceptance. The reporting borrower's status was confirmed through the Metabase reader at 17:46Z (`Daily Collection Status` = Overdue).
+- The reclassification in DEV: every DEV borrower has a charge at least 7 days old, so the status counts stayed 43 Long Overdue and 0 Overdue before and after; DEV could not show it.
+- iPad, desktop and VoiceOver.
 
 ## Recovery
-Git baseline `main` `2509b46` (R189 closed). Revert the batch for the code, tile wording and cursor. V156 is a view-only migration: rollback is a later migration restoring the V140 view text (prefer a forward fix); no table or column to undo. PROD needs a verified restorable backup first. Cloud Run activation files and Hosting versions for rollback: [PENDING Forge].
+Git baseline `main` `fe931f48` (R189 closed; the Open-time baseline `2509b46` is the R189 closure merge). Revert the batch for the code, tile wording and cursor. V156 is a view-only migration: rollback is a later migration restoring the V140 view text (prefer a forward fix); no table or column to undo; restore points are the DEV and PROD V155 backups below. Cloud Run activation files and Hosting versions for rollback are in the DEV and PROD records.
 
 ## Open questions
 - Owner acceptance of R190 in PROD, written into the next release's closure or product pull request.
 - Thai strings: Echo's drafts for the owner's or Lisa's check.
 
 ## Remaining work
-Promotion to DEV and PROD, the tag and closure; the dictionary relation regeneration after the PROD apply; owner acceptance.
+Owner acceptance of R190 (the first PROD view of the Collection board; the Thai wording check by the owner or Lisa). Known limitations: DEV could not show the reclassification; no authenticated PROD read; real iPhone, iPad, desktop and VoiceOver not checked; three-digit late and payment counts may wrap at 440 px; COL-LATE-07 not done; the two WebKit-skipped specs; the first PROD Hosting apply was refused (below).
 
-## DEV deployment record (Forge)
-[PENDING Forge]
+## DEV deployment record (Forge, 28 November 2026 UTC)
+Authority: the owner's "Go ahead and push to prod" of 28 November 2026 (DEV first). Package `main` `c58042f6786d106a74838dd5883884d814969081` (PR #398, tree equal to the tested head `4db5fff8`). Development checks run 46167222646 passed; database groups from run 46164897122 reused by content. Components: SQL V156 (view only), the read, command and chat images (the generic roles decide chat, notify and jobs), Hosting.
 
-## PROD promotion record (Forge)
-[PENDING Forge]
+| Step | Result |
+| --- | --- |
+| Before | Flyway 155; no-op plan from `dev.activation.r189.tfvars` (the state bucket's `activation/dev.activation.tfvars` was stale at the R187 image and was replaced with the R190 file at 17:24:31Z) |
+| Backup | `dev-refresh-27a9d9a816f94c43b642b74400fb5d28` at V155, archive listing and test restore passed, 43 table fingerprints match (17:09:00Z to 17:11:39Z) |
+| SQL | Six-owner window 17:12:12Z to 17:20:30Z (24 statements each way, all six owners restored). V156 installed 17:12:39Z, 3.3 s, checksum 2121384727; post-migrate role check 0 violations; validate passed; history 156 rows, 0 failed |
+| Image | `mw-credit-app/api@sha256:c725b39b8666740cc669724e84eef16b2709fe0d7cb110fd6fede508f51fac55` (Cloud Build `9c0550d9-23a5-4821-acc9-1403c52dc7ea`) |
+| Cloud Run | Plan 0 add, 3 change, 0 destroy, image only; applied 17:23:22Z to 17:23:57Z; clean re-plan. Revisions read `mw-credit-app-read-dev-00109-dv7`, command `mw-credit-app-command-dev-00126-2rs`, chat `mw-credit-app-chat-dev-00078-c4m`; notify and jobs unchanged |
+| Hosting | Version `9b1f0cf6991f0bb6`, release `1795886754850000`, build version `4670f3e1f35aff24fc99ebff`, 17:25:47Z to 17:25:55Z |
+| Verified | To 17:27:48Z: the three origins on R190; `/health` R190 `c58042f6` on read, command and chat; 401 without a token; test-account `GET /api/collection` 200 with 43 items; no ERROR, 5xx or 42501. Status counts 43 Long Overdue and 0 Overdue before and after (every DEV borrower has a charge at least 7 days old, so DEV could not show a reclassification); the view owner and access list are identical |
+
+Rollback: `dev.activation.before-r190.tfvars` (image `832815ec…`, read `00108-w6b`, command `00125-gsc`, chat `00077-jtq`); Hosting `bf555537c1a2a5e0`; SQL forward-only, restore point the backup above.
+
+## PROD promotion record (Forge, 28 November 2026 UTC)
+Authority: the owner's "Go ahead and push to prod" of 28 November 2026. Scope: V156 (view only), the read, command and chat images and PWA Hosting. No authenticated PROD app read, financial write, notification, job run or Metabase write.
+
+Freeze (pinned here) at 17:06Z: package `main` `c58042f6786d106a74838dd5883884d814969081` (PR #398, tree equal to the tested head `4db5fff8`); baseline R189 `fe931f48`. CI: run 46167222646 (success), database groups run 46164897122 reused by content, Terraform evidence reused from run 44874582128 (no infrastructure change). Private package under `promotion-packages/r190/` in the operator-private bucket.
+
+| Step | Result |
+| --- | --- |
+| Before | 17:29:00Z to 17:31:11Z: project, instance `mw-credit-pg-20261017`, `loan_manager_prod`, five services and the Hosting site verified; Flyway 155; no-op plan; Hosting `94beb4c181a5df55` |
+| Backup (first live step) | `prod-promotion-345d5f7736194a8f9f000dcff1e6905e` at V155, 17:31:32Z to 17:34:09Z, archive listing and test restore passed, 43 fingerprints match |
+| SQL | Connect preflight 0 DEV sessions; dry check pending [156], 0 writes. Apply 17:35:02Z to 17:36:18Z, no owner window; V156 installed 17:35:42Z, 3.1 s, checksum 2121384727; validate passed; history 156 rows, 0 failed |
+| Reclassification | `olap_borrowers_analytics` (business date 2026-11-29): before 8 Long Overdue, 9 Overdue, 17 total; after 7, 10, 17; `olap_portfolio_summary` consistent. One borrower moved: one unpaid charge 2 days late, 13 days since the last cash payment (the 13 came from a manual query without the view's amount filter). View owner `postgres` and access list identical before and after. The borrower from the owner's report reads `Daily Collection Status` = Overdue through the Metabase reader at 17:46Z |
+| Image | `mw-credit-app-prod/api@sha256:efe9a73637088d08c7fb30846cfeecc8846d18762018a90348ae48e57f47af4a` (Cloud Build `0e350069-77c1-4b85-84fe-cb17ffd82fe5`) |
+| Cloud Run | Plan 0 add, 3 change, 0 destroy, image only; applied 17:41:20Z to 17:41:56Z; clean re-plan. Revisions read `mw-credit-app-read-prod-00075-mpk`, command `mw-credit-app-command-prod-00080-w9z`, chat `mw-credit-app-chat-prod-00059-p5s`; notify `00032-khj` and jobs `00032-9nr` unchanged |
+| Hosting | The first `--apply` at 17:42:56Z was refused by the runner's live pre-check because the package lacked the build's `build.storageSource`; nothing was uploaded and Hosting stayed on R189. The field was added from the Cloud Build record, `--check` passed, and the second apply succeeded 17:43:32Z to 17:44:19Z: version `cdf131ee6e3ff384`, release `1795887852292000`, build version `609e2f39c7f3b0d6a74eb238`. For those minutes SQL and images were R190 and Hosting R189 |
+| Verified, read-only | To 17:45:06Z: three origins on R190 with `sw.js` no-store; `/health` R190 `c58042f6` on read, command and chat; 401 without a token; no ERROR, 42501 or 409-and-above from the five services |
+
+Rollback: `production.activation.before-r190.tfvars` (image `3eb240b5…`, read `00074-8wb`, command `00079-m69`, chat `00058-6bw`); Hosting `94beb4c181a5df55`; SQL forward-only, restore point the PROD backup above.
+
+Disclosure by Forge: part of `production-public-config.input.json` was printed in the session, including the PROD Firebase web `apiKey`, which is public client configuration shipped in the bundle, not a secret. No secret was printed.
+
+## Tag record (Dewey, 28 November 2026)
+Annotated tag `R190` on `main` `c58042f6786d106a74838dd5883884d814969081`, created by the Release tag workflow, run [46172299450](https://github.com/welct0407/MW-Credit-App/actions/runs/46172299450) (dispatched 28 November 2026 17:46:52Z, success 17:47:14Z), which also published the GitHub Release.
+
+## Closure records (Dewey)
+- Component versions (`derive --release R190 --commit c58042f6`): changed in R190 are the PWA frontend, the read, command and chat services and the database schema (V156); unchanged: notify and jobs (R175), integration agent (R181, revision 47), Grafana dashboards (R180). Metabase reports derive as changed in R190 only because the comment in `project/scripts/metabase/CollectionMonitor.mjs` changed; the reports are unchanged in substance, no Metabase write was made and the stamp was not applied, so the PROD stamp stays at its earlier value. `render --write` and `render --check` pass (R190).
+- Environment inventory: the R190 Hosting rows and Cloud Run rows for DEV and PROD (the R189 rows are now previous) and the V156 Flyway rows (head 156 in both); the generated component block is current.
+- Released wording: the R190 clauses of the Solution design, the Read service page and the data dictionary page say Released; the Release tracker and Development changes carry the R190 row and R191 is Open (next unused R192).
+- Dictionary (Forge, commit `846b490f`): `public.olap_borrowers_analytics` was reconciled from the read-only PROD capture at V156 of 28 November 2026 17:52Z (identity `codex-cloud-read`, IAP tunnel, no writes). One file replaced (`systems/postgresql/relations/public-olap-borrowers-analytics-2ac154a3.yaml`), 0 authored keys preserved or orphaned; the only definition change is the V156 condition `"Charge Date" <= (ctx.d - 7)` in `collection_long_overdue`; owner, access list and columns unchanged. Evidence: `project/outputs/dictionary-r190-20261128/` (three files, catalog metadata only, scanned for connection strings, passwords, keys, tokens and emails with 0 hits; no table rows or borrower data); the raw capture stays outside Git.
+- Pruned at closure (the three newest Released are R190, R189 and R188): `Change Logs/CHANGE_NOTES_R187_DASHBOARD_PROFIT_KPIS_2026-11-27.md`, with its inbound links (release tracker, Development changes, environment inventory, Solution design) repointed to permalinks at `c58042f6`. No uncited evidence file was found (`check:docs` reports no warning). R190's entry in Development changes is its follow-up row.
