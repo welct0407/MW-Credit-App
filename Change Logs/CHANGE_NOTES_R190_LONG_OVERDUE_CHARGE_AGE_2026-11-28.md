@@ -1,7 +1,7 @@
 # Change notes — R190 Long overdue by charge age and late-days tile wording, 28 November 2026
 
 ## Purpose
-Owner report of 28 November 2026 with a Collection board screenshot: why one borrower with a new loan paid every 7 days was categorized Long overdue, and a proposed solution; then "Shall we standardize wording into something like 'overdue xx day late'?"; then "Go ahead and push to prod" (DEV first, then PROD). Status: Open; [PENDING Forge: promotion state].
+Owner report of 28 November 2026 with a Collection board screenshot: why one borrower with a new loan paid every 7 days was categorized Long overdue, and a proposed solution; then "Shall we standardize wording into something like 'overdue xx day late'?"; then "Go ahead and push to prod" (DEV first, then PROD). Status: Open; code and records committed on the branch (Byte `8aa9714` and `b6939d3`, Chase `e68c9b8`); promotion state [PENDING Forge].
 
 Finding (PROD, read-only through the Metabase reader): the borrower's last cash payment was 16 November on a loan closed that day; a new loan of 20 November is charged every 7 days ("Interest Payment Interval" 7); its day-one charge was netted off at disbursement, which R137 does not count as a payment; the first weekly charge of 27 November was unpaid, so on 28 November the charge was 1 day late and the borrower was 12 days from the last payment, which R137 (8 or more days) classes as Long overdue. The 8-day limit assumes a daily payment: a 7-day loan turns Long overdue on its first late day, 3-day and 5-day loans get a shortened Overdue stage, and the never-paid branch has the same flaw. Open auto-charge loans in PROD on 28 November by interval: 1 day 35, 3 days 4, 5 days 2, 7 days 2.
 
@@ -20,23 +20,42 @@ Baseline `main` `2509b46` (R189 closed). Scope:
   - A row without a usable payment count shows `<status> · N days late`; a row without `overdueDays` leaves out the late part.
   - COL-LATE-04: the R182 e2e expectations change with the strings. COL-LATE-05 and 06: the borrower detail header (name only) is not affected; search results and offline viewed records use the same tile; the dashboard shows no per-borrower line.
   - COL-LATE-07 (known limitation, not done): the sample-data preview app in `apps/pwa/src/main.tsx` translates Overdue as "เลยกำหนด" while the live app uses "เกินกำหนด".
+- Code layout (Byte): the status words and the status line live in the new module `apps/pwa/src/collection-status-text.ts`; `CollectionRecords.tsx` renders each part as a `.collection-tile-status-part` span. `services/chat/assets/schema-digest.json` changes only its `migration` number, 155 to 156 (a unit test requires the digest to match the migration head). `tests/unit/search-query.test.mjs` moved to cursor v7 with a v6 refusal. `tests/e2e/collection-read.spec.ts` and `scripts/database/Test-LongOverdue.sql` are Chase's.
+- Design summary (Archie): the rule predicate above; V156 is one counted replacement; the two fields ride every rank 2 and 3 row with a count of 0 or more; the sort drops the R183 cap, with sentinel 2147483647 for rows without a count; cursor v7; offline shape unchanged. One deviation by Byte: the projector checks `overdue_days` (Long overdue 7 or more, Overdue 1 or more) even when a row has no payment fields; Chase confirmed the SQL always meets it.
+- Test plan correction: case 4 (weekly loan, charge 7 days late, Long overdue) needs a prior cash payment 14 or more days ago; a never-paid weekly borrower 7 days late counts 7 days from the first charge and stays Overdue.
+- Echo's check of the built tile (WebKit, iPhone 17 Pro Max profile at 440, 390 and 320 px, English and Thai, commit `8aa9714`): COL-LATE-01 and 02 pass, including Overdue rows with 8 or more days since payment ("Overdue · 1 day late · paid 12 days ago" 253 px of 290; "Overdue · 6 days late · paid 125 days ago" 272 px); only a three-digit late count with a three-digit payment count wraps at 440 px, at a separator. COL-LATE-03 defect, Thai only: a wrapped line could start with "·"; fixed in `b6939d3` by rendering the separator as a no-break space, the dot and an ordinary space, proven by Chase's e2e. COL-LATE-07 stays out: `apps/pwa/src/main.tsx` loads only in synthetic mode.
 - Known consequences the owner was told: a borrower whose payment covered days ahead stays Overdue until a charge is 7 days late; the groups stay ordered by days since the last payment while the tile leads with days late.
-- Records (Dewey): [Solution design](../project/Documents/Solution_Design.md) R190 clause and pointers in the R102, R182 and R183 clauses; [Database README](../database/README.md) V156 entry; [Read service](../docs/Development_Read_Service.md) ordering sentence and R190 clause; [Development changes](../project/Documents/Development_Changes.md) R190 row; the data dictionary page `systems/pwa/human-api.yaml` (`overdue_since_last_payment`, `overdue_order`); the rule comment in `project/scripts/metabase/CollectionMonitor.mjs`. Checked and unchanged: `services/chat/assets/schema-digest.json` (column names and types only, no view text, so V156 does not change it), the Release tracker (the Open row stands until closure), the PWA data model, the environment inventory (pins only at promotion).
+- Records (Dewey): [Solution design](../project/Documents/Solution_Design.md) R190 clause and pointers in the R102, R182 and R183 clauses; [Database README](../database/README.md) V156 entry; [Read service](../docs/Development_Read_Service.md) ordering sentence and R190 clause; [Development changes](../project/Documents/Development_Changes.md) R190 row; the data dictionary page `systems/pwa/human-api.yaml` (`overdue_since_last_payment`, `overdue_order`); the rule comment in `project/scripts/metabase/CollectionMonitor.mjs`. Checked: `services/chat/assets/schema-digest.json` holds column names and types only, no view text, so V156 changes only its migration number (Byte), the Release tracker (the Open row stands until closure), the PWA data model, the environment inventory (pins only at promotion).
 - Pending: the dictionary relation `public-olap-borrowers-analytics` definition is regenerated from a PROD capture after the V156 apply (the dictionary records `loan_manager_prod` only).
 
 ## Checks
-Each check once; rows are filled from the evidence.
+Each check once.
 
 | Who | Command | Result | Commit |
 | --- | --- | --- | --- |
-| Byte | [PENDING Byte: lint, typecheck, unit and integration tests] | | |
-| Chase | [PENDING Chase: `scripts/database/Test-LongOverdue.sql`, e2e specs, adversarial review] | | |
-| Echo | Tile width measured in WebKit (iPhone 17 Pro Max profile, 440 px) by swapping text into the current tile with the container's fonts (Inter, Loma): full Long overdue form 309 px wraps, short form 283 px fits, three digits 294 px | Measured, not the built tile or iPhone fonts; [PENDING Echo: one check of the built tile] | |
+| Byte | `npx biome lint` | Exit 0 | `8aa9714` |
+| Byte | `npm run typecheck` | Exit 0 | `8aa9714` |
+| Byte | `npm test` | 1450 tests, 1449 pass, 0 fail, 1 skipped (needs `MW_CHAT_DIGEST_PORT`) | `8aa9714` |
+| Byte | `node --test tests/integration/collection-postgres.test.mjs` | 29/29 | `8aa9714` |
+| Byte | `node --test tests/integration/collection-prepaid-source-independent.test.mjs` | 5/5 | `8aa9714` |
+| Byte | Flyway 155 to 156 and validate on a disposable cluster | Pass | `8aa9714` |
+| Byte | `mw-db-ci -Group migrations` | Exit 0 | `8aa9714` |
+| Byte | `build-schema-digest.mjs` | Only the migration number changed | `8aa9714` |
+| Byte | Lint, type check, `tests/unit/collection-receiving-display.test.mjs` and `tests/unit/group-chat-refresh.test.mjs` after the separator fix | Lint 0, type check 0, 20/20 | `b6939d3` |
+| Chase | Adversarial review of `2509b46..8aa9714` | Pass, no defects | `8aa9714` |
+| Chase | `Test-MigrationsCloud.py --pre-target 155` on a disposable cluster | V156 only applied, validate OK, second migrate 0, checksum tamper rejected | `8aa9714` |
+| Chase | Replay of V156 | Refused by the preflight ("olap_borrowers_analytics is already patched") | `8aa9714` |
+| Chase | `pg_get_viewdef` of the view | `"Charge Date" <= (ctx.d - 7)` exactly once | `8aa9714` |
+| Chase | `scripts/database/Test-LongOverdue.sql` (final file) | Pass, all R190 cases and portfolio deltas | `e68c9b8` |
+| Chase | Negative control at V155 only | The old blocks pass and the first R190 status assertion fails (it stops there, so each case is not shown failing individually) | `e68c9b8` |
+| Chase | `npx playwright test tests/e2e/collection-read.spec.ts -g "R190\|board child pages"` on `mobile-chromium`, and on `mobile-webkit` (`PLAYWRIGHT_WEBKIT=1`) | 3/3 and 3/3, including Thai wrapping at 320 px with no line starting with "·" | `b6939d3` |
+| Echo | Built tile in WebKit, iPhone 17 Pro Max profile at 440, 390 and 320 px, English and Thai | COL-LATE-01 and 02 pass; COL-LATE-03 defect fixed in `b6939d3` (container fonts Inter and Loma, not iPhone fonts) | `8aa9714` |
 | CI | [PENDING: pull request `Development checks` run and database migrations run] | | |
-| Dewey | `npm run check:docs` | [PENDING: run after the last record edit] | |
+| Dewey | `npm run check:docs` | 0 failures, 0 warnings (run after the last record edit; rerun if edited again) | records commit |
 
 ## Not run
-- A real iPhone and the iPhone Home Screen app; Echo's measurement used container fonts. [PENDING Echo/Chase: confirm.]
+- The wide e2e suite: the pull request's `Development checks` is the one broad run.
+- A real iPhone and the iPhone Home Screen app; iPad, desktop and VoiceOver. Echo's measurements used Inter and Loma, not iPhone fonts.
 - An authenticated PROD read of the board after promotion: owner acceptance. [PENDING Forge.]
 
 ## Recovery
