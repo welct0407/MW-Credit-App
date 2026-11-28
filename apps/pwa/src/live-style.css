@@ -572,6 +572,8 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .borrower-record form>label>input[type=checkbox]{width:24px;height:24px;flex:0 0 24px;margin:0}
 .collection-charge-row .charge-loan-link{min-height:44px;display:inline-flex;align-items:center}
 .collection-tile-status{font-size:14px;color:#4a4a4a;font-weight:400}
+/* R190 COL-LATE-03: a tile status line wraps only at its " · " separators. */
+.collection-tile-status-part{white-space:nowrap}
 .cash-date-picker{position:relative;display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 10px;border:1px solid #767676;border-radius:4px;background:#fff;font-size:16px;color:#202124}
 .cash-date-picker input[type=date]{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer}
 .cash-date-picker:focus-within{outline:2px solid #bf6900;outline-offset:2px}

@@ -1,8 +1,10 @@
 \set ON_ERROR_STOP on
--- V114 (R102), V140 (R137): "Long Overdue" in olap_borrowers_analytics."Daily Collection Status" and the appended
+-- V114 (R102), V140 (R137), V156 (R190): "Long Overdue" in olap_borrowers_analytics."Daily Collection Status" and the appended
 -- olap_portfolio_summary."Borrowers with Long Overdue Payment". Synthetic borrowers with one unpaid charge at
 -- d-1, d-7, d-8 and d-30 (d = olap_reporting_date()) give Overdue, Overdue, Long Overdue, Long Overdue; the
--- five status counts partition the Collection borrowers; column lists stay compatible. Rolled back.
+-- five status counts partition the Collection borrowers; column lists stay compatible. The R137 and R190 blocks below prove the
+-- last-payment rule and, from V156, the charge-age half (oldest unpaid charge at least 7 days past its date). The view carries only
+-- the status: days late and days since the last payment are the API's (collection-read-contract.mjs, Run-Collection.ps1). Rolled back.
 BEGIN;
 \ir Test-CashAccountFixtures.sql
 CREATE FUNCTION pg_temp.check_long(ok boolean,msg text) RETURNS void LANGUAGE plpgsql AS $$
@@ -107,5 +109,74 @@ SELECT pg_temp.check_long((SELECT s."Borrowers Not Paid Today"+s."Borrowers Part
  +s."Borrowers with Long Overdue Payment"+s."Borrowers Fully Paid Today"
  =(SELECT count(*) FROM public.olap_borrowers_analytics WHERE "Daily Collection Status" IS NOT NULL) FROM public.olap_portfolio_summary s),
  'the five status counts still partition the Collection borrowers');
+-- V156 (R190, owner decision of 28 November 2026): Long Overdue = the oldest unpaid past-due charge is at least 7 days past its
+-- date (charge date <= d-7) AND 8 or more days since the last cash payment (never paid: since the first charge, df10: ignored).
+-- Overdue is any other unpaid past-due charge. The LO and LP expectations above hold unchanged. Cadence is represented by the
+-- charge dates alone (the view reads no loan type); every paid charge is paid on its own date by one receipt, each receipt in its
+-- own statement. Net-off receipts are not cash. "Paid ahead" (case 7) is represented by the covered charges d-7..d-5 being absent:
+-- the view reads only the last payment date and the unpaid charges (the pay-forward booking itself is Test-PayForward.sql).
+-- Case: borrower: last cash payment, oldest unpaid charge -> status (late = d minus that charge, since = d minus the payment)
+--  1  LD-1:    daily, paid d-8, unpaid from d-7 -> Long (late 7, since 8)       1b LD-1B:  daily, paid d-7, unpaid from d-6 -> Overdue (6, 7)
+--  3  LD-3:    cash d-12 on a closed loan, loan d-8 netted at disbursement, weekly d-1 unpaid -> Overdue (1, 12; was Long under V140)
+--  4  LD-4:    weekly paid d-14, charge d-7 unpaid -> Long (7, 14)              4b LD-4B:  weekly paid d-13, charge d-6 unpaid -> Overdue (6, 13)
+--  5  LD-5:    3-day paid d-9, unpaid d-6 -> Overdue (6, 9)                      5b LD-5B:  3-day paid d-10, unpaid d-7 -> Long (7, 10)
+--  5c LD-5C:   5-day paid d-10, unpaid d-5 -> Overdue (5, 10)                    5d LD-5D:  5-day paid d-12, unpaid d-7 -> Long (7, 12)
+--  6  LD-6:    never paid, loan d-8 netted on day one, weekly d-1 unpaid -> Overdue (1, 8 from the first charge, never paid)
+--  6b LD-6B:   never paid, loan d-14 netted, weekly d-7 unpaid -> Long (7, 14, never paid)
+--  7  LD-7:    paid ahead d-8, unpaid from d-4 -> Overdue (4, 8; was Long under V140)
+--  8  LD-DF10: only a df10: charge d-30 unpaid -> Overdue, no first charge to count from (the API's two fields are null)
+CREATE TEMP TABLE ld_before AS SELECT "Borrowers with Overdue Payment" o,"Borrowers with Long Overdue Payment" l,"Borrowers Not Paid Today" n,
+ "Borrowers Partially Paid Today" p,"Borrowers Fully Paid Today" f FROM public.olap_portfolio_summary LIMIT 1;
+INSERT INTO public."Borrowers"("Row ID","Borrower Name")
+SELECT id,'SYNTHETIC LD '||id FROM unnest(ARRAY['LD-1','LD-1B','LD-3','LD-4','LD-4B','LD-5','LD-5B','LD-5C','LD-5D','LD-6','LD-6B','LD-7','LD-DF10']) id;
+INSERT INTO public."Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Status","Loan Type","Auto Charge Enabled")
+SELECT 'CI-LISA',v.loan,v.b,public.olap_reporting_date()-v.start,1000::money,'ยังไม่ปิดยอด','กำหนดวันชำระ',false
+FROM (VALUES ('LD-L-LD-1','LD-1',40),('LD-L-LD-1B','LD-1B',40),('LD-L-LD-3A','LD-3',40),('LD-L-LD-3B','LD-3',8),('LD-L-LD-4','LD-4',40),('LD-L-LD-4B','LD-4B',40),
+ ('LD-L-LD-5','LD-5',40),('LD-L-LD-5B','LD-5B',40),('LD-L-LD-5C','LD-5C',40),('LD-L-LD-5D','LD-5D',40),('LD-L-LD-6','LD-6',8),('LD-L-LD-6B','LD-6B',14),
+ ('LD-L-LD-7','LD-7',40),('LD-L-LD-DF10','LD-DF10',40)) v(loan,b,start);
+-- Charges: (loan, days before d) per borrower; the charge id is the borrower id and the offset.
+INSERT INTO public."Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due")
+SELECT v.b||'-'||k.d,v.loan,public.olap_reporting_date()-k.d,0::money,100::money
+FROM (VALUES
+ ('LD-1','LD-L-LD-1',ARRAY[8,7,6,5,4,3,2,1]),('LD-1B','LD-L-LD-1B',ARRAY[7,6,5,4,3,2,1]),
+ ('LD-3','LD-L-LD-3A',ARRAY[12]),('LD-3','LD-L-LD-3B',ARRAY[8,1]),
+ ('LD-4','LD-L-LD-4',ARRAY[14,7]),('LD-4B','LD-L-LD-4B',ARRAY[13,6]),
+ ('LD-5','LD-L-LD-5',ARRAY[9,6,3]),('LD-5B','LD-L-LD-5B',ARRAY[10,7,4,1]),('LD-5C','LD-L-LD-5C',ARRAY[10,5]),('LD-5D','LD-L-LD-5D',ARRAY[12,7,2]),
+ ('LD-6','LD-L-LD-6',ARRAY[8,1]),('LD-6B','LD-L-LD-6B',ARRAY[14,7]),('LD-7','LD-L-LD-7',ARRAY[8,4,3,2,1])) v(b,loan,days)
+CROSS JOIN LATERAL unnest(v.days) AS k(d);
+INSERT INTO public."Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due")
+ VALUES('df10:LD-DF10','LD-L-LD-DF10',public.olap_reporting_date()-30,0::money,100::money);
+-- One receipt per statement, in this order (LD-3 pays cash before the net-off).
+DO $ld_payments$
+DECLARE r record;
+BEGIN
+ FOR r IN SELECT * FROM (VALUES
+  (1,'LD-P1','LD-1','LD-1-8',8,'Cash'),(2,'LD-P1B','LD-1B','LD-1B-7',7,'Cash'),(3,'LD-P3A','LD-3','LD-3-12',12,'Cash'),(4,'LD-P3B','LD-3','LD-3-8',8,'Net-off at Disbursement'),
+  (5,'LD-P4','LD-4','LD-4-14',14,'Cash'),(6,'LD-P4B','LD-4B','LD-4B-13',13,'Cash'),(7,'LD-P5','LD-5','LD-5-9',9,'Cash'),(8,'LD-P5B','LD-5B','LD-5B-10',10,'Cash'),
+  (9,'LD-P5C','LD-5C','LD-5C-10',10,'Cash'),(10,'LD-P5D','LD-5D','LD-5D-12',12,'Cash'),(11,'LD-P6','LD-6','LD-6-8',8,'Net-off at Disbursement'),
+  (12,'LD-P6B','LD-6B','LD-6B-14',14,'Net-off at Disbursement'),(13,'LD-P7','LD-7','LD-7-8',8,'Cash')) v(n,pid,b,charge,k,method) ORDER BY n
+ LOOP
+  INSERT INTO public."Payments"("Ref Received By Cash Account","Row ID","Ref Borrower","Ref Target Charge","Amount Received","Payment Date","Allocation Method","Status","Payment Method")
+  VALUES('CI-DAD',r.pid,r.b,r.charge,100::money,public.olap_reporting_date()-r.k,'Single Full','Processing',r.method);
+ END LOOP;
+END $ld_payments$;
+-- The fixture is still inside the SET CONSTRAINTS ALL IMMEDIATE above; charges settle as each receipt posts.
+-- The closed loan of case 3: its last cash payment still counts (the view filters no loan status).
+UPDATE public."Loans" SET "Loan Status"='ปิดยอดแล้ว' WHERE "Row ID"='LD-L-LD-3A';
+SELECT pg_temp.check_long((SELECT count(*)=13 FROM public."Repayments" WHERE "Ref Payment" LIKE 'LD-P%'),'each R190 fixture receipt posted one repayment');
+SELECT pg_temp.check_long((SELECT array_agg("Row ID"||'='||coalesce("Daily Collection Status",'-') ORDER BY "Row ID" COLLATE "C")
+ =ARRAY['LD-1=Long Overdue','LD-1B=Overdue','LD-3=Overdue','LD-4=Long Overdue','LD-4B=Overdue','LD-5=Overdue','LD-5B=Long Overdue','LD-5C=Overdue',
+  'LD-5D=Long Overdue','LD-6=Overdue','LD-6B=Long Overdue','LD-7=Overdue','LD-DF10=Overdue']
+ FROM public.olap_borrowers_analytics WHERE "Row ID" LIKE 'LD-%'),
+ 'R190: Long Overdue needs the oldest unpaid charge 7 days past its date and 8 days since the last cash payment: 1, 4, 5b, 5d, 6b Long; '
+ '1b, 3, 4b, 5, 5c, 6, 7 and a df10-only borrower Overdue');
+SELECT pg_temp.check_long((SELECT s."Borrowers with Overdue Payment"-b.o=8 AND s."Borrowers with Long Overdue Payment"-b.l=5
+ AND s."Borrowers Not Paid Today"=b.n AND s."Borrowers Partially Paid Today"=b.p AND s."Borrowers Fully Paid Today"=b.f
+ FROM public.olap_portfolio_summary s CROSS JOIN ld_before b),
+ 'R190 portfolio deltas: 8 more Overdue, 5 more Long Overdue, nothing else moved');
+SELECT pg_temp.check_long((SELECT s."Borrowers Not Paid Today"+s."Borrowers Partially Paid Today"+s."Borrowers with Overdue Payment"
+ +s."Borrowers with Long Overdue Payment"+s."Borrowers Fully Paid Today"
+ =(SELECT count(*) FROM public.olap_borrowers_analytics WHERE "Daily Collection Status" IS NOT NULL) FROM public.olap_portfolio_summary s),
+ 'the five status counts still partition the Collection borrowers after the R190 cases');
 ROLLBACK;
 \echo Long overdue collection status checks passed

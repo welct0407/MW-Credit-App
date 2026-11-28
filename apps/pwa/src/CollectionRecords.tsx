@@ -27,8 +27,8 @@ import { ErrorReference, type ReadFailure } from './ReadFailure';
 import { UpcomingCharges, type UpcomingSummary, type UpcomingDetail } from './UpcomingCharges';
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {useListReturn} from './list-return';
+import {collectionStatusParts,collectionStatusText,type CollectionStatus} from './collection-status-text';
 
-type CollectionStatus = 'not_paid' | 'partially_paid' | 'overdue' | 'long_overdue' | 'fully_paid';
 // R146: chatSummaryAt is the group chat summary's last substantive message time (list mark); the detail carries groupChat.
 // R149: chatSeenAt is this user's own seen time from the server (omitted by a service or database without V147).
 // R158: chatUrl and chatInviteUrl, the borrower's group links (only when set, valid and readable): the header opens one.
@@ -53,15 +53,14 @@ type BoardResult = Envelope & { items: Summary[] };
 type DetailResult = Envelope & { borrower: Summary; items: Charge[]; groupChat?: GroupChat | null; groupChatRefresh?: GroupChatRefresh | null };
 export type CollectionReadError = 'not_found' | 'unavailable' | 'business_date_changed';
 export type CollectionRequest = <T>(path: string, onError: (failure: ReadFailure<CollectionReadError>) => void, onCached?: (value:T)=>void) => Promise<T | null>;
-/** R182 (COL-OVD-01): the since-last-payment text of an Overdue or Long overdue tile, or '' when the row carries no value.
- * 0 and 1 day read as "Last paid today" and "Last paid yesterday"; a borrower who never paid counts from the first charge. */
-export function sincePaymentText(row: { sinceLastPaymentDays?: number | null; neverPaid?: boolean | null }, thai: boolean): string {
-  const days = row.sinceLastPaymentDays;
-  if (typeof days !== 'number') return '';
-  if (row.neverPaid) return thai ? `ยังไม่เคยชำระ · ${days} วัน` : `Never paid · ${days} ${days === 1 ? 'day' : 'days'}`;
-  if (days <= 0) return thai ? 'ชำระล่าสุดวันนี้' : 'Last paid today';
-  if (days === 1) return thai ? 'ชำระล่าสุดเมื่อวาน' : 'Last paid yesterday';
-  return thai ? `ไม่ได้ชำระมา ${days} วัน` : `No payment for ${days} days`;
+/** R190 (COL-LATE-01 to 03): the status line of an Overdue or Long overdue tile, `<status> · N days late · <last payment>`
+ * (collectionStatusParts and sincePaymentText in collection-status-text.ts hold the words). Each part is a no-wrap span
+ * and " · " stays plain text between them, so the line wraps only at a separator: the space before the dot is a no-break
+ * space (U+00A0), so the dot stays on the line of the part before it and the one break point is after the dot (Echo's
+ * Thai check: a break before the dot started the next line with "·"). A cached row without the payment fields
+ * shows `<status> · N days late`. */
+function StatusLine({ row, thai }: { row: Summary; thai: boolean }) {
+  return <>{collectionStatusParts(row, thai).map((part, index) => <React.Fragment key={part}>{index > 0 && '\u00a0· '}<span className="collection-tile-status-part">{part}</span></React.Fragment>)}</>;
 }
 export function CollectionRecords({ thai, request, cancel, onStatus, refreshToken, query, commandAccess, topToken = 0 }: { thai: boolean; request: CollectionRequest; cancel: () => void; onStatus: (value: 'idle' | 'loading' | 'success' | 'error') => void; refreshToken: number; query: string; commandAccess?: CommandAccess; /** R182 (COL-TOP-01): bumped when the active Collection tab is tapped again. */ topToken?: number }) {
   const t = (en: string, th: string) => thai ? th : en;
@@ -307,12 +306,7 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
   }, [topToken]);
   const money = (value: string | null) => value === null ? t('Unavailable', 'ไม่มีข้อมูล') : Number(value)===0?<span className="zero-currency">฿0</span>:new Intl.NumberFormat(thai ? 'th-TH' : 'en-TH', { style: 'currency', currency: 'THB', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Number(value));
   const date = (value: string | null) => value === null ? t('Unavailable', 'ไม่มีข้อมูล') : displayDate(value);
-  // R137: a long overdue tile says how long since the borrower last paid (never paid: since the first charge); a cached
-  // pre-R137 row without the field keeps the R102 days-overdue text. R182: an overdue tile says the same (0 to 7 days);
-  // without a value it stays plain "Overdue".
-  const sincePayment = (row: Summary) => { const text = sincePaymentText(row, thai);
-    return text ? ' · ' + text : row.status === 'long_overdue' && typeof row.overdueDays === 'number' ? ' · ' + row.overdueDays + t(' days', ' วัน') : ''; };
-  const statusLabel = (value: CollectionStatus) => ({ not_paid: t('Not paid', 'ยังไม่ชำระ'), partially_paid: t('Partially paid', 'ชำระบางส่วน'), overdue: t('Overdue', 'เกินกำหนด'), long_overdue: t('Long overdue', 'เกินกำหนดนาน'), fully_paid: t('Fully paid', 'ชำระครบ') })[value];
+  const statusLabel = (value: CollectionStatus) => collectionStatusText(value, thai);
   const paymentLabel = (value: string) => value === 'รอชำระ' ? t('Pending', 'รอชำระ') : value === 'ชำระบางส่วน' ? t('Partially paid', 'ชำระบางส่วน') : t('Paid', 'ชำระแล้ว');
   const amounts = (row: Summary) => <dl className="collection-amounts"><div><dt>{t('Amount due', 'ยอดที่ต้องชำระ')}</dt><dd className={row.amountDue!==null&&Number(row.amountDue)===0?'zero-currency':''}>{money(row.amountDue)}</dd></div><div><dt>{t('Collected today', 'รับชำระวันนี้')}</dt><dd className={row.amountCollected!==null&&Number(row.amountCollected)===0?'zero-currency':''}>{money(row.amountCollected)}</dd></div><div><dt>{t('Remaining to collect', 'ยอดคงเหลือที่ต้องรับชำระ')}</dt><dd className={row.amountRemaining!==null&&Number(row.amountRemaining)===0?'zero-currency':''}>{money(row.amountRemaining)}</dd></div></dl>;
 
@@ -378,7 +372,7 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard-scrollable list panel; tabIndex lets keyboard users scroll it */}<section className={'list-panel'+(listChat?' collection-list-chat'+(commandAccess?' collection-list-command':''):'')} aria-busy={busy && !selected} ref={listPanel} tabIndex={0} aria-label={t('Collection borrower list', 'รายชื่อผู้กู้งานติดตาม')}>
         <div className="section-heading"><h2>{t('Collection borrowers', 'ผู้กู้งานติดตาม')}</h2></div>{items.length>0&&<p className="list-count">{page>1||cursor?borrowerRange(page,items.length,thai):borrowerCount(items.length,thai)}</p>}
         {!busy && !items.length && <p className="live-empty">{query ? t('No matching borrowers.', 'ไม่พบผู้กู้ที่ตรงกับการค้นหา') : t('No borrowers in Collection today.', 'ไม่มีผู้กู้ในงานติดตามวันนี้')}</p>}
-        <p className="list-meaning-legend">{t('Left: remaining · Right: collected today','ซ้าย: คงเหลือ · ขวา: รับชำระวันนี้')}</p>{items.map((row,index)=><React.Fragment key={row.id}>{(index===0||items[index-1].status!==row.status)&&<h3 className={'record-group-heading collection-status-'+row.status}><span>{statusLabel(row.status)}</span><strong className={row.status==='fully_paid'&&Number(row.groupCollected)>0?'paid-group-total':''}>{row.status==='fully_paid'?<>{t('Collected','รับแล้ว')} {money(row.groupCollected??null)}</>:<>{t('Remaining','คงเหลือ')} {money(row.groupRemaining??null)}</>}</strong></h3>}<article className={'collection-compact-tile collection-status-'+row.status+(selected?.id===row.id?' selected':'')}><button type="button" className="collection-tile-main" data-record-id={row.id} disabled={busy} onClick={event=>{boardReturn.leave(event.currentTarget,{top:false});void loadCharges(row)}}><strong>{chatMarkShown(chatSeen,row.id,row.chatSummaryAt,chatNow,row.chatSeenAt,chatSession)?<NameWithChatMark name={row.displayName}/>:row.displayName}</strong>{chatMarkShown(chatSeen,row.id,row.chatSummaryAt,chatNow,row.chatSeenAt,chatSession)&&<span className="visually-hidden">{t(', New group chat summary',', มีสรุปแชทกลุ่มใหม่')}</span>}<span className={row.amountRemaining!==null&&Number(row.amountRemaining)===0?'zero-currency':''}>{money(row.amountRemaining)}</span><span className="collection-tile-status">{row.prepaidOnly?t('Paid in advance','ชำระล่วงหน้าแล้ว')+(row.prepaidSource==='rebate_offset'?t(' · rebate offset',' · หักค่าแนะนำ'):'')+(row.prepaidPaymentDate?' · '+date(row.prepaidPaymentDate):''):statusLabel(row.status)+(row.status==='long_overdue'||row.status==='overdue'?sincePayment(row):'')}</span></button><div className="collection-tile-right"><span className="visually-hidden">{t('Paid amount','ยอดชำระ')}</span><strong className={rowPaid(row)!==null&&Number(rowPaid(row))===0?'zero-currency':Number(rowPaid(row))>0?'positive-paid':''}>{money(rowPaid(row))}</strong>{(()=>{
+        <p className="list-meaning-legend">{t('Left: remaining · Right: collected today','ซ้าย: คงเหลือ · ขวา: รับชำระวันนี้')}</p>{items.map((row,index)=><React.Fragment key={row.id}>{(index===0||items[index-1].status!==row.status)&&<h3 className={'record-group-heading collection-status-'+row.status}><span>{statusLabel(row.status)}</span><strong className={row.status==='fully_paid'&&Number(row.groupCollected)>0?'paid-group-total':''}>{row.status==='fully_paid'?<>{t('Collected','รับแล้ว')} {money(row.groupCollected??null)}</>:<>{t('Remaining','คงเหลือ')} {money(row.groupRemaining??null)}</>}</strong></h3>}<article className={'collection-compact-tile collection-status-'+row.status+(selected?.id===row.id?' selected':'')}><button type="button" className="collection-tile-main" data-record-id={row.id} disabled={busy} onClick={event=>{boardReturn.leave(event.currentTarget,{top:false});void loadCharges(row)}}><strong>{chatMarkShown(chatSeen,row.id,row.chatSummaryAt,chatNow,row.chatSeenAt,chatSession)?<NameWithChatMark name={row.displayName}/>:row.displayName}</strong>{chatMarkShown(chatSeen,row.id,row.chatSummaryAt,chatNow,row.chatSeenAt,chatSession)&&<span className="visually-hidden">{t(', New group chat summary',', มีสรุปแชทกลุ่มใหม่')}</span>}<span className={row.amountRemaining!==null&&Number(row.amountRemaining)===0?'zero-currency':''}>{money(row.amountRemaining)}</span><span className="collection-tile-status">{row.prepaidOnly?t('Paid in advance','ชำระล่วงหน้าแล้ว')+(row.prepaidSource==='rebate_offset'?t(' · rebate offset',' · หักค่าแนะนำ'):'')+(row.prepaidPaymentDate?' · '+date(row.prepaidPaymentDate):''):row.status==='long_overdue'||row.status==='overdue'?<StatusLine row={row} thai={thai}/>:statusLabel(row.status)}</span></button><div className="collection-tile-right"><span className="visually-hidden">{t('Paid amount','ยอดชำระ')}</span><strong className={rowPaid(row)!==null&&Number(rowPaid(row))===0?'zero-currency':Number(rowPaid(row))>0?'positive-paid':''}>{money(rowPaid(row))}</strong>{(()=>{
           // R160 (owner, 14 November 2026): the detail header's blue chat button on the tile, left of Receive. A sibling of
           // the tile button (opening it never opens the borrower); shown to read-only users too and offline from the bundle.
           // R161: the borrower's direct message (pink) when there is no usable group link.

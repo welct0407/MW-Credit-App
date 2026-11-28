@@ -23,7 +23,7 @@ export const lanes=[
  {key:'unpaid',status:'Not Paid',title:'🔴 Not paid',color:'#B42318',pale:'#FEE4E2'},
  {key:'partial',status:'Partially Paid',title:'🟠 Partially paid',color:'#B54708',pale:'#FFF1D6'},
  {key:'overdue',status:'Overdue',title:'🟣 Overdue',color:'#6941C6',pale:'#EDE9FE'},
- // R102 (V114): oldest unpaid collection charge more than 7 days past due; AddLongOverdueLane.mjs installs it.
+ // R102 (V114) added the lane; AddLongOverdueLane.mjs installs it. The rule is R137 (V140) as changed by R190 (V156): the oldest unpaid past-due charge is at least 7 days past its date and 8 or more days have passed since the last cash payment (never paid: since the first charge).
  {key:'long',status:'Long Overdue',title:'⚫ Long overdue',color:'#37474f',pale:'#ECEFF1'},
  {key:'paid',status:'Fully Paid',title:'🟢 Fully paid',color:'#067647',pale:'#ECFDF3'}
 ];
