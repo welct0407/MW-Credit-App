@@ -9,7 +9,10 @@ const STATUS: Record<CollectionStatus, [string, string]> = {
   long_overdue: ['Long overdue', 'เกินกำหนดนาน'], fully_paid: ['Fully paid', 'ชำระครบ']
 };
 const pick = ([en, th]: [string, string], thai: boolean) => thai ? th : en;
-export const collectionStatusText = (status: CollectionStatus, thai: boolean): string => pick(STATUS[status], thai);
+/** The status word, or '' for a status this build does not know (a missing or unknown status in a malformed or older
+ * cached row renders an empty label, as the pre-R190 object lookup did, instead of failing the board). Own keys only, so
+ * a name such as 'toString' is unknown too. */
+export const collectionStatusText = (status: CollectionStatus, thai: boolean): string => typeof status === 'string' && Object.hasOwn(STATUS, status) ? pick(STATUS[status], thai) : '';
 /** A usable count is a whole number (Number.isSafeInteger): null, undefined, NaN, Infinity and fractions are not. The late
  * part also needs 1 or more; a payment count of 0 or less reads "paid today". */
 const usable = (value: unknown): value is number => Number.isSafeInteger(value);
@@ -33,6 +36,8 @@ export function sincePaymentText(row: { sinceLastPaymentDays?: number | null; ne
 /** The status line parts of a tile: for Overdue and Long overdue the status, the late part (when overdueDays is usable)
  * and the payment part (when the count is usable); the status alone for the other statuses. */
 export function collectionStatusParts(row: CollectionStatusRow, thai: boolean): string[] {
+  // A row that is not an object has no status: one empty part, never a failure.
+  if (!row || typeof row !== 'object') return [''];
   const parts = [collectionStatusText(row.status, thai)];
   if (row.status !== 'overdue' && row.status !== 'long_overdue') return parts;
   if (usable(row.overdueDays) && row.overdueDays >= 1) parts.push(lateText(row.overdueDays, thai));
