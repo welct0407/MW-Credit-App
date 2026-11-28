@@ -3,14 +3,20 @@ import { lateChargeSchema } from '../lib/late-charge-schema.mjs';
 import { searchQueryHash } from './search-query.mjs';
 /** Collection reads mirror the OLTP slice; directory Hidden Flag is not its membership rule. */
 import { borrowerDisplayName, validLoanId } from './loan-read-contract.mjs';
-/** R137 (owner decision of 9 November 2026; V140 in olap_borrowers_analytics): long_overdue = an unpaid past-due charge and
- * LONG_OVERDUE_SINCE_PAYMENT_DAYS or more days since the borrower's last payment (a borrower who never paid counts from the
- * first charge date); overdue = an unpaid past-due charge with a payment within the last 7 days. A payment is any posted
- * repayment of any amount (principal + interest + late charge above 0) on or before the business date, per borrower across
- * all loans; a 'Referral Rebate Offset' or 'Net-off at Disbursement' receipt is no cash from the borrower and does not count.
- * The first charge date ignores df10: (default-loss) rows. */
+/** R137 (owner decision of 9 November 2026; V140 in olap_borrowers_analytics), R190 (owner, 28 November 2026; V156):
+ * long_overdue = the oldest unpaid past-due charge is LONG_OVERDUE_CHARGE_DAYS (7) or more days past its date AND
+ * LONG_OVERDUE_SINCE_PAYMENT_DAYS (8) or more days since the borrower's last payment (a borrower who never paid counts from
+ * the first charge date); every other borrower with an unpaid past-due charge is overdue. The charge condition is R190's:
+ * the payment limit alone assumed daily payments, so a weekly loan turned Long overdue on its first late day. A payment is
+ * any posted repayment of any amount (principal + interest + late charge above 0) on or before the business date, per
+ * borrower across all loans; a 'Referral Rebate Offset' or 'Net-off at Disbursement' receipt is no cash from the borrower
+ * and does not count. The first charge date ignores df10: (default-loss) rows. */
 export const collectionStatuses = ['not_paid', 'partially_paid', 'overdue', 'long_overdue', 'fully_paid'];
 export const LONG_OVERDUE_SINCE_PAYMENT_DAYS = 8;
+export const LONG_OVERDUE_CHARGE_DAYS = 7;
+/** R190: the overdue group's sort key for a row without a usable payment count (null or negative): the integer maximum,
+ * so it sorts last in the group whatever count the other rows carry. */
+export const OVERDUE_NO_COUNT_SORT_DAYS = 2147483647;
 /** Receipt methods that move no cash from the borrower (V122 rebate offset; first-day and V138 rollover net-offs). */
 export const NON_CASH_PAYMENT_METHODS = ['Referral Rebate Offset', 'Net-off at Disbursement'];
 const validDate = value => typeof value === 'string' && value >= '0001-01-01' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
@@ -25,8 +31,9 @@ export const collectionQualitySql = `SELECT EXISTS (
  * Repayments."Ref Payment", Payments "Row ID" and "Payment Method"), a posted receipt that moved cash: the receipt is joined
  * and its method is neither a rebate offset nor a net-off. Without them (a reader without the R114 grants) the fallback reads
  * only columns every reader has: any repayment with an amount above 0, whatever its receipt, so a rebate-offset or net-off
- * repayment (and an unlinked legacy one) counts as a payment. The fallback can only show a borrower as Overdue who would
- * be Long Overdue under the full rule, never the reverse; the board never fails for the missing grants. */
+ * repayment (and an unlinked legacy one) counts as a payment. The fallback applies the same rule (R190: the charge 7 or more
+ * days late as well), so it can only show a borrower as Overdue who would be Long Overdue under the full rule, never the
+ * reverse; the board never fails for the missing grants. */
 const lastPaymentSql = (late, paymentSource) => `SELECT pl."Ref Borrowers" AS lp_borrower, max(r."Payment Date") AS last_paid
   FROM public."Repayments" r${paymentSource ? ' JOIN public."Payments" p ON p."Row ID" = r."Ref Payment"' : ''}
   JOIN public."Charges" pc ON pc."Row ID" = r."Ref Charges" JOIN public."Loans" pl ON pl."Row ID" = pc."Ref Loans"
@@ -71,7 +78,9 @@ export const collectionCteFor = (late, paymentSource = true) => `WITH today_repa
 ), grouped AS (
   SELECT borrower_id AS id, borrower_name, borrower_description,
     ($1::date - COALESCE(last_paid, first_due))::integer AS since_days, last_paid IS NULL AS never_paid,
-    CASE WHEN count(*) FILTER (WHERE charge_date < $1::date AND payment_status <> 'ชำระแล้ว') > 0
+    -- R190: Long overdue needs an unpaid charge ${LONG_OVERDUE_CHARGE_DAYS} or more days past its date (so overdue_days >= ${LONG_OVERDUE_CHARGE_DAYS}) and
+    -- ${LONG_OVERDUE_SINCE_PAYMENT_DAYS} or more days since the last payment (R137); any other unpaid past-due charge is Overdue.
+    CASE WHEN count(*) FILTER (WHERE charge_date <= $1::date - ${LONG_OVERDUE_CHARGE_DAYS} AND payment_status <> 'ชำระแล้ว') > 0
         AND $1::date - COALESCE(last_paid, first_due) >= ${LONG_OVERDUE_SINCE_PAYMENT_DAYS} THEN 3
       WHEN count(*) FILTER (WHERE charge_date < $1::date AND payment_status <> 'ชำระแล้ว') > 0 THEN 2
       -- R110: a future charge part-paid today (pay forward) is not due yet, so it never makes the tile partly paid.
@@ -95,14 +104,16 @@ export const collectionCteFor = (late, paymentSource = true) => `WITH today_repa
 ), summaries AS (
   SELECT id, borrower_name, borrower_description, rank, overdue_days,
     -- R137: days since the last payment (or the first charge) on long overdue rows; never_paid says which. R182: overdue
-    -- rows carry them too, but only for 0 to 7 days: a borrower with only df10: charges has no first charge (null), and a
-    -- first charge after the business date would count negative; both stay null so the projector never fails the board.
-    CASE WHEN rank = 3 OR (rank = 2 AND since_days BETWEEN 0 AND ${LONG_OVERDUE_SINCE_PAYMENT_DAYS - 1}) THEN since_days END AS since_last_payment_days,
-    CASE WHEN rank = 3 OR (rank = 2 AND since_days BETWEEN 0 AND ${LONG_OVERDUE_SINCE_PAYMENT_DAYS - 1}) THEN never_paid END AS never_paid,
+    -- rows carry them too. R190: at any count (an overdue row may be ${LONG_OVERDUE_SINCE_PAYMENT_DAYS} or more days since a payment when its oldest
+    -- charge is less than ${LONG_OVERDUE_CHARGE_DAYS} days late); a borrower with only df10: charges has no first charge (null), and a first
+    -- charge after the business date would count negative; both stay null so the projector never fails the board.
+    CASE WHEN rank IN (2, 3) AND since_days >= 0 THEN since_days END AS since_last_payment_days,
+    CASE WHEN rank IN (2, 3) AND since_days >= 0 THEN never_paid END AS never_paid,
     -- R102/R137 owner decision: the long overdue group lists the fewest days since the last payment first. R183 (owner,
-    -- 23 November 2026, "align with long overdue"): so does the overdue group, by the days its tile shows (0 to
-    -- ${LONG_OVERDUE_SINCE_PAYMENT_DAYS - 1}); a row without a usable count (plain "Overdue": null or negative) takes ${LONG_OVERDUE_SINCE_PAYMENT_DAYS} and sorts last. 0 in the other groups.
-    CASE WHEN rank = 3 THEN since_days WHEN rank = 2 THEN CASE WHEN since_days BETWEEN 0 AND ${LONG_OVERDUE_SINCE_PAYMENT_DAYS - 1} THEN since_days ELSE ${LONG_OVERDUE_SINCE_PAYMENT_DAYS} END ELSE 0 END AS sort_days, (remaining + collected)::text AS amount_due,
+    -- 23 November 2026, "align with long overdue"): so does the overdue group, by the days its tile shows; R190 lifts the
+    -- R183 cap of 7. A row without a usable count (null or negative) takes OVERDUE_NO_COUNT_SORT_DAYS and sorts last. 0 in
+    -- the other groups.
+    CASE WHEN rank = 3 THEN since_days WHEN rank = 2 THEN CASE WHEN since_days >= 0 THEN since_days ELSE ${OVERDUE_NO_COUNT_SORT_DAYS} END ELSE 0 END AS sort_days, (remaining + collected)::text AS amount_due,
     collected::text AS amount_collected, remaining::text AS amount_remaining,
     prepaid::text AS prepaid_today, prepaid_only, prepaid_payment_date FROM grouped
 )`;
@@ -287,12 +298,14 @@ async function readGroupChat(client, borrowerId) {
 }
 export function projectCollection(row) {
   if (!validLoanId(row.id) || !collectionStatuses[row.rank] || typeof row.prepaid_only !== 'boolean' || !(row.overdue_days === null || (Number.isSafeInteger(row.overdue_days) && row.overdue_days > 0))) throw new Error('Invalid collection source');
+  // R190: a long overdue row's oldest unpaid charge is 7 or more days late; an overdue row's at least 1.
+  if ((row.rank === 3 && !(row.overdue_days >= LONG_OVERDUE_CHARGE_DAYS)) || (row.rank === 2 && row.overdue_days === null)) throw new Error('Invalid collection source');
   // R137: a long overdue row carries the days since the last payment (8 or more) and whether the borrower never paid.
-  // R182: an overdue row carries them too (0 to 7 days), or null for both when the source has no usable date; other rows
-  // carry null for both. A source row without the columns (an older reader) omits them.
+  // R182/R190: an overdue row carries them too (0 or more days), or null for both when the source has no usable date;
+  // other rows carry null for both. A source row without the columns (an older reader) omits them.
   const since = row.since_last_payment_days, never = row.never_paid;
   const sinceOk = row.rank === 3 ? Number.isSafeInteger(since) && since >= LONG_OVERDUE_SINCE_PAYMENT_DAYS && typeof never === 'boolean'
-    : (since === null && never === null) || (row.rank === 2 && Number.isSafeInteger(since) && since >= 0 && since < LONG_OVERDUE_SINCE_PAYMENT_DAYS && typeof never === 'boolean');
+    : (since === null && never === null) || (row.rank === 2 && Number.isSafeInteger(since) && since >= 0 && typeof never === 'boolean');
   if (since !== undefined && !sinceOk) throw new Error('Invalid collection source');
   // R102: overdueDays counts from the oldest overdue unpaid charge (null when none is overdue).
   // R097: prepaidToday is what was paid on earlier days toward charges dated today (row display only; collected stays cash today).
@@ -316,9 +329,10 @@ export function encodeCollectionCursor(value, query = '') {
   let canonical;
   // The board keyset is (rank, days, name, id). v5 (R102): days was the long overdue group's sort key only (since R137 the
   // days since the last payment, 8 or more) and 0 in every other group. v6 (R183): the overdue group sorts by it too, 0 to
-  // LONG_OVERDUE_SINCE_PAYMENT_DAYS (the last value for a row without a usable count). A v5 cursor is refused (the
-  // re-encoding below differs): resuming the old order inside the overdue group would repeat or skip rows.
-  if (kind === 'collection' && Number.isInteger(value.rank) && value.rank >= 0 && value.rank <= 4 && Number.isSafeInteger(value.days) && (value.rank === 3 ? value.days > 0 : value.rank === 2 ? value.days >= 0 && value.days <= LONG_OVERDUE_SINCE_PAYMENT_DAYS : value.days === 0) && typeof value.name === 'string') canonical = { v: 6, kind, businessDate, rank: value.rank, days: value.days, name: value.name, id, queryHash: searchQueryHash(query) };
+  // LONG_OVERDUE_SINCE_PAYMENT_DAYS (the last value for a row without a usable count). v7 (R190): the overdue group's key
+  // is any count from 0, and OVERDUE_NO_COUNT_SORT_DAYS for a row without one; the rule moved rows between the groups.
+  // An older cursor is refused (the re-encoding below differs): resuming the old order would repeat or skip rows.
+  if (kind === 'collection' && Number.isInteger(value.rank) && value.rank >= 0 && value.rank <= 4 && Number.isSafeInteger(value.days) && (value.rank === 3 ? value.days > 0 : value.rank === 2 ? value.days >= 0 && value.days <= OVERDUE_NO_COUNT_SORT_DAYS : value.days === 0) && typeof value.name === 'string') canonical = { v: 7, kind, businessDate, rank: value.rank, days: value.days, name: value.name, id, queryHash: searchQueryHash(query) };
   else if (kind === 'collection-charges' && validLoanId(value.parentId) && validDate(value.chargeDate)) canonical = { v: 1, kind, businessDate, parentId: value.parentId, chargeDate: value.chargeDate, id };
   else throw new Error('Invalid cursor');
   return Buffer.from(JSON.stringify(canonical)).toString('base64url');

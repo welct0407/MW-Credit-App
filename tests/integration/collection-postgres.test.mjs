@@ -77,16 +77,21 @@ test('R102/R137 long_overdue: never paid counts from the first charge (7 and 8 d
  assert.equal((await detail('d8')).borrower.status,'long_overdue');
  let cursor=null;const ids=[],cursors=[];
  do{const r=await store.listCollection(owner,{cursor,limit:2});assert.equal(r.ok,true,JSON.stringify(r));ids.push(...r.items.map(x=>x.id));cursor=r.nextCursor;if(cursor)cursors.push(JSON.parse(Buffer.from(cursor,'base64url').toString()))}while(cursor);
- assert.deepEqual(ids,result.items.map(x=>x.id));assert.deepEqual(cursors.map(c=>[c.v,c.rank,c.days]),[[6,2,0],[6,2,7]]);
+ assert.deepEqual(ids,result.items.map(x=>x.id));assert.deepEqual(cursors.map(c=>[c.v,c.rank,c.days]),[[7,2,0],[7,2,7]]);
 });
-test('R102/R183: pre-deploy v3 (rank 3 meant fully paid), DEV-only v4 and pre-R183 v5 Collection cursors are rejected with 400',async()=>{
+test('R102/R183/R190: pre-deploy v3 (rank 3 meant fully paid), DEV-only v4, pre-R183 v5 and pre-R190 v6 Collection cursors are rejected with 400',async()=>{
  await borrower('a');await charge('ca','a');const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
  for(const [v,rank] of [[3,0],[3,3],[4,0],[4,3]]){const before=queries.length;const stale=encode({v,kind:'collection',businessDate:'2026-10-07',rank,name:'',id:'a',queryHash:searchQueryHash('')});
   const result=await store.listCollection(owner,{cursor:stale});assert.equal(result.status,400,JSON.stringify(result));assert.ok(queries.length-before<=1,'rejected before the board query')}
  // R183: a v5 cursor (the overdue group was not ordered by days then) is refused in every group, before the board query.
  for(const [rank,days] of [[0,0],[2,0],[3,8],[4,0]]){const before=queries.length;const stale=encode({v:5,kind:'collection',businessDate:'2026-10-07',rank,days,name:'',id:'a',queryHash:searchQueryHash('')});
   const result=await store.listCollection(owner,{cursor:stale});assert.equal(result.status,400,JSON.stringify(result));assert.ok(queries.length-before<=1,'v5 rejected before the board query')}
- const v6=encodeCollectionCursor({kind:'collection',businessDate:'2026-10-07',rank:3,days:8,name:'',id:'a'});assert.equal(JSON.parse(Buffer.from(v6,'base64url').toString()).v,6);assert.equal((await store.listCollection(owner,{cursor:v6})).ok,true);
+ // R190: a v6 cursor (the R183 order, before the 7-days-late condition moved rows between the groups) is refused the same way,
+ // also for the values v7 accepts.
+ for(const [rank,days] of [[0,0],[2,0],[2,3],[2,8],[3,8],[3,19],[4,0]]){const before=queries.length;const stale=encode({v:6,kind:'collection',businessDate:'2026-10-07',rank,days,name:'',id:'a',queryHash:searchQueryHash('')});
+  const result=await store.listCollection(owner,{cursor:stale});assert.equal(result.status,400,JSON.stringify(result));assert.ok(queries.length-before<=1,'v6 rejected before the board query')}
+ const v7=encodeCollectionCursor({kind:'collection',businessDate:'2026-10-07',rank:3,days:8,name:'',id:'a'});assert.equal(JSON.parse(Buffer.from(v7,'base64url').toString()).v,7);assert.equal((await store.listCollection(owner,{cursor:v7})).ok,true);
+ const sentinel=encodeCollectionCursor({kind:'collection',businessDate:'2026-10-07',rank:2,days:2147483647,name:'',id:'a'});assert.equal((await store.listCollection(owner,{cursor:sentinel})).ok,true);
 });
 // R183 (owner, 23 November 2026, "align with long overdue"): inside the overdue group the fewest days since the last payment
 // come first (a payment today on top), then name, then id; a never paid borrower sorts by the days since the first charge;
@@ -114,11 +119,11 @@ test('R183 owner order: the overdue group lists the fewest days since the last p
   let cursor=null;const ids=[],keys=[];
   do{const r=await store.listCollection(owner,{cursor,limit});assert.equal(r.ok,true,JSON.stringify(r));ids.push(...r.items.map(x=>x.id));cursor=r.nextCursor;if(cursor){const c=JSON.parse(Buffer.from(cursor,'base64url').toString());keys.push([c.v,c.rank,c.days])}}while(cursor);
   assert.deepEqual(ids,expected.map(row=>row[0]),'limit '+limit);
-  if(limit===2)assert.deepEqual(keys,[[6,2,0],[6,2,3],[6,2,3],[6,2,7],[6,2,8]]);
+  if(limit===2)assert.deepEqual(keys,[[7,2,0],[7,2,3],[7,2,3],[7,2,7],[7,2,2147483647]]);
  }
- // The same cursor as v5 (what a device held before the release) gets 400, not a page in the old order.
+ // The same cursor as v5 or v6 (what a device held before the release) gets 400, not a page in the old order.
  const page=await store.listCollection(owner,{limit:2}),held=JSON.parse(Buffer.from(page.nextCursor,'base64url').toString());
- assert.equal((await store.listCollection(owner,{cursor:Buffer.from(JSON.stringify({...held,v:5})).toString('base64url'),limit:2})).status,400);
+ for(const v of [5,6])assert.equal((await store.listCollection(owner,{cursor:Buffer.from(JSON.stringify({...held,v})).toString('base64url'),limit:2})).status,400);
  // The detail of an overdue borrower is unchanged by the order.
  assert.deepEqual([(await detail('p0')).borrower.status,(await detail('p0')).borrower.sinceLastPaymentDays],['overdue',0]);
 });
@@ -132,8 +137,8 @@ test('R102 owner order: the long overdue group lists fewest days first (10, 19, 
   let cursor=null;const ids=[],keys=[];
   do{const r=await store.listCollection(owner,{cursor,limit});assert.equal(r.ok,true,JSON.stringify(r));ids.push(...r.items.map(x=>x.id));cursor=r.nextCursor;if(cursor){const c=JSON.parse(Buffer.from(cursor,'base64url').toString());keys.push([c.v,c.rank,c.days])}}while(cursor);
   assert.deepEqual(ids,result.items.map(x=>x.id),'limit '+limit);
-  assert.ok(keys.every(([v])=>v===6));
-  if(limit===2)assert.deepEqual(keys,[[6,3,10],[6,3,19],[6,3,42]]);
+  assert.ok(keys.every(([v])=>v===7));
+  if(limit===2)assert.deepEqual(keys,[[7,3,10],[7,3,19],[7,3,42]]);
  }
 });
 // R137 (owner decision of 9 November 2026): Long Overdue = an unpaid past-due charge and 8 or more days since the borrower's
@@ -174,6 +179,80 @@ test('R137 long_overdue counts from the last payment: Archie\'s cases, rebate of
  const one=await detail('pay10');assert.deepEqual([one.borrower.status,one.borrower.sinceLastPaymentDays,one.borrower.neverPaid],['long_overdue',10,false]);
  const three=await detail('pay3');assert.deepEqual([three.borrower.status,three.borrower.sinceLastPaymentDays,three.borrower.neverPaid],['overdue',3,false]);
  assert.deepEqual([(await detail('df10only')).borrower.sinceLastPaymentDays,(await detail('df10only')).borrower.neverPaid],[null,null]);
+});
+// R190 (owner, 28 November 2026): Long Overdue = the oldest unpaid past-due charge 7 or more days past its date AND 8 or more
+// days since the last cash payment (never paid: since the first charge); every other unpaid past-due borrower is Overdue,
+// whatever its count. Archie's cases; business date d = 2026-10-07. late = overdueDays, since = sinceLastPaymentDays.
+const day=k=>new Date(Date.UTC(2026,9,7-k)).toISOString().slice(0,10);
+// One receipt dated d-k that pays the given charges in full (each its own repayment).
+async function paidBy(id,b,ks,k=ks[0],method='Bank Transfer'){await q('INSERT INTO "Payments"("Row ID","Payment Method") VALUES ($1,$2)',[id,method]);
+ for(const c of ks){await charge(`${b}-c${c}`,b,paid,day(c),'0',day(k),'100');await repayment(`${b}-c${c}`,'0','100',day(k),id)}}
+const unpaid=async(b,ks)=>{for(const k of ks)await charge(`${b}-c${k}`,b,pending,day(k))};
+test('R190 long_overdue needs a charge 7 or more days late as well: daily, weekly, 3-day and 5-day loans, never paid, paid ahead, df10 only',async()=>{
+ const ids=['c1','c1b','c2','c3','c4','c4b','c5','c5b','c5c','c5d','c6','c6b','c7','c8'];for(const b of ids)await borrower(b);
+ // 1 daily, paid d-8, unpaid from d-7 / 1b daily, paid d-7, unpaid from d-6.
+ await paidBy('p-c1','c1',[8]);await unpaid('c1',[7,6,5,4,3,2,1]);
+ await paidBy('p-c1b','c1b',[7]);await unpaid('c1b',[6,5,4,3,2,1]);
+ // 2 daily and behind: unpaid d-20, paid d-1.
+ await unpaid('c2',[20]);await paidBy('p-c2','c2',[1]);
+ // 3 weekly after a gap (the PROD case): cash d-12 on a closed loan, a new loan d-8 whose first day was netted off, the weekly
+ // charge d-1 unpaid.
+ await q('INSERT INTO "Loans" VALUES ($1,$2,12000,$3,2)',['loan-c3-closed','c3','2026-09-01']);
+ await q('INSERT INTO "Charges" VALUES ($1,$2,$3,$4,$5,$6,$7)',['c3-closed',  'loan-c3-closed',day(12),paid,day(12),'0','100']);await receipt('p-c3-closed','c3-closed',day(12));
+ await paidBy('p-c3-net','c3',[8],8,'Net-off at Disbursement');await unpaid('c3',[1]);
+ // 4 weekly, cash d-14, charge d-7 unpaid / 4b weekly, cash d-13, charge d-6 unpaid.
+ await paidBy('p-c4','c4',[14]);await unpaid('c4',[7]);
+ await paidBy('p-c4b','c4b',[13]);await unpaid('c4b',[6]);
+ // 5 3-day, paid d-9, unpaid d-6 and d-3 / 5b 3-day, paid d-10, unpaid d-7, d-4, d-1.
+ await paidBy('p-c5','c5',[9]);await unpaid('c5',[6,3]);
+ await paidBy('p-c5b','c5b',[10]);await unpaid('c5b',[7,4,1]);
+ // 5c 5-day, paid d-10, unpaid d-5 / 5d 5-day, paid d-12, unpaid d-7 and d-2.
+ await paidBy('p-c5c','c5c',[10]);await unpaid('c5c',[5]);
+ await paidBy('p-c5d','c5d',[12]);await unpaid('c5d',[7,2]);
+ // 6 never paid weekly: loan d-8, day one netted, weekly d-1 unpaid / 6b loan d-14, day one netted, weekly d-7 unpaid.
+ await paidBy('p-c6','c6',[8],8,'Net-off at Disbursement');await unpaid('c6',[1]);
+ await paidBy('p-c6b','c6b',[14],14,'Net-off at Disbursement');await unpaid('c6b',[7]);
+ // 7 paid ahead: one payment d-8 covering d-8 to d-5, unpaid from d-4.
+ await paidBy('p-c7','c7',[8,7,6,5],8);await unpaid('c7',[4,3,2,1]);
+ // 8 only df10: (default-loss) charges: no first charge, so no count.
+ await charge('df10:c8','c8',pending,day(20));
+ const result=await board();assert.equal(result.ok,true,JSON.stringify(result));
+ const row=id=>result.items.find(x=>x.id===id);
+ assert.deepEqual(Object.fromEntries(ids.map(id=>[id,[row(id).status,row(id).overdueDays,row(id).sinceLastPaymentDays,row(id).neverPaid]])),{
+  c1:['long_overdue',7,8,false],c1b:['overdue',6,7,false],c2:['overdue',20,1,false],c3:['overdue',1,12,false],
+  c4:['long_overdue',7,14,false],c4b:['overdue',6,13,false],c5:['overdue',6,9,false],c5b:['long_overdue',7,10,false],
+  c5c:['overdue',5,10,false],c5d:['long_overdue',7,12,false],c6:['overdue',1,8,true],c6b:['long_overdue',7,14,true],
+  c7:['overdue',4,8,false],c8:['overdue',20,null,null]});
+ // Partition: every borrower once, each in one status; the overdue group by since (the null last), the long group by since.
+ assert.equal(new Set(result.items.map(x=>x.id)).size,result.items.length);assert.equal(result.items.length,ids.length);
+ assert.deepEqual(result.items.filter(x=>x.status==='overdue').map(x=>x.id),['c2','c1b','c6','c7','c5','c5c','c3','c4b','c8']);
+ assert.deepEqual(result.items.filter(x=>x.status==='long_overdue').map(x=>x.id),['c1','c5b','c5d','c4','c6b']);
+ // Every long overdue row is 7 or more days late and 8 or more days since a payment; the detail agrees with the board.
+ assert.ok(result.items.filter(x=>x.status==='long_overdue').every(x=>x.overdueDays>=7&&x.sinceLastPaymentDays>=8));
+ const three=(await detail('c3')).borrower;assert.deepEqual([three.status,three.overdueDays,three.sinceLastPaymentDays,three.neverPaid],['overdue',1,12,false]);
+ const eight=(await detail('c8')).borrower;assert.deepEqual([eight.status,eight.sinceLastPaymentDays,eight.neverPaid],['overdue',null,null]);
+});
+// R190: the overdue group keeps the R183 order without the cap of 7: 0, 3, 7, 8, 12, then the row without a count; pages
+// break inside the group at any key (the sentinel too) and resume without a repeat or a gap.
+test('R190 overdue order 0, 3, 7, 8, 12, no count, then long overdue; pages resume at 8 or more and at the sentinel',async()=>{
+ for(const b of ['o0','o3','o7','o8','o12','onull','long'])await borrower(b);
+ await unpaid('o0',[3]);await paidBy('p-o0','o0',[0]);
+ await unpaid('o3',[5]);await paidBy('p-o3','o3',[3]);
+ await paidBy('p-o7','o7',[7]);await unpaid('o7',[6]);
+ await paidBy('p-o8','o8',[8]);await unpaid('o8',[6]);
+ await paidBy('p-o12','o12',[12]);await unpaid('o12',[1]);
+ await charge('df10:onull','onull',pending,day(30));
+ await paidBy('p-long','long',[10]);await unpaid('long',[9]);
+ const result=await board();assert.equal(result.ok,true,JSON.stringify(result));
+ const expected=[['o0','overdue',0],['o3','overdue',3],['o7','overdue',7],['o8','overdue',8],['o12','overdue',12],['onull','overdue',null],['long','long_overdue',10]];
+ assert.deepEqual(result.items.map(x=>[x.id,x.status,x.sinceLastPaymentDays]),expected);
+ const keysAt={2:[[7,2,3],[7,2,8],[7,2,2147483647]],4:[[7,2,8]],5:[[7,2,12]]};
+ for(const limit of [1,2,3,4,5,6]){
+  let cursor=null;const ids=[],keys=[];
+  do{const r=await store.listCollection(owner,{cursor,limit});assert.equal(r.ok,true,JSON.stringify(r));ids.push(...r.items.map(x=>x.id));cursor=r.nextCursor;if(cursor){const c=JSON.parse(Buffer.from(cursor,'base64url').toString());keys.push([c.v,c.rank,c.days])}}while(cursor);
+  assert.deepEqual(ids,expected.map(x=>x[0]),'limit '+limit);
+  if(keysAt[limit])assert.deepEqual(keys,keysAt[limit],'limit '+limit);
+ }
 });
 test('multiple repayments aggregate once per charge and preserve signed exact decimals',async()=>{await borrower('a');await charge('c1','a',partial,'2026-10-07','10.125');await charge('c2','a',partial,'2026-10-07','-2.125');await repayment('c1','10.10','0.20');await repayment('c1','2.00','0.30');await repayment('c2','-1.00','-0.25');await repayment('c2','999','999','2026-10-06');await repayment('c2','999','999',null);const r=(await board()).items[0];assert.equal(r.amountCollected,'11.35');assert.equal(r.amountRemaining,'8.000');assert.equal(r.amountDue,'19.350');const children=await detail('a');assert.equal(children.ok,true);assert.deepEqual(children.items.map(x=>[x.id,x.receivedToday]),[['c1','12.60'],['c2','-1.25']]);assert.equal(children.items[0].loanDisplayKey,'ชื่อ a - Synthetic a-฿12,000-01/10-2%')});
 test('relevant null inputs propagate while empty sums and irrelevant nulls do not',async()=>{await borrower('a');await charge('c','a',pending,'2026-10-07',null,null,null);await repayment('c',null,'2');let r=(await board()).items[0];assert.equal(r.amountDue,null);assert.equal(r.amountCollected,null);assert.equal(r.amountRemaining,null);assert.equal((await detail('a')).items[0].totalPaid,null);await q('DELETE FROM "Repayments"');await q('UPDATE "Charges" SET "Charge Date"=$1',['2026-10-09']);await repayment('c','1','2');r=(await board()).items[0];assert.equal(r.amountRemaining,'0');assert.equal(r.amountDue,'3.00')});
