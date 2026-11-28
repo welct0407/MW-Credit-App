@@ -39,7 +39,7 @@ const seeded=()=>({
  ],[T2]:[{id:'bbbbbbbb-0000-4000-8000-000000000001',seq:0,role:'user',text:'Profit this month',status:'ok'},{id:'bbbbbbbb-0000-4000-8000-000000000002',seq:1,role:'assistant',text:'Profit this month is **8,200** baht.',status:'ok',model:'gemini-0-retired',tools:[{name:'sql_query',count:1}]}],[T3]:[]} as Record<string,any[]>,
 });
 type Stub={threads:any[];messages:Record<string,any[]>;creates:any[];patches:any[];polls:string[];outcomes:any[];presence:string[];presenceStatus:number|null;denied:boolean;patchStatus:number|null;patchError?:string;
- proposalRequests:{method:string;path:string;body:string|null;authorization:string|null}[];confirmAnswer:any;proposalReads:any[];confirmDrop?:boolean};
+ proposalRequests:{method:string;path:string;body:string|null;authorization:string|null}[];confirmAnswer:any;proposalReads:any[];confirmDrop?:boolean;readGate?:Promise<void>};
 // R106: a reply that proposed a payment (server-built card; synthetic borrower and amounts), pending for 15 minutes.
 const P1='dddddddd-0000-4000-8000-000000000001';
 const paymentProposal=(patch:Record<string,unknown>={})=>({id:P1,threadId:T1,messageId:'aaaaaaaa-0000-4000-8000-000000000005',kind:'payment',operation:'payment.record',state:'pending',
@@ -165,6 +165,8 @@ async function chatRoute(route:any,s:Stub){
    return route.fulfill({status:200,headers:{'Content-Type':'text/event-stream; charset=utf-8'},body:lines.join('')+ev('group',{state:group().state,group:group()})+ev('done',{})});
   }
   if(match[3]==='/cancel'){apply({state:'cancelled',settledAt:settled},line=>line.state==='pending');return route.fulfill({json:{item:group()}})}
+  // A test may hold the read back (readGate) to observe the card's local state before the read replaces it.
+  if(s.readGate)await s.readGate;
   const next=s.proposalReads.shift();if(next)apply(next,open);return route.fulfill({json:{item:group()}});
  }
  match=/^\/api\/chat\/threads\/([^/]+)\/messages\/([^/]+)$/.exec(path);
@@ -612,8 +614,12 @@ test('CWR-13: a card of 100 changes confirms at once without scrolling; progress
   // A line still running after a reload: progress counts the settled lines of 100, no Confirm until it settles.
   const row=s.messages[T1].at(-1);row.proposals=row.proposals.map((line:any,index:number)=>index===41?{...line,state:'executing'}:line);
   s.proposalReads=[Array.from({length:100},(_,index)=>index===41?done(index):null)];
+  // The card shows the local copy (41 settled of 100) until the immediate read answers (42 settled); hold the read so the first
+  // state is observed deterministically, not within the stub's round trip.
+  let releaseRead!:()=>void;s.readGate=new Promise<void>(resolve=>{releaseRead=resolve});
   await page.reload();await openChat(page);
   await expect(card.locator('.chat-proposal-state')).toHaveText('Saving 41 of 100…');await expect(card.locator('.chat-proposal-confirm')).toHaveCount(0);
+  releaseRead();
   await expect(card.locator('.chat-proposal-state')).toHaveText('41 done · 1 not saved · 58 not run',{timeout:15000});
   const rest=card.getByRole('button',{name:'Confirm 58 remaining',exact:true});await expect(rest).toBeEnabled();
   s.confirmAnswer=Array.from({length:100},(_,index)=>index>41?done(index):null);
