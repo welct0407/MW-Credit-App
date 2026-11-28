@@ -27,7 +27,7 @@ import { ErrorReference, type ReadFailure } from './ReadFailure';
 import { UpcomingCharges, type UpcomingSummary, type UpcomingDetail } from './UpcomingCharges';
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {useListReturn} from './list-return';
-import {COLLECTION_STATUS_SEPARATOR,collectionStatusParts,collectionStatusText,type CollectionStatus} from './collection-status-text';
+import {collectionStatusParts,collectionStatusText,type CollectionStatus} from './collection-status-text';
 
 // R146: chatSummaryAt is the group chat summary's last substantive message time (list mark); the detail carries groupChat.
 // R149: chatSeenAt is this user's own seen time from the server (omitted by a service or database without V147).
@@ -55,10 +55,12 @@ export type CollectionReadError = 'not_found' | 'unavailable' | 'business_date_c
 export type CollectionRequest = <T>(path: string, onError: (failure: ReadFailure<CollectionReadError>) => void, onCached?: (value:T)=>void) => Promise<T | null>;
 /** R190 (COL-LATE-01 to 03): the status line of an Overdue or Long overdue tile, `<status> · N days late · <last payment>`
  * (collectionStatusParts and sincePaymentText in collection-status-text.ts hold the words). Each part is a no-wrap span
- * and " · " stays plain text between them, so the line wraps only at a separator. A cached row without the payment fields
+ * and " · " stays plain text between them, so the line wraps only at a separator: the space before the dot is a no-break
+ * space (U+00A0), so the dot stays on the line of the part before it and the one break point is after the dot (Echo's
+ * Thai check: a break before the dot started the next line with "·"). A cached row without the payment fields
  * shows `<status> · N days late`. */
 function StatusLine({ row, thai }: { row: Summary; thai: boolean }) {
-  return <>{collectionStatusParts(row, thai).map((part, index) => <React.Fragment key={part}>{index > 0 && COLLECTION_STATUS_SEPARATOR}<span className="collection-tile-status-part">{part}</span></React.Fragment>)}</>;
+  return <>{collectionStatusParts(row, thai).map((part, index) => <React.Fragment key={part}>{index > 0 && '\u00a0· '}<span className="collection-tile-status-part">{part}</span></React.Fragment>)}</>;
 }
 export function CollectionRecords({ thai, request, cancel, onStatus, refreshToken, query, commandAccess, topToken = 0 }: { thai: boolean; request: CollectionRequest; cancel: () => void; onStatus: (value: 'idle' | 'loading' | 'success' | 'error') => void; refreshToken: number; query: string; commandAccess?: CommandAccess; /** R182 (COL-TOP-01): bumped when the active Collection tab is tapped again. */ topToken?: number }) {
   const t = (en: string, th: string) => thai ? th : en;
