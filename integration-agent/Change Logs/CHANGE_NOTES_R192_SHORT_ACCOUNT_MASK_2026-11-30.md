@@ -44,4 +44,31 @@ Git baseline `main` `1fd8b453` (R191 closed). Fast rollback without redeploy: se
 Byte's tests, Chase's review and CI; promotion (Forge); `receipt-reconsider --job-id` on the held job after deployment, by the end of 1 December 2026 Bangkok (it re-reads the image); the Released move, tag and R193 only in the closure pull request.
 
 ## PROD promotion record (Forge, 30 November 2026 UTC)
-To be filled by Forge.
+Authority: owner, 30 November 2026, in session: "push all the way to prod, then reprocess Bell2's receipt". Scope: agent code only plus the one config-only switch and the reprocessing of that one held job; no migration (`mw_agent` V15), catalogue change (47), unit change, Grafana change, Cloud Run image, Hosting or Metabase change, and no other financial write.
+
+Package: `main` 8ec80b341b153bbf069f49f1ed4e378bd9ee1bb4 (PR #402, head `beb2562d`). CI: Development checks 46350141696, agent tests 46350141728 (`test` and `lab`). Baseline: agent R181 `5042366b` (`/ready` before the deploy: R181, ready).
+Target: project clever-oasis-508610-n7, VM vm-mw-credit-agent (asia-southeast1-a), read from the metadata server and the dry run's identity block.
+
+| Step | Result |
+| --- | --- |
+| Checkout fast-forward | `update-from-github.sh` 04:00:56Z; HEAD 8ec80b3, clean |
+| Dry run | Changed modules `cli`, `config`, `receipt_hold`, `receipt_prepare`, `receipt_rules`, `receipt_run`, `review_resend`; units unchanged; ancestry ancestor; live and repository catalogue 47; with the operator file: schema applied through V15, nothing missing or drifted |
+| Config before the freeze | `/root/config.json.pre-r192` (root:mwagent 0640); only `receipt_short_account_mask_enabled` added (false); `check` exit 0 (04:01:28Z) |
+| Operator file | Temporary root-only `/root/r192-op` (`postgres` on `mw_agent` through the 5432 proxy, password piped from Secret Manager `mw-credit-ops-cloudsql-postgres-admin`, never printed) created 04:01:38Z, shredded 04:02:23Z |
+| Freeze | 04:01:54Z to 04:01:57Z; `runtime-20261130T040154970607Z`; metadata sha256 1680cebc11399215fec4f0f887e9940a388f8833ee4ef6f6acddaf02272a2805 |
+| Install and activate | Install to 04:02:11Z (no file removed, units unchanged); activate to 04:02:23Z, probe `e4c56c75-d5d3-459f-97a7-77db87301bb6`; 7 timers and 2 paths resumed |
+| Switch on | 04:02:33Z to 04:02:47Z: `config-only-change.py apply --tag r192-short-mask`, backup `/root/config.json.pre-r192-short-mask`, config sha256 0273db7fadf556d8afebc1dbb65d6ccf0f3557d4d8ecbb958bd86aaf2e1dfb9b (root:mwagent 0640); `check` true, `receipt_short_account_mask` true; receiver ready; recognizer and relay ok, enabled, R192 `8ec80b3`; 11 triggers restarted; problems none |
+| Readback | `/ready` true, release R192, commit 8ec80b3 (started 04:02:43Z); all `mw-*` timers and paths active; no failed units |
+| Run after the switch | Receipt cycle 04:03:02Z to 04:03:21Z exit 0, failures and notification failures none |
+| Warnings since the freeze | None (`journalctl -p warning -u 'mw-*'` from 04:01:55Z); the three `mw-conversation-poll` exit failures of the night (21:45Z, 22:54Z, 01:35Z) precede the window |
+
+Reprocessing of Bell2's held receipt (job `fae73e6d…4d794`, slip of 30 November 04:26 Bangkok):
+
+| Step | Result |
+| --- | --- |
+| Before (read-only) | Job `REVIEW` / `RECIPIENT_UNKNOWN_OR_AMBIGUOUS`, no review, no earlier reconsideration; `loan_manager_prod` (as `codex-cloud-read`): no Payment for the borrower dated 2026-11-30 (04:04:08Z) |
+| `receipt-reconsider --job-id <id>` as `mwagent` with the live config and catalogue | 04:04:16Z: `RECONSIDERATION_QUEUED`, `prior_review_superseded` false; lock free, no retry |
+| Next receipt cycle | 04:04:21Z to 04:04:55Z exit 0: image read again and matched; review created 04:04:40Z and `POSTED` under `OWNER_AUTHORIZED_AUTO_PAYMENT`; job `REVIEW_REQUESTED` (the state every posted job carries, 504 of 504) |
+| Payment (read-only) | One row `pwa:1883310f-6d79-499b-a39d-f75447aa74cd`: `Posted`, ฿500.00 (posted 500.00), 2026-11-30, Bank Transfer, cash account "Dad TTB", bank reference `2026…` |
+
+Recovery: `deploy-runtime.py rollback --commit 5042366bb80eb07a2c42638ba218b99bdd55f4a9` (rollback folder above; needs the same kind of temporary operator file); switch `config-only-change.py restore --tag r192-short-mask`; config before the package `/root/config.json.pre-r192`. The posted payment is a financial write a rollback does not undo.
