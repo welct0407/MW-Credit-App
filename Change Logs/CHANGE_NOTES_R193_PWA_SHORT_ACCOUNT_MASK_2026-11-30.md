@@ -1,9 +1,9 @@
 # Change notes — R193 PWA slip suggestion accepts a short account mask, 30 November 2026
 
 ## Purpose
-Owner answer of 30 November 2026 (Asia/Bangkok, verbatim) to the R192 open question whether the PWA receiving-form slip suggestion should accept the same short account mask as the agent: "Yes, all should be the same". The command service's suggestion (`services/receipts/recognizer-rules.mjs`) now matches a printed number such as `x-9702` to the one active cash account, as the agent has since R192. Status: Open; not yet deployed.
+Owner answer of 30 November 2026 (Asia/Bangkok, verbatim) to the R192 open question whether the PWA receiving-form slip suggestion should accept the same short account mask as the agent: "Yes, all should be the same". The command service's suggestion (`services/receipts/recognizer-rules.mjs`) now matches a printed number such as `x-9702` to the one active cash account, as the agent has since R192. Status: Released to DEV and PROD on 30 November 2026 (the read, command and chat services on one image; PR #404, package `c86652e8`; tag `R193`); owner acceptance pending.
 
-Production instruction: the owner's answer approves the change; delivery follows the standing process and the release instruction of this session (DEV first, then PROD, the same coverage as R192 and R191, via the [Release workflow](../project/Documents/Rules/Release_Workflow.md#promotion)). It does not cover financial writes, forced notifications or unrelated changes. Deploy set: the command service image only; no SQL, Hosting or agent change, no backup.
+Production instruction: the owner's answer approves the change; delivery follows the standing process and the release instruction of this session (DEV first, then PROD, the same coverage as R192 and R191, via the [Release workflow](../project/Documents/Rules/Release_Workflow.md#promotion)). It does not cover financial writes, forced notifications or unrelated changes. Deploy set: the shared read, command and chat image (all three entry points reach `recognizer-rules.mjs` through `services/payment-command/store.mjs`); no SQL, Hosting or agent change, no backup.
 
 Team: Archie (design), Byte (implementation), Chase (review and tests), Dewey (records), Forge (deployment). Echo is not applicable (no wording change).
 
@@ -23,21 +23,21 @@ Baseline `main` `9e27978f` (R192 closed). Design (Archie):
 | Byte | `npx biome lint` on the two files (CI `npm run lint` is `biome lint`); `npx tsc -p tsconfig.services.json` | No issues; exit 0 | batch tree |
 | Chase | Adversarial review of the diff against the design (no mask, 2 or 3 digit tail, two accounts sharing a tail, alternative number, masked stored number, inactive account, 8 to 15 character masks unchanged, Thai digits) | PASS, no defect | batch tree, run now |
 | Chase | Differential harness: JS `matchAccounts` against Python `account_fits(short=True)` (active accounts), 37 printed inputs over 7 synthetic accounts (shared tail, alternative, inactive, masked stored, Thai-digit stored, 7-digit stored) plus a two-number set | Fit sets identical for all 37 inputs and the set | batch tree, run now |
-| CI | Pull request `Development checks` (the one broad run) | To be filled | head |
-| Dewey | `npm run check:docs` | 0 failures, 0 warnings | batch tree |
+| CI | Pull request `Development checks`, [run 46355047309](https://github.com/welct0/MW-Credit-App/actions/runs/46355047309) (the one broad run; `check` and `lint` success, e2e reused or skipped); database CI, [run 46355025396](https://github.com/welct0/MW-Credit-App/actions/runs/46355025396) | Success | `3c191033` |
+| Dewey | `npm run check:docs`; `component-versions.mjs render --check` | 0 failures and 0 warnings; ok (R193) | closure commit |
 | Forge | DEV deploy of the read, command and chat images (see the DEV deployment record) | `/health` R193, 401 without a token, no ERROR or 5xx | `c86652e8` |
 
 ## Not run
-To be filled. No PWA, SQL or agent input changed. A real slip through the form in PROD is not exercised (it needs a natural slip).
+No PWA, SQL or agent input changed. A real slip through the form in PROD is not exercised (it needs a natural slip).
 
 ## Recovery
-Git baseline `main` `9e27978f` (R192 closed; tag `R192`). Rollback is the previous command-service image (R190 build); no SQL, no backup.
+Git baseline `main` `9e27978f` (R192 closed; tag `R192`). Rollback is the previous read, command and chat image (R190 build); no SQL, no backup.
 
 ## Open questions
-- Owner acceptance of R193, written into the next release's closure or product pull request.
+- Owner acceptance of R192 and R193, written into the next release's closure or product pull request.
 
 ## Remaining work
-Byte's tests, Chase's review and CI; DEV then PROD deploy of the command image (Forge); the Released move, tag and R194 only in the closure pull request.
+Owner acceptance of R192 and R193. A real short-mask slip is not yet seen in PROD through the agent or through the receiving form.
 
 ## DEV deployment record (Forge, 30 November 2026 UTC)
 Authority: the owner, 30 November 2026: "Yes, all should be the same", following "push all the way to prod" (DEV first). Package `main` `c86652e89b04aa40ff1e721e6b717b14ef164dd9` (PR #404 merge, head `3c191033`); Development checks run 46355047309 and database CI run 46355025396 passed. Components: the read, command and chat images. The role derivation (`scripts/promotion/generic-roles.mjs`) finds that all three entry points reach `services/receipts/recognizer-rules.mjs` through `services/payment-command/store.mjs`, so the shared image changes all three, as in R183 and R190. Between R190 `c58042f6` and the package, the only image input that changed is that file. No SQL, Hosting, notify, jobs, agent, Grafana or other infrastructure change.
@@ -64,3 +64,15 @@ Package: `main` `c86652e89b04aa40ff1e721e6b717b14ef164dd9` (PR #404 merge, head 
 | Verified, read-only | To 05:00:19Z: `/health` of the three services R193 `c86652e8`; 401 without a token (read `/api/collection`, command `/api/receipts/read`, chat `/api/chat/models`); notify `00032-khj` and jobs `00032-9nr` unchanged on `237a3d22…`; Hosting still R191; no ERROR, 42501 or 409-and-above entries from the five services in DEV or PROD since 04:52:30Z |
 
 Rollback: `production.activation.before-r193.tfvars` (image `efe9a736…`; read `00075-mpk`, command `00080-w9z`, chat `00059-p5s`), an image-only 3-change plan; nothing for SQL or Hosting.
+
+## Applied (Dewey, 30 November 2026)
+Applied and verified in DEV (apply 04:52:33Z to 04:53:08Z) and PROD (apply 04:58:45Z to 04:59:21Z): the read, command and chat services on the R193 image, `/health` R193 `c86652e8` in both. Notify, jobs and Hosting (R191) are unchanged; no SQL, backup, agent or Grafana change; no PROD financial write, forced notification or authenticated read.
+
+## Tag record (Dewey, 30 November 2026)
+Annotated tag `R193` (object `e44d7557`) on `main` `c86652e89b04aa40ff1e721e6b717b14ef164dd9`, created by the Release tag workflow, run [46356874218](https://github.com/welct0/MW-Credit-App/actions/runs/46356874218), which also publishes the GitHub Release R193. The tag exists on origin.
+
+## Closure records (Dewey)
+- Component versions (`derive --release R193 --commit c86652e8`): changed in R193 are the API read, command and chat services; unchanged: PWA frontend (R191), notify and jobs (R175), database schema (R190, V156), integration agent (R192, revision 47), Grafana dashboards (R180), Metabase reports (R190). `render --write` and `render --check` pass (R193).
+- Environment inventory: the R193 DEV and PROD Cloud Run rows (the R190 rows are now previous) and the Updated line; Hosting, Flyway and agent rows unchanged.
+- Released wording: the Release tracker carries the R193 row, R194 is Open and the next unused number is R195; Development changes carries the R193 follow-up row; the Solution design sentence says Released. The earlier wording "command service image only" is corrected to the shared read, command and chat image.
+- Pruned at closure (the three newest Released are R193, R192 and R191; Open R194 has no note): `Change Logs/CHANGE_NOTES_R190_LONG_OVERDUE_CHARGE_AGE_2026-11-28.md`, with its inbound links (release tracker, Development changes, environment inventory, Solution design, database README, Development Read Service) repointed to permalinks at `c86652e8`. Evidence nothing current cites any more, deleted with it: `project/outputs/dictionary-r190-20261128/` (`coverage.json`, `plan.json`, `production-postgresql-observations.json`).
