@@ -13,7 +13,7 @@ Baseline `main` `1fd8b453` (R191 closed). Design (Archie, agreed):
 - `match_account` is unchanged in outcome: exactly one Active account across all printed numbers, else `RECIPIENT_UNKNOWN_OR_AMBIGUOUS`; there is no precedence of a full number over a short one.
 - The R177 `outgoing_transfer` check gets the same relaxation, so our own transfer printed with a short sender is still ignored.
 - Switch `receipt_short_account_mask_enabled` (strict boolean, default off in code, reported by `check`; no catalogue revision, which stays 47). With it off the rule is as before. It is switched on in PROD at promotion with `config-only-change.py`.
-- Divergence kept on purpose: the PWA receiving-form suggestion `services/receipts/recognizer-rules.mjs` stays strict in R192; extending it is an owner decision.
+- Divergence kept on purpose: the PWA receiving-form suggestion `services/receipts/recognizer-rules.mjs` stayed strict in R192; the owner then answered "Yes, all should be the same" (30 November 2026), and [R193](../../Change%20Logs/CHANGE_NOTES_R193_PWA_SHORT_ACCOUNT_MASK_2026-11-30.md) extends it.
 - No migration, unit, PWA, image, Hosting, Grafana or Metabase change. No wording change.
 - Code and tests (Byte): `integration-agent/src/` and `integration-agent/tests/`, with `config.example.json` carrying the new key (Byte).
 - Records (Dewey): [Receipts](../docs/RECEIPTS.md) rule step 5 and the R192 section, [Partner review](../docs/PARTNER_REVIEW.md) (the R192 section beside R177), [Operations](../docs/OPERATIONS.md) (activation and rollback of the switch), the [agent README](../README.md) current state, the [Release tracker](../../project/Documents/Release_Tracker.md) scope row and [Development changes](../../project/Documents/Development_Changes.md). Checked and unchanged: Solution design (no architecture or business-meaning change), Data model and Data dictionary (no schema, API or model change), Database README, Environment inventory (pins only at promotion), Resource monitoring and the Dashboard guide, Events bridge, Service catalogue (revision 47).
@@ -39,10 +39,10 @@ Git baseline `main` `1fd8b453` (R191 closed). Fast rollback without redeploy: se
 
 ## Open questions
 - Owner acceptance of R192, written into the next release's closure or product pull request.
-- Whether the PWA receiving-form suggestion (`services/receipts/recognizer-rules.mjs`) should accept the same short mask (owner decision; strict in R192).
+- Closed: whether the PWA receiving-form suggestion should accept the same short mask. The owner answered "Yes, all should be the same" on 30 November 2026; see [R193](../../Change%20Logs/CHANGE_NOTES_R193_PWA_SHORT_ACCOUNT_MASK_2026-11-30.md).
 
 ## Remaining work
-Owner acceptance of R192. Watch for the first natural short-mask slip (none seen in PROD apart from the reprocessed one). Owner decision whether the PWA receiving-form suggestion should follow the rule.
+Owner acceptance of R192. Watch for the first natural short-mask slip (none seen in PROD apart from the reprocessed one). The PWA suggestion follows in R193 (owner decision made).
 
 ## PROD promotion record (Forge, 30 November 2026 UTC)
 Authority: owner, 30 November 2026, in session: "push all the way to prod, then reprocess Bell2's receipt". Scope: agent code only plus the one config-only switch and the reprocessing of that one held job; no migration (`mw_agent` V15), catalogue change (47), unit change, Grafana change, Cloud Run image, Hosting or Metabase change, and no other financial write.

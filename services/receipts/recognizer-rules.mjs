@@ -1,32 +1,54 @@
 // R075 receipt recognition business rules, run by the command API against its own environment's
-// database on every call. Faithful port of integration-agent receipt_rules.py (account_pattern,
-// match_account, validate_receipt field rules), except that each field is judged on its own: a field
+// database on every call. Faithful port of integration-agent receipt_rules.py (account_pattern, R192
+// account_tail, match_account, validate_receipt field rules), except that each field is judged on its own: a field
 // whose rule fails is null with a warning, and nothing here writes or blocks a payment.
 // The recognizer result is untrusted model output; only its validated shape reaches this module.
 import { best, display, joined, learn, lines, readable } from './payer-name.mjs';
 
 const THAI_DIGITS = '๐๑๒๓๔๕๖๗๘๙';
 
-/** Preserve every printed mask; never invent hidden digits. Reject other text. */
-export function accountPattern(value) {
+/** Thai digits to Arabic, separators dropped, every mask character as 'x'; nothing else changed. */
+function accountText(value) {
   let text = String(value ?? '').trim();
   text = [...text].map(ch => { const index = THAI_DIGITS.indexOf(ch); return index < 0 ? ch : String(index); }).join('');
-  text = text.replace(/[\s\-().]/g, '').toLowerCase().replace(/[*•●]/g, 'x');
+  return text.replace(/[\s\-().]/g, '').toLowerCase().replace(/[*•●]/g, 'x');
+}
+
+/** Preserve every printed mask; never invent hidden digits. Reject other text. */
+export function accountPattern(value) {
+  const text = accountText(value);
   return /^[0-9x]{8,15}$/.test(text) ? text : '';
 }
 
-/** Account ids whose Account Number or Alternative Account Number fits a printed (masked) number. */
+/**
+ * R192 (receipt_rules.account_tail, R193 here unconditionally): the digits of a short printed mask (1 to 3 mask
+ * characters followed only by 4 to 6 digits, 7 characters at most: 'x-9702', 'xxx9702', '*9702'), else ''. A mask is
+ * required: '9702', '...9702' and 'x-702' have no tail.
+ */
+export function accountTail(value) {
+  const text = accountText(value);
+  const found = /^x{1,3}([0-9]{4,6})$/.exec(text);
+  return found && text.length <= 7 ? found[1] : '';
+}
+
+/**
+ * Account ids whose Account Number or Alternative Account Number fits a printed (masked) number: a short mask
+ * (accountTail) fits an unmasked number ending with its digits; patterns of 8 to 15 characters need equal length and
+ * every visible digit equal. Every printed number counts (no precedence).
+ */
 export function matchAccounts(numbers, accounts) {
   const matches = new Set();
   for (const number of numbers) {
-    const pattern = accountPattern(number);
-    if (!pattern || [...pattern].filter(ch => /\d/.test(ch)).length < 4) continue;
+    const tail = accountTail(number);
+    const pattern = tail ? '' : accountPattern(number);
+    if (!tail && (!pattern || [...pattern].filter(ch => /\d/.test(ch)).length < 4)) continue;
     for (const account of accounts) {
       if (account.active !== true) continue;
       for (const field of ['number', 'alternative']) {
         const candidate = accountPattern(account[field]);
-        if (candidate && !candidate.includes('x') && candidate.length === pattern.length
-          && [...pattern].every((ch, i) => ch === 'x' || ch === candidate[i])) matches.add(account.id);
+        if (!candidate || candidate.includes('x')) continue;
+        if (tail ? candidate.endsWith(tail)
+          : candidate.length === pattern.length && [...pattern].every((ch, i) => ch === 'x' || ch === candidate[i])) matches.add(account.id);
       }
     }
   }
