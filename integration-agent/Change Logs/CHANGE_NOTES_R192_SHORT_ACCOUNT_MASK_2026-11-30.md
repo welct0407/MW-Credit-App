@@ -1,7 +1,7 @@
 # Change notes — R192 short account mask on other-bank slips, 30 November 2026
 
 ## Purpose
-Owner request of 30 November 2026 (Asia/Bangkok, verbatim): "I want to change the rule to allow the matching. Take this request to the team, and push all the way to prod, then reprocess Bell2's receipt." Incident: a PROD job for Bell2 (a ฿500 SCB-to-ttb slip of 30 November, 04:26) was held `RECIPIENT_UNKNOWN_OR_AMBIGUOUS` because SCB prints the other-bank recipient as a short mask such as `x-9702`, while the agent required an 8 to 15 character mask of the same length as our account number. Evidence (read-only, PROD, last 30 days, aggregates only): 1 such hold in 973 jobs. Status: Open; not yet deployed.
+Owner request of 30 November 2026 (Asia/Bangkok, verbatim): "I want to change the rule to allow the matching. Take this request to the team, and push all the way to prod, then reprocess Bell2's receipt." Incident: a PROD job for Bell2 (a ฿500 SCB-to-ttb slip of 30 November, 04:26) was held `RECIPIENT_UNKNOWN_OR_AMBIGUOUS` because SCB prints the other-bank recipient as a short mask such as `x-9702`, while the agent required an 8 to 15 character mask of the same length as our account number. Evidence (read-only, PROD, last 30 days, aggregates only): 1 such hold in 973 jobs. Status: Released to PROD on 30 November 2026 (the Debian agent only; PR #402, package `8ec80b34`; tag `R192`); owner acceptance pending.
 
 Production instruction: the owner, 30 November 2026: "push all the way to prod, then reprocess Bell2's receipt". Under the [Release workflow](../../project/Documents/Rules/Release_Workflow.md#promotion) it covers the pull request and merge, the PROD promotion of the agent package, the config-only switch, the tag and the closure pull request, and the reprocessing of that one held job. It does not cover other financial writes, forced notifications or unrelated changes. No DEV agent exists; PROD follows CI directly.
 
@@ -19,7 +19,7 @@ Baseline `main` `1fd8b453` (R191 closed). Design (Archie, agreed):
 - Records (Dewey): [Receipts](../docs/RECEIPTS.md) rule step 5 and the R192 section, [Partner review](../docs/PARTNER_REVIEW.md) (the R192 section beside R177), [Operations](../docs/OPERATIONS.md) (activation and rollback of the switch), the [agent README](../README.md) current state, the [Release tracker](../../project/Documents/Release_Tracker.md) scope row and [Development changes](../../project/Documents/Development_Changes.md). Checked and unchanged: Solution design (no architecture or business-meaning change), Data model and Data dictionary (no schema, API or model change), Database README, Environment inventory (pins only at promotion), Resource monitoring and the Dashboard guide, Events bridge, Service catalogue (revision 47).
 
 ## Checks
-Tree: `1fd8b453` plus the uncommitted batch (commit SHAs not yet assigned).
+Package `main` `8ec80b341b153bbf069f49f1ed4e378bd9ee1bb4` (PR #402, head `beb2562d`); Byte's and Chase's rows ran on the batch tree before the commit.
 
 | Who | Command | Result | Commit |
 | --- | --- | --- | --- |
@@ -28,20 +28,21 @@ Tree: `1fd8b453` plus the uncommitted batch (commit SHAs not yet assigned).
 | Chase | Adversarial review of the diff against the design: switch threaded through every caller (`receipt_run` validate and outgoing, `receipt_prepare`, `receipt_hold` held text, `review_resend`, recheck and reconsider via `process`), off by default, 8 to 15 character path unchanged | PASS, no defect | batch tree, run now |
 | Chase | Ad-hoc asserts on `receipt_rules`: 25 inputs (`x-9702`, `xxx9702`, `*`, bullet, `●`, Thai digits, `9702`, `...9702`, `x-702`, `9702x`, `xxxx9702`, 7-digit tails, `x-x-9702`) with the switch on and off; two accounts sharing a tail (ambiguous), inactive account (no match), number plus alternative of one account (one match); `outgoing_transfer` with short sender (ignored only with the switch), ours printed last (incoming) | As designed; off equals old rule | batch tree, run now |
 | Chase | `PYTHONPATH=src:tests python -m unittest test_receipt_short_mask -v` in `integration-agent` | OK, 12 tests | batch tree, run now |
-| CI | Pull request `Development checks` (the one broad run) | To be filled | head |
-| Dewey | `npm run check:docs` | 0 failures, 0 warnings | batch tree |
+| CI | Pull request `Development checks`, [run 46350141696](https://github.com/welct0/MW-Credit-App/actions/runs/46350141696) (the one broad run; PWA stages skipped, no PWA change); agent tests, [run 46350141728](https://github.com/welct0/MW-Credit-App/actions/runs/46350141728) (`test` and `lab`) | Success | `beb2562d` |
+| Dewey | `npm run check:docs`; `component-versions.mjs render --check` | 0 failures and 0 warnings; ok (R192) | closure commit |
 
 ## Not run
-To be filled. No DEV agent exists, so there is no DEV run of this rule. No live financial write is made except the one reprocessing under the owner's instruction.
+No DEV agent exists, so there is no DEV run of this rule. No live financial write is made except the one reprocessing under the owner's instruction.
 
 ## Recovery
 Git baseline `main` `1fd8b453` (R191 closed). Fast rollback without redeploy: set `receipt_short_account_mask_enabled` to false with `config-only-change.py restore --tag <tag>` or a new apply; the held job then keeps its current state. Package rollback follows [Operations](../docs/OPERATIONS.md). Posting the reprocessed receipt is a financial write that a rollback cannot undo.
 
 ## Open questions
+- Owner acceptance of R192, written into the next release's closure or product pull request.
 - Whether the PWA receiving-form suggestion (`services/receipts/recognizer-rules.mjs`) should accept the same short mask (owner decision; strict in R192).
 
 ## Remaining work
-Byte's tests, Chase's review and CI; promotion (Forge); `receipt-reconsider --job-id` on the held job after deployment, by the end of 1 December 2026 Bangkok (it re-reads the image); the Released move, tag and R193 only in the closure pull request.
+Owner acceptance of R192. Watch for the first natural short-mask slip (none seen in PROD apart from the reprocessed one). Owner decision whether the PWA receiving-form suggestion should follow the rule.
 
 ## PROD promotion record (Forge, 30 November 2026 UTC)
 Authority: owner, 30 November 2026, in session: "push all the way to prod, then reprocess Bell2's receipt". Scope: agent code only plus the one config-only switch and the reprocessing of that one held job; no migration (`mw_agent` V15), catalogue change (47), unit change, Grafana change, Cloud Run image, Hosting or Metabase change, and no other financial write.
@@ -72,3 +73,15 @@ Reprocessing of Bell2's held receipt (job `fae73e6d…4d794`, slip of 30 Novembe
 | Payment (read-only) | One row `pwa:1883310f-6d79-499b-a39d-f75447aa74cd`: `Posted`, ฿500.00 (posted 500.00), 2026-11-30, Bank Transfer, cash account "Dad TTB", bank reference `2026…` |
 
 Recovery: `deploy-runtime.py rollback --commit 5042366bb80eb07a2c42638ba218b99bdd55f4a9` (rollback folder above; needs the same kind of temporary operator file); switch `config-only-change.py restore --tag r192-short-mask`; config before the package `/root/config.json.pre-r192`. The posted payment is a financial write a rollback does not undo.
+
+## Applied (Dewey, 30 November 2026)
+Applied and verified in PROD on 30 November 2026 UTC: agent freeze 04:01:54Z, activate 04:02:23Z (`/ready` release R192, commit `8ec80b3`), switch on 04:02:47Z (`config-only-change.py apply --tag r192-short-mask`). The held job was requeued at 04:04:16Z and auto-posted as one ฿500 Bell2 payment dated 30 November (confirmed read-only: one row, Posted; the bank reference equals the slip's reference in uppercase, the normal normalisation). No other financial write, notification or Cloud Run, Hosting, SQL or Grafana change.
+
+## Tag record (Dewey, 30 November 2026)
+Annotated tag `R192` (object `34be5d8a`) on `main` `8ec80b341b153bbf069f49f1ed4e378bd9ee1bb4`, created by the Release tag workflow, run [46351169377](https://github.com/welct0407/MW-Credit-App/actions/runs/46351169377), which also publishes the GitHub Release R192. The tag exists on origin.
+
+## Closure records (Dewey)
+- Component versions (`derive --release R192 --commit 8ec80b34`): changed in R192 is the integration agent (revision 47); unchanged: PWA frontend (R191), read, command and chat services and schema (R190, V156), notify and jobs (R175), Grafana dashboards (R180), Metabase reports (R190). `render --write` and `render --check` pass (R192).
+- Environment inventory: the Debian agent rows (source checkout, deployed commit `8ec80b34`, catalogue revision 47 unchanged) and the Updated line; Cloud Run, Hosting and Flyway rows unchanged.
+- Released wording: the Release tracker carries the R192 row, R193 is Open and the next unused number is R194; Development changes carries the R192 follow-up row; the agent README bullet says Released.
+- Pruned at closure (the three newest Released are R192, R191 and R190; Open R193 has no note): `Change Logs/CHANGE_NOTES_R189_BORROWER_UNPAID_CHARGES_2026-11-28.md`, with its inbound links (release tracker, Development changes, environment inventory) repointed to permalinks at `8ec80b34`. No uncited evidence file was found.
