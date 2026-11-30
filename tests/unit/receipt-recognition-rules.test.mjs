@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {accountPattern,matchAccounts,slipFields,evaluateSlip,previousDay,payerFacts} from '../../services/receipts/recognizer-rules.mjs';
+import {accountPattern,accountTail,matchAccounts,slipFields,evaluateSlip,previousDay,payerFacts} from '../../services/receipts/recognizer-rules.mjs';
 // R075: port of integration-agent receipt_rules.py (account_pattern, match_account, validate_receipt
 // field rules), judged per field. Synthetic account numbers only.
 const accounts=[
@@ -102,4 +102,21 @@ test('R095 payer (revision 2): information only, never a warning; after is the l
  assert.equal(unnamed.payer.after,null,'no borrower named: nothing to learn');
  for(const unread of ['','ส***',undefined])assert.deepEqual((await evaluateSlip(slip({payer_name:unread}),context({storedPayerName:'สมชาย ใจดี',payerBorrowerKnown:true}))).payer,{slipName:null,lines:['สมชาย ใจดี'],listed:false,before:'สมชาย ใจดี',after:null});
  assert.deepEqual(payerFacts('  ', null),{slipName:null,lines:[],listed:false,before:null,after:null});
+});
+
+test('R193 (agent R192 account_tail): a short printed mask fits an account whose number ends with its digits',async()=>{
+ for(const printed of ['x-9702','X-9702','*9702','xxx9702','x-๙๗๐๒'])assert.equal(accountTail(printed),'9702',printed);
+ assert.equal(accountTail('x123456'),'123456');
+ for(const printed of ['9702','...9702','x-702','xxxx9702','x-9702-x','xx123456',null])assert.equal(accountTail(printed),'',String(printed));
+ assert.deepEqual(matchAccounts(['x-7890'],accounts),['acc-a'],'the inactive acc-off shares the tail');
+ assert.deepEqual(matchAccounts(['xxx5678'],accounts),['acc-b'],'the alternative number ends with the tail');
+ for(const printed of ['7890','...7890','x-890','xxxx7890','x-78901'])assert.deepEqual(matchAccounts([printed],accounts),[],printed);
+ assert.deepEqual(matchAccounts(['x-7890'],[...accounts,{id:'acc-c',number:'111-1-11789-0',alternative:null,active:true}]).sort(),['acc-a','acc-c'],'two active accounts share the tail');
+ assert.deepEqual(matchAccounts(['x-7890'],[{id:'masked',number:'xxx-x-x789-0',alternative:null,active:true}]),[],'a masked stored number never fits a tail');
+ const incident=await evaluateSlip(slip({account_numbers:['xxx-xxx904-5','x-7890']}),context());
+ assert.equal(incident.suggestion.cashAccountId,'acc-a');assert.deepEqual(incident.warnings,[]);
+ const two=await evaluateSlip(slip({account_numbers:['x-7890','081-xxx-5678']}),context());
+ assert.equal(two.suggestion.cashAccountId,null);assert.deepEqual(two.warnings,[{code:'account_ambiguous'}]);
+ const none=await evaluateSlip(slip({account_numbers:['x-0000']}),context());
+ assert.equal(none.suggestion.cashAccountId,null);assert.deepEqual(none.warnings,[{code:'account_unmatched'}]);
 });
