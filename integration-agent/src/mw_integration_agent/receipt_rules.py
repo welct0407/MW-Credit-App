@@ -11,7 +11,7 @@ from .config import ConfigurationError
 from .graph_email import valid_email
 from .payer_name import best, display, lines
 
-__all__ = ['BANGKOK', 'ReceiptInvalid', 'username', 'borrower_for', 'account_pattern', 'match_account',
+__all__ = ['BANGKOK', 'ReceiptInvalid', 'username', 'borrower_for', 'account_pattern', 'account_tail', 'match_account',
            'validate_receipt', 'outgoing_transfer', 'recipients', 'summary']
 
 
@@ -40,33 +40,53 @@ def borrower_for(profile, borrowers):
     return matches[0]
 
 
-def account_pattern(value):
-    # Preserve every printed mask; never invent hidden digits. Reject other text.
+def account_text(value):
+    # Thai digits to Arabic, separators dropped, every mask character as 'x'; nothing else changed.
     value = str(value or '').strip().translate(str.maketrans('๐๑๒๓๔๕๖๗๘๙','0123456789'))
     value = re.sub(r'[\s\-().]', '', value).lower()
-    value = value.replace('*','x').replace('•','x').replace('●','x')
+    return value.replace('*','x').replace('•','x').replace('●','x')
+
+
+def account_pattern(value):
+    # Preserve every printed mask; never invent hidden digits. Reject other text.
+    value = account_text(value)
     return value if re.fullmatch(r'[0-9x]{8,15}', value) else ''
 
 
-def account_fits(number, account):
-    """True when a printed number (masks kept) fits the account's number or alternative number."""
-    pattern = account_pattern(number)
-    if not pattern or sum(c.isdigit() for c in pattern) < 4:
+def account_tail(value):
+    """R192: the digits of a short printed mask (1 to 3 mask characters followed only by 4 to 6 digits, 7 characters at
+    most: 'x-9702', 'xxx9702', '*9702'), else ''. A mask is required: '9702', '...9702' and 'x-702' have no tail."""
+    value = account_text(value)
+    found = re.fullmatch(r'x{1,3}([0-9]{4,6})', value)
+    return found.group(1) if found and len(value) <= 7 else ''
+
+
+def account_fits(number, account, short=False):
+    """True when a printed number (masks kept) fits the account's number or alternative number. R192: with `short` (the
+    receipt_short_account_mask_enabled switch) a short mask (account_tail) also fits an unmasked number or alternative
+    that ends with its digits; patterns of 8 to 15 characters keep the equal-length rule either way."""
+    tail = account_tail(number) if short is True else ''
+    pattern = '' if tail else account_pattern(number)
+    if not tail and (not pattern or sum(c.isdigit() for c in pattern) < 4):
         return False
     for field in ('number', 'alternative'):
         candidate = account_pattern(account.get(field))
-        if candidate and 'x' not in candidate and len(candidate) == len(pattern) and all(
-            a == 'x' or a == b for a,b in zip(pattern,candidate)
-        ):
+        if not candidate or 'x' in candidate:
+            continue
+        if tail:
+            if candidate.endswith(tail):
+                return True
+        elif len(candidate) == len(pattern) and all(a == 'x' or a == b for a,b in zip(pattern,candidate)):
             return True
     return False
 
 
-def match_account(numbers, accounts):
+def match_account(numbers, accounts, short=False):
+    # Every printed number counts (no precedence); exactly one active account must fit.
     matches = set()
     for number in numbers:
         for account in accounts:
-            if account['active'] is True and account_fits(number, account):
+            if account['active'] is True and account_fits(number, account, short=short):
                 matches.add(account['id'])
     if len(matches) != 1:
         raise ReceiptInvalid('RECIPIENT_UNKNOWN_OR_AMBIGUOUS')
@@ -76,7 +96,7 @@ def match_account(numbers, accounts):
 THAI_BAHT = ('', 'THB', 'BAHT', 'บาท', '฿')
 
 
-def validate_receipt(value, accounts, today=None):
+def validate_receipt(value, accounts, today=None, short=False):
     if value.get('is_payment_receipt') is not True:
         raise ReceiptInvalid('NOT_PAYMENT_RECEIPT')
     if value.get('transfer_successful') is not True:
@@ -116,7 +136,7 @@ def validate_receipt(value, accounts, today=None):
     numbers = value.get('account_numbers', value.get('recipient_numbers'))
     if not isinstance(numbers,list) or not 1 <= len(numbers) <= 5 or any(not isinstance(n,str) for n in numbers):
         raise ReceiptInvalid('RECIPIENT_UNREADABLE')
-    account = match_account(numbers,accounts)
+    account = match_account(numbers,accounts,short=short)
     return {'date':receipt_date.isoformat(),'time':clock,'timestamp':receipt_timestamp,
             'payment_fields':{'Payment Date':receipt_date.isoformat(),'Created At':receipt_date.isoformat()+' '+clock},
             'amount':f'{amount:.2f}',
@@ -125,7 +145,7 @@ def validate_receipt(value, accounts, today=None):
             'payer_name':display(value.get('payer_name'))}
 
 
-def outgoing_transfer(value, accounts, senders, others=()):
+def outgoing_transfer(value, accounts, senders, others=(), short=False):
     """R177: True only when a slip is certainly our own outgoing transfer (sent FROM one of our cash accounts), so it is no
     incoming payment. Every condition must hold; anything else, an exception included, is False (today's behaviour):
     1. a confirmed payment receipt;
@@ -134,15 +154,16 @@ def outgoing_transfer(value, accounts, senders, others=()):
     3. `senders` ({cash account id: payer lines of its holder}) has lines for that account and the slip's payer name is an
        exact 'match' of one (near or unknown is not);
     4. the slip's payer name neither matches nor nears any of `others` (payer lines texts of the borrowers the slip could
-       be from: the context borrower, or every candidate of a weak context)."""
+       be from: the context borrower, or every candidate of a weak context).
+    R192: `short` is the same short-mask relaxation as validate_receipt, so a short-printed sender is still recognised."""
     try:
         if value.get('is_payment_receipt') is not True or value.get('transfer_successful') is not True:
             return False
         numbers = value.get('account_numbers')
         if not isinstance(numbers, list) or not 2 <= len(numbers) <= 5 or any(not isinstance(n, str) for n in numbers):
             return False
-        account = match_account(numbers, accounts)
-        if not account_fits(numbers[0], account) or any(account_fits(n, a) for n in numbers[1:] for a in accounts):
+        account = match_account(numbers, accounts, short=short)
+        if not account_fits(numbers[0], account, short=short) or any(account_fits(n, a, short=short) for n in numbers[1:] for a in accounts):
             return False
         holder = lines(senders.get(account['id'])) if isinstance(senders, dict) else []
         slip = value.get('payer_name')

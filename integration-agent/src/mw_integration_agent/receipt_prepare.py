@@ -81,7 +81,7 @@ def prepare(config_path,catalogue_path,borrower_id,day,message_id=None):
             finally:journal.close()
     else:
         image,digest=download(url)
-    raw=extract(config,image);receipt=validate_receipt(raw,master['accounts'])
+    raw=extract(config,image);receipt=validate_receipt(raw,master['accounts'],short=config.get('receipt_short_account_mask_enabled') is True)
     check_existing_payment(config,receipt,borrower)
     candidate={'job_id':key,'source':'owner-selected-instagram-history','message_id':message['id'],
                'sender_id':message['from']['id'],'image_hash':digest,'raw':raw,'receipt':receipt,'borrower':borrower}

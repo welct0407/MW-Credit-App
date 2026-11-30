@@ -206,6 +206,7 @@ def execute(args, outcome=None) -> int:
                 "loan_settle_options": config.get('loan_settle_options_enabled',False),
                 "receipt_arrears_auto": config.get('receipt_arrears_auto_enabled',False),
                 "receipt_outgoing_ignore": config.get('receipt_outgoing_ignore_enabled',False),
+                "receipt_short_account_mask": config.get('receipt_short_account_mask_enabled',False),
                 "receipt_hold_designation": config.get('receipt_hold_designation_enabled',False),
                 "receipt_hold_designation_learn": config.get('receipt_hold_designation_learn_enabled',False),
                 "generic_sending": config["sending_enabled"],

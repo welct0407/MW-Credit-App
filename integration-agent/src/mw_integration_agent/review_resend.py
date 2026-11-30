@@ -52,7 +52,8 @@ def queue(db, notices, config, event, live, identity, now=None, borrower=None):
                 from .hold_reply import designation_open
                 subject, body = held_text(row, borrower(row) if borrower else None, partner['language'],
                                           live.get('accounts', []), live.get('borrowers', ()), resent_at=now,
-                                          designation=designation_open(config, row), live=live)
+                                          designation=designation_open(config, row), live=live,
+                                          short=config.get('receipt_short_account_mask_enabled') is True)
             counted = f'{position}/{len(items)} · ' + body
             # The counter is on the first line only; a body already at the limit (R175: with its icon) goes without it.
             notices.reserve(key, partner, subject, body if over_limit(counted) else counted)

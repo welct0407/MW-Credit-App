@@ -100,21 +100,22 @@ REASONS={
 FALLBACK=('The slip could not be checked.','ตรวจสอบสลิปไม่สำเร็จ กรุณาตรวจสอบสลิปกับรายการในแอป')
 
 
-def held_text(job,borrower,language,accounts,borrowers=(),resent_at=None,designation=False,live=None):
+def held_text(job,borrower,language,accounts,borrowers=(),resent_at=None,designation=False,live=None,short=False):
     """The hold alert. resent_at (R135, the `review` command): line 2 says how long the receipt has been held.
     R175 (Echo E-HOLD-01/02): line 1 the reason, line 2 the borrower and amount, the facts, one closing instruction. Over
     BODY_LIMIT (the icon counted) it drops the payer candidates and nickname tip, then shortens the names to 40 characters.
     R179: designation (hold_reply.designation_open) invites a Reply with the borrower's name (Echo UX-R179-01/02: the
     candidates sit right above that closing line; the tip goes first, then the names shorten, the candidates go last);
-    live (the masters) names the Reviewer of a designated job (UX-R179-05/06)."""
+    live (the masters) names the Reviewer of a designated job (UX-R179-05/06). R192: short (receipt_short_account_mask_enabled)
+    lets a short-masked printed number name the account, as in validation."""
     from .partner_notice import over_limit
     for trim in (0,1,2,3) if designation else (0,1,2):
-        subject,body=held_layout(job,borrower,language,accounts,borrowers,resent_at,trim,designation,live)
+        subject,body=held_layout(job,borrower,language,accounts,borrowers,resent_at,trim,designation,live,short)
         if not over_limit(body):break
     return subject,body
 
 
-def held_layout(job,borrower,language,accounts,borrowers,resent_at,trim,designation=False,live=None):
+def held_layout(job,borrower,language,accounts,borrowers,resent_at,trim,designation=False,live=None,short=False):
     from decimal import Decimal,InvalidOperation
     from .partner_notice import money
     from .partner_review import short_date
@@ -127,7 +128,7 @@ def held_layout(job,borrower,language,accounts,borrowers,resent_at,trim,designat
     account=receipt.get('account_label')
     if not account:
         # 'recipient_numbers' reads rows extracted before R087; the fallback is removed in a later release.
-        try:account=match_account(receipt.get('account_numbers',receipt.get('recipient_numbers')) or [],accounts)['label']
+        try:account=match_account(receipt.get('account_numbers',receipt.get('recipient_numbers')) or [],accounts,short=short)['label']
         except ReceiptInvalid:pass
     reason=REASONS.get(job['detail'],FALLBACK)[int(thai)]
     captured,name=captured_name(job,borrower,thai,limit)
@@ -232,7 +233,8 @@ def queue_holds(config,journal,notices,live,identity_reader,failures=None):
                 with isolated(failures,'hold-recipient'):
                     from .hold_reply import designation_open
                     subject,body=held_text(job,borrower,partner['language'],live['accounts'],live.get('borrowers',()),
-                                           designation=designation_open(config,job),live=live)
+                                           designation=designation_open(config,job),live=live,
+                                           short=config.get('receipt_short_account_mask_enabled') is True)
                     notices.reserve(event,partner,subject,body)
     threshold=config.get('receipt_archive_alert_seconds',3600)
     for job in journal.db.execute("SELECT * FROM receipt_jobs WHERE status='PENDING' AND detail='RECEIPT_ARCHIVE_PENDING' AND created_at<?",

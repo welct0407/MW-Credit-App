@@ -230,6 +230,10 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigurationError('receipt_outgoing_senders must map cash account ids to payer lines')
     if config.get('receipt_outgoing_ignore_enabled') and not senders:
         raise ConfigurationError('receipt_outgoing_ignore_enabled requires receipt_outgoing_senders')
+    # R192 (owner, 30 November 2026): a short printed mask ('x-9702') fits an account whose number ends with its digits
+    # (receipt_rules.account_tail; default off, no dependencies); anything but true or false is refused.
+    if type(config.get('receipt_short_account_mask_enabled',False)) is not bool:
+        raise ConfigurationError('receipt_short_account_mask_enabled must be boolean')
     # R179: a Reviewer's Reply with the borrower's name to a borrower-identity hold (default off). It acts on hold
     # replies and on the payer name's saved extraction, so it needs both cutoffs; anything but true or false is refused.
     if type(config.get('receipt_hold_designation_enabled',False)) is not bool:
