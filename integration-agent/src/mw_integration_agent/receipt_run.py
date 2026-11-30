@@ -137,7 +137,8 @@ def outgoing(config,value,master,context):
     try:
         if config.get('receipt_outgoing_ignore_enabled') is not True:return False
         people=([context['borrower']] if context.get('borrower') else [])+[b for b in context.get('candidates') or [] if b.get('enabled') is True]
-        return outgoing_transfer(value,master['accounts'],config.get('receipt_outgoing_senders'),[b.get('payer') for b in people])
+        return outgoing_transfer(value,master['accounts'],config.get('receipt_outgoing_senders'),[b.get('payer') for b in people],
+                                 short=config.get('receipt_short_account_mask_enabled') is True)
     except Exception:
         return False
 
@@ -187,7 +188,7 @@ def process(job,journal,config,master,fetch=download,extractor=extract,identity_
         # R177: our own outgoing transfer is no incoming payment: IGNORED before validation, so no hold, request or reply.
         if outgoing(config,value,master,context):
             journal.mark(job['id'],'IGNORED',OUTGOING);return
-        receipt=validate_receipt(value,master['accounts'])
+        receipt=validate_receipt(value,master['accounts'],short=config.get('receipt_short_account_mask_enabled') is True)
         try:
             from .review_proposal import facts as proposal_facts
             borrower,payer_lines,step=resolve_payer(context,value,receipt,master,facts=lambda borrower_id:proposal_facts(config,borrower_id),

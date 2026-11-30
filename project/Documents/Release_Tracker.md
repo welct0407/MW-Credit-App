@@ -5,6 +5,7 @@
 | Item | Current value |
 | --- | --- |
 | New product work | **R192 — Open** |
+| R192 scope | Integration agent only: switch `receipt_short_account_mask_enabled` lets a short other-bank printed account (for example `x-9702`) match one Active Cash Account, then the held PROD slip is reprocessed; no SQL, PWA, service image or catalogue change ([change note](../../integration-agent/Change%20Logs/CHANGE_NOTES_R192_SHORT_ACCOUNT_MASK_2026-11-30.md)) |
 | Next unused number | **R193**, only opened in the R192 closure pull request |
 | Current runtime baseline | [Environment inventory](Environment_Inventory.md) |
 
