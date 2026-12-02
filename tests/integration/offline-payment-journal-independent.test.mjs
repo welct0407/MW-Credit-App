@@ -171,3 +171,37 @@ test('R198 fallback: without pwa_payment_versions_v1 (a database before V157), a
   const former=await snapshot(()=>walk(client,{reference:true}));assert.equal(former.seen.batch,0);assert.equal(former.bytes,batched.bytes);
  }finally{client.release()}
 });
+// Chase on 813d6852: a batch call that fails at run time (an error, or the statement time limit) must not fail the request.
+// The function is swapped for a failing body on this lab database, the records walk runs through the real store under
+// the application role, and the function is restored from its own definition.
+test('R198 a batch function that raises, or runs into the statement time limit, costs one log line and no request: the walk is the same bytes',async()=>{
+ const {offlinePaymentVersions}=await import('../../services/business/offline-dataset-chunks.mjs');
+ const walk=async()=>{const chunks=[];let cursor=null;for(let step=0;step<3000;step++){const answer=await store.offlineDataset(principal,'records',undefined,{protocol:2,cursor});assert.equal(answer.status,200,JSON.stringify(answer).slice(0,200));chunks.push(...answer.patches);if(answer.complete)break;cursor=answer.nextCursor}return JSON.stringify(chunks,(key,value)=>key==='asOf'?null:value)};
+ // The patches of the whole walk in order, whatever the chunk boundaries (a chunk that lost time to the failed call packs
+ // fewer pages; the pages and their order are the same).
+ const definition=(await admin.query(`SELECT pg_get_functiondef('public.pwa_payment_versions_v1(text[])'::regprocedure) AS sql`)).rows[0].sql;
+ const swap=body=>admin.query(`CREATE OR REPLACE FUNCTION public.pwa_payment_versions_v1(ids text[]) RETURNS TABLE(id text, version text) LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,public AS $body$ ${body} $body$`);
+ const lines=[],write=console.log;offlinePaymentVersions.pausedUntil=0;
+ const normal=await walk();
+ console.log=line=>{lines.push(String(line))};
+ const events=name=>lines.filter(line=>line.startsWith('{')).map(line=>JSON.parse(line)).filter(entry=>entry.event===name);
+ try{
+  // A body that raises (division by zero, 22012) for every id.
+  await swap('SELECT u.id,(1/(length(u.id)-length(u.id)))::text FROM unnest($1) u(id)');
+  const raised=await walk();
+  assert.equal(raised,normal,'the same bytes when the batch read raises');
+  assert.deepEqual(events('offline_payment_version_batch_failed'),[{sqlState:'22012',severity:'WARNING',event:'offline_payment_version_batch_failed'}],'one line for the whole walk (the batch pauses on this instance)');
+  assert.deepEqual(events('offline_dataset_unavailable'),[]);
+  // A body that sleeps past the statement time limit of the read (8 s): 57014, recovered the same way.
+  lines.length=0;offlinePaymentVersions.pausedUntil=0;
+  await swap('SELECT u.id,pg_sleep(30)::text FROM unnest($1) u(id)');
+  const started=performance.now(),slow=await walk(),elapsed=performance.now()-started;
+  assert.equal(slow,normal,'the same bytes when the batch read times out');
+  assert.deepEqual(events('offline_payment_version_batch_failed'),[{sqlState:'57014',severity:'WARNING',event:'offline_payment_version_batch_failed'}]);
+  assert.ok(elapsed>=6000&&elapsed<20000,'one statement time limit was spent, once: '+Math.round(elapsed)+' ms');
+ }finally{console.log=write;await admin.query(definition);offlinePaymentVersions.pausedUntil=0}
+ // Restored: the batch read is used again and gives the same bytes; its ACL is as the migration left it.
+ assert.equal(await walk(),normal);
+ assert.deepEqual((await admin.query(`SELECT array_agg(pg_get_userbyid(a.grantee)||':'||a.privilege_type) AS acl FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a WHERE p.oid='public.pwa_payment_versions_v1(text[])'::regprocedure AND a.grantee<>p.proowner`)).rows[0].acl,['mw_app_dev:EXECUTE']);
+ assert.equal((await admin.query(`SELECT count(*)::int AS n FROM public.pwa_payment_versions_v1(ARRAY(SELECT "Row ID" FROM public."Payments")) v WHERE v.version IS DISTINCT FROM public.pwa_payment_version_v2(v.id)`)).rows[0].n,0);
+});

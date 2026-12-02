@@ -78,18 +78,38 @@ async function idRows(c,table,after,limit=64){if(after!==null&&after!==undefined
  * - Guard: one id of every batch is also read with pwa_payment_version_v2. A difference is logged
  *   (offline_payment_version_mismatch, the id only) and the rest of the request reads every version singly.
  * - The reference request of the drift guard has no provider, so the lab compares batch with single on every page.
+ * - A batch call that fails at run time (Chase on 813d6852: an error or a statement timeout inside the call) must not fail
+ *   the request: the call and its guard run inside a savepoint; on any error the transaction goes back to it, one line
+ *   is logged (offline_payment_version_batch_failed, the SQLSTATE only) and the request reads every version singly. The
+ *   batch is then not tried again for PAYMENT_VERSIONS_PAUSE_MS on this instance, so a call that times out (8 s) does
+ *   not cost every following request the same 8 s. The time already spent counts against the request: the chunk's pack
+ *   budget is used up, so the request answers with the page it has (one page at least), inside the client's 25 s.
+ * - The guard samples another position of the batch on every call (a counter), so over many requests every position
+ *   is checked.
  * Returns id => version (undefined for an id it does not hold), or null. */
-export const PAYMENT_VERSIONS_AHEAD=512;
+export const PAYMENT_VERSIONS_AHEAD=512,PAYMENT_VERSIONS_PAUSE_MS=5*60*1000;
+/** Process state of the batch read: when it may be tried again, and the guard's turn (tests reset it). */
+export const offlinePaymentVersions={pausedUntil:0,turn:0};
 async function paymentVersions(c,stamp,ids,more=null){
  if(referenceRequest(stamp)||!ids.length)return null;
  const state=await memoized(stamp,'paymentVersions',async()=>({versions:new Map(),off:false,
   available:(await c.query(`SELECT CASE WHEN to_regprocedure('public.pwa_payment_versions_v1(text[])') IS NULL THEN false ELSE has_function_privilege(to_regprocedure('public.pwa_payment_versions_v1(text[])'),'EXECUTE') END AS available`)).rows[0]?.available===true}));
- if(!state.available||state.off)return null;
+ if(!state.available||state.off||Date.now()<offlinePaymentVersions.pausedUntil)return null;
  if(ids.some(id=>!state.versions.has(id))){
   const wanted=[...new Set([...ids,...(more?await more():[])])].filter(id=>!state.versions.has(id));
-  const rows=(await c.query('SELECT id,version FROM public.pwa_payment_versions_v1($1::text[])',[wanted])).rows,sample=rows[0];
-  if(sample){const single=(await c.query('SELECT public.pwa_payment_version_v2($1) version',[sample.id])).rows[0]?.version;
-   if(single!==sample.version){log('WARNING','offline_payment_version_mismatch',{id:sample.id});state.off=true;state.versions.clear();return null}}
+  let rows,sample,single;
+  await c.query('SAVEPOINT offline_payment_versions');
+  try{
+   rows=(await c.query('SELECT id,version FROM public.pwa_payment_versions_v1($1::text[])',[wanted])).rows;sample=rows.length?rows[offlinePaymentVersions.turn++%rows.length]:undefined;
+   if(sample)single=(await c.query('SELECT public.pwa_payment_version_v2($1) version',[sample.id])).rows[0]?.version;
+   await c.query('RELEASE SAVEPOINT offline_payment_versions');
+  }catch(error){
+   if(error?.message==='offline_read_cancelled')throw error;
+   await c.query('ROLLBACK TO SAVEPOINT offline_payment_versions');await c.query('RELEASE SAVEPOINT offline_payment_versions');
+   log('WARNING','offline_payment_version_batch_failed',{sqlState:typeof error?.code==='string'&&/^[0-9A-Z]{5}$/.test(error.code)?error.code:null});
+   offlinePaymentVersions.pausedUntil=Date.now()+PAYMENT_VERSIONS_PAUSE_MS;state.off=true;state.versions.clear();return null;
+  }
+  if(sample&&single!==sample.version){log('WARNING','offline_payment_version_mismatch',{id:sample.id});state.off=true;state.versions.clear();return null}
   for(const row of rows)if(typeof row.version==='string')state.versions.set(row.id,row.version);
  }
  return id=>state.versions.get(id);
