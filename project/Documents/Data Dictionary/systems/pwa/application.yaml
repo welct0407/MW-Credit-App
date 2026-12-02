@@ -339,9 +339,10 @@
       \ remains active, including cycles longer than the poll, preserving queues/cursors rather than adding endless work.\
       \ R195 (owner decision of 2 December 2026, narrowing R140): an own write confirms the management domain only while a\
       \ Management screen is open; one opened later runs the owed check; the 30 s poll is unchanged. R196: the delta limits\
-      \ are larger (targeted time 15 s, inline values 8192 and 4 MB) so a save stays on changes-only; JSON data answers of\
-      \ 1 KB or more are gzip-compressed when the client accepts it; a reconciliation that reaches the server's 35 s budget\
-      \ resumes in the next request (the client asks again at once, at most 2 continuations)."
+      \ are larger (targeted time: no targeted batch starts after 10 s of request time (`TARGETED_REQUEST_MS`), with 15 s\
+      \ as an upper bound on the targeted read's own time, inline values 8192 and 4 MB) so a save stays on changes-only; JSON\
+      \ data answers of 1 KB or more are gzip-compressed when the client accepts it; a reconciliation that reaches the server's\
+      \ 35 s budget resumes in the next request (the client asks again at once, at most 2 continuations)."
     "source_gate": "Main domains hash raw source-table content/xmin with actor/day scope, testing sourceVersion at traversal\
       \ start/end; unchanged sources bypass DTO providers. Recipient notifications always scan protected manifests with sourceVersion=null,\
       \ no cheap source gate. No CDC/schema or universal snapshot claim."
@@ -593,8 +594,8 @@
       \ poll coalescing; API unchanged"
     "state": "value"
   "/content/offline_datasets/incremental":
-    "reference": "Byte's commit 8a3fb5e1 and the R196 change note"
-    "reason": "R196 sync speed: walk chunks carry values, larger delta limits, gzip, resumable reconciliation"
+    "reference": "Byte's commit eb7efe76 and the R196 change note"
+    "reason": "R196 wording: the request clock binds, 15 s is an upper bound"
     "state": "value"
   "/content/offline_datasets/source_gate":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/6a3cf8cde2710a45b0368bc7f177f21bdab2693c/apps/pwa/src/offline-dataset.ts"
