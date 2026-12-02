@@ -57,7 +57,9 @@ Baseline `45947b1` (`main`, R194 closed); implementation commit `3404772` on `cl
 | Byte | `npm run lint`; `npm run typecheck`; `node --test` on the six focused unit files | Lint 0 errors (1 warning, 1 info as on main); typecheck pass; 140 pass | `94a62eb` |
 | Byte | Playwright `desktop-chromium`: `about-independent` and `back-consumers-independent` | 57 passed | `94a62eb` |
 | Byte | Playwright `desktop-chromium`, 17 specs (the eight sync specs again plus `borrower-chat-button`, `foundation`, `late-charge-independent`, `own-receipt-seed-independent`, `phase5-borrower-independent`, `phase5-final-ui-independent`, `saved-change-discard-independent`, `startup-generations-independent`, `startup-session-independent`) | 238 passed, 2 skipped | working tree just before `94a62eb` |
-| Chase | To be added: re-check of `94a62eb` | | |
+| Chase | Re-check of `94a62eb`: adversarial review of the `pick()` change and of the rewritten preparation test | Pass: no finding; at most one walk without a waiting screen and two with one, never more than two data flights; the waited-for walk never takes or clears the walk owner | `94a62eb` |
+| Chase | `npx playwright test --project=mobile-chromium --trace off` on `about-independent` and `back-consumers-independent` | 57 passed | `94a62eb` |
+| Chase | The preparation test with `--repeat-each=5` on `mobile-chromium` and `desktop-chromium` (flakiness check) | 10 of 10 passed | `94a62eb` |
 | Dewey | `npm run check:docs`; dictionary `update --apply`, `index` and `validate` | 0 failures and 0 warnings; no errors | working tree on `3404772`, published in `439ae29` |
 
 ## Not run
