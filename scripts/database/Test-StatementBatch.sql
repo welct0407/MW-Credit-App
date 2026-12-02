@@ -215,6 +215,8 @@ END $$;
 \ir Test-ProjectedMonthGoal.sql
 -- V114 (R102): the Long Overdue collection status in the OLAP borrower view and its portfolio count (rolled back).
 \ir Test-LongOverdue.sql
+-- V157 (R198): the batch payment version read equals pwa_payment_version_v2; the two journal indexes (rolled back).
+\ir Test-PaymentVersions.sql
 -- R095: the DEV test Partner script (it reconnects, so it runs after the session-scoped suites).
 \ir Test-DevTestPartner.sql
 -- Last: the migration-owned grant matrix (DB-CI-05 / DB-ACCESS-02).

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
 import {canonicalDeltaValue,deltaValueHash,readDeltaRequest,encodeDeltaChunk,readDeltaCursor,wrapDeltaCursor} from '../../services/api/offline-dataset-delta.mjs';
 import {readTraversalCursor,encodeTraversalCursor} from '../../services/api/offline-dataset-cursor.mjs';
 import {readOfflineSourceVersion,readOfflineSourceVersions,readOfflineDatasetDelta,offlineSourceTables,offlineDeterministicPages,readChangedRows,shapedVersion,acceptsRowDelta,OFFLINE_DATASET_SHAPE} from '../../services/business/offline-dataset-delta.mjs';
@@ -64,7 +65,7 @@ test('protocol3 HTTP is authenticated JSON POST while protocol2 remains GET',asy
 /** Synthetic records fixture: ~40 borrowers, ~60 loans, ~1.5k charges, ~300 payments,
  * answered by SQL shape only. Detail readers that return no row are retained as
  * unavailable by the phase, exactly as orphaned legacy records are. */
-function syntheticRecordsClient({fingerprint='stable',onQuery}={}){
+function syntheticRecordsClient({fingerprint='stable',onQuery,versions=null}={}){
  const pad=(n)=>'synthetic-'+String(n).padStart(5,'0'),tables={Borrowers:40,Loans:60,Charges:1500,Payments:300,'Business Expenses':12};
  const ids=Object.fromEntries(Object.entries(tables).map(([table,count])=>[table,Array.from({length:count},(_,i)=>table.slice(0,2).toLowerCase()+pad(i))]));
  const idPage=(table,after,limit)=>ids[table].filter(id=>after===null||id>after).slice(0,limit).map(id=>({id}));
@@ -78,6 +79,11 @@ function syntheticRecordsClient({fingerprint='stable',onQuery}={}){
  return {query:async(sql,params=[])=>{onQuery?.(sql,params);
   if(sql.startsWith('SELECT to_char'))return {rows:[stamp]};
   if(sql.includes('pwa_row_changes'))return {rows:[{available:false}]};
+  // R198 (V157): the batch version function. versions: null = a database before V157 (absent); else {of(id), single(id)}.
+  if(sql.includes(`to_regprocedure('public.pwa_payment_versions_v1(text[])')`))return {rows:[{available:!!versions}]};
+  if(/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) offline_payment_versions$/.test(sql)){onQuery?.('@'+sql.split(' offline')[0],[]);return {rows:[]}}
+  if(sql.startsWith('SELECT id,version FROM public.pwa_payment_versions_v1($1::text[])'))return {rows:params[0].map(id=>({id,version:versions.of(id)}))};
+  if(sql==='SELECT public.pwa_payment_version_v2($1) version')return {rows:[{version:versions?versions.single(params[0]):'f'.repeat(64)}]};
   if(sql.startsWith('SELECT (CURRENT_TIMESTAMP'))return {rows:[{day:stamp.businessDate,instant:stamp.asOf}]};
   if(sql.includes('AS fingerprint'))return {rows:[{relation:'Charges',fingerprint}]};
   const idRows=/^SELECT "Row ID" id FROM public\."([^"]+)" WHERE \(\$1::text IS NULL/.exec(sql);if(idRows)return {rows:idPage(idRows[1],params[0],params[1])};
@@ -581,4 +587,83 @@ test('R196 a kept reconciliation place is dropped after 5 minutes by any dataset
   skew+=RECONCILE_RESUME_MS-1000;await check();assert.ok(reconcilePlacesKept()>=1);
   skew+=1000;await check();assert.equal(reconcilePlacesKept(),0);
  }finally{console.log=write;Date.now=now}
+});
+
+// R198 (V157): payment versions come from pwa_payment_versions_v1 in one statement per batch of ids; the single function
+// stays the fallback and the guard.
+const paymentsCursor=()=>encodeTraversalCursor({...readTraversalCursor(null,{actor,domain:'records',...stamp,phases:19}),phase:3});
+const paymentRows=chunk=>chunk.patches.filter(patch=>patch.key==='payments').flatMap(patch=>patch.value);
+test('R198 a records page takes its payment versions from one batch read; a database without the function reads them singly, the same bytes',async()=>{
+ const versionOf=id=>createHash('sha256').update(id).digest('hex'),calls={batch:[],single:[]};
+ const client=versions=>syntheticRecordsClient({versions,onQuery:(sql,params)=>{if(sql.startsWith('SELECT id,version FROM public.pwa_payment_versions_v1'))calls.batch.push(params[0].length);if(sql.includes('pwa_payment_version_v2')&&!sql.includes('WITH ORDINALITY'))calls.single.push(params[0])}});
+ // Three pages of 32 payments in one request: one batch read of the ids of all three pages (96), one guard read.
+ const batched=await readOfflineDatasetChunk(client({of:versionOf,single:versionOf}),actor,'records',paymentsCursor(),{deterministicPages:3});
+ assert.deepEqual(calls.batch,[96],'one statement for the pages this request may pack');assert.equal(calls.single.length,1,'one guard read of the sampled id');
+ assert.equal(paymentRows(batched).length,96);assert.ok(paymentRows(batched).every(row=>row.version===versionOf(row.id)));
+ // The read-ahead never passes 512 ids, whatever the request may pack.
+ calls.batch.length=0;await readOfflineDatasetChunk(client({of:versionOf,single:versionOf}),actor,'records',paymentsCursor(),{budget:{pages:64,milliseconds:600000,values:1e9,bytes:1e12,hardValues:1e9,hardBytes:1e12}});
+ assert.ok(calls.batch[0]<=512&&calls.batch[0]>=300,'ids read ahead: '+calls.batch[0]);assert.equal(calls.batch.length,1,'the 300 payments of the fixture in one call');
+ // A database before V157 (or a role without EXECUTE): no batch call; every version comes from the single function.
+ calls.batch.length=0;const old=await readOfflineDatasetChunk(syntheticRecordsClient({versions:null,onQuery:(sql,params)=>{if(sql.startsWith('SELECT id,version FROM public.pwa_payment_versions_v1'))calls.batch.push(params[0].length)}}),actor,'records',paymentsCursor(),{deterministicPages:3});
+ assert.deepEqual(calls.batch,[]);assert.equal(paymentRows(old).length,96);assert.ok(paymentRows(old).every(row=>row.version==='f'.repeat(64)));
+ // The reference request of the drift guard never uses the batch.
+ const reference=await readOfflineDatasetChunk(client({of:versionOf,single:()=>'f'.repeat(64)}),actor,'records',paymentsCursor(),{deterministicPages:3,reference:true});
+ assert.deepEqual(calls.batch,[]);assert.equal(JSON.stringify(reference.patches),JSON.stringify(old.patches));
+});
+test('R198 the guard: a sampled version that differs from pwa_payment_version_v2 is logged (the id only) and the request reads every version singly',async()=>{
+ const lines=[],write=console.log;console.log=line=>{lines.push(line)};
+ try{
+  const calls={batch:0};
+  const client=syntheticRecordsClient({versions:{of:()=>'0'.repeat(64),single:()=>'f'.repeat(64)},onQuery:sql=>{if(sql.startsWith('SELECT id,version FROM public.pwa_payment_versions_v1'))calls.batch++}});
+  const chunk=await readOfflineDatasetChunk(client,actor,'records',paymentsCursor(),{deterministicPages:3});
+  assert.equal(calls.batch,1,'no further batch read in this request after the mismatch');
+  assert.ok(paymentRows(chunk).length===96&&paymentRows(chunk).every(row=>row.version==='f'.repeat(64)),'every version is the single function\'s');
+  const logged=lines.map(line=>JSON.parse(line)).filter(entry=>entry.event==='offline_payment_version_mismatch');
+  assert.equal(logged.length,1);assert.deepEqual(Object.keys(logged[0]).sort(),['event','id','severity']);assert.equal(logged[0].severity,'WARNING');assert.match(logged[0].id,/^pa/);
+  // The next request starts again with the batch (the memo is per request).
+  await readOfflineDatasetChunk(client,actor,'records',paymentsCursor(),{deterministicPages:1});assert.equal(calls.batch,2);
+ }finally{console.log=write}
+});
+test('R198 the payment record reads its version from a provider when given one, and from pwa_payment_version_v2 otherwise',async()=>{
+ const {readPaymentRecord}=await import('../../services/business/payments.mjs');const seen=[];
+ const client={query:async(sql,params=[])=>{seen.push(sql);
+  if(sql.includes('FROM public."Payments" p LEFT JOIN public."Borrowers" b'))return {rows:[{id:params[0],status:'Posted'}]};
+  if(sql==='SELECT public.pwa_payment_version_v2($1) version')return {rows:[{version:'single'}]};
+  if(sql.includes('pwa_effective_payment_plan_v2'))return {rows:[{value:null}]};
+  if(sql.includes('AS present'))return {rows:[{present:true}]};
+  return {rows:[]}}};
+ const single=await readPaymentRecord(client,'P-1');assert.equal(single.version,'single');
+ seen.length=0;const given=await readPaymentRecord(client,'P-1',{version:id=>id==='P-1'?'batched':undefined});assert.equal(given.version,'batched');assert.equal(seen.includes('SELECT public.pwa_payment_version_v2($1) version'),false,'no single read when the provider has the version');
+ const missing=await readPaymentRecord(client,'P-2',{version:()=>undefined});assert.equal(missing.version,'single','a provider without this id falls back to the single read');
+ assert.deepEqual(Object.keys(given),Object.keys(single),'the same fields in the same order');
+});
+
+// Chase on 813d6852: a batch call that fails at run time must not fail the request.
+test('R198 a batch read that raises goes back to its savepoint, is logged once with the SQLSTATE only, and the request reads singly; the batch then pauses',async()=>{
+ const {offlinePaymentVersions,PAYMENT_VERSIONS_PAUSE_MS}=await import('../../services/business/offline-dataset-chunks.mjs');
+ const lines=[],write=console.log,now=Date.now;let skew=0;console.log=line=>{lines.push(line)};Date.now=()=>now()+skew;offlinePaymentVersions.pausedUntil=0;
+ try{
+  const steps=[],failing=code=>syntheticRecordsClient({versions:{of:()=>{throw Object.assign(Error('SYNTHETIC division by zero near SECRET VALUE'),code?{code}:{})},single:()=>'f'.repeat(64)},onQuery:sql=>{if(sql.startsWith('@'))steps.push(sql.slice(1));if(sql.startsWith('SELECT id,version FROM public.pwa_payment_versions_v1'))steps.push('batch')}});
+  const chunk=await readOfflineDatasetChunk(failing('22012'),actor,'records',paymentsCursor(),{deterministicPages:3});
+  assert.deepEqual(steps,['SAVEPOINT','batch','ROLLBACK TO SAVEPOINT','RELEASE SAVEPOINT'],'the transaction goes back to the savepoint and stays usable');
+  assert.ok(paymentRows(chunk).length===96&&paymentRows(chunk).every(row=>row.version==='f'.repeat(64)),'every version from the single function');
+  const logged=lines.map(line=>JSON.parse(line)).filter(entry=>entry.event==='offline_payment_version_batch_failed');
+  assert.deepEqual(logged,[{sqlState:'22012',severity:'WARNING',event:'offline_payment_version_batch_failed'}]);assert.equal(lines.join('').includes('SYNTHETIC'),false,'no message text');
+  // Paused on this instance: the next requests do not try the batch; after the pause it is tried again.
+  steps.length=0;await readOfflineDatasetChunk(failing('57014'),actor,'records',paymentsCursor(),{deterministicPages:1});assert.deepEqual(steps,[]);
+  skew=PAYMENT_VERSIONS_PAUSE_MS;await readOfflineDatasetChunk(failing('57014'),actor,'records',paymentsCursor(),{deterministicPages:1});assert.deepEqual(steps,['SAVEPOINT','batch','ROLLBACK TO SAVEPOINT','RELEASE SAVEPOINT']);
+  assert.equal(JSON.parse(lines.at(-1)).sqlState,'57014');
+  // An error without a SQLSTATE is logged with null; a cancelled read is passed on, not recovered.
+  skew=3*PAYMENT_VERSIONS_PAUSE_MS;await readOfflineDatasetChunk(failing(null),actor,'records',paymentsCursor(),{deterministicPages:1});assert.equal(JSON.parse(lines.at(-1)).sqlState,null);
+  skew=5*PAYMENT_VERSIONS_PAUSE_MS;await assert.rejects(readOfflineDatasetChunk(syntheticRecordsClient({versions:{of:()=>{throw Error('offline_read_cancelled')},single:()=>'f'.repeat(64)}}),actor,'records',paymentsCursor(),{deterministicPages:1}),/offline_read_cancelled/);
+  // A successful batch uses the savepoint and releases it.
+  steps.length=0;const ok=id=>createHash('sha256').update(id).digest('hex');
+  await readOfflineDatasetChunk(syntheticRecordsClient({versions:{of:ok,single:ok},onQuery:sql=>{if(sql.startsWith('@'))steps.push(sql.slice(1))}}),actor,'records',paymentsCursor(),{deterministicPages:1});assert.deepEqual(steps,['SAVEPOINT','RELEASE SAVEPOINT']);
+ }finally{console.log=write;Date.now=now;offlinePaymentVersions.pausedUntil=0}
+});
+test('R198 the guard samples another position of the batch on every call, one id a batch',async()=>{
+ const {offlinePaymentVersions}=await import('../../services/business/offline-dataset-chunks.mjs');offlinePaymentVersions.pausedUntil=0;offlinePaymentVersions.turn=0;
+ const ok=id=>createHash('sha256').update(id).digest('hex'),sampled=[];
+ for(let request=0;request<5;request++){const seen=[];await readOfflineDatasetChunk(syntheticRecordsClient({versions:{of:ok,single:ok},onQuery:(sql,params)=>{if(sql==='SELECT public.pwa_payment_version_v2($1) version')seen.push(params[0])}}),actor,'records',paymentsCursor(),{deterministicPages:1});assert.equal(seen.length,1,'one id a batch');sampled.push(seen[0])}
+ assert.equal(new Set(sampled).size,5,'five requests, five positions: '+sampled.join(','));
 });

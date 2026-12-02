@@ -301,7 +301,9 @@
       \ declares inlineValues (each chunk computed once, packed by a 3 s, 1.5 MB budget); the 25 s request timer ends once\
       \ the answer is parsed. R197: walk pages are read in batches with byte-identical output (per-loan lists, cash statements,\
       \ payment drafts and the forecast; the shape version is unchanged), and the offline dataset read transaction runs with\
-      \ JIT off."
+      \ JIT off. R198 (V157): the payment versions of a page come from one batch function call (pwa_payment_versions_v1, with\
+      \ the single function as fallback and a sampled guard), and the whole-walk borrower forecast is read in one statement;\
+      \ pages, cursors and bytes are unchanged."
     "storage": "Complete bundles/media remain separate from response LRU. Partial stages resume; completed data and checkpoint\
       \ atomically CAS original local mutation revision, expected cursor and prior complete base. Response-cache epoch is\
       \ separate; missing initial epoch disables cache/fallback for that read while valid online response succeeds. Downloads\
@@ -576,8 +578,8 @@
     "reason": "Reconcile owner-approved verified R061UI-only PROD delivery while preserving constraint/test/live-smoke limits."
     "state": "value"
   "/content/offline_datasets/preparation":
-    "reference": "Byte's commits 78659f6f and c2ceaf8b and the R197 change note"
-    "reason": "R197: batched walk reads, jit off in the read transaction, heal diff recorder"
+    "reference": "Byte's commit 813d6852 and the R198 change note"
+    "reason": "R198: payment versions read in a batch, whole-walk forecast in one statement"
     "state": "value"
   "/content/offline_datasets/storage":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/6a3cf8cde2710a45b0368bc7f177f21bdab2693c/apps/pwa/src/offline-dataset.ts"
