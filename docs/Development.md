@@ -29,7 +29,7 @@ Troubleshooting files from the About screen are encrypted to a key whose private
 node scripts/troubleshooting/decrypt.mjs <file> --out <path outside the repo> [--key-file <pem>] [--secret mw-credit-app-troubleshooting-private-key] [--project clever-oasis-508610-n7] [--force]
 ```
 
-The decrypt command reads schema 1 and 2 files (R133) and prints the schema, each offline domain's last status, code and ages, and the startup timing marks, with "unknown" for a field an older file lacks. Decrypted output contains borrower data: never commit, share or paste it; delete it after use.
+The decrypt command reads schema 1, 2 and 3 files (R133, R195) and prints the schema, each offline domain's last status, code and ages, and the startup timing marks, with "unknown" for a field an older file lacks. Schema 3 (R195) is additive: each domain also carries `interruptions`, `lastErrorName`, `lastErrorStage`, `lastTimings` and `slowest`; only when a domain has `lastTimings` does the command print a second, four-space-indented line for it (wait, body, need, apply and save times, need rounds and adopted answers, the slowest check and the last local error), so the output for schema 1 and 2 files is unchanged. Decrypted output contains borrower data: never commit, share or paste it; delete it after use.
 
 ## Delivery process and validation
 
