@@ -3,12 +3,12 @@
 ## Purpose
 The owner asked on 2 December 2026 to minimize the sync time and accepted a larger database change. Evidence (DEV `pg_stat_statements` over the R197 walks): payment details were 47% of the command role's statement time, per payment about 6.4 ms for the provenance (`pwa_effective_payment_plan_v2`), 4.0 ms for the version (`pwa_payment_version_v2`) and 3.1 ms for the original outcome (the journal statement of `readPaymentRecord`). Diagnosis (Archie, confirmed by Forge with `EXPLAIN` on DEV and PROD, plans only): the journal's receipt index `pwa_operation_receipt_v2` lists four operations where the readers ask for five or six, so each lookup fell back to `pwa_operation_target_v2` and fetched every `loan.create`, `charge.create` and `loan.close` row (DEV: 287 fetched, 243 discarded, 11.7 ms; PROD: 202 fetched, 174 discarded, 2.9 ms; provenance 8.4 ms on DEV and 6.3 ms on PROD); no index covered the rebate-offset arm; and the version re-aggregated the borrower's loans, charges and repayments once per payment. The walk's borrower forecast also ran its preamble of about 9 KB twice per request (about 820 ms each on DEV).
 
-Owner instructions of 2 December 2026 (verbatim): "I'm ok with larger db change. The goal is to minimize the sync time. Give me your proposal", then "Go ahead with step 1, push all the way to prod". The release includes a PROD database migration (V157) with a verified restorable backup.
+Owner instructions of 2 December 2026 (verbatim): "I'm ok with larger db change. The goal is to minimize the sync time. Give me your proposal", then "Go ahead with step 1, push all the way to prod". The release includes a PROD database migration (V157) with a verified restorable backup. Under these the orchestrator merged pull request #414 (merge commit `49f05acfa901125bac7faea84bce04c2591b2969`, head `c31d0d30`).
 
 Team: Archie (design), Byte (implementation), Chase (verification), Forge (deployment plan), Dewey (records). Echo is not applicable: no user-visible change.
 
 ## Changes
-Baseline `05dfb0b` (`main`, R197 closed); implementation commit `813d6852` and the fix `b208689d` (after Chase's verdict "fix first") on `claude/sync-errors-performance-hyxrsi`. A migration, the read and command service code and database tests; no PWA, Terraform source, IAM, secret, dependency or lockfile change. Pages, cursors, shape (`business-offline-v15`) and bytes are unchanged: no re-download, and no Hosting deployment is expected.
+Baseline `05dfb0b` (`main`, R197 closed, services R197 package `b6f8bffa`); package `main` `49f05acfa901125bac7faea84bce04c2591b2969` (merge of PR #414); implementation commit `813d6852` and the fix `b208689d` (after Chase's verdict "fix first") on `claude/sync-errors-performance-hyxrsi`. A migration, the read and command service code and database tests; no PWA, Terraform source, IAM, secret, dependency or lockfile change. Pages, cursors, shape (`business-offline-v15`) and bytes are unchanged: no re-download, and no Hosting deployment is expected.
 - Migration `database/migrations/V157__payment_versions_batch_and_journal_indexes.sql`, additive only (no table, column, trigger or existing function touched):
   - A preflight (V156 present, the application role exists, `pwa_payment_version_v2(text)` exists, none of the three new objects exists).
   - `public.pwa_payment_versions_v1(text[])`: the versions of many payments in one statement, with the same expressions as `pwa_payment_version_v2` and the borrower's loans, charges and repayments aggregated once per borrower; STABLE, invoker rights, pinned `search_path`; EXECUTE for `mw_app_<env>` only, with PUBLIC and `mw_integration_agent` revoked. A self-check proves, inside the migration, that it returns for every payment the version `pwa_payment_version_v2` returns; any difference rolls the migration back. The commands keep checking `pwa_payment_version_v2`.
@@ -33,15 +33,17 @@ Baseline `05dfb0b` (`main`, R197 closed); implementation commit `813d6852` and t
 | Chase | Migration | Applies with Flyway from V156 (3.81 s total; the equality self-check 2.9 s for 1,199 payments; the index builds, check, `ANALYZE` and commit, which is the SHARE-lock window on the journal, about 30 ms); a re-run is refused by the preflight; a forced equality failure rolls everything back; with PROD-like default privileges the ACL is exactly owner and `mw_app_<env>`; an analyst role is refused; invoker rights hold; `mw-db-ci -Group migrations` passes | `813d6852` |
 | Chase | Fallback | Without EXECUTE the bytes are the same; forced wrong versions are detected and logged with the id only | `813d6852` |
 | Chase | Verdict and findings | "Fix first": a failing batch statement failed the whole request; fixed in `b208689d`. Chase did not re-run the fix; it was checked by Byte's lab and Chase's review. Accepted limitation: the guard samples one id per batch, so a single wrong version elsewhere in a batch would be served until a later request samples it; the effect would be a stale-version refusal of an online command (which re-reads `pwa_payment_version_v2`), not a wrong figure | `813d6852`, `b208689d` |
-| CI | [TO BE ADDED: pull request `Development checks` run] | | |
-| Deployment | [TO BE ADDED: DEV figures (acceptance walk against R197's 33.8 to 38.2 s; per-payment figures), PROD backup reference, Flyway 157 evidence, PROD figures, image digests and revisions] | | |
-| Dewey | `npm run check:docs`; dictionary `update --apply`, `index` and `validate` | 0 failures and 0 warnings; dictionary update, index and validate without errors | working tree on `813d6852` |
+| CI | Pull request #414 `Development checks`, [run 46940189541](https://github.com/welct0407/MW-Credit-App/actions/runs/46940189541) (pull_request) and [run 46939876609](https://github.com/welct0407/MW-Credit-App/actions/runs/46939876609) (workflow_dispatch, dispatched because GitHub had not started the pull request run at that point) on `c31d0d30` | Both successful | `c31d0d30` |
+| CI | Database migrations [run 46937497809](https://github.com/welct0407/MW-Credit-App/actions/runs/46937497809); Agent tests [run 46940189769](https://github.com/welct0407/MW-Credit-App/actions/runs/46940189769) | Both successful | `c31d0d30` |
+| Orchestrator | DEV acceptance: two full walks as an inline-values client, every content hash verified, reconciliation `match` in all four domains both times; see the DEV acceptance section | Total 26.0 s and 24.6 s (R197: 33.8 to 38.2 s); 0 need requests. Accepted | `49f05acf` (DEV) |
+| Forge | DEV `EXPLAIN` and `pg_stat_statements` gate; DEV and PROD migration, deployment and read-only verification | Payment phase 1.70 ms per payment against a gate of 3 ms (R197 about 13.5 ms); see the DEV deployment and PROD promotion records | `49f05acf` |
+| Dewey | `npm run check:docs`; `node scripts/promotion/component-versions.mjs render --check`; dictionary `validate` | 0 failures and 0 warnings; render --check ok (R198); dictionary validate without errors | closure working tree on `49f05acf` |
 
 ## Not run
-By Chase: concurrent writes between chunk requests (by reading only: each request is one REPEATABLE READ snapshot with its memo per request); WebKit; DEV and PROD. The fix `b208689d` was not re-run by Chase. A skipped check is not a pass.
+By Chase: concurrent writes between chunk requests (by reading only: each request is one REPEATABLE READ snapshot with its memo per request); WebKit; DEV and PROD. The fix `b208689d` was not re-run by Chase. Not done in DEV: a device or UI check. Not verified in PROD: the full-sync figure (no phone sync had occurred by 19:38:47Z; R197: 32.7 s) and whether PROD provenance gets the full gain (the PROD `EXPLAIN` sampled a different payment, so 6.3 to 5.8 ms is not like for like); no authenticated application read. A skipped check is not a pass.
 
 ## Recovery
-Git baseline `05dfb0b` (R197 closed, tag `R197`); reverting `813d6852` restores the single version read and the unchanged journal. The migration is additive; a later migration drops `pwa_payment_versions_v1` and the two indexes, and the service falls back to `pwa_payment_version_v2` by itself, so a service rollback does not need the database rolled back. PROD's migration needs a verified restorable backup first: [TO BE ADDED: backup reference]. DEV and PROD activation files and the previous Hosting version, if any, as named in the deployment records once written.
+Git baseline `05dfb0b` (R197 closed, tag `R197`); reverting `813d6852` restores the single version read and the unchanged journal. The migration is additive; a later migration drops `pwa_payment_versions_v1` and the two indexes, and the service falls back to `pwa_payment_version_v2` by itself, so a service rollback does not need the database rolled back.  The PROD backup is `prod-promotion-b4f94bc547c34afdb89371a463b8af05` (V156, under `prod-backups/`); V157 is forward-only and stays on a service rollback. Services roll back by re-applying `dev.activation.before-r198` and `production.activation.before-r198` (image-only, back to `f4ca792b…` on DEV and `36591528…` on PROD). No Hosting change was made.
 
 ## Open questions
 - Step 2 (a dedicated-core database) awaits an owner decision.
@@ -49,4 +51,64 @@ Git baseline `05dfb0b` (R197 closed, tag `R197`); reverting `813d6852` restores 
 - Owner acceptance of R195 to R198 in PROD, written into the next closure or product pull request.
 
 ## Remaining work
-Verification (Chase), the pull request and CI, DEV and PROD deployment with the PROD backup and Flyway 157 evidence, the PostgreSQL dictionary records after the PROD apply, and the closure records. Carried over, still open: the cause of the reconciliation mismatches (the heal-diff recorder is live since R197), the R195 to R197 known limitations, and owner acceptance of R195 to R197. Step 3 (a server-side prepared copy) waits for the mismatch cause.
+The PROD full-sync figure on R198 when the owner runs a sync, and whether PROD provenance gets the full gain. Carried over, still open: the three forecast changes not attempted (now the largest remaining statement cost) and the draft per-loan lookups; the cause of the reconciliation mismatches (the heal-diff recorder is live since R197), the R195 to R197 known limitations, and owner acceptance of R195 to R197. Step 3 (a server-side prepared copy) waits for the mismatch cause.
+
+## DEV deployment record (Forge, 2 December 2026 UTC)
+Authority: the owner's "Go ahead with step 1, push all the way to prod" of 2 December 2026 (DEV first). Package: `main` `49f05acfa901125bac7faea84bce04c2591b2969` (merge of PR #414, head `c31d0d30`); baseline R197 `b6f8bffa`. Services and the database; no Hosting change.
+
+| Step | Result |
+| --- | --- |
+| Backup | `dev-refresh-8ddda30691b04268836131e8f9f72a64` at V156 (43 tables, test restore passed, fingerprints matched), 19:09:48Z to 19:12:42Z |
+| Migration | Owner window of the six DEV owners 19:13:14Z to 19:22:21Z; V157 applied 19:13:32Z in 8.86 s, `validate` passed, checksum `-2139962125`; release file pinned to `49f05acf`, sha256 `8e906ede…1019`. The function is owned by `postgres`, STABLE, invoker rights, EXECUTE only for `mw_app_dev`; both indexes valid |
+| Image | `mw-credit-app/api@sha256:5c176960e819f544287c51977d2b967e6754fb11a9ad23b906378a25aadd3e06` (build `2509a82e`) |
+| Terraform | Plan 0 add, 3 change, 0 destroy, image only; applied 19:24:59Z to 19:25:25Z; activation generation `1796239556707347` |
+| Revisions | read `00114-sgq`, command `00131-g24`, chat `00083-8l7`; notify and jobs unchanged on R196 |
+| Verified | `/health` R198; 0 ERROR, 5xx, `42501`, `57014` or `25P02` |
+| `EXPLAIN` (plan only) | The original outcome now goes through `pwa_operation_payment_v1`: 1.6 ms and 8 buffers (before 11.7 ms and 148); provenance 8.4 to 2.8 ms |
+| Not done | A device or UI check |
+
+Rollback: re-apply `dev.activation.before-r198` (image `f4ca792b…`); V157 stays (forward-only; restore from the V156 backup if needed).
+
+## DEV acceptance (orchestrator and Forge, 2 December 2026 UTC)
+Method: two full walks as an inline-values client, every content hash verified, then a reconciliation of the downloaded bundle (test account).
+
+| Item | Result |
+| --- | --- |
+| Walks | Total 26.0 s and 24.6 s (R197: 33.8 to 38.2 s); records 16.1 s and 15.8 s in 6 chunks (R197: 23 to 26 s); collection 7.2 s and 6.5 s; cash 1.3 s and 0.9 s; management 1.5 s and 1.4 s; slowest request 4.7 s; 0 need requests; reconciliation `match` in all four domains both times |
+| Gate (`pg_stat_statements`, 19:26:38Z to 19:28:57Z, 30 dataset requests, all 200) | Provenance 60 calls and 1,893 rows, 0.11 ms per payment; original outcome 0.02 ms per payment; `pwa_payment_versions_v1` 10 calls and 2,899 rows, 455 ms per call and 1.57 ms per payment; total 1.70 ms per payment (gate 3 ms; R197 about 13.5 ms); the guard `pwa_payment_version_v2` 10 calls, one per batch; borrower forecast 3 calls, 799 ms mean; no `offline_payment_version_*` line |
+| Command role total | 29.2 s against 53.3 s for the comparable R197 walks; top by total: batch versions 4.55 s, forecast events 4.16 s, upcoming list 2.50 s, forecast 2.40 s, daily totals 2.34 s |
+
+Accepted: faster than R197, the gate met, reconciliation `match`.
+
+## PROD promotion record (Forge, 2 December 2026 UTC)
+Authority: the owner, 2 December 2026: "Go ahead with step 1, push all the way to prod". Scope: the V157 migration with a verified backup, then the read, command and chat services on the R198 image (image only); no Hosting deployment, financial write, forced notification, job run or authenticated application read.
+
+Freeze (pinned here): package `main` `49f05acfa901125bac7faea84bce04c2591b2969` (merge of PR #414, head `c31d0d30`); baseline tag R197 `b00d7911` on `b6f8bffa`. PROD window 19:29:50Z to 19:38:47Z; first live write 19:33:45Z (the migration apply). CI evidence: [`Development checks` run 46940189541](https://github.com/welct0407/MW-Credit-App/actions/runs/46940189541), Database migrations [run 46937497809](https://github.com/welct0407/MW-Credit-App/actions/runs/46937497809) (see the Checks table). The package evidence is under `promotion-packages/r198/` in the operator-private bucket.
+
+| Step | Result |
+| --- | --- |
+| Before | Targets verified (project, instance, `loan_manager_prod`, services, state prefix); Flyway 156 |
+| Backup | `prod-promotion-b4f94bc547c34afdb89371a463b8af05` under `prod-backups/` (43 tables, test restore passed, fingerprints matched), 19:29:50Z to 19:32:34Z |
+| Migration | Connection preflight 0 DEV sessions; check pending [157], 0 writes; apply 19:33:45Z to 19:35:12Z, V157 12.6 s, applied 19:34:26Z, `validate` passed, checksum `-2139962125`. The function is owned by `postgres`, STABLE, invoker rights, EXECUTE only for `mw_app_prod`; both indexes valid and non-unique; the journal analysed at 19:34:40Z |
+| `EXPLAIN` (plan only) | The original outcome through `pwa_operation_payment_v1`: 0.52 ms and 10 buffers (before 2.9 ms and 204); provenance 5.8 ms (before 6.3 ms; a different sampled payment, so not like for like) |
+| Image | `mw-credit-app-prod/api@sha256:81fe270ddb4a7ac2452f69b8156e3148018d5cc308679f24db02c815929e1fb6` (build `4c290de9`) |
+| Terraform | Plan 0 add, 3 change, 0 destroy, image only (plan sha256 `0b4b862d…3708`, JSON `3e5567b6…37c7`); applied 19:37:24Z to 19:37:59Z; re-plan clean; activation generation `1796228952213377` to `1796240302781593` |
+| Revisions | read `00079-np8` to `00080-kp6`; command `00084-npf` to `00085-r5c`; chat `00063-fdb` to `00064-x5w`; notify `00034-vnr`, jobs `00034-cvs` and Hosting unchanged |
+| Verified, read-only | `/health` R198 `49f05acf`; since 19:33:45Z 0 ERROR, 5xx, `42501`, `57014` or `25P02`, and no `offline_payment_version_*` line. No Hosting deployment, financial write, forced notification, job run or authenticated application read |
+| Not verified | No PROD phone sync had occurred by 19:38:47Z, so the PROD full-sync figure is not measured (R197: 32.7 s) and PROD provenance's full gain is not shown; no device or UI check |
+
+Rollback: re-apply `production.activation.before-r198` (image-only, back to `36591528…`); V157 stays (forward-only; restore from the V156 backup if needed).
+
+## Applied (Dewey, 2 December 2026)
+Applied and verified in DEV (V157 at 19:13:32Z; services 19:24:59Z to 19:25:25Z) and PROD (V157 at 19:34:26Z; services 19:37:24Z to 19:37:59Z): the migration V157, schema head 157, and the read, command and chat services on the R198 image; notify, jobs and Hosting unchanged. No Terraform source, IAM, secret, dependency, agent or Grafana change; no PROD financial write, forced notification, job run or authenticated application read.
+
+## Tag record (Dewey, 2 December 2026)
+Annotated tag `R198` (object `7c058680…`) on `main` `49f05acfa901125bac7faea84bce04c2591b2969`, created by the Release tag workflow, [run 46954431474](https://github.com/welct0407/MW-Credit-App/actions/runs/46954431474) (success). Evidence under `promotion-packages/r198/` in the operator-private bucket.
+
+## Closure records (Dewey)
+- Component versions: changed in R198 are the database schema (V157), the read, command and chat services; unchanged: PWA frontend (R197), notify and jobs (R196), integration agent (R192), Grafana dashboards (R180), Metabase reports (R190). `render --write` (Forge) and `render --check` pass (R198).
+- Dictionary (Forge, from a read-only PROD capture, catalog metadata only): the new routine record `public-pwa-payment-versions-v1-ids-text-c6d2330c.yaml`, the updated `public.pwa_payment_commands` relation record (the two new indexes), the rebuilt index and the sanitized observations in `project/outputs/dictionary-r198-20261202/`; `dictionary.py validate` passes. The routine record is a required technical record of the owner-authorized migration.
+- Environment inventory: the R198 DEV and PROD Cloud Run rows (the R197 rows are now previous), the V157 Flyway rows for DEV and PROD and the Updated line; Hosting rows unchanged.
+- Database README: the V157 entry now states the DEV and PROD apply.
+- Released wording: the Release tracker carries the R198 row, R199 is Open and the next unused number is R200; Development changes carries the R198 follow-up row and the R199 row; the R198 sentences in the Solution design and PWA data model now say Released.
+- Pruned at closure (the three newest Released are R198, R197 and R196; Open R199 has no note yet): `Change Logs/CHANGE_NOTES_R195_SYNC_WARNINGS_DIAGNOSTICS_2026-12-02.md`, with its inbound links (the Release tracker row, Development changes, and the Environment inventory Updated line and the R195 Hosting and Cloud Run rows) repointed to permalinks at `49f05acf`, and the R195 follow-up row removed from Development changes. It cited no `project/outputs` path, so no evidence directory was removed.

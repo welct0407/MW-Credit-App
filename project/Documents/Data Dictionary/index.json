@@ -12659,6 +12659,16 @@
       "lookup": []
     },
     {
+      "file": "systems/postgresql/routines/public-pwa-payment-versions-v1-ids-text-c6d2330c.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_payment_versions_v1(ids text[])",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
       "file": "systems/postgresql/routines/public-pwa-plan-effects-v83-lines-jsonb-fbcbe3ae.yaml",
       "system": "postgresql",
       "component": "loan_manager_prod",
