@@ -23,6 +23,7 @@ import {projectUpcomingEvent,validUpcomingDate} from '../api/upcoming-read-contr
 import {readStandaloneUpcoming} from './upcoming.mjs';
 import {loanColumns,projectLoan} from '../api/loan-read-contract.mjs';
 import {codePointCompare} from '../lib/offline-dataset-digest.mjs';
+import {log} from '../lib/log.mjs';
 
 // R197 (owner, 2 December 2026: faster preparation of a walk, a targeted delta and the reconciliation walk, with
 // byte-identical output). Pages keep their boundaries, state and patch sequence; only how a page's rows are fetched
@@ -69,8 +70,37 @@ const page=(key,read,path)=>async(c,a,stamp,state)=>{const value=await read(c,te
 // R064 Phase 1 packing: larger deterministic pages reduce HTTP round trips; the
 // byte boundary between pages still bounds each response.
 async function idRows(c,table,after,limit=64){if(after!==null&&after!==undefined&&!validBorrowerId(after))throw Error('invalid_request');return(await c.query(`SELECT "Row ID" id FROM public."${table}" WHERE ($1::text IS NULL OR "Row ID" COLLATE "C">$1 COLLATE "C") ORDER BY "Row ID" COLLATE "C" LIMIT $2`,[after??null,limit+1])).rows;}
+/** R198 (owner, 2 December 2026: minimize the sync time; V157): the versions of a request's payments come from
+ * pwa_payment_versions_v1 in one statement per batch of ids instead of pwa_payment_version_v2 once per payment (which
+ * re-aggregated the borrower's loans, charges and repayments every time). Kept in the request memo.
+ * - Absent or not executable (a database before V157, a deploy before its migration, a rollback): no provider; every
+ *   version is read with the single function, as before.
+ * - Guard: one id of every batch is also read with pwa_payment_version_v2. A difference is logged
+ *   (offline_payment_version_mismatch, the id only) and the rest of the request reads every version singly.
+ * - The reference request of the drift guard has no provider, so the lab compares batch with single on every page.
+ * Returns id => version (undefined for an id it does not hold), or null. */
+export const PAYMENT_VERSIONS_AHEAD=512;
+async function paymentVersions(c,stamp,ids,more=null){
+ if(referenceRequest(stamp)||!ids.length)return null;
+ const state=await memoized(stamp,'paymentVersions',async()=>({versions:new Map(),off:false,
+  available:(await c.query(`SELECT CASE WHEN to_regprocedure('public.pwa_payment_versions_v1(text[])') IS NULL THEN false ELSE has_function_privilege(to_regprocedure('public.pwa_payment_versions_v1(text[])'),'EXECUTE') END AS available`)).rows[0]?.available===true}));
+ if(!state.available||state.off)return null;
+ if(ids.some(id=>!state.versions.has(id))){
+  const wanted=[...new Set([...ids,...(more?await more():[])])].filter(id=>!state.versions.has(id));
+  const rows=(await c.query('SELECT id,version FROM public.pwa_payment_versions_v1($1::text[])',[wanted])).rows,sample=rows[0];
+  if(sample){const single=(await c.query('SELECT public.pwa_payment_version_v2($1) version',[sample.id])).rows[0]?.version;
+   if(single!==sample.version){log('WARNING','offline_payment_version_mismatch',{id:sample.id});state.off=true;state.versions.clear();return null}}
+  for(const row of rows)if(typeof row.version==='string')state.versions.set(row.id,row.version);
+ }
+ return id=>state.versions.get(id);
+}
 function details(key,table,read,limit=64){return async(c,_a,stamp,state)=>{
- const rows=await idRows(c,table,text(state),limit),batch=bulkReadClient(c),values=await Promise.all(rows.slice(0,limit).map(row=>read(batch,row.id)));
+ const rows=await idRows(c,table,text(state),limit),batch=bulkReadClient(c);
+ // R198: the versions of this page's payments and of the following pages this request may still pack (never more
+ // than PAYMENT_VERSIONS_AHEAD ids), in one statement.
+ const ahead=key==='payments'?Math.max(limit,Math.min(PAYMENT_VERSIONS_AHEAD,(offlineRequestMemo(stamp).get('pagesLeft')??1)*limit)):0;
+ const version=key==='payments'?await paymentVersions(c,stamp,rows.slice(0,limit).map(row=>row.id),ahead>limit?async()=>(await idRows(c,table,text(state),ahead)).slice(0,ahead).map(row=>row.id):null):null;
+ const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):read(batch,row.id)));
  // Orphaned legacy records may be absent from the owning joined detail read.
  // Retain its unavailable result without poisoning unrelated source records.
  const items=values.filter(Boolean).map(item=>({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})}));
@@ -148,13 +178,27 @@ const borrowerUpcomingCte=ids=>`${collectionCte}, forecast_events AS MATERIALIZE
  FROM public."Borrowers" parent_b LEFT JOIN forecast_coverage cov ON cov."Ref Borrower"=parent_b."Row ID" WHERE parent_b."Hidden Flag" IS NOT TRUE OR EXISTS(SELECT 1 FROM summaries WHERE summaries.id=parent_b."Row ID")
 )`;
 const upcomingContextError=(row,stamp)=>row.invalid||!validUpcomingDate(row.sourceDate)||!validUpcomingDate(row.horizonEnd)||row.horizonEnd!==row.expectedHorizonEnd||!Number.isInteger(row.reviewLoans)||row.reviewLoans<0||!Array.isArray(row.dates)||row.dates.length>5?'source_unavailable':row.sourceDate!==stamp.businessDate?'business_date_changed':null;
+/** The events read of the borrower forecast (its SELECT and joins), shared by the paged, the targeted and the whole read. */
+const upcomingEventsSelect=late=>`SELECT ctx.*,e."Row ID" AS "eventId",e."Ref Loan" AS "loanId",e."Due Date"::text AS "dueDate",e."Principal Remaining"::text AS "principalRemaining",e."Interest Remaining"::text AS "interestRemaining",e."Amount Remaining"::text AS "amountRemaining",${late?'e."Late Charge Remaining"':'0::numeric'}::text AS "lateChargeRemaining",e."Basis" AS basis,b."Borrower Name" AS name,b."Description" AS description,l."Principal Amount"::numeric::text AS principal,l."Loan Date"::text AS "loanDate",l."Original Daily Interest Rate"::text AS rate FROM forecast_events e JOIN upcoming_context ctx ON ctx.id=e."Ref Borrower" JOIN public."Loans" l ON l."Row ID"=e."Ref Loan" AND l."Ref Borrowers"=ctx.id JOIN public."Borrowers" b ON b."Row ID"=ctx.id`;
+/** R198 (Forge on DEV: the two forecast statements of a walk each ran the same borrowerUpcomingCte preamble, about 0.8 s
+ * each): when the walk reads every borrower (ids null), the metadata rows and the event rows come from one statement, so
+ * the forecast is simulated once per request. Same CTE, same columns and expressions, each list in the order of its own
+ * statement (the aggregate orders by the same keys); rows travel through row_to_json, which keeps the column order, and
+ * every column is text, boolean, integer or jsonb (the drift lab compares each page with the two former statements and
+ * the column types with the driver's). The targeted read (ids) keeps its two statements: it relies on the predicate
+ * reaching the forecast. */
+const upcomingWhole=(c,stamp)=>memoized(stamp,'upcomingWhole',async()=>{
+ const row=(await c.query(`${borrowerUpcomingCte('$3')}, whole_metadata AS (SELECT * FROM upcoming_context), whole_events AS (${upcomingEventsSelect(await lateChargeSchema(c))})
+ SELECT (SELECT coalesce(json_agg(row_to_json(m) ORDER BY m.id COLLATE "C"),'[]'::json) FROM whole_metadata m) AS metadata,(SELECT coalesce(json_agg(row_to_json(v) ORDER BY v."loanId" COLLATE "C",v."eventId" COLLATE "C"),'[]'::json) FROM whole_events v) AS events`,[stamp.businessDate,null,null])).rows[0];
+ return {metadata:row.metadata,events:row.events};
+});
 /** ids (R078 row delta): only these borrowers' entries, in the walk's order. */
 const borrowerUpcomingMetadata=(ids=null)=>async function borrowerUpcomingMetadata(c,_a,stamp,state){
  // R197: the whole ordered result is read once per request (the forecast is simulated once, not once per page) and a
  // page is its slice after the state; the order is PostgreSQL's, only the "after" comparison is made here.
  const after=text(state),sql=`${borrowerUpcomingCte('$4')} SELECT * FROM upcoming_context WHERE ($3::text IS NULL OR id COLLATE "C">$3 COLLATE "C") AND ($4::text[] IS NULL OR id=ANY($4::text[])) ORDER BY id COLLATE "C"`,patches=[];let rows;
  if(referenceRequest(stamp))rows=(await c.query(sql+' LIMIT 129',[stamp.businessDate,null,after,ids])).rows;
- else{const all=await memoized(stamp,'upcomingMetadata:'+JSON.stringify(ids),async()=>(await c.query(sql,[stamp.businessDate,null,null,ids])).rows),start=after===null?0:firstAfter(all,row=>codePointCompare(row.id,after));rows=all.slice(start,start+129).map(row=>structuredClone(row))}
+ else{const all=ids===null?(await upcomingWhole(c,stamp)).metadata:await memoized(stamp,'upcomingMetadata:'+JSON.stringify(ids),async()=>(await c.query(sql,[stamp.businessDate,null,null,ids])).rows),start=after===null?0:firstAfter(all,row=>codePointCompare(row.id,after));rows=all.slice(start,start+129).map(row=>structuredClone(row))}
  for(const row of rows.slice(0,128))for(const scope of ['borrower','collection'])if(row[scope==='borrower'?'directory':'collection']){
   const error=upcomingContextError(row,stamp),context={...stamp,timezone:'Asia/Bangkok',horizonEnd:row.horizonEnd,reviewRequired:row.reviewLoans>0};
   if(!error&&row.dates.some(date=>!validBorrowerId(date.id)||!validUpcomingDate(date.dueDate)||date.dueDate<=stamp.businessDate||date.dueDate>row.horizonEnd||(date.totalCharge!==null&&(typeof date.totalCharge!=='string'||! /^-?\d+(?:\.\d+)?$/.test(date.totalCharge)))))throw Error('source_unavailable');
@@ -164,9 +208,9 @@ const borrowerUpcomingMetadata=(ids=null)=>async function borrowerUpcomingMetada
 };
 const borrowerUpcomingEvents=(ids=null)=>async function borrowerUpcomingEvents(c,_a,stamp,state){
  const after=state??{loanId:null,id:null};if(state){object(state,['loanId','id']);if(!validBorrowerId(state.loanId)||!validBorrowerId(state.id))throw Error('invalid_request')}
- const sql=`${borrowerUpcomingCte('$5')} SELECT ctx.*,e."Row ID" AS "eventId",e."Ref Loan" AS "loanId",e."Due Date"::text AS "dueDate",e."Principal Remaining"::text AS "principalRemaining",e."Interest Remaining"::text AS "interestRemaining",e."Amount Remaining"::text AS "amountRemaining",${await lateChargeSchema(c)?'e."Late Charge Remaining"':'0::numeric'}::text AS "lateChargeRemaining",e."Basis" AS basis,b."Borrower Name" AS name,b."Description" AS description,l."Principal Amount"::numeric::text AS principal,l."Loan Date"::text AS "loanDate",l."Original Daily Interest Rate"::text AS rate FROM forecast_events e JOIN upcoming_context ctx ON ctx.id=e."Ref Borrower" JOIN public."Loans" l ON l."Row ID"=e."Ref Loan" AND l."Ref Borrowers"=ctx.id JOIN public."Borrowers" b ON b."Row ID"=ctx.id WHERE ($3::text IS NULL OR (e."Ref Loan" COLLATE "C",e."Row ID" COLLATE "C")>($3 COLLATE "C",$4 COLLATE "C")) AND ($5::text[] IS NULL OR ctx.id=ANY($5::text[])) ORDER BY e."Ref Loan" COLLATE "C",e."Row ID" COLLATE "C"`,groups=new Map();let rows;
+ const sql=`${borrowerUpcomingCte('$5')} ${upcomingEventsSelect(await lateChargeSchema(c))} WHERE ($3::text IS NULL OR (e."Ref Loan" COLLATE "C",e."Row ID" COLLATE "C")>($3 COLLATE "C",$4 COLLATE "C")) AND ($5::text[] IS NULL OR ctx.id=ANY($5::text[])) ORDER BY e."Ref Loan" COLLATE "C",e."Row ID" COLLATE "C"`,groups=new Map();let rows;
  if(referenceRequest(stamp))rows=(await c.query(sql+' LIMIT 129',[stamp.businessDate,null,after.loanId,after.id,ids])).rows;
- else{const all=await memoized(stamp,'upcomingEvents:'+JSON.stringify(ids),async()=>(await c.query(sql,[stamp.businessDate,null,null,null,ids])).rows),start=after.loanId===null?0:firstAfter(all,row=>codePointCompare(row.loanId,after.loanId)||codePointCompare(row.eventId,after.id));rows=all.slice(start,start+129).map(row=>structuredClone(row))}
+ else{const all=ids===null?(await upcomingWhole(c,stamp)).events:await memoized(stamp,'upcomingEvents:'+JSON.stringify(ids),async()=>(await c.query(sql,[stamp.businessDate,null,null,null,ids])).rows),start=after.loanId===null?0:firstAfter(all,row=>codePointCompare(row.loanId,after.loanId)||codePointCompare(row.eventId,after.id));rows=all.slice(start,start+129).map(row=>structuredClone(row))}
  for(const row of rows.slice(0,128)){if(upcomingContextError(row,stamp))continue;const index=row.dates.findIndex(date=>date.dueDate===row.dueDate);if(index<0)throw Error('source_unavailable');const item=projectUpcomingEvent({...row,id:row.eventId});for(const scope of ['borrower','collection'])if(row[scope==='borrower'?'directory':'collection']){const key=JSON.stringify([scope,row.id]),groupKey=JSON.stringify([key,index]);if(!groups.has(groupKey))groups.set(groupKey,{key,index,items:[]});groups.get(groupKey).items.push(item)}}
  return result([...groups.values()].map(({key,index,items})=>append('borrowerUpcomingByKey',items,[key,'previews',String(index),'items'])),rows.length>128?{loanId:rows[127].loanId,id:rows[127].eventId}:null);
 };
@@ -419,7 +463,9 @@ export async function resolveRecordsScope(client,changes,refuse=noRefusal){
 }
 async function detailRows(client,stamp,key,read,ids,check=null){
  const items=[],missing=[];
- for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
+ // R198: one version read for all the payments of a targeted delta (400 at most).
+ const version=key==='payments'?await paymentVersions(client,stamp,ids):null;
+ for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
  return [...(items.length?[upsert(key,items,undefined,'id')]:[]),...(missing.length?[removeRows(key,missing)]:[])];
 }
 async function allPages(read){const items=[];let cursor=null,first=null;for(let page=0;page<200;page++){const value=await read(cursor);first??=value;items.push(...(value.items??[]));cursor=value.nextCursor??null;if(!cursor)return {first,items}}throw Error('source_unavailable')}

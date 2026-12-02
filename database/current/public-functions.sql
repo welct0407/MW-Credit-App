@@ -6633,6 +6633,40 @@ $_$;
 
 
 --
+-- Name: pwa_payment_versions_v1(text[]); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_payment_versions_v1(ids text[]) RETURNS TABLE(id text, version text)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+ WITH wanted AS MATERIALIZED (SELECT DISTINCT u.id FROM unnest($1) u(id) WHERE u.id IS NOT NULL),
+ history AS MATERIALIZED (SELECT b.borrower,
+   coalesce((SELECT jsonb_agg(to_jsonb(l) ORDER BY l."Row ID" COLLATE "C") FROM public."Loans" l WHERE l."Ref Borrowers"=b.borrower),'[]') AS loans,
+   coalesce((SELECT jsonb_agg(to_jsonb(c) ORDER BY c."Row ID" COLLATE "C") FROM public."Charges" c JOIN public."Loans" l ON l."Row ID"=c."Ref Loans" WHERE l."Ref Borrowers"=b.borrower),'[]') AS charges,
+   coalesce((SELECT jsonb_agg(to_jsonb(r) ORDER BY r."Row ID" COLLATE "C") FROM public."Repayments" r JOIN public."Loans" l ON l."Row ID"=r."Ref Loans" WHERE l."Ref Borrowers"=b.borrower),'[]') AS repayments
+  FROM (SELECT DISTINCT p."Ref Borrower" AS borrower FROM public."Payments" p JOIN wanted w ON w.id=p."Row ID" WHERE p."Ref Borrower" IS NOT NULL) b)
+ SELECT p."Row ID",encode(sha256(convert_to(jsonb_build_object(
+  'source',to_jsonb(p),
+  'loans',coalesce(h.loans,'[]'),
+  'charges',coalesce(h.charges,'[]'),
+  'repayments',coalesce(h.repayments,'[]'),
+  'allocations',coalesce((SELECT jsonb_agg(to_jsonb(a) ORDER BY a."Row ID" COLLATE "C") FROM public."Payment Allocations" a WHERE a."Ref Payment"=p."Row ID"),'[]'),
+  'cash',coalesce((SELECT jsonb_agg(to_jsonb(c) ORDER BY c."Row ID" COLLATE "C") FROM public."Cash Ledger" c WHERE c."Ref Payment"=p."Row ID"),'[]'),
+  'revisionHead',(SELECT j.request_id FROM public.pwa_payment_commands j WHERE j.contract_version=2 AND j.outcome='applied' AND j.canonical_json::jsonb#>>'{command,operation}'='payment.correct' AND j.canonical_json::jsonb#>>'{command,targetId}'=p."Row ID" AND NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands successor WHERE successor.contract_version=2 AND successor.outcome='applied' AND successor.canonical_json::jsonb#>>'{command,operation}'='payment.correct' AND successor.canonical_json::jsonb#>>'{command,targetId}'=p."Row ID" AND successor.canonical_json::jsonb#>>'{command,predecessorRequestId}'=j.request_id::text))
+ )::text,'UTF8')),'hex')
+ FROM wanted w JOIN public."Payments" p ON p."Row ID"=w.id LEFT JOIN history h ON h.borrower=p."Ref Borrower";
+$_$;
+
+
+--
+-- Name: FUNCTION pwa_payment_versions_v1(ids text[]); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_payment_versions_v1(ids text[]) IS 'R198: the row versions of the named payments in one statement: for each id that is a payment, the value pwa_payment_version_v2(id) returns (same expressions; the borrower''s loans, charges and repayments are aggregated once per borrower). No row for an unknown or NULL id, one row for a repeated id. Read-only, STABLE, invoker rights, pinned search_path. Used by the offline dataset read (services/business/offline-dataset-chunks.mjs); the commands keep checking pwa_payment_version_v2.';
+
+
+--
 -- Name: pwa_plan_effects_v83(jsonb); Type: FUNCTION
 --
 

@@ -64,8 +64,8 @@ async function fixtures(client){
  await q(`INSERT INTO "Partners"("Row ID","Partner Role") VALUES ($1,'A')`,[name('P')]);
  await q(`INSERT INTO "Cash Pool Contributions"("Row ID","Ref Partner","Contribution Date","Transaction Type","Amount") VALUES ($1,$2,current_date,'Contribution',10000000::money)`,[name('C'),name('P')]);
  const borrower=async(kind,loans=1)=>{await q(`INSERT INTO "Borrowers"("Row ID","Borrower Name","Description") VALUES ($1,$2,$3)`,[name(kind),'ลูกค้า '+kind+' '+id,'Batch '+kind]);for(let n=0;n<loans;n++)await q(`INSERT INTO "Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Status","Loan Type","Auto Charge Enabled") VALUES ('CI-LISA',$1,$2,current_date-400,1000::money,'ยังไม่ปิดยอด','กำหนดวันชำระ',false)`,[name(kind+'-L'+n),name(kind)]);return name(kind)};
- // due: charge dates up to today; future: after today. One charge a day, so the date order is total.
- const charges=(kind,loan,due,future)=>q(`INSERT INTO "Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") SELECT $1||'-'||lpad(n::text,4,'0'),$2,CASE WHEN n<=$3 THEN current_date-n ELSE current_date+(n-$3) END,3::money,1::money FROM generate_series(1,$3::int+$4::int) n`,[name(kind+'-CH'),name(kind+'-L'+loan),due,future]);
+ // due: charge dates before the business day (Bangkok); future: after it. One charge a day, so the date order is total.
+ const charges=(kind,loan,due,future)=>q(`INSERT INTO "Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") SELECT $1||'-'||lpad(n::text,4,'0'),$2,CASE WHEN n<=$3 THEN bkk.day-n ELSE bkk.day+(n-$3) END,3::money,1::money FROM generate_series(1,$3::int+$4::int) n,(SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date AS day) bkk`,[name(kind+'-CH'),name(kind+'-L'+loan),due,future]);
  const replica=async work=>{await q('BEGIN');await q('SET LOCAL session_replication_role=replica');try{await work();await q('COMMIT')}catch(error){await q('ROLLBACK');throw error}};
  // No charge at all; exactly 100 in a scope; more than 100 in every scope (and a loan with more than 100 related rows).
  const none=await borrower('NONE',0),hundred=await borrower('HUNDRED');await charges('HUNDRED',0,100,100);
@@ -88,6 +88,14 @@ async function fixtures(client){
  // The lump-sum trigger posts it against the oldest charges (two charges of 4).
  await q(`INSERT INTO "Payments"("Ref Received By Cash Account","Row ID","Status","Ref Borrower","Amount Received","Payment Date","Allocation Method") VALUES ('CI-DAD',$1,'Processing',$2,8::money,current_date,'Lump Sum')`,[name('PAY-PAID'),paid]);
  assert.equal((await q(`SELECT "Status" AS status FROM public."Payments" WHERE "Row ID"=$1`,[name('PAY-PAID')])).rows[0].status,'Posted');
+ // R198: 70 posted payments of one borrower (three pages of 32, so the version read-ahead spans pages), each posted by
+ // the lump-sum trigger against the oldest charge, and a daily-interest loan with automatic charges (forecast rows).
+ const payer=await borrower('PAYER');await charges('PAYER',0,80,0);
+ for(let n=1;n<=70;n++)await q(`INSERT INTO "Payments"("Ref Received By Cash Account","Row ID","Status","Ref Borrower","Amount Received","Payment Date","Allocation Method") VALUES ('CI-DAD',$1,'Processing',$2,4::money,current_date,'Lump Sum')`,[name('PAY-N')+'-'+String(n).padStart(3,'0'),payer]);
+ await q(`INSERT INTO "Borrowers"("Row ID","Borrower Name","Description") VALUES ($1,$2,'Batch forecast')`,[name('FORECAST'),'ลูกค้า forecast '+id]);
+ await q(`INSERT INTO "Loans"("Row ID","Ref Borrowers","Ref Disbursed From Cash Account","Loan Date","Principal Amount","Loan Status","Loan Type","Auto Charge Enabled","Current Daily Interest","Interest Payment Interval") VALUES($1,$2,'CI-LISA',current_date-7,10000::money,'ยังไม่ปิดยอด','ดอกเบี้ยรายวัน',false,300::money,3)`,[name('FORECAST-L0'),name('FORECAST')]);
+ await q(`INSERT INTO "Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") VALUES ($1,$2,current_date-1,0::money,900::money)`,[name('FORECAST-CH'),name('FORECAST-L0')]);
+ await q(`UPDATE "Loans" SET "Auto Charge Enabled"=true WHERE "Row ID"=$1`,[name('FORECAST-L0')]);
  // A statement with a continuation: more than 100 movements of one account on one day.
  await q(`INSERT INTO "Cash Ledger"("Row ID","Movement Date","Movement Type","Amount","Ref From Cash Holder","Ref To Cash Holder","Ref From Cash Account","Ref To Cash Account") SELECT $1||'-'||lpad(n::text,4,'0'),current_date,'Cash Handover',1,(SELECT "Ref Cash Holder" FROM "Cash Accounts" WHERE "Row ID"='CI-DAD'),(SELECT "Ref Cash Holder" FROM "Cash Accounts" WHERE "Row ID"='CI-LISA'),'CI-DAD','CI-LISA' FROM generate_series(1,105) n`,[name('G')]);
  return {id,none,hundred,many,dueOnly,futureOnly,blocked,paid,ledger:Array.from({length:105},(_,n)=>name('G')+'-'+String(n+1).padStart(4,'0'))};
@@ -135,6 +143,11 @@ test('R197 every page of every phase is the same bytes fetched in batches and fe
    assert.ok(Object.entries(related).some(([key,count])=>key.endsWith('|charges')&&count>100),'a loan with more than 100 related rows');
    cursor=null;for(let step=0;step<5000;step++){const chunk=await readOfflineDatasetChunk(client,actor,'cash',cursor,{singlePage:true});if(decode(chunk.nextCursor)?.state?.cursor)continued++;if(chunk.complete)break;cursor=chunk.nextCursor}
    assert.ok(continued>=1,'a statement with a continuation');
+   // R198: the forecast phases and the payment pages are not empty (the batch version read spans three pages).
+   let forecastEntries=0,forecastEvents=0,paymentRows=0;cursor=null;for(let step=0;step<5000;step++){const chunk=await readOfflineDatasetChunk(client,actor,'collection',cursor,{singlePage:true});for(const patch of chunk.patches)if(patch.key==='borrowerUpcomingByKey'){if(patch.mode==='replace')forecastEntries++;else forecastEvents+=patch.value.length}if(chunk.complete)break;cursor=chunk.nextCursor}
+   assert.ok(forecastEntries>=1&&forecastEvents>=1,`forecast entries ${forecastEntries}, events ${forecastEvents}`);
+   cursor=null;for(let step=0;step<5000;step++){const chunk=await readOfflineDatasetChunk(client,actor,'records',cursor,{deterministicPages:32});for(const patch of chunk.patches)if(patch.key==='payments'){paymentRows+=patch.value.length;assert.ok(patch.value.every(row=>/^[a-f0-9]{64}$/.test(row.version)))}if(chunk.complete)break;cursor=chunk.nextCursor}
+   assert.ok(paymentRows>=70,'payments in the walk: '+paymentRows);
    assert.equal((await client.query(`SELECT 1 FROM public."Payments" WHERE "Ref Borrower" IS NULL`)).rowCount>0,true,'a payment without a borrower');
   });
   // The type guard: batched statements were seen, and no column but the tolerated one changes type on the way.
