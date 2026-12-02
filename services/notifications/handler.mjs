@@ -1,4 +1,4 @@
-import {beginRequest} from '../lib/http-boundary.mjs';
+import {beginRequest,endJson} from '../lib/http-boundary.mjs';
 /** Independent bounded, authenticated notification route wrapper; absent activation delegates. */
 export function notificationHandler({next,store,verifyPrincipal,origins,enabled=false,publicKey,offlineDataset=false,completionLogger=()=>{}}){
  return async(req,res)=>{
@@ -7,7 +7,7 @@ export function notificationHandler({next,store,verifyPrincipal,origins,enabled=
   let code='ok';
   const boundary=beginRequest(req,res,{origins,methods:['GET','POST','DELETE','PUT'],headers:['Authorization','Content-Type','X-MW-Wake-Deadline'],logger:completionLogger,
    record:({requestId,status})=>({event:'notification_request',requestId,method:['GET','POST','DELETE','PUT','OPTIONS'].includes(req.method)?req.method:'OTHER',status,code,durationMs:boundary.durationMs()})});
-  const reply=(status,value)=>{code=status<400?'ok':value?.error??'notification_unavailable';res.statusCode=status;res.end(JSON.stringify(value));};
+  const reply=(status,value)=>{code=status<400?'ok':value?.error??'notification_unavailable';res.statusCode=status;endJson(req,res,JSON.stringify(value));};
   if(boundary.originDenied)return reply(403,{error:'access_denied'});
   // A preflight needs an allowlisted Origin and a listed method and headers.
   if(req.method==='OPTIONS')return boundary.preflight()?reply(204,{}):reply(403,{error:'access_denied'});

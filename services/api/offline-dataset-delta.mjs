@@ -37,8 +37,11 @@ export function readDeltaRequest(input){
 /** No retained server snapshot: repeat the same deterministic provider page to
  * retrieve only the content hashes missing from the owner's durable cache. */
 /** R078 inline values: a delta's referenced values travel with it (no need round trip) up to this many bytes and
- * INLINE_VALUE_COUNT values (a need request's own limit); a larger delta keeps the manifest + need path. */
-export const INLINE_VALUE_BYTES=512*1024,INLINE_VALUE_COUNT=2048;
+ * INLINE_VALUE_COUNT values; a larger answer keeps the manifest + need path (a need request still lists at most 2048).
+ * R196 (owner, 2 December 2026: keep saves on "changes only"): 8192 values (the cap of a targeted delta,
+ * 4*MAX_CHUNK_VALUES, so every permitted delta fits by count) and 4 MB, from 2048 and 512 KB. Walk chunks travel inline
+ * too; their pack budget (WALK_PACK in services/business/offline-dataset-chunks.mjs) sits below these caps. */
+export const INLINE_VALUE_BYTES=4*1024*1024,INLINE_VALUE_COUNT=8192;
 export function encodeDeltaChunk(chunk,need=[],{dates=false,inline=false}={}){
  const requested=new Set(need),values={},all=new Map(),options={businessDate:dates&&typeof chunk.businessDate==='string'?chunk.businessDate:null};
  const patches=chunk.patches.map(({value,...patch})=>{

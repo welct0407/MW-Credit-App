@@ -1,4 +1,36 @@
 import {randomUUID} from 'node:crypto';
+import {gzip} from 'node:zlib';
+/** R196 (owner, 2 December 2026): JSON answers of at least this many bytes are sent gzip-compressed to a client that accepts it. */
+export const COMPRESS_MIN_BYTES=1024;
+/** Whether Accept-Encoding lists gzip with a non-zero q (an absent header, `gzip;q=0` or another coding only: no). */
+export function acceptsGzip(req){
+  const header=req?.headers?.['accept-encoding'];
+  if(typeof header!=='string')return false;
+  return header.split(',').some(part=>{const [coding,...params]=part.split(';').map(value=>value.trim().toLowerCase());if(coding!=='gzip')return false;const q=params.find(value=>value.startsWith('q='));return q===undefined||Number(q.slice(2))>0});
+}
+/**
+ * R196: ends a JSON response (the three JSON senders: command, read and notification handlers). `text` is the
+ * serialized body, or undefined for none. A body of COMPRESS_MIN_BYTES or more is gzip-compressed (node:zlib, async,
+ * default level) for a request that accepts gzip: Content-Encoding: gzip, the compressed Content-Length and
+ * Vary: Origin, Accept-Encoding. Anything else is sent as before. Receipts, images and the chat event stream never come
+ * here. A response closed while its body was being compressed is left alone (nothing is written after the close); a
+ * compression error sends the body uncompressed.
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {string} [text]
+ * @returns {Promise<void>} settled once the body was handed to the response or dropped (callers need not wait).
+ */
+export function endJson(req,res,text){
+  if(text===undefined||Buffer.byteLength(text)<COMPRESS_MIN_BYTES||!acceptsGzip(req)){res.end(text);return Promise.resolve();}
+  return new Promise(resolve=>gzip(text,(error,body)=>{
+    try{
+      if(res.destroyed||res.writableEnded)return;
+      if(error||res.headersSent){res.end(text);return;}
+      res.setHeader('Content-Encoding','gzip');res.setHeader('Content-Length',String(body.length));res.setHeader('Vary','Origin, Accept-Encoding');
+      res.end(body);
+    }catch{/* A response that went away between the check and the write. */}finally{resolve();}
+  }));
+}
 /** Seconds a browser may cache a granted CORS preflight (Access-Control-Max-Age). */
 export const PREFLIGHT_MAX_AGE_SECONDS=7200;
 /**

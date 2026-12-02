@@ -206,3 +206,79 @@ test('a corrupted item in any key of any domain is named by reconciliation and h
   assert.ok(lines.some(line=>line.startsWith('records.payments.leaf')),'a records detail row was corrupted and detected');
  }finally{await client.end()}
 });
+
+// R196 (owner, 2 December 2026): walk chunks carry their values and are packed by budget for an inline client; the need
+// path keeps the page counts. Whatever the packing, a client must end with the same bundle and the same digests.
+/** A whole walk as a client stores it: inline values where the answer carries them, the rest by need requests. */
+async function walkBy(client,domain,request={},options={}){
+ const data={};let cursor=null,sourceVersion=null,changes=null,chunks=0,needs=0,inline=0;
+ for(let step=0;step<3000;step++){
+  const ask=need=>rr(client,()=>readOfflineDatasetDelta(client,actor,domain,{cursor,need,sourceVersion:null,acceptChanged:true,...request},options));
+  const response=await ask([]),refs=[...new Set(response.patches.flatMap(patch=>patch.refs))],values={...response.values};chunks++;inline+=Object.keys(values).length;changes??=response.changes??null;
+  for(let missing=refs.filter(ref=>!(ref in values));missing.length;missing=refs.filter(ref=>!(ref in values))){const fetched=await ask(missing.slice(0,2048));needs++;assert.deepEqual(fetched.patches,response.patches,domain+': the need answer repeats the manifest');const before=Object.keys(values).length;Object.assign(values,fetched.values);assert.ok(Object.keys(values).length>before,domain+': the need answer brings values')}
+  for(const patch of response.patches)apply(data,{...patch,value:patch.mode==='append'||patch.mode==='upsert'?patch.refs.map(ref=>values[ref]):values[patch.refs[0]]});
+  if(response.complete){sourceVersion=response.sourceVersion;break}
+  cursor=response.nextCursor;
+ }
+ return {data:plain(data),sourceVersion,changes,chunks,needs,inline};
+}
+test('R196 every domain ends with the same bundle and digests by need (page counts), inline one page per chunk and inline with a huge budget',{skip:!disposable&&'set MW_V4_LAB_URL to a disposable 127.0.0.1 loan_manager_dev'},async()=>{
+ const client=new pg.Client({connectionString:url});await client.connect();
+ try{
+  const q=(sql,params)=>client.query(sql,params);
+  if(!(await q(`SELECT 1 FROM public."Cash Accounts" WHERE "Row ID"='CI-DAD'`)).rowCount)await q(readFileSync(new URL('../../scripts/database/Test-CashAccountFixtures.sql',import.meta.url),'utf8').replace(/^\\.*$/gm,''));
+  if(!(await q('SELECT 1 FROM public."Statistics"')).rowCount)await q(`INSERT INTO "Statistics"("Row ID","Statistics ID") VALUES ('lab-statistics','lab')`);
+  if(!(await q(`SELECT 1 FROM public."Partners" WHERE "Row ID"='lab-partner'`)).rowCount)await q(`INSERT INTO "Partners"("Row ID","Partner Role","Partner Name") VALUES ('lab-partner','B','Lab partner')`);
+  // Enough rows for several pages in every packing: 30 borrowers, each with a loan, three charges and a payment.
+  const id=randomUUID().slice(0,8);
+  for(let n=0;n<30;n++){const borrower=`PK-B-${id}-${n}`,loan=`PK-L-${id}-${n}`;
+   await q(`INSERT INTO "Borrowers"("Row ID","Borrower Name") VALUES ($1,$2)`,[borrower,'Pack '+id+' '+n]);
+   await q(`INSERT INTO "Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Status","Loan Type","Auto Charge Enabled") VALUES ('CI-LISA',$1,$2,current_date-10,100::money,'ยังไม่ปิดยอด','กำหนดวันชำระ',false)`,[loan,borrower]);
+   for(const day of [3,2,1])await q(`INSERT INTO "Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") VALUES ($1,$2,current_date-$3::int,30::money,5::money)`,[`PK-CH-${id}-${n}-${day}`,loan,day]);
+   await q(`INSERT INTO "Payments"("Ref Received By Cash Account","Row ID","Status","Ref Borrower","Amount Received","Payment Date","Allocation Method") VALUES ('CI-DAD',$1,'Processing',$2,20::money,current_date,'Lump Sum')`,[`PK-PAY-${id}-${n}`,borrower]);
+  }
+  const huge={milliseconds:600000,pages:100000,values:1e9,bytes:1e12},report=[];
+  for(const domain of ['records','collection','cash','management']){
+   const legacy=await walkBy(client,domain),single=await walkBy(client,domain,{inlineValues:true},{walkBudget:{milliseconds:0}}),packed=await walkBy(client,domain,{inlineValues:true}),wide=await walkBy(client,domain,{inlineValues:true},{walkBudget:huge});
+   assert.equal(legacy.inline,0,domain+': a client that does not declare inlineValues gets none');assert.ok(legacy.needs>=1,domain);
+   for(const [name,walk] of [['one page per chunk',single],['default budget',packed],['huge budget',wide]]){
+    assert.deepEqual(differences(walk.data,legacy.data),[],domain+' '+name);assert.deepEqual(walk.data,legacy.data,domain+' '+name);assert.equal(walk.sourceVersion,legacy.sourceVersion,domain+' '+name);
+    assert.deepEqual(await datasetDigests(walk.data,sha256),await datasetDigests(legacy.data,sha256),domain+' '+name);
+    assert.equal((await reconcile(client,domain,walk)).result,'match',domain+' '+name+' reconciles');
+   }
+   // The default budget stays under the inline caps (no need round); so does one page per chunk.
+   assert.equal(single.needs,0,domain);assert.equal(packed.needs,0,domain);assert.ok(single.chunks>=packed.chunks&&packed.chunks>=wide.chunks,domain+' chunks '+[single.chunks,packed.chunks,wide.chunks]);
+   report.push(`${domain}: need ${legacy.chunks} chunks + ${legacy.needs} need, one-page ${single.chunks}, default ${packed.chunks}, huge ${wide.chunks} (${wide.needs} need)`);
+  }
+  console.log(report.join('; '));
+ }finally{await client.end()}
+});
+test('R196 a delta gives the same bundle with its values inline (one request) and by need, and both equal a fresh walk',{skip:!disposable&&'set MW_V4_LAB_URL to a disposable 127.0.0.1 loan_manager_dev'},async()=>{
+ const client=new pg.Client({connectionString:url});await client.connect();
+ try{
+  const q=(sql,params)=>client.query(sql,params);
+  if(!(await q(`SELECT 1 FROM public."Cash Accounts" WHERE "Row ID"='CI-DAD'`)).rowCount)await q(readFileSync(new URL('../../scripts/database/Test-CashAccountFixtures.sql',import.meta.url),'utf8').replace(/^\\.*$/gm,''));
+  if(!(await q('SELECT 1 FROM public."Statistics"')).rowCount)await q(`INSERT INTO "Statistics"("Row ID","Statistics ID") VALUES ('lab-statistics','lab')`);
+  // Six borrowers with 20 charges each change in one window: a delta of several hundred values, inside the limits
+  // (8 borrowers) and far above the old inline count for one borrower's rows alone.
+  const id=randomUUID().slice(0,8),borrowers=Array.from({length:6},(_,n)=>`IN-B-${id}-${n}`);
+  for(const [n,borrower] of borrowers.entries()){const loan=`IN-L-${id}-${n}`;
+   await q(`INSERT INTO "Borrowers"("Row ID","Borrower Name") VALUES ($1,$2)`,[borrower,'Inline '+id+' '+n]);
+   await q(`INSERT INTO "Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Status","Loan Type","Auto Charge Enabled") VALUES ('CI-LISA',$1,$2,current_date-30,100::money,'ยังไม่ปิดยอด','กำหนดวันชำระ',false)`,[loan,borrower]);
+   for(let day=20;day>=1;day--)await q(`INSERT INTO "Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") VALUES ($1,$2,current_date-$3::int,3::money,1::money)`,[`IN-CH-${id}-${n}-${day}`,loan,day]);
+  }
+  const before=await walk(client);
+  for(const borrower of borrowers)await q(`UPDATE "Borrowers" SET "Borrower Note"='inline '||$2 WHERE "Row ID"=$1`,[borrower,id]);
+  const request={cursor:null,need:[],sourceVersion:before.sourceVersion,acceptChanged:true,since:before.changes};
+  const manifest=await rr(client,()=>readOfflineDatasetDelta(client,actor,'records',request)),inline=await rr(client,()=>readOfflineDatasetDelta(client,actor,'records',{...request,inlineValues:true}));
+  assert.equal(manifest.schemaVersion,4,'a delta, not a walk');assert.equal(inline.schemaVersion,4);assert.deepEqual(inline.patches,manifest.patches,'the same manifest');assert.deepEqual(manifest.values,{});
+  const refs=[...new Set(manifest.patches.flatMap(patch=>patch.refs))];assert.ok(refs.length>100,'values in the delta: '+refs.length);
+  assert.deepEqual(Object.keys(inline.values).sort(),[...refs].sort(),'every value travels inline: no need request');
+  const fetched={};for(let offset=0;offset<refs.length;offset+=2048)Object.assign(fetched,(await rr(client,()=>readOfflineDatasetDelta(client,actor,'records',{...request,need:refs.slice(offset,offset+2048)}))).values);
+  const applied=values=>{const data=structuredClone(before.data);for(const patch of manifest.patches)apply(data,{...patch,value:patch.mode==='append'||patch.mode==='upsert'?patch.refs.map(ref=>values[ref]):values[patch.refs[0]]});return plain(data)};
+  const byNeed=applied(fetched),byInline=applied(inline.values),fresh=await walk(client);
+  assert.deepEqual(byInline,byNeed);assert.deepEqual(differences(byInline,fresh.data),[]);
+  assert.equal((await reconcile(client,'records',{data:byInline,sourceVersion:inline.sourceVersion})).result,'match');
+  console.log('delta of '+refs.length+' values: inline in one request, '+Math.ceil(refs.length/2048)+' need request(s) otherwise');
+ }finally{await client.end()}
+});

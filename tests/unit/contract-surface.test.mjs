@@ -5,3 +5,8 @@ test('payment command contract exports only the canonical builders used by servi
  assert.deepEqual(Object.keys(contract).sort(),['canonicalActor','canonicalAllocationPlan','canonicalCommand','canonicalMaterializePlan','canonicalPrincipalPlan','canonicalReceipt','commandIdentity','payForwardDayAllowed']);
  assert.equal('classifyReplay' in contract,false);
 });
+// R196: the shared HTTP boundary also ends JSON answers (gzip for a client that accepts it); nothing else is exported.
+test('the HTTP boundary exports the request start, the JSON end and their two constants',async()=>{
+ const boundary=await import('../../services/lib/http-boundary.mjs');
+ assert.deepEqual(Object.keys(boundary).sort(),['COMPRESS_MIN_BYTES','PREFLIGHT_MAX_AGE_SECONDS','acceptsGzip','beginRequest','endJson']);
+});

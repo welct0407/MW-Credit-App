@@ -18,3 +18,18 @@ test('notification offline dataset without protocol=2 is a 400 before the store'
  assert.equal(seen.length,0);
  assert.equal((await call(handler,'/api/notifications/offline-dataset?protocol=2')).status,200);assert.deepEqual(seen[0],{protocol:2,cursor:null});
 });
+// R196: the protocol itself is unchanged, so an R194 or R195 PWA and the new services work in either deployment order: no
+// new request field (an older server would answer 400 and the client would switch reconciliation off), the need list
+// stays at 2048, and the resumable reconciliation answer is the existing `unavailable` with one more field.
+test('R196 the dataset request accepts exactly the R195 fields; a need list still holds at most 2048 hashes',async()=>{
+ const {readDeltaRequest}=await import('../../services/api/offline-dataset-delta.mjs');
+ assert.deepEqual(Object.keys(readDeltaRequest({})).sort(),['acceptChanged','cursor','dates','digests','inlineValues','need','reconcile','rowDeltas','since','sourceVersion','versions']);
+ for(const field of ['resume','resumable','continue','budget','deadline','gzip'])assert.throws(()=>readDeltaRequest({[field]:true}),/invalid_request/,field);
+ const hashes=count=>Array.from({length:count},(_,index)=>index.toString(16).padStart(64,'0'));
+ assert.equal(readDeltaRequest({need:hashes(2048),inlineValues:true}).need.length,2048);assert.throws(()=>readDeltaRequest({need:hashes(2049)}),/invalid_request/);
+});
+test('R196 the handlers answer through the shared JSON helper: a body is still one JSON text for a client that does not accept gzip',async()=>{
+ const rows=Array.from({length:300},(_,index)=>({id:'row-'+index}));
+ const handler=createEnvironmentCommandHandler({config:loadBusinessConfig(businessEnv('dev','command')),verifyPrincipal:principal,store:{offlineDataset:async()=>({ok:true,status:200,rows})}});
+ const answer=await call(handler,'/api/offline-dataset?domain=records&protocol=2');assert.equal(answer.status,200);assert.equal(answer.body.rows.length,300);
+});

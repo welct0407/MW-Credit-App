@@ -297,7 +297,9 @@
       \ A request cut off by the app going to the background (timer 5 s or more late, or a really hidden phone page) is queued\
       \ again without failure, warning, back-off or the R163 quiet retry, at most 3 in a row per section; a cut-off section\
       \ on a hidden phone waits until the page is shown. The need round trip adopts a newer server answer (up to 3 per check)\
-      \ instead of failing with manifest_changed."
+      \ instead of failing with manifest_changed. R196: a walk chunk carries its values with the outline for a client that\
+      \ declares inlineValues (each chunk computed once, packed by a 3 s, 1.5 MB budget); the 25 s request timer ends once\
+      \ the answer is parsed."
     "storage": "Complete bundles/media remain separate from response LRU. Partial stages resume; completed data and checkpoint\
       \ atomically CAS original local mutation revision, expected cursor and prior complete base. Response-cache epoch is\
       \ separate; missing initial epoch disables cache/fallback for that read while valid online response succeeds. Downloads\
@@ -336,7 +338,11 @@
       \ flight, then wakes the saved-change sync; it also runs beside an open edit. Signals coalesce while an existing cycle\
       \ remains active, including cycles longer than the poll, preserving queues/cursors rather than adding endless work.\
       \ R195 (owner decision of 2 December 2026, narrowing R140): an own write confirms the management domain only while a\
-      \ Management screen is open; one opened later runs the owed check; the 30 s poll is unchanged."
+      \ Management screen is open; one opened later runs the owed check; the 30 s poll is unchanged. R196: the delta limits\
+      \ are larger (targeted time: no targeted batch starts after 10 s of request time (`TARGETED_REQUEST_MS`), with 15 s\
+      \ as an upper bound on the targeted read's own time, inline values 8192 and 4 MB) so a save stays on changes-only; JSON\
+      \ data answers of 1 KB or more are gzip-compressed when the client accepts it; a reconciliation that reaches the server's\
+      \ 35 s budget resumes in the next request (the client asks again at once, at most 2 continuations)."
     "source_gate": "Main domains hash raw source-table content/xmin with actor/day scope, testing sourceVersion at traversal\
       \ start/end; unchanged sources bypass DTO providers. Recipient notifications always scan protected manifests with sourceVersion=null,\
       \ no cheap source gate. No CDC/schema or universal snapshot claim."
@@ -564,8 +570,8 @@
     "reason": "Reconcile owner-approved verified R061UI-only PROD delivery while preserving constraint/test/live-smoke limits."
     "state": "value"
   "/content/offline_datasets/preparation":
-    "reference": "Byte's commit 94a62eb (apps/pwa/src/offline-dataset.ts) and the R195 change note"
-    "reason": "R195: a waited-for walking section starts beside the walk in flight instead of taking the next turn"
+    "reference": "Byte's commit 8a3fb5e1 and the R196 change note"
+    "reason": "R196 sync speed: walk chunks carry values, larger delta limits, gzip, resumable reconciliation"
     "state": "value"
   "/content/offline_datasets/storage":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/6a3cf8cde2710a45b0368bc7f177f21bdab2693c/apps/pwa/src/offline-dataset.ts"
@@ -588,9 +594,8 @@
       \ poll coalescing; API unchanged"
     "state": "value"
   "/content/offline_datasets/incremental":
-    "reference": "Byte's implementation commit 3404772 (apps/pwa/src/offline-dataset.ts) and the R195 change note"
-    "reason": "R195 sync warnings and diagnostics: quiet re-queue of background cut-offs, one walking section, Management\
-      \ confirmed only while a Management screen is open"
+    "reference": "Byte's commit eb7efe76 and the R196 change note"
+    "reason": "R196 wording: the request clock binds, 15 s is an upper bound"
     "state": "value"
   "/content/offline_datasets/source_gate":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/6a3cf8cde2710a45b0368bc7f177f21bdab2693c/apps/pwa/src/offline-dataset.ts"

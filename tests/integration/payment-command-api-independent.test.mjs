@@ -110,7 +110,8 @@ test('C01 owner identity, exact Notes, response headers and fresh status on actu
     const result = await s.post(command);
     assert.equal(result.status, 200); assert.equal(result.body.originalOutcome.status, 'posted');
     assert.equal(result.headers.get('cache-control'), 'no-store'); assert.equal(result.headers.get('x-content-type-options'), 'nosniff');
-    assert.equal(result.headers.get('vary'), 'Origin'); assert.equal(result.headers.get('access-control-allow-origin'), s.origin);
+    // R196: an answer of 1024 bytes or more is gzip-compressed for a client that accepts it (fetch does), and then also varies on Accept-Encoding.
+    assert.equal(result.headers.get('vary'), result.headers.get('content-encoding') === 'gzip' ? 'Origin, Accept-Encoding' : 'Origin'); assert.equal(result.headers.get('access-control-allow-origin'), s.origin);
     assert.equal(result.headers.get('access-control-expose-headers'), 'X-Request-ID');
     assert.equal(result.headers.get('access-control-allow-credentials'), null);
     assert.match(result.headers.get('x-request-id'), /^[0-9a-f-]{36}$/); assert.notEqual(result.headers.get('x-request-id'), command.requestId);
