@@ -3,12 +3,12 @@
 ## Purpose
 After R196, the owner asked for the rest of the agreed sync list. PROD's first real use of R196 (the owner's full sync, 2 December 2026 21:05 Asia/Bangkok) took 48 s for the four domains, records 38 s in 14 chunks, and the records reconciliation took 34.6 s against a 35 s budget; phone-side processing was under 0.2 s per answer, so the cost is server preparation. PROD reconciliation between 18 November and 2 December 2026 answered `mismatch` 18 times, all records (keys `payments`, `loanRelated`, `expenses`, `borrowerList` and `borrowerLoans` in six combinations), each healed by a forced walk.
 
-Owner instructions of 2 December 2026 (verbatim): "Merge #411 and start release 3, push all the way to prod" and "Notify me when release 3 is live". Scope agreed earlier the same day (the owner's items 9 and 12 to 15): find why changes-only leaves differences that the reconciliation finds; payment drafts; the forecast; payment details; batching per-loan lists and cash statements.
+Owner instructions of 2 December 2026 (verbatim): "Merge #411 and start release 3, push all the way to prod" and "Notify me when release 3 is live". Under these the orchestrator merged #411 (the R196 closure) and pull request #412 (merge commit `b6f8bffac06f2fa37c7438b2cc438907f69953ca`, head `3a207a161304fe0d7f1a7de22ad0ba55a2aef283`, identical tree), and sent the owner a push notification at about 16:31Z when PROD was verified. Scope agreed earlier the same day (the owner's items 9 and 12 to 15): find why changes-only leaves differences that the reconciliation finds; payment drafts; the forecast; payment details; batching per-loan lists and cash statements.
 
 Team: Archie (design), Byte (implementation), Chase (verification), Forge (deployment plan), Dewey (records). Echo is not applicable: no user-visible change.
 
 ## Changes
-Baseline `6febd4f` (`main`, R196 closed, services R196 package `b6e304ea`); implementation commits `78659f6f` and `c2ceaf8b` (local). Read and command service code and the PWA; no SQL, Terraform source, IAM, secret, dependency or lockfile change.
+Baseline `6febd4f` (`main`, R196 closed, services R196 package `b6e304ea`); package `main` `b6f8bffac06f2fa37c7438b2cc438907f69953ca` (merge of PR #412); implementation commits `78659f6f` and `c2ceaf8b` (local). Read and command service code and the PWA; no SQL, Terraform source, IAM, secret, dependency or lockfile change.
 - Batched reads, with unchanged pages, cursors and patch sequences (`OFFLINE_DATASET_SHAPE` not bumped; `services/business/offline-dataset-chunks.mjs`, `offline-dataset.mjs`, `offline-dataset-delta.mjs`, `services/payment-command/draft.mjs`):
   - Per-loan lists: the first pages of a page's 8 loans are read at once and emitted in the same order with the same stop-on-continuation rule.
   - Cash statements: the list of account-days is read once per request and up to `STATEMENTS_AHEAD` (16) statement first pages are read ahead, capped at the pages the request may still pack.
@@ -45,19 +45,80 @@ Baseline `6febd4f` (`main`, R196 closed, services R196 package `b6e304ea`); impl
 | Chase | `pg_stat_statements` during one new records walk (6 requests) | `SET LOCAL jit=off` 6 calls, one per request; 0 JIT functions in 749 batched and 9,516 other calls | `c2ceaf8b` |
 | Chase | Adversarial review of `c2ceaf8b`; heal-diff recorder on real bundles of all four domains plus an unlisted map keyed by a UUID, a plain word and `cg8:` and `fd6:` keys | Nothing to fix before the push. The setting cannot be skipped (first statement of the one read callback, no retry loop, ends with the transaction) and costs the former statements nothing. No id or value recorded; `closeRebates`, `originalRecordedAt` and `agentReceiptAt` still named. Low note: an unlisted map is counted as one changed value | `c2ceaf8b` |
 | Chase | Playwright `mobile-chromium`: reconcile-independent, data-check-independent | 8 passed | `c2ceaf8b` |
-| CI | To be added: pull request `Development checks` run | | |
-| Deployment | To be added: DEV and PROD records and the DEV acceptance timing | | |
-| Dewey | `npm run check:docs`; dictionary `update --apply`, `index` and `validate` | 0 failures and 0 warnings; dictionary update, index and validate without errors | working tree on `c2ceaf8b` |
+| CI | Pull request #412 `Development checks`, [run 46918479012](https://github.com/welct0407/MW-Credit-App/actions/runs/46918479012) on `3a207a1` | Success on the first run, every stage executed (check, lint, guards, e2e 1 to 3, iPhone w1 to w3, iPad p1 to p3 and l1 to l3, the four rebuild groups); terraform skipped | `3a207a1` |
+| CI | Database migrations, [run 46918401072](https://github.com/welct0407/MW-Credit-App/actions/runs/46918401072) (push) | Success | `3a207a1` |
+| CI | PROD runner's CI check | Accepted check and e2e from run 46918479012, terraform from [run 46870380405](https://github.com/welct0407/MW-Credit-App/actions/runs/46870380405) (`2e869a9`, an ancestor with no Terraform-relevant change since), and guards and the rebuild groups from run 46918401072. No forced run was needed | `b6f8bff` |
+| Orchestrator | DEV acceptance walk (the R196 scratch script: inline values, gzip, every content hash verified, then a reconciliation of the downloaded bundle; test account); see the DEV acceptance section | Run 1 38.2 s wall, run 2 33.8 s, 0 need requests; R196 on the same account 44.9 s; reconciliation `match` on all four domains. Accepted | `b6f8bff` (DEV, command `00130-8hg`) |
+| Forge | `pg_stat_statements` gate on DEV, and DEV and PROD deployment with read-only verification | JIT functions +0 and JIT time +0.0 ms over the acceptance runs; see the DEV deployment and PROD promotion records | `b6f8bff` |
+| Dewey | `npm run check:docs`; `node scripts/promotion/component-versions.mjs render --check`; dictionary `update --apply`, `index` and `validate` (earlier) | 0 failures and 0 warnings; render --check ok (R197) | closure working tree on `b6f8bff` |
 
 ## Not run
-By Chase: WebKit (CI's shards cover it); the agent's `receipt-payments` posting, auto-assign and a pinned day change in the replay. Chase's re-check of `c2ceaf8b` is still to be added. A skipped check is not a pass.
+By Chase: WebKit (CI's shards cover it); the agent's `receipt-payments` posting, auto-assign and a pinned day change in the replay. Not done in DEV: a device or UI check. Not verified in PROD: a full sync or reconciliation timing on R197; a device or UI check; a heal diff (no mismatch has occurred since the deploy); no PROD `pg_stat_statements` read. A skipped check is not a pass.
 
 ## Recovery
-Git baseline `6febd4f` (R196 closed, tag `R196`); reverting `c2ceaf8b` and `78659f6f` restores the former page fetching, the transaction without `jit=off`, and troubleshooting schema 3. No SQL and no backup. DEV and PROD each re-apply their `before-r197` activation file (an image-only plan for read, command and chat) and the previous Hosting version, as named in the DEV and PROD records once written.
+Git baseline `6febd4f` (R196 closed, tag `R196`); reverting `c2ceaf8b` and `78659f6f` restores the former page fetching, the transaction without `jit=off`, and troubleshooting schema 3. No SQL and no backup. DEV and PROD each re-apply their `before-r197` activation file (an image-only plan for read, command and chat) and the previous Hosting version, as named in the DEV and PROD records below (three services; notify and jobs stay on R196).
 
 ## Open questions
 - Payment details (item 14): whether to take a batch SQL function (a migration that needs a backup) or a Node reimplementation of the payment version with guards, in a later release. The owner decides.
-- Owner acceptance of R197 in PROD, written into the next closure or product pull request.
+- Owner acceptance of R195, R196 and R197 in PROD, written into the next closure or product pull request.
 
 ## Remaining work
-Verification (Chase's re-check), the pull request and CI, DEV deployment and acceptance timing, PROD promotion, the closure records and the owner notification. Owner acceptance of R195, R196 and R197 in PROD. The cause of the reconciliation mismatches is still unknown: the next real mismatch will be named by the heal diff recorder, and the `offline_delta_refused` reasons have still not been read from PROD. The R195 and R196 known limitations stay open (screen-level wall-clock timers on return from the background; two checks without a source version can overlap in the server's walk lane; R194 and R195 clients keep their 25 s timer until the PWA updates; a reconciliation continuation landing on the other instance starts over), as do the five drifting `payment-command-api` cases and the `offline-day-change-lab` fixture gap on a bare database.
+Owner acceptance of R195, R196 and R197 in PROD; a PROD full-sync timing on R197 when the owner runs one. The cause of the reconciliation mismatches is still unknown: the next real mismatch will be named by the heal diff recorder, and the `offline_delta_refused` reasons have still not been read from PROD. The R195 and R196 known limitations stay open (screen-level wall-clock timers on return from the background; two checks without a source version can overlap in the server's walk lane; R194 and R195 clients keep their 25 s timer until the PWA updates; a reconciliation continuation landing on the other instance starts over), as do the five drifting `payment-command-api` cases and the `offline-day-change-lab` fixture gap on a bare database.
+
+## DEV deployment record (Forge, 2 December 2026 UTC)
+Authority: the owner's "Merge #411 and start release 3, push all the way to prod" of 2 December 2026 (DEV first). Package: `main` `b6f8bffac06f2fa37c7438b2cc438907f69953ca` (merge of PR #412, head `3a207a16`); baseline R196 `b6e304e`; `derive` lists the PWA frontend, read, command and chat as changed; notify and jobs stay R196 (none of the changed service files reaches the workers' entry point); schema V156 and the rest unchanged. No SQL.
+
+| Step | Result |
+| --- | --- |
+| Image | `mw-credit-app/api@sha256:f4ca792b1684f7afc22d0e73c0f99ffd17d28d6fc99263d733866a83ad857365`, Cloud Build `42f5fea9-12d0-41ba-93df-3b679a064ebc` (`_MW_RELEASE=R197`, clean clone, 16:15:53Z to 16:16:20Z) |
+| Terraform | Activation generation `1796219156844432` (saved as `dev.activation.before-r197`, no-op plan) to `1796228346665888`; plan 0 add, 3 change, 0 destroy, image only (plan sha256 `511093ba21310112777afc788f9b8054d38370f37b2375985c39c6c2c0cc1aab`, JSON `45b430e45bc11ed8b73fb3ca26accf0be37b1870f148b56992852b6aa9125634`); applied 16:18:04Z to 16:18:38Z; re-plan clean |
+| Revisions | read `00112-v4g` to `00113-j9d`; command `00129-wsp` to `00130-8hg`; chat `00081-blc` to `00082-jp6`; notify `00036-sgd` and jobs `00036-srz` unchanged (`fd2274f2…`, R196) |
+| Hosting | `acc5ffbeb41cd1d9` (release `1796219203786000`) to `bda9d47a45768631` (release `1796228393120000`, build version `50b9feaa720dff159819a7a2`), 16:19:46Z to 16:19:53Z, `--check` 17 files |
+| Verified | The three DEV origins serve R197 (the entry contains `b6f8bff`, `sw.js` no-store). `/health` reports R197 on read, command and chat, and notify still R196. 401 without a token. Since 16:18:04Z: 0 ERROR, 0 5xx, 0 `57014`, 0 `25P02`; 3 scheduler calls on the unchanged notify revision, 200. With the test token, `GET /api/offline-dataset?domain=records&protocol=2` with `Accept-Encoding: gzip`: 200 in 1.40 s, one gzip layer, 63,202 B unzipping to 469,556 B |
+| `pg_stat_statements` baseline | 16:21Z (`codex-cloud-read`, read-only, no reset; last reset 16 October 2026): 0 JIT functions for every statement of all five DEV service roles |
+| Not done | A device or UI check |
+
+Rollback: re-apply `dev.activation.before-r197` (read, command and chat on `fd2274f2…`); Hosting back to `acc5ffbeb41cd1d9`.
+
+## DEV acceptance (orchestrator and Forge, 2 December 2026 UTC)
+Method: the same scratch walk script as R196 (inline values, gzip, every content hash verified, then a reconciliation of the downloaded bundle; test account; command revision `00130-8hg`).
+
+| Run | Result |
+| --- | --- |
+| Run 1, 16:21:56Z to 16:23:00Z | 38.2 s wall (records 8 chunks, 25.8 s; collection 3, 9.7 s; cash 2, 1.0 s; management 1, 1.6 s), 14 chunks, 0 need requests, 32.0 s of server preparation, 2.16 MB on the wire for 10.94 MB decoded; reconciliation `match` on all four in one request each (records 15.9 s on the server) |
+| Run 2, 16:23:00Z to 16:23:35Z | 33.8 s wall (records 7 chunks, 23.4 s; collection 2, 7.8 s; cash 1.0 s; management 1.5 s), 12 chunks, 0 need requests; reconciliation `match` on all four (from the server's cache) |
+| R196 on the same account | 44.9 s (records 32.1 s, cash 2.9 s; records reconciliation 24.8 s) |
+| DEV logs for the window | 34 requests, all 200, 0 ERROR, 0 `57014` or `25P02`, 0 `offline_read_wait`, 0 `offline_delta_refused`, slowest dataset request 4.7 s, one instance |
+| Gate (Forge, `pg_stat_statements` at 16:24:17Z against the baseline) | 136 statements with more calls, 133 on the command role, JIT functions +0 and JIT time +0.0 ms; `SET LOCAL jit` +34 calls, one per dataset request of the two runs (26 chunk requests and 8 reconciliations); no walk statement can have exceeded 6 s (highest bounds 4.74 s, 3.88 s and 3.05 s against the 8 s limit) |
+
+Accepted: faster than R196, reconciliation `match`, stop conditions clear. The gain on DEV is 15 to 25 %, smaller than the design's first target, because payment details and the draft derivation were left out.
+
+## PROD promotion record (Forge, 2 December 2026 UTC)
+Authority: the owner, 2 December 2026: "Merge #411 and start release 3, push all the way to prod". Scope: the read, command and chat services on the R197 image (image only) and PWA Hosting; notify and jobs unchanged on R196; no SQL, backup, authenticated PROD app read, financial write, forced notification or job run.
+
+Freeze (pinned here): package `main` `b6f8bffac06f2fa37c7438b2cc438907f69953ca` (merge of PR #412, head `3a207a16`, identical tree); baseline tag R196 `28605d51` on `b6e304ea`. PROD window 16:24:52Z to 16:30:48Z; first live write 16:28:09Z. CI evidence: [`Development checks` run 46918479012](https://github.com/welct0407/MW-Credit-App/actions/runs/46918479012), terraform from [run 46870380405](https://github.com/welct0407/MW-Credit-App/actions/runs/46870380405), [Database migrations run 46918401072](https://github.com/welct0407/MW-Credit-App/actions/runs/46918401072) (see the Checks table). Hosting package sha256 `d4e682c6…5229` (the `--check` prepared package sha256 `560a21e5…`, 18 files).
+
+| Step | Result |
+| --- | --- |
+| Before | Targets matched the Environment inventory. Flyway read as `codex-cloud-read` at 16:26:07Z: validate passed, schema 156, 0 pending, 0 writes. Hosting `3c38e863d1a70817` (release `1796219756148000`, R196); revisions read `00078-tbk`, command `00083-sjn`, chat `00062-8f4` (image `464b0700…`, R196), notify `00034-vnr`, jobs `00034-cvs` |
+| Image | `mw-credit-app-prod/api@sha256:365915281f486791f6839fe06ab68b8ff3ff1a0f885c57288289b3d1a3cda996`, Cloud Build `46f6afb3-912d-4903-a9f0-ccd4f89540e5` (as `mw-credit-app-build-prod`, source `b6f8bffa…`, 16:25:20Z to 16:25:57Z) |
+| Terraform | Plan 0 add, 3 change, 0 destroy (read, command, chat), image only, `workers.image` untouched; plan sha256 `7438458744ced9820a2ff06216dd08b302f0caa6ecd4512012c4e94355477f9f`, JSON sha256 `63c91762e5d8f3b30cac79d90b30a7aab9a7468b546b56f6fc7a860a285a978e`; applied 16:28:09Z to 16:28:45Z; re-plan clean; activation generation `1796219692518267` (saved as `production.activation.before-r197`) to `1796228952213377` |
+| Revisions | read `00078-tbk` to `00079-np8`; command `00083-sjn` to `00084-npf`; chat `00062-8f4` to `00063-fdb`; notify `00034-vnr` and jobs `00034-cvs` unchanged |
+| Hosting | Runner `--check` passed before the first apply; `--apply` 16:29:38Z to 16:30:24Z with the approval reference `Owner, 2 December 2026: "Merge #411 and start release 3, push all the way to prod" (R197 release 3, read, command and chat services and Hosting)`: version `3c38e863d1a70817` to `2e79cdb490006280` (release `1796229017373000`), build version `09740f026c4435cab47648a1`; receipt `promotion-receipts/r197-hosting-receipt.json` in the operator-private bucket |
+| Verified, read-only | The three PROD origins serve R197 (the entry contains `b6f8bff`, `sw.js` no-store). `/health` reports R197 on read, command and chat, and notify R196 as expected; 401 without a token. Since 16:28:09Z: 0 ERROR or worse, 0 5xx, 0 `57014`, 0 `25P02`; scheduler calls on the unchanged notify revision 200; the integration agent's machine route 200 on the new command revision |
+| Real use after the deploy (to 16:32:40Z) | 13 `POST /api/offline-dataset`, all 200, latency 0.031 to 3.809 s, logged sizes 716 B to 262,289 B; 0 `offline_delta_refused`, 0 `offline_read_wait`, 0 `offline_reconcile`. No authenticated PROD read, financial write, forced notification or job run; no PROD `pg_stat_statements` read; no SQL and no backup |
+| Not verified | A full sync or reconciliation timing on R197; a device or UI check; a heal diff (no mismatch has occurred since) |
+
+Rollback: re-apply `production.activation.before-r197.tfvars` (a 3-change, image-only plan, back to `464b0700…`); Hosting back to `3c38e863d1a70817`.
+
+## Applied (Dewey, 2 December 2026)
+Applied and verified in DEV (services 16:18:04Z to 16:18:38Z; Hosting 16:19:46Z to 16:19:53Z) and PROD (services 16:28:09Z to 16:28:45Z; Hosting 16:29:38Z to 16:30:24Z): the PWA Hosting build and the read, command and chat services on the R197 image; notify and jobs stay on R196. DEV Hosting `bda9d47a45768631`, PROD Hosting `2e79cdb490006280`. No SQL, backup, Terraform source, IAM, secret, dependency, agent or Grafana change; no PROD financial write, forced notification, job run or authenticated read. The owner was notified by push at about 16:31Z.
+
+## Tag record (Dewey, 2 December 2026)
+Annotated tag `R197` (object `b00d7911622cdc0f8746793b217c31353643ad1a`) on `main` `b6f8bffac06f2fa37c7438b2cc438907f69953ca`, created by the Release tag workflow, [run 46926304629](https://github.com/welct0407/MW-Credit-App/actions/runs/46926304629) (success, dispatched 16:31:45Z), which also published the GitHub Release R197.
+
+## Closure records (Dewey)
+- Component versions (`derive --release R197 --commit b6f8bffa`): changed in R197 are the PWA frontend, the read, command and chat services; unchanged: notify and jobs (R196), database schema (R190, V156), integration agent (R192), Grafana dashboards (R180), Metabase reports (R190). `render --write` (Forge) and `render --check` pass (R197). `drift --env prod`: 0 drift; 7 facts unverified without credentials.
+- Environment inventory: the R197 DEV and PROD Hosting rows and Cloud Run rows (the R196 rows are now previous) and the Updated line; the Flyway and agent rows unchanged.
+- Released wording: the Release tracker carries the R197 row, R198 is Open and the next unused number is R199; Development changes carries the R197 follow-up row and the R198 row; the R197 sentences in the Solution design and PWA data model now say Released.
+- Pruned at closure (the three newest Released are R197, R196 and R195; Open R198 has no note yet): `Change Logs/CHANGE_NOTES_R194_PWA_EXPENSE_CREDIT_SIGN_2026-12-01.md`, with its inbound links (the Release tracker row, Development changes, and the Environment inventory Updated line and the R194 Hosting rows) repointed to permalinks at `b6f8bff`, and the R194 follow-up row removed from Development changes. No evidence directory was cited only by that note (it cited no `project/outputs` path).
