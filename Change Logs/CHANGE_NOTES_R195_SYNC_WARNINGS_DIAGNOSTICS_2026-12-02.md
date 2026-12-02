@@ -45,6 +45,10 @@ Baseline `45947b1` (`main`, R194 closed); implementation commit `3404772` on `cl
 | Chase | Scratch reproduction of finding 1 (suspension count over a long walk) | Fails at round 5 on `3404772`; fixed in `d28c505` | `3404772` |
 | Chase | Review of `3404772` against `439ae29` | Product files identical | `439ae29` |
 | Byte | Follow-up: `npm run lint`; `npm run typecheck`; `node --test` on the six focused unit files (four new cases for Chase's findings) | 0 errors, 1 warning and 1 info as at `45947b1`; pass; 140 pass (coordinator file 67 of 67) | `d28c505` |
+| Chase | Re-check of `d28c505`: scratch reproduction of finding 1 (5 cut-offs in one walk with a chunk arriving between each) | Pass: 5 suspensions, no failed state; on `3404772` code it fails at round 4 | `d28c505` |
+| Chase | Byte's 4 new unit tests run against `3404772`'s `offline-dataset.ts` | 4 of 4 fail, so the tests catch the fixed faults | `3404772` code, `d28c505` tests |
+| Chase | Playwright `mobile-chromium`, `--trace off`: offline-hidden-sync-independent, refresh-hold-independent, offline-delta-independent, payment-command | 47 pass, 1 skipped (the computer-user-agent test runs on desktop only by design) | `d28c505` |
+| Chase | Adversarial review of the `d28c505` diff | No new finding; nothing to fix before the push | `d28c505` |
 | CI | To be added: pull request `Development checks` run | | |
 | Dewey | `npm run check:docs`; dictionary `update --apply`, `index` and `validate` | 0 failures and 0 warnings; no errors | working tree on `3404772`, published in `439ae29` |
 
