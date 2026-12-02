@@ -1,6 +1,6 @@
 // Self-contained (no relative imports) so unit tests can load it directly.
 /** R072 troubleshooting: the last 40 client events (R133: 25 before), in memory and mirrored to this tab's sessionStorage. Read only by the encrypted troubleshooting file. */
-export type ClientEventKind='error'|'rejection'|'sync-blocked'|'sync-outcome'|'dataset-failed'|'dataset-retry'|'read-failure'|'sign-in'|'session'|'startup'|'reconcile-match'|'reconcile-mismatch'|'reconcile-unchecked';
+export type ClientEventKind='error'|'rejection'|'sync-blocked'|'sync-outcome'|'dataset-failed'|'dataset-retry'|'read-failure'|'sign-in'|'session'|'startup'|'reconcile-match'|'reconcile-mismatch'|'reconcile-unchecked'|'reconcile-diff';
 export type ClientEvent={at:string;kind:ClientEventKind;code?:string;ref?:string;message?:string;stack?:string};
 export const CLIENT_EVENT_LIMIT=40,CLIENT_EVENT_TEXT_BYTES=2048;
 const storageKey='mw-credit-client-events',encoder=new TextEncoder(),marker='…[truncated]';
@@ -49,5 +49,6 @@ export function installClientEventListeners(target:Window=window){
  // dataset-retry (same message) when a transient failure is retried quietly once instead.
  // R195: dataset-retry '0 suspended <ms>ms' for a request cut off by the background; reconcile-unchecked (the domain) when
  // a reconciliation gave up on a domain the server could not compare in this slot.
+ // R197: reconcile-diff (the domain; message: the keys) when a heal walk committed and its difference was recorded.
 }
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function')installClientEventListeners();

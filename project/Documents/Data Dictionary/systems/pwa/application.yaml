@@ -299,7 +299,9 @@
       \ on a hidden phone waits until the page is shown. The need round trip adopts a newer server answer (up to 3 per check)\
       \ instead of failing with manifest_changed. R196: a walk chunk carries its values with the outline for a client that\
       \ declares inlineValues (each chunk computed once, packed by a 3 s, 1.5 MB budget); the 25 s request timer ends once\
-      \ the answer is parsed."
+      \ the answer is parsed. R197: walk pages are read in batches with byte-identical output (per-loan lists, cash statements,\
+      \ payment drafts and the forecast; the shape version is unchanged), and the offline dataset read transaction runs with\
+      \ JIT off."
     "storage": "Complete bundles/media remain separate from response LRU. Partial stages resume; completed data and checkpoint\
       \ atomically CAS original local mutation revision, expected cursor and prior complete base. Response-cache epoch is\
       \ separate; missing initial epoch disables cache/fallback for that read while valid online response succeeds. Downloads\
@@ -342,7 +344,11 @@
       \ are larger (targeted time: no targeted batch starts after 10 s of request time (`TARGETED_REQUEST_MS`), with 15 s\
       \ as an upper bound on the targeted read's own time, inline values 8192 and 4 MB) so a save stays on changes-only; JSON\
       \ data answers of 1 KB or more are gzip-compressed when the client accepts it; a reconciliation that reaches the server's\
-      \ 35 s budget resumes in the next request (the client asks again at once, at most 2 continuations)."
+      \ 35 s budget resumes in the next request (the client asks again at once, at most 2 continuations). R197: a reconciliation\
+      \ heal walk records per mismatched key the counts added, removed and changed and the changed field names only (never\
+      \ ids, names or values), and how the old bundle was last written; the last 5 are kept in IndexedDB meta meta:reconcile-diffs\
+      \ and reach the troubleshooting file (schema 4) and one reconcile-diff client event; the records scope also follows\
+      \ a rollover's settlement payment."
     "source_gate": "Main domains hash raw source-table content/xmin with actor/day scope, testing sourceVersion at traversal\
       \ start/end; unchanged sources bypass DTO providers. Recipient notifications always scan protected manifests with sourceVersion=null,\
       \ no cheap source gate. No CDC/schema or universal snapshot claim."
@@ -570,8 +576,8 @@
     "reason": "Reconcile owner-approved verified R061UI-only PROD delivery while preserving constraint/test/live-smoke limits."
     "state": "value"
   "/content/offline_datasets/preparation":
-    "reference": "Byte's commit 8a3fb5e1 and the R196 change note"
-    "reason": "R196 sync speed: walk chunks carry values, larger delta limits, gzip, resumable reconciliation"
+    "reference": "Byte's commits 78659f6f and c2ceaf8b and the R197 change note"
+    "reason": "R197: batched walk reads, jit off in the read transaction, heal diff recorder"
     "state": "value"
   "/content/offline_datasets/storage":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/6a3cf8cde2710a45b0368bc7f177f21bdab2693c/apps/pwa/src/offline-dataset.ts"
@@ -594,8 +600,8 @@
       \ poll coalescing; API unchanged"
     "state": "value"
   "/content/offline_datasets/incremental":
-    "reference": "Byte's commit eb7efe76 and the R196 change note"
-    "reason": "R196 wording: the request clock binds, 15 s is an upper bound"
+    "reference": "Byte's commits 78659f6f and c2ceaf8b and the R197 change note"
+    "reason": "R197: batched walk reads, jit off in the read transaction, heal diff recorder"
     "state": "value"
   "/content/offline_datasets/source_gate":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/6a3cf8cde2710a45b0368bc7f177f21bdab2693c/apps/pwa/src/offline-dataset.ts"

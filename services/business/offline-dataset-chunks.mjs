@@ -22,6 +22,40 @@ import {lateChargeSchema} from '../lib/late-charge-schema.mjs';
 import {projectUpcomingEvent,validUpcomingDate} from '../api/upcoming-read-contract.mjs';
 import {readStandaloneUpcoming} from './upcoming.mjs';
 import {loanColumns,projectLoan} from '../api/loan-read-contract.mjs';
+import {codePointCompare} from '../lib/offline-dataset-digest.mjs';
+
+// R197 (owner, 2 December 2026: faster preparation of a walk, a targeted delta and the reconciliation walk, with
+// byte-identical output). Pages keep their boundaries, state and patch sequence; only how a page's rows are fetched
+// changes. One request is one REPEATABLE READ snapshot, so a read repeated or batched inside it returns the same rows.
+// The request memo holds what several pages of one request share (the forecast's ordered rows, the list of cash
+// account-days, statements read ahead). It is keyed by the request's stamp object: readOfflineStamp returns a new object
+// on every call, a walk chunk reads its own stamp, and a caller that reads several chunks in one request (the
+// reconciliation walk, the walk chunk after a refused delta, the day change) hands its memo to each (the `memo` option of
+// readOfflineDatasetChunk). Nothing is kept between requests. The online single-row providers are not touched: they stay
+// the reference (tests/integration/offline-walk-batch-lab.test.mjs compares every page with them).
+const requestMemos=new WeakMap();
+/** The memo of the request this stamp belongs to. */
+export function offlineRequestMemo(stamp){let memo=requestMemos.get(stamp);if(!memo){memo=new Map();requestMemos.set(stamp,memo)}return memo}
+/** Drift guard (tests/integration/offline-walk-batch-lab.test.mjs): a request marked as reference fetches every page
+ * the way it was fetched before R197 (one parent after another, the forecast and the next account-day by a paged
+ * statement), through the same row-to-patch code. The lab compares each page of both; nothing in the services sets it. */
+export function markOfflineReference(stamp){offlineRequestMemo(stamp).set('reference',true);return stamp}
+const referenceRequest=stamp=>requestMemos.get(stamp)?.get('reference')===true;
+const memoized=(stamp,key,read)=>{const memo=offlineRequestMemo(stamp);if(!memo.has(key))memo.set(key,read());return memo.get(key)};
+/** Reads ahead: read(batch,item) for every item at once through one bulk client (identical statements become one
+ * round trip; rows keep their column order). take(index) gives that item's result, or throws its error, when the page
+ * reaches it. That isolates an error raised in JavaScript (a provider's own check) to its item. It does not isolate a
+ * database error: the items of one batch share one statement, so an error in any of them fails that statement for all
+ * and aborts the transaction (25P02); the page then fails where, read one by one, it would have failed only when it
+ * reached that parent (one request earlier at most; the walk fails either way). The batch also runs under the one
+ * statement time limit (8 s) that a single parent's read had: 8 parents on a walk page, up to 24 first pages in a
+ * targeted delta. */
+function readAhead(c,items,read){
+ const batch=bulkReadClient(c,{ordered:true}),settled=items.map(item=>read(batch,item).then(value=>({value}),error=>({error})));
+ return async index=>{const outcome=await settled[index];if(outcome.error)throw outcome.error;return outcome.value};
+}
+/** The first index of a list ordered as PostgreSQL's COLLATE "C" (code points) whose key sorts after `after`. */
+const firstAfter=(rows,after)=>{let low=0,high=rows.length;while(low<high){const middle=(low+high)>>1;if(after(rows[middle])>0)high=middle;else low=middle+1}return low};
 
 const append=(key,value,path)=>({key,mode:'append',value,...(path?{path}:{})});
 const replace=(key,value,path)=>({key,mode:'replace',value,...(path?{path}:{})});
@@ -43,29 +77,32 @@ function details(key,table,read,limit=64){return async(c,_a,stamp,state)=>{
  return result([append(key,items)],rows.length>limit?rows[limit-1].id:null);
  }}
 /** Up to `perPage` parents, each with one existing API page, per request; never
- * drain a relation. A parent whose page continues keeps the page to itself. */
-function parents(table,read,perPage=8){return async(c,a,stamp,input)=>{
+ * drain a relation. A parent whose page continues keeps the page to itself.
+ * ahead (R197): the first pages of the page's parents are read at once (readAhead) and emitted in the same order with
+ * the same stop-on-continuation rule; a continuing parent (state.current) is read alone, as before. */
+function parents(table,read,perPage=8,{ahead=false}={}){return async(c,a,stamp,input)=>{
  let state=input??{after:null,current:null,cursor:null};if(!state||typeof state!=='object'||Array.isArray(state)||Object.keys(state).some(key=>!['after','current','cursor'].includes(key)))throw Error('invalid_request');
  if(state.current!==null&&!validBorrowerId(state.current))throw Error('invalid_request');
  const patches=[];let count=0;
  while(count<perPage){
   const ids=state.current?[state.current]:(await idRows(c,table,text(state.after),perPage-count)).slice(0,perPage-count).map(row=>row.id);
   if(!ids.length)return result(patches);
-  for(const id of ids){
-   const value=await read(c,id,text(state.cursor),a,stamp);patches.push(...value.patches);count++;
+  const first=ahead&&!referenceRequest(stamp)&&!state.current&&state.cursor===null?readAhead(c,ids,(batch,id)=>read(batch,id,null,a,stamp)):null;
+  for(const [index,id] of ids.entries()){
+   const value=first?await first(index):await read(c,id,text(state.cursor),a,stamp);patches.push(...value.patches);count++;
    if(value.cursor)return result(patches,{after:state.after,current:id,cursor:value.cursor});
    state={after:id,current:null,cursor:null};
   }
  }
  return result(patches,state);
  }}
-const relation=kind=>parents('Loans',async(c,id,cursor)=>{const value=await readLoanRelated(c,id,kind,{limit:100,cursor});return {patches:[append('loanRelated',value?.items??[],[id,kind])],cursor:value?.nextCursor}});
+const relation=kind=>parents('Loans',async(c,id,cursor)=>{const value=await readLoanRelated(c,id,kind,{limit:100,cursor});return {patches:[append('loanRelated',value?.items??[],[id,kind])],cursor:value?.nextCursor}},8,{ahead:true});
 const draft=scope=>parents('Borrowers',async(c,id,cursor,_a,_stamp)=>{
  let value;try{value=await readOwnerPaymentDraft(c,id,{scope,limit:100,cursor})}catch(error){if(error.message!=='Draft unavailable')throw error;value={draftError:'source_unavailable',status:503}}
  if(value.draftError)return {patches:[replace('paymentDrafts',value,[id,scope])]};
  const {charges,nextCursor,...metadata}=value;
  return {patches:[...(cursor?[]:[replace('paymentDrafts',{...metadata,charges:[],nextCursor:null},[id,scope])]),append('paymentDrafts',charges,[id,scope,'charges'])],cursor:nextCursor};
-});
+},8,{ahead:true});
 
 const borrowerListColumns=`"Row ID" id,"Borrower Name" name,coalesce("Borrower Name",'')||' - '||coalesce("Description",'') AS "borrowerDisplayName","Description" description,"Total Interest Earned"::text AS "totalProfitEarned","Creation Date"::text AS "createdDate","Has Active Loan" AS "hasActiveLoan","Total Outstanding Principal"::text AS "outstandingPrincipal","Borrower Note" note`;
 const paymentMonthGroups=filter=>`SELECT "Ref Borrower" AS "borrowerId",to_char("Payment Date",'YYYY-MM') AS month,sum("Amount Received")::numeric::text AS "amountReceived",count(*)::integer AS count FROM public."Payments"${filter} GROUP BY "Ref Borrower",to_char("Payment Date",'YYYY-MM')`;
@@ -113,7 +150,11 @@ const borrowerUpcomingCte=ids=>`${collectionCte}, forecast_events AS MATERIALIZE
 const upcomingContextError=(row,stamp)=>row.invalid||!validUpcomingDate(row.sourceDate)||!validUpcomingDate(row.horizonEnd)||row.horizonEnd!==row.expectedHorizonEnd||!Number.isInteger(row.reviewLoans)||row.reviewLoans<0||!Array.isArray(row.dates)||row.dates.length>5?'source_unavailable':row.sourceDate!==stamp.businessDate?'business_date_changed':null;
 /** ids (R078 row delta): only these borrowers' entries, in the walk's order. */
 const borrowerUpcomingMetadata=(ids=null)=>async function borrowerUpcomingMetadata(c,_a,stamp,state){
- const rows=(await c.query(`${borrowerUpcomingCte('$4')} SELECT * FROM upcoming_context WHERE ($3::text IS NULL OR id COLLATE "C">$3 COLLATE "C") AND ($4::text[] IS NULL OR id=ANY($4::text[])) ORDER BY id COLLATE "C" LIMIT 129`,[stamp.businessDate,null,text(state),ids])).rows,patches=[];
+ // R197: the whole ordered result is read once per request (the forecast is simulated once, not once per page) and a
+ // page is its slice after the state; the order is PostgreSQL's, only the "after" comparison is made here.
+ const after=text(state),sql=`${borrowerUpcomingCte('$4')} SELECT * FROM upcoming_context WHERE ($3::text IS NULL OR id COLLATE "C">$3 COLLATE "C") AND ($4::text[] IS NULL OR id=ANY($4::text[])) ORDER BY id COLLATE "C"`,patches=[];let rows;
+ if(referenceRequest(stamp))rows=(await c.query(sql+' LIMIT 129',[stamp.businessDate,null,after,ids])).rows;
+ else{const all=await memoized(stamp,'upcomingMetadata:'+JSON.stringify(ids),async()=>(await c.query(sql,[stamp.businessDate,null,null,ids])).rows),start=after===null?0:firstAfter(all,row=>codePointCompare(row.id,after));rows=all.slice(start,start+129).map(row=>structuredClone(row))}
  for(const row of rows.slice(0,128))for(const scope of ['borrower','collection'])if(row[scope==='borrower'?'directory':'collection']){
   const error=upcomingContextError(row,stamp),context={...stamp,timezone:'Asia/Bangkok',horizonEnd:row.horizonEnd,reviewRequired:row.reviewLoans>0};
   if(!error&&row.dates.some(date=>!validBorrowerId(date.id)||!validUpcomingDate(date.dueDate)||date.dueDate<=stamp.businessDate||date.dueDate>row.horizonEnd||(date.totalCharge!==null&&(typeof date.totalCharge!=='string'||! /^-?\d+(?:\.\d+)?$/.test(date.totalCharge)))))throw Error('source_unavailable');
@@ -123,7 +164,9 @@ const borrowerUpcomingMetadata=(ids=null)=>async function borrowerUpcomingMetada
 };
 const borrowerUpcomingEvents=(ids=null)=>async function borrowerUpcomingEvents(c,_a,stamp,state){
  const after=state??{loanId:null,id:null};if(state){object(state,['loanId','id']);if(!validBorrowerId(state.loanId)||!validBorrowerId(state.id))throw Error('invalid_request')}
- const rows=(await c.query(`${borrowerUpcomingCte('$5')} SELECT ctx.*,e."Row ID" AS "eventId",e."Ref Loan" AS "loanId",e."Due Date"::text AS "dueDate",e."Principal Remaining"::text AS "principalRemaining",e."Interest Remaining"::text AS "interestRemaining",e."Amount Remaining"::text AS "amountRemaining",${await lateChargeSchema(c)?'e."Late Charge Remaining"':'0::numeric'}::text AS "lateChargeRemaining",e."Basis" AS basis,b."Borrower Name" AS name,b."Description" AS description,l."Principal Amount"::numeric::text AS principal,l."Loan Date"::text AS "loanDate",l."Original Daily Interest Rate"::text AS rate FROM forecast_events e JOIN upcoming_context ctx ON ctx.id=e."Ref Borrower" JOIN public."Loans" l ON l."Row ID"=e."Ref Loan" AND l."Ref Borrowers"=ctx.id JOIN public."Borrowers" b ON b."Row ID"=ctx.id WHERE ($3::text IS NULL OR (e."Ref Loan" COLLATE "C",e."Row ID" COLLATE "C")>($3 COLLATE "C",$4 COLLATE "C")) AND ($5::text[] IS NULL OR ctx.id=ANY($5::text[])) ORDER BY e."Ref Loan" COLLATE "C",e."Row ID" COLLATE "C" LIMIT 129`,[stamp.businessDate,null,after.loanId,after.id,ids])).rows,groups=new Map();
+ const sql=`${borrowerUpcomingCte('$5')} SELECT ctx.*,e."Row ID" AS "eventId",e."Ref Loan" AS "loanId",e."Due Date"::text AS "dueDate",e."Principal Remaining"::text AS "principalRemaining",e."Interest Remaining"::text AS "interestRemaining",e."Amount Remaining"::text AS "amountRemaining",${await lateChargeSchema(c)?'e."Late Charge Remaining"':'0::numeric'}::text AS "lateChargeRemaining",e."Basis" AS basis,b."Borrower Name" AS name,b."Description" AS description,l."Principal Amount"::numeric::text AS principal,l."Loan Date"::text AS "loanDate",l."Original Daily Interest Rate"::text AS rate FROM forecast_events e JOIN upcoming_context ctx ON ctx.id=e."Ref Borrower" JOIN public."Loans" l ON l."Row ID"=e."Ref Loan" AND l."Ref Borrowers"=ctx.id JOIN public."Borrowers" b ON b."Row ID"=ctx.id WHERE ($3::text IS NULL OR (e."Ref Loan" COLLATE "C",e."Row ID" COLLATE "C")>($3 COLLATE "C",$4 COLLATE "C")) AND ($5::text[] IS NULL OR ctx.id=ANY($5::text[])) ORDER BY e."Ref Loan" COLLATE "C",e."Row ID" COLLATE "C"`,groups=new Map();let rows;
+ if(referenceRequest(stamp))rows=(await c.query(sql+' LIMIT 129',[stamp.businessDate,null,after.loanId,after.id,ids])).rows;
+ else{const all=await memoized(stamp,'upcomingEvents:'+JSON.stringify(ids),async()=>(await c.query(sql,[stamp.businessDate,null,null,null,ids])).rows),start=after.loanId===null?0:firstAfter(all,row=>codePointCompare(row.loanId,after.loanId)||codePointCompare(row.eventId,after.id));rows=all.slice(start,start+129).map(row=>structuredClone(row))}
  for(const row of rows.slice(0,128)){if(upcomingContextError(row,stamp))continue;const index=row.dates.findIndex(date=>date.dueDate===row.dueDate);if(index<0)throw Error('source_unavailable');const item=projectUpcomingEvent({...row,id:row.eventId});for(const scope of ['borrower','collection'])if(row[scope==='borrower'?'directory':'collection']){const key=JSON.stringify([scope,row.id]),groupKey=JSON.stringify([key,index]);if(!groups.has(groupKey))groups.set(groupKey,{key,index,items:[]});groups.get(groupKey).items.push(item)}}
  return result([...groups.values()].map(({key,index,items})=>append('borrowerUpcomingByKey',items,[key,'previews',String(index),'items'])),rows.length>128?{loanId:rows[127].loanId,id:rows[127].eventId}:null);
 };
@@ -176,11 +219,32 @@ const collectionPhases=[
 ];
 
 /** from (R078 day change): only account-days on or after this date. */
-const statementFrom=from=>async function statement(c,_a,_stamp,input){
+const statementDaysSql=from=>`SELECT "Ref Cash Account" AS "accountId","Statement Date"::text AS date FROM public."Cash Account Daily Summary Recent"${from?' WHERE "Statement Date">=$1::date':''} ORDER BY "Ref Cash Account" COLLATE "C","Statement Date"`;
+/** R197: how many first pages of the following account-days are read ahead with the one asked for (the page count of a
+ * cash chunk by page counts), and never more than the pages the request may still pack. */
+const STATEMENTS_AHEAD=16;
+const statementFrom=from=>async function statement(c,_a,stamp,input){
  const state=object(input??{afterAccount:null,afterDate:null,current:null,cursor:null},['afterAccount','afterDate','current','cursor']);let current=state.current;
  if((state.afterAccount!==null&&!validBorrowerId(state.afterAccount))||(state.afterDate!==null&&!validUpcomingDate(state.afterDate))||(current&&(!validBorrowerId(current.accountId)||!validUpcomingDate(current.date))))throw Error('invalid_request');
- if(!current){current=(await c.query(`SELECT "Ref Cash Account" AS "accountId","Statement Date"::text AS date FROM public."Cash Account Daily Summary Recent" WHERE ($1::text IS NULL OR ("Ref Cash Account" COLLATE "C","Statement Date")>($1 COLLATE "C",$2::date))${from?' AND "Statement Date">=$3::date':''} ORDER BY "Ref Cash Account" COLLATE "C","Statement Date" LIMIT 1`,[text(state.afterAccount),text(state.afterDate),...(from?[from]:[])])).rows[0];if(!current)return result([])}
- const value=await readCashStatement(c,{...current,limit:100,cursor:text(state.cursor)}),key=JSON.stringify([current.accountId,current.date]),{items,nextCursor,...metadata}=value;
+ // R197: the ordered list of account-days is read once per request; the next one after the state is found here (the
+ // row comparison of the former LIMIT 1 statement: account by code point, then date; a null date compares as unknown).
+ // Its first page is read ahead together with those of the following account-days; a page that continues, or an
+ // account-day named by the state, is read alone as before.
+ let value;
+ if(!current&&referenceRequest(stamp)){current=(await c.query(`SELECT "Ref Cash Account" AS "accountId","Statement Date"::text AS date FROM public."Cash Account Daily Summary Recent" WHERE ($1::text IS NULL OR ("Ref Cash Account" COLLATE "C","Statement Date")>($1 COLLATE "C",$2::date))${from?' AND "Statement Date">=$3::date':''} ORDER BY "Ref Cash Account" COLLATE "C","Statement Date" LIMIT 1`,[text(state.afterAccount),text(state.afterDate),...(from?[from]:[])])).rows[0];if(!current)return result([])}
+ if(!current){
+  const afterAccount=text(state.afterAccount),afterDate=text(state.afterDate),days=await memoized(stamp,'statementDays:'+(from??''),async()=>(await c.query(statementDaysSql(from),from?[from]:[])).rows);
+  const at=afterAccount===null?0:firstAfter(days,row=>codePointCompare(row.accountId,afterAccount)||(afterDate===null?-1:row.date>afterDate?1:-1));
+  if(at>=days.length)return result([]);
+  current={accountId:days[at].accountId,date:days[at].date};
+  if(state.cursor===null){
+   const ahead=await memoized(stamp,'statementsAhead:'+(from??''),async()=>new Map()),key=JSON.stringify([current.accountId,current.date]);
+   if(!ahead.has(key)){const batch=bulkReadClient(c,{ordered:true});for(const row of days.slice(at,at+Math.max(1,Math.min(STATEMENTS_AHEAD,offlineRequestMemo(stamp).get('pagesLeft')??STATEMENTS_AHEAD)))){const name=JSON.stringify([row.accountId,row.date]);if(!ahead.has(name))ahead.set(name,readCashStatement(batch,{accountId:row.accountId,date:row.date,limit:100,cursor:null}).then(read=>({read}),error=>({error})))}}
+   const outcome=await ahead.get(key);if(outcome.error)throw outcome.error;value=structuredClone(outcome.read);
+  }
+ }
+ value??=await readCashStatement(c,{...current,limit:100,cursor:text(state.cursor)});
+ const key=JSON.stringify([current.accountId,current.date]),{items,nextCursor,...metadata}=value;
  const patches=[...(state.cursor?[]:[replace('statementsByKey',{...metadata,items:[],nextCursor:null},[key])]),append('statementsByKey',items,[key,'items'])];
  return result(patches,nextCursor?{...state,current,cursor:nextCursor}:{afterAccount:current.accountId,afterDate:current.date,current:null,cursor:null});
 };
@@ -237,9 +301,10 @@ function phasesOf(traversal){
  * Cloud Run (K_SERVICE), so a deployed service always reads the database clock. */
 let pinnedBusinessDate=null;
 export function pinOfflineBusinessDate(day){if(day!==null&&(process.env.K_SERVICE||!/^\d{4}-\d{2}-\d{2}$/.test(day)))throw Error('Business date pin is test-only');pinnedBusinessDate=day}
+/** A new object on every call: the stamp's identity is the request's (offlineRequestMemo). */
 export async function readOfflineStamp(client){
  const stamp=(await client.query(`SELECT to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "asOf",(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date::text AS "businessDate"`)).rows[0];
- return pinnedBusinessDate&&!process.env.K_SERVICE?{...stamp,businessDate:pinnedBusinessDate}:stamp;
+ return pinnedBusinessDate&&!process.env.K_SERVICE?{...stamp,businessDate:pinnedBusinessDate}:{...stamp};
 }
 /** Bounded resumable traversal. Every request retains the ordinary transaction,
  * owner checks, per-item versions and provider calculations. */
@@ -256,10 +321,11 @@ const patchValues=patches=>patches.reduce((sum,patch)=>sum+(patch.mode==='append
 export const WALK_PACK=Object.freeze({milliseconds:3000,bytes:1536*1024,values:4096,pages:64,hardValues:8192,hardBytes:3*1024*1024});
 /** budget (R196): {milliseconds,bytes,values,pages,hardValues,hardBytes}, any field overriding WALK_PACK; packs by budget
  * and ignores singlePage, deterministicPages and maxValues. */
-export async function readOfflineDatasetChunk(client,actor,domain,cursor=null,{singlePage=false,deterministicPages=null,maxValues=MAX_CHUNK_VALUES,budget=null}={}){
+/** memo (R197): the request memo of a caller that reads several chunks in one request (offlineRequestMemo). */
+export async function readOfflineDatasetChunk(client,actor,domain,cursor=null,{singlePage=false,deterministicPages=null,maxValues=MAX_CHUNK_VALUES,budget=null,memo=null,reference=false}={}){
  // domain: a domain, or its day-change traversal (dayTraversal); the chunk names the domain either way.
  const {domain:name,phases}=phasesOf(domain);if(!phases)throw Error('invalid_request');
- const stamp=await readOfflineStamp(client);
+ const stamp=await readOfflineStamp(client);if(memo)requestMemos.set(stamp,memo);if(reference)markOfflineReference(stamp);
  const traversal=readTraversalCursor(cursor,{actor,domain,...stamp,phases:phases.length});
  let next=traversal,bytes=0,values=0;const patches=[],started=performance.now();
  // Pack small pages to avoid hundreds of HTTP round trips. Check budgets only
@@ -268,8 +334,10 @@ export async function readOfflineDatasetChunk(client,actor,domain,cursor=null,{s
  // next request (same cursor, same page: replay stays deterministic), so one
  // need request can always fetch everything a response references.
  const pack=budget?{...WALK_PACK,...budget}:null;
- for(let count=0;!pack&&count<(deterministicPages??(singlePage?1:8));count++){
-  const value=await phases[next.phase](client,actor,stamp,next.state),pageValues=patchValues(value.patches);
+ // R197: a phase that reads ahead is told how many pages this request may still pack (never more are read ahead).
+ const pageLimit=pack?pack.pages:deterministicPages??(singlePage?1:8),pagesLeft=count=>{offlineRequestMemo(stamp).set('pagesLeft',pageLimit-count)};
+ for(let count=0;!pack&&count<pageLimit;count++){
+  pagesLeft(count);const value=await phases[next.phase](client,actor,stamp,next.state),pageValues=patchValues(value.patches);
   if(count>0&&values+pageValues>maxValues)break;
   patches.push(...value.patches);bytes+=Buffer.byteLength(JSON.stringify(value.patches));values+=pageValues;
   next={...next,phase:next.phase+(value.state===null?1:0),state:value.state,done:next.done+1};
@@ -277,7 +345,7 @@ export async function readOfflineDatasetChunk(client,actor,domain,cursor=null,{s
  }
  // R196: by budget. The first page always goes; a later page that would pass a hard limit waits for the next request.
  if(pack)for(let count=0;count<pack.pages;count++){
-  const value=await phases[next.phase](client,actor,stamp,next.state),pageValues=patchValues(value.patches),pageBytes=Buffer.byteLength(JSON.stringify(value.patches));
+  pagesLeft(count);const value=await phases[next.phase](client,actor,stamp,next.state),pageValues=patchValues(value.patches),pageBytes=Buffer.byteLength(JSON.stringify(value.patches));
   if(count>0&&(values+pageValues>pack.hardValues||bytes+pageBytes>pack.hardBytes))break;
   patches.push(...value.patches);bytes+=pageBytes;values+=pageValues;
   next={...next,phase:next.phase+(value.state===null?1:0),state:value.state,done:next.done+1};
@@ -331,8 +399,10 @@ export async function resolveRecordsScope(client,changes,refuse=noRefusal){
   Repayments:`${row('r."Row ID"','p."Ref Borrower",l."Ref Borrowers"','r."Ref Payment"','NULL::text',orphan)} FROM public."Repayments" r ${paymentJoin}r."Ref Payment" ${chargeLoan}r."Ref Charges" ${loanOf}c."Ref Loans" WHERE r."Row ID"=ANY($1::text[])`,
   'Cash Ledger':`${row('g."Row ID"','p."Ref Borrower",l."Ref Borrowers"','g."Ref Payment"','g."Ref Business Expense"',orphan)} FROM public."Cash Ledger" g ${paymentJoin}g."Ref Payment" ${loanOf}g."Ref Loan" WHERE g."Row ID"=ANY($1::text[])`,
   'Business Expenses':`${row('"Row ID"','NULL::text','NULL::text','"Row ID"')} FROM public."Business Expenses" WHERE "Row ID"=ANY($1::text[])`,
-  // A command journal row affects the payment it posted or revised (pwa_payment_version_v2 revision head).
-  pwa_payment_commands:`${row('j.request_id::text','p."Ref Borrower"','p."Row ID"','NULL::text',orphan)} FROM public.pwa_payment_commands j ${paymentJoin}ANY(ARRAY[j.payment_id,j.result_json->>'paymentId',j.canonical_json::jsonb#>>'{command,targetId}']) WHERE j.request_id::text=ANY($1::text[])`,
+  // A command journal row affects the payment it posted or revised (pwa_payment_version_v2 revision head). R197: also
+  // the settlement payment of a loan.rollover (result_json settlement.paymentId), whose record reads its original
+  // outcome through that link (readPaymentRecord).
+  pwa_payment_commands:`${row('j.request_id::text','p."Ref Borrower"','p."Row ID"','NULL::text',orphan)} FROM public.pwa_payment_commands j ${paymentJoin}ANY(ARRAY[j.payment_id,j.result_json->>'paymentId',j.result_json#>>'{settlement,paymentId}',j.canonical_json::jsonb#>>'{command,targetId}']) WHERE j.request_id::text=ANY($1::text[])`,
  };
  for(const [table,set] of keys){
   if(dashboardOnly.includes(table))continue;
@@ -416,8 +486,10 @@ export async function readRecordsTargeted(client,actor,stamp,{borrowers,payments
   patches.push(removeRows('borrowerLoans',loans.filter(id=>!shown.some(row=>row.id===id))),upsert('borrowerLoans',shown,undefined,'id'));
   const loanList=await allPages(cursor=>readRecordList(client,'loans',{limit:100,cursor}));
   patches.push(replace('loanList',[]),append('loanList',loanList.items));within(0,0);
-  for(const borrowerId of B)for(const scope of ['due','future','all']){
-   let first;const items=[];try{let cursor=null;for(let page=0;;page++){if(page>=200)throw Error('source_unavailable');const value=await readOwnerPaymentDraft(client,borrowerId,{scope,limit:100,cursor});if(value.draftError){first=value;break}first??=value;items.push(...value.charges);cursor=value.nextCursor;if(!cursor)break}}catch(error){if(error.message!=='Draft unavailable')throw error;first={draftError:'source_unavailable',status:503}}
+  // R197: the first page of every borrower and scope is read at once (readAhead); later pages one by one, as before.
+  const draftScopes=B.flatMap(borrowerId=>['due','future','all'].map(scope=>({borrowerId,scope}))),firstDraft=referenceRequest(stamp)?index=>readOwnerPaymentDraft(client,draftScopes[index].borrowerId,{scope:draftScopes[index].scope,limit:100,cursor:null}):readAhead(client,draftScopes,(batch,{borrowerId,scope})=>readOwnerPaymentDraft(batch,borrowerId,{scope,limit:100,cursor:null}));
+  for(const [draftIndex,{borrowerId,scope}] of draftScopes.entries()){
+   let first;const items=[];try{let cursor=null;for(let page=0;;page++){if(page>=200)throw Error('source_unavailable');const value=page===0?await firstDraft(draftIndex):await readOwnerPaymentDraft(client,borrowerId,{scope,limit:100,cursor});if(value.draftError){first=value;break}first??=value;items.push(...value.charges);cursor=value.nextCursor;if(!cursor)break}}catch(error){if(error.message!=='Draft unavailable')throw error;first={draftError:'source_unavailable',status:503}}
    if(first.draftError){patches.push(replace('paymentDrafts',first,[borrowerId,scope]));continue}
    const {charges:_page,nextCursor:_next,...metadata}=first;patches.push(replace('paymentDrafts',{...metadata,charges:[],nextCursor:null},[borrowerId,scope]),...(items.length?[append('paymentDrafts',items,[borrowerId,scope,'charges'])]:[]));
   }
@@ -425,7 +497,9 @@ export async function readRecordsTargeted(client,actor,stamp,{borrowers,payments
   const referrers=(await client.query('SELECT "Row ID" id,"Borrower Name" label,"Description" description FROM public."Borrowers" WHERE "Row ID"=ANY($1::text[]) ORDER BY "Row ID" COLLATE "C"',[B])).rows;
   patches.push(upsert('borrowerOptions',referrers,['referrers'],'id'));
  }
- for(const loanId of relatedLoans)for(const kind of ['charges','payments']){const related=await allPages(cursor=>readLoanRelated(client,loanId,kind,{limit:100,cursor}).then(value=>value??{items:[],nextCursor:null}));patches.push(replace('loanRelated',[],[loanId,kind]),...(related.items.length?[append('loanRelated',related.items,[loanId,kind])]:[]))}
+ // R197: likewise the first page of every related loan's lists.
+ const relatedLists=relatedLoans.flatMap(loanId=>['charges','payments'].map(kind=>({loanId,kind}))),firstRelated=referenceRequest(stamp)?index=>readLoanRelated(client,relatedLists[index].loanId,relatedLists[index].kind,{limit:100,cursor:null}):readAhead(client,relatedLists,(batch,{loanId,kind})=>readLoanRelated(batch,loanId,kind,{limit:100,cursor:null}));
+ for(const [relatedIndex,{loanId,kind}] of relatedLists.entries()){const related=await allPages(cursor=>(cursor===null?firstRelated(relatedIndex):readLoanRelated(client,loanId,kind,{limit:100,cursor})).then(value=>value??{items:[],nextCursor:null}));patches.push(replace('loanRelated',[],[loanId,kind]),...(related.items.length?[append('loanRelated',related.items,[loanId,kind])]:[]))}
  within(0,0);
  if(B.length||payments.length){
   // Whole, in the walk's order: a group can lose a payment that moved to a borrower outside the delta.

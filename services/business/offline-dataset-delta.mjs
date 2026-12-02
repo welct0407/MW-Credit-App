@@ -1,4 +1,4 @@
-import {WALK_PACK,readOfflineDatasetChunk,readRecordsTargeted,resolveRecordsScope,resolveCollectionScope,readCollectionTargeted,resolveCashScope,readCashTargeted,readOfflineStamp,dayTraversal,offlineDayKeys,TARGETED_LIMITS,TARGETED_REQUEST_MS,MAX_CHUNK_VALUES,noRefusal} from './offline-dataset-chunks.mjs';
+import {WALK_PACK,offlineRequestMemo,readOfflineDatasetChunk,readRecordsTargeted,resolveRecordsScope,resolveCollectionScope,readCollectionTargeted,resolveCashScope,readCashTargeted,readOfflineStamp,dayTraversal,offlineDayKeys,TARGETED_LIMITS,TARGETED_REQUEST_MS,MAX_CHUNK_VALUES,noRefusal} from './offline-dataset-chunks.mjs';
 import {createHash} from 'node:crypto';
 import {deltaValueHash,deltaCursorTraversal,encodeDeltaChunk,readDeltaCursor,readDeltaRequest,wrapDeltaCursor} from '../api/offline-dataset-delta.mjs';
 import {applyDatasetPatch,datasetDigests,digestDifferences} from '../lib/offline-dataset-digest.mjs';
@@ -221,7 +221,7 @@ async function readDayChange(client,actor,domain,request,stamp,current,sourceVer
  // The same fallback as a plain walk chunk (packedAnswer): an answer that cannot travel inline is built again from the
  // page-count chunk, so its need request repeats that manifest.
  return packedAnswer(walkOptions(patchValueCount(targeted),targeted.length?Buffer.byteLength(JSON.stringify(targeted)):0),{deterministicPages:offlineDeterministicPages[domain]},async packing=>{
- const chunk=await readOfflineDatasetChunk(client,actor,traversal,null,packing);
+ const chunk=await readOfflineDatasetChunk(client,actor,traversal,null,{...packing,memo:offlineRequestMemo(stamp)});
  if(chunk.businessDate!==stamp.businessDate)return refuse('day_moved');
  return {...encodeDeltaChunk({...chunk,patches:[...targeted,...chunk.patches],sourceVersion,delta:true,dayChange:{from,keep,reread},...publicCursor(current),nextCursor:chunk.nextCursor?wrapDeltaCursor(chunk.nextCursor,sourceVersion):null},request.need,{dates:true,inline:request.inlineValues}),schemaVersion:4};
  });
@@ -258,7 +258,8 @@ async function readOfflineReconcile(client,actor,domain,request,stamp,budgetMs=R
   for(let chunks=0;;chunks++){
    // At least one chunk per request, so every continuation moves on.
    if(chunks>0&&Date.now()-started>budgetMs){while(reconcileResume.size>=RECONCILE_RESUME_MAX)reconcileResume.delete(reconcileResume.keys().next().value);reconcileResume.set(key,{data,cursor,at:Date.now()});return finish('unavailable',{resumable:true})}
-   const chunk=await readOfflineDatasetChunk(client,actor,domain,cursor,{deterministicPages:offlineDeterministicPages[domain]});
+   // R197: the chunks of one reconciliation request share the request memo (one snapshot).
+   const chunk=await readOfflineDatasetChunk(client,actor,domain,cursor,{deterministicPages:offlineDeterministicPages[domain],memo:offlineRequestMemo(stamp)});
    for(const patch of chunk.patches)applyDatasetPatch(data,patch);
    if(chunk.complete)break;cursor=chunk.nextCursor;
   }
@@ -341,7 +342,7 @@ export async function readOfflineDatasetDelta(client,actor,domain,input,options=
  // round trip for every small page; the byte and value budgets still apply between pages. R196: an inline client
  // without a need list gets a chunk packed by budget instead (walkOptions).
  const answer=async packing=>{
-  const chunk={...await readOfflineDatasetChunk(client,actor,traversal,cursor?.inner??null,packing),...(day?{dayChange:day}:{})};
+  const chunk={...await readOfflineDatasetChunk(client,actor,traversal,cursor?.inner??null,{...packing,memo:offlineRequestMemo(stamp)}),...(day?{dayChange:day}:{})};
   if(chunk.complete&&cursor&&await readOfflineSourceVersion(client,actor,domain,stamp.businessDate)!==sourceVersion){
    // R064: a client declaring acceptChanged keeps the walked ("torn") bundle with
    // no source version and rechecks; older clients still receive 409 and re-walk.
