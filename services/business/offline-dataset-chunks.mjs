@@ -43,8 +43,13 @@ export function markOfflineReference(stamp){offlineRequestMemo(stamp).set('refer
 const referenceRequest=stamp=>requestMemos.get(stamp)?.get('reference')===true;
 const memoized=(stamp,key,read)=>{const memo=offlineRequestMemo(stamp);if(!memo.has(key))memo.set(key,read());return memo.get(key)};
 /** Reads ahead: read(batch,item) for every item at once through one bulk client (identical statements become one
- * round trip; rows keep their column order). take(index) gives that item's result, or throws its error, only when the page reaches it, so an item the
- * page never reaches fails nothing (as when it was not read at all). */
+ * round trip; rows keep their column order). take(index) gives that item's result, or throws its error, when the page
+ * reaches it. That isolates an error raised in JavaScript (a provider's own check) to its item. It does not isolate a
+ * database error: the items of one batch share one statement, so an error in any of them fails that statement for all
+ * and aborts the transaction (25P02); the page then fails where, read one by one, it would have failed only when it
+ * reached that parent (one request earlier at most; the walk fails either way). The batch also runs under the one
+ * statement time limit (8 s) that a single parent's read had: 8 parents on a walk page, up to 24 first pages in a
+ * targeted delta. */
 function readAhead(c,items,read){
  const batch=bulkReadClient(c,{ordered:true}),settled=items.map(item=>read(batch,item).then(value=>({value}),error=>({error})));
  return async index=>{const outcome=await settled[index];if(outcome.error)throw outcome.error;return outcome.value};

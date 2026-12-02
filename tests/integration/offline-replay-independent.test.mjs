@@ -133,3 +133,26 @@ test('R197 after each real operation the delta-applied bundle equals a fresh wal
  assert.deepEqual(findings,[],'operations whose delta-applied bundle differs from a walk');
  assert.ok(lines.some(line=>line.includes(': delta;')),'at least one operation was answered with a delta');
 });
+// R197 (Chase on 78659f6f): the dataset read transaction runs with SET LOCAL jit=off, under the real application role,
+// and the setting ends with the transaction: nothing stays on the pooled connection.
+test('R197 a dataset request sets jit off for its transaction only: two requests on one pooled connection, then the default again',async()=>{
+ const single=new pg.Pool({host:'127.0.0.1',port:Number(process.env.PAYMENT_REHEARSAL_PORT),database:'payment_rehearsal',user,password:'',max:1}),statements=[];
+ try{
+  // Every statement of the pool's one connection is recorded.
+  single.on('connect',client=>{const query=client.query.bind(client);client.query=(...call)=>{if(typeof call[0]==='string')statements.push(call[0]);return query(...call)}});
+  assert.equal((await single.query('SHOW jit')).rows[0].jit,'on','the database keeps the PostgreSQL default');
+  const proof=await attestDisposableApplicationTarget({adminPool:admin,expectedDirectory:process.env.PAYMENT_REHEARSAL_DIRECTORY,runtimeUser:user,expectedVersion:migrationHead()});
+  const one=createApplicationRoleCommandStore({pool:single,targetAttestation:proof,ownerTesting:true});
+  for(const [protocol,input] of [[3,{cursor:null,need:[],sourceVersion:null,acceptChanged:true,inlineValues:true}],[2,undefined]]){
+   const mark=statements.length,answer=await one.offlineDataset(principal,'records',undefined,{protocol,...(input?{input}:{}),cursor:null});assert.equal(answer.status,200,JSON.stringify(answer).slice(0,300));
+   const sent=statements.slice(mark),begin=sent.findIndex(sql=>sql.startsWith('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')),jit=sent.indexOf('SET LOCAL jit=off'),first=sent.findIndex(sql=>sql.startsWith('SELECT to_char(CURRENT_TIMESTAMP'));
+   assert.ok(begin>=0&&jit>begin&&first>jit,`protocol ${protocol}: SET LOCAL jit=off is sent inside the transaction, before the first dataset read`);assert.equal(sent.filter(sql=>sql==='SET LOCAL jit=off').length,1);
+   // The same connection (the pool has one): back to the database default once the transaction ended.
+   assert.equal((await single.query('SHOW jit')).rows[0].jit,'on',`protocol ${protocol}: nothing stays set on the pooled connection`);
+  }
+  // A reconciliation request runs in the same helper.
+  const mark=statements.length,walked=await walk('cash'),{datasetDigests}=await import('../../services/lib/offline-dataset-digest.mjs'),{createHash}=await import('node:crypto');
+  const answer=await one.offlineDataset(principal,'cash',undefined,{protocol:3,input:{reconcile:true,sourceVersion:walked.sourceVersion,digests:await datasetDigests(walked.data,text=>createHash('sha256').update(text).digest('hex'))}});
+  assert.equal(answer.status,200);assert.ok(['match','mismatch'].includes(answer.result),answer.result);assert.ok(statements.slice(mark).includes('SET LOCAL jit=off'));assert.equal((await single.query('SHOW jit')).rows[0].jit,'on');
+ }finally{await single.end()}
+});

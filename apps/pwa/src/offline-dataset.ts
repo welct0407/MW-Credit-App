@@ -137,7 +137,13 @@ export type DatasetHealDiff={domain:string;at:number;writtenBy:string;keys:Datas
 export const DATASET_HEAL_DIFFS=5;
 /** Keys whose value is a map by an id (a borrower, a loan, an account-day): its keys are never reported. */
 const HEAL_ID_KEYED=new Set(['paymentDrafts','loanRelated','statementsByKey','borrowerUpcomingByKey','upcomingDetailsByKey','charts','sections']);
-const HEAL_FIELD=/^[A-Za-z][A-Za-z0-9]{0,39}$/,HEAL_FIELDS_MAX=24;
+/** Keys whose value is one plain object of named fields (never a map by an id). */
+const HEAL_PLAIN=new Set(['dashboard','overview','preferences','position','analyticsOverview','upcoming','borrowerOptions','loanOptions','expenseOptions','status']);
+// Field names are reported only for the rows of an array and for the two lists above. A key that is on neither list
+// and holds an object is treated as a possible map by an id: it is counted, and none of its keys is reported, so a map
+// added later cannot leak ids by being left off a list. A name is letters only, starting in lower case (the
+// bundle's camelCase fields): an id with a digit, a colon, a hyphen or a leading capital never passes.
+const HEAL_FIELD=/^[a-z][A-Za-z]{0,39}$/,HEAL_FIELDS_MAX=24;
 const plainObject=(value:any)=>!!value&&typeof value==='object'&&!Array.isArray(value);
 export function datasetHealDiff(before:any,after:any,keys:string[]):DatasetHealKeyDiff[]{
  const same=(a:any,b:any)=>JSON.stringify(canonicalValue(a))===JSON.stringify(canonicalValue(b));
@@ -150,9 +156,10 @@ export function datasetHealDiff(before:any,after:any,keys:string[]):DatasetHealK
    else if(plainObject(value)&&HEAL_ID_KEYED.has(key))for(const [name,row] of Object.entries(value)){forbidden.add(name);map.set('k:'+name,row)}
    else if(value!==undefined)map.set('value',value);
    return map};
+  const named=(value:any)=>Array.isArray(value)||plainObject(value)&&(HEAL_ID_KEYED.has(key)||HEAL_PLAIN.has(key));
   const old=rows(before?.[key]),next=rows(after?.[key]);
   for(const [name,row] of next){if(!old.has(name)){added++;continue}const prior=old.get(name);if(same(prior,row))continue;changed++;
-   if(plainObject(prior)&&plainObject(row))for(const field of new Set([...Object.keys(prior),...Object.keys(row)]))if(field!=='asOf'&&!same(prior[field],row[field]))fields.add(field)}
+   if(named(before?.[key])&&named(after?.[key])&&plainObject(prior)&&plainObject(row))for(const field of new Set([...Object.keys(prior),...Object.keys(row)]))if(field!=='asOf'&&!same(prior[field],row[field]))fields.add(field)}
   for(const name of old.keys())if(!next.has(name))removed++;
   return {key,added,removed,changed,fields:[...fields].filter(field=>HEAL_FIELD.test(field)&&!forbidden.has(field)).sort().slice(0,HEAL_FIELDS_MAX)};
  });

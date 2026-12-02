@@ -1068,8 +1068,25 @@ test('R197 the heal diff reports counts and field names per key, and never an id
  assert.deepEqual(odd,[{key:'rows',added:0,removed:0,changed:1,fields:['ok']}]);
  // A field named like a row's id is dropped; at most 24 field names are kept.
  const named=JSON.parse(JSON.stringify(diff({rows:[{id:'amount',amount:1},{id:'y',z:1}]},{rows:[{id:'amount',amount:2},{id:'y',z:2}]},['rows'])));assert.deepEqual(named[0].fields,['z']);
- const wide=Object.fromEntries(Array.from({length:40},(_,index)=>['f'+String(index).padStart(2,'0'),1]));
+ const wide=Object.fromEntries(Array.from({length:40},(_,index)=>['field'+String.fromCharCode(65+index%26)+(index<26?'':'x'),1]));
  assert.equal(diff({rows:[{id:'x',...wide}]},{rows:[{id:'x',...Object.fromEntries(Object.keys(wide).map(key=>[key,2]))}]},['rows'])[0].fields.length,24);
+});
+// Chase on 78659f6f: a map by an id that the recorder does not list must not leak its keys.
+test('R197 an unlisted map keyed by ids reports counts only: no UUID, 22-character id or generator key is ever recorded',()=>{
+ const h=harness();h.stop();const diff=h.exports.datasetHealDiff;
+ const ids=['3f2b8c1e-7a4d-4e9b-9c11-0a1b2c3d4e5f','AbCdEfGhIjKlMnOpQrStUv','abcdefghijklmnopqrstuv','cg8:36:L-1042','fd6:L-7','B001','borrowerSeven'];
+ const map=value=>Object.fromEntries(ids.map(id=>[id,{amountRemaining:value,nested:{[id]:value}}]));
+ // The whole value is a map by id (a key added in a later release and left off the lists), and such a map nested in a row.
+ const result=JSON.parse(JSON.stringify(diff({futureMap:map('1'),rows:[{id:'x',byLoan:map('1')}],dashboard:{byLoan:map('1'),total:'1'}},{futureMap:map('2'),rows:[{id:'x',byLoan:map('2')}],dashboard:{byLoan:map('2'),total:'2'}},['futureMap','rows','dashboard'])));
+ assert.deepEqual(result,[{key:'futureMap',added:0,removed:0,changed:1,fields:[]},{key:'rows',added:0,removed:0,changed:1,fields:['byLoan']},{key:'dashboard',added:0,removed:0,changed:1,fields:['byLoan','total']}]);
+ const text=JSON.stringify(result);for(const id of ids)assert.equal(text.includes(id),false,id);
+ // Ids as the field names of an array row (a shape no bundle has): only names of letters starting in lower case pass, so
+ // the UUID, the capitalised id, the generator keys and the short id are dropped.
+ const row=value=>Object.fromEntries(ids.map(id=>[id,value]));
+ assert.deepEqual(JSON.parse(JSON.stringify(diff({rows:[{id:'x',...row(1)}]},{rows:[{id:'x',...row(2)}]},['rows'])))[0].fields,['abcdefghijklmnopqrstuv','borrowerSeven']);
+ // A listed map's own keys are never reported, whatever they look like.
+ const drafts=value=>Object.fromEntries(ids.map(id=>[id,{due:{count:value}}]));
+ const listed=JSON.parse(JSON.stringify(diff({paymentDrafts:drafts(1)},{paymentDrafts:drafts(2)},['paymentDrafts'])));assert.deepEqual(listed,[{key:'paymentDrafts',added:0,removed:0,changed:7,fields:['due']}]);
 });
 test('R197 a heal walk that commits records its diff (last 5, IndexedDB meta) and one reconcile-diff event; bundles carry how they were written',async()=>{
  const h=harness({reconciledAt:bangkok(18,18,30),clockOffset:bangkok(19,6,5)-Date.now(),corrupt:['cash']});try{

@@ -21,6 +21,23 @@ const actor={issuer:'synthetic',subject:'owner',partnerId:'lab-partner'};
 const snapshot=async(client,work)=>{await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');try{return await work()}finally{await client.query('ROLLBACK')}};
 /** Counts the statements a read sends (the bulk client's batched statement counts once). */
 const counting=client=>{const counter={statements:0,query:(...args)=>{counter.statements++;return client.query(...args)}};return counter};
+/** R197 type guard: every ordered batched statement (rows through row_to_json) is read a second time through the driver,
+ * and the JSON type of each column is compared with the driver's. A column whose types differ would be other bytes than
+ * the row-by-row read; the one tolerated column is the payment draft's invalidComponents (a bigint count, read only
+ * through Number() and never emitted; services/business/offline-dataset.mjs). */
+const typeOf=value=>value===null||value===undefined?null:value instanceof Date?'date':Array.isArray(value)?'array':typeof value;
+function typeChecking(client,mismatches,seen){
+ return {query:async(sql,params)=>{
+  const result=await client.query(sql,params),inner=typeof sql==='string'&&sql.includes('json_agg(row_to_json(source))')?/FROM \((.*)\) source\) AS values FROM jsonb_array_elements/s.exec(sql)?.[1]:null;
+  if(inner&&!seen.has(inner)){
+   const driver=(await client.query(`SELECT source.* FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS batch(args,ordinality) CROSS JOIN LATERAL (${inner}) source`,params)).rows,json=result.rows.flatMap(row=>row.values);
+   if(driver.length&&json.length)seen.add(inner);
+   const types=rows=>{const map=new Map();for(const row of rows)for(const [column,value] of Object.entries(row)){const type=typeOf(value);if(type){if(!map.has(column))map.set(column,new Set());map.get(column).add(type)}}return map};
+   const a=types(driver),b=types(json);for(const [column,expected] of a){const got=b.get(column);if(got&&[...expected].sort().join()!==[...got].sort().join())mismatches.add(`${column}: ${[...expected].sort().join('|')} through the driver, ${[...got].sort().join('|')} through row_to_json`)}
+  }
+  return result;
+ }};
+}
 const decode=cursor=>cursor===null?null:JSON.parse(Buffer.from(cursor,'base64url').toString());
 /** The first difference of two patch lists by position, key and path (never the values: they may be large). */
 const stampless=patches=>JSON.parse(JSON.stringify(patches,(key,value)=>key==='asOf'?null:value));
@@ -81,13 +98,14 @@ const domains=['records','collection','cash','management'];
 test('R197 every page of every phase is the same bytes fetched in batches and fetched the former way (walks and day-change plans)',{skip},async()=>{
  const client=new pg.Client({connectionString:url});await client.connect();
  try{
+  const mismatches=new Set(),templates=new Set(),checked=typeChecking(client,mismatches,templates);
   const f=await prepare(client),report=[],yesterday=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
   for(const traversal of [...domains,...['records','cash','management'].map(domain=>dayTraversal(domain,yesterday))]){
    // One snapshot for the whole comparison: the reference and the batched read of each page see the same rows.
    await snapshot(client,async()=>{
     let cursor=null,pages=0,ms={reference:0,batched:0},statements={reference:0,batched:0};const phases=new Map();
     for(let step=0;step<5000;step++){
-     const old=counting(client),now=counting(client),t0=performance.now();
+     const old=counting(client),now=counting(checked),t0=performance.now();
      const reference=await readOfflineDatasetChunk(old,actor,traversal,cursor,{singlePage:true,reference:true}),t1=performance.now();
      const batched=await readOfflineDatasetChunk(now,actor,traversal,cursor,{singlePage:true}),t2=performance.now();
      const phase=decode(cursor)?.phase??0,label=`${traversal} phase ${phase} page ${step}`;
@@ -119,7 +137,24 @@ test('R197 every page of every phase is the same bytes fetched in batches and fe
    assert.ok(continued>=1,'a statement with a continuation');
    assert.equal((await client.query(`SELECT 1 FROM public."Payments" WHERE "Ref Borrower" IS NULL`)).rowCount>0,true,'a payment without a borrower');
   });
-  console.log(report.join('\n'));
+  // The type guard: batched statements were seen, and no column but the tolerated one changes type on the way.
+  assert.ok(templates.size>=5,'batched statement templates checked against the driver: '+templates.size);
+  assert.deepEqual([...mismatches].sort(),['invalidComponents: string through the driver, number through row_to_json'],'batched columns whose JSON type differs from the driver type');
+  console.log(report.join('\n'));console.log('type guard: '+templates.size+' batched statement templates compared with the driver');
+ }finally{await client.end()}
+});
+// Chase on 78659f6f: PostgreSQL's JIT compiles each batched statement; the service turns it off for the read transaction
+// (SET LOCAL jit=off in services/payment-command/store.mjs). Reported, not asserted: a records walk in one snapshot with
+// the database's default (JIT on) and with the service's setting.
+test('R197 a records walk with the database default (JIT on) and with SET LOCAL jit=off, as the service reads',{skip},async()=>{
+ const client=new pg.Client({connectionString:url});await client.connect();
+ try{
+  await prepare(client);assert.equal((await client.query('SHOW jit')).rows[0].jit,'on','the lab database keeps the PostgreSQL default');
+  const walk=async(off,reference)=>snapshot(client,async()=>{if(off)await client.query('SET LOCAL jit=off');const memo=new Map(),t=performance.now();let cursor=null;for(let step=0;step<3000;step++){const chunk=await readOfflineDatasetChunk(client,actor,'records',cursor,{deterministicPages:offlineDeterministicPages.records,...(reference?{reference:true}:{memo})});if(chunk.complete)break;cursor=chunk.nextCursor}return Math.round(performance.now()-t)});
+  await walk(true,false);
+  const report={'former fetch, JIT on':await walk(false,true),'former fetch, jit=off':await walk(true,true),'batched, JIT on':await walk(false,false),'batched, jit=off (the service)':await walk(true,false)};
+  assert.equal((await client.query('SHOW jit')).rows[0].jit,'on','SET LOCAL ended with its transaction');
+  console.log('records walk: '+Object.entries(report).map(([name,ms])=>name+' '+ms+' ms').join('; '));
  }finally{await client.end()}
 });
 test('R197 every packing gives the same chunks batched and the former way, with the request memo shared across the chunks of a request',{skip},async()=>{

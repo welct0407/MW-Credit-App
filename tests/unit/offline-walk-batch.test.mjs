@@ -91,3 +91,16 @@ test('R197 a journal row reaches the settlement payment of a loan.rollover throu
  const record=(await import('node:fs')).readFileSync(new URL('../../services/business/payments.mjs',import.meta.url),'utf8');
  for(const link of [`payment_id=$1`,`result_json->>'paymentId'=$1`,`result_json#>>'{settlement,paymentId}'=$1`])assert.ok(record.includes(link),link);
 });
+// R197 (Chase on 78659f6f): the offline read transaction turns PostgreSQL's JIT off before the dataset readers run, and
+// only for that transaction (the lab proves it on a pooled connection under the application role:
+// tests/integration/offline-replay-independent.test.mjs).
+test('R197 the dataset read sets jit off with SET LOCAL, inside the transaction and before the readers, as the agent-conversations reader does',async()=>{
+ const {readFileSync}=await import('node:fs'),read=path=>readFileSync(new URL('../../'+path,import.meta.url),'utf8');
+ const store=read('services/payment-command/store.mjs'),start=store.indexOf('async offlineDataset(principal,domain,signal,options={}){'),end=store.indexOf('async management(',start),body=store.slice(start,end);
+ assert.ok(start>0&&end>start);
+ const jit=body.indexOf(`await client.query('SET LOCAL jit=off')`),delta=body.indexOf('readOfflineDatasetDelta('),chunk=body.indexOf('readOfflineDatasetChunk(');
+ assert.ok(jit>0&&jit<delta&&jit<chunk,'SET LOCAL jit=off comes before both dataset readers (protocol 3 and protocol 2)');
+ assert.ok(body.indexOf('return run(principal,')<jit,'inside the read transaction that run() opens');
+ assert.equal(store.split(`SET LOCAL jit=off`).length-1,1);assert.doesNotMatch(store,/SET (?:SESSION )?jit\s*=|SET jit\b/,'never a session-level setting');
+ assert.match(read('services/agent-conversations/read-provider.mjs'),/await client\.query\('SET LOCAL jit=off'\)/,'the same form');
+});

@@ -6,8 +6,15 @@ export const offlineDomains=Object.freeze(['records','collection','cash','manage
  * projections, nullable values, ordering, or financial SQL providers. Each group
  * is one indexed lateral SQL read, rather than one database roundtrip per row. */
 /** ordered (R197): rows come back through row_to_json, which keeps the statement's column order (to_jsonb sorts an
- * object's keys), so a page fetched in a batch is the same bytes as the page fetched row by row. Values are the same
- * either way; as before, every batched column must already be text, boolean or integer. */
+ * object's keys), so a page fetched in a batch is the same bytes as the page fetched row by row.
+ * Column types, for both forms (the rows travel as JSON, not through the driver's type parsers):
+ * - the same value either way: text and varchar, boolean, smallint and integer, json and jsonb, null;
+ * - not the same: bigint and numeric arrive as JSON numbers where the driver gives strings (count(*) is a bigint); date
+ *   and timestamp arrive as ISO JSON text where the driver gives a Date or PostgreSQL's text form; money and bytea differ
+ *   too. A statement read through this client casts such a column to text itself.
+ * One tolerated exception: the payment draft's "invalidComponents" (a count, bigint) is read only through Number() and
+ * never emitted. The drift lab (tests/integration/offline-walk-batch-lab.test.mjs) reads every batched statement of a
+ * walk a second time through the driver and fails on any other column whose type differs. */
 export function bulkReadClient(client,{ordered=false}={}){
  let pending=[],scheduled=false;
  async function flush(){
