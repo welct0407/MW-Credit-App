@@ -39,7 +39,7 @@ function repository(bundles){
 const complete=domain=>({schemaVersion:1,protocolVersion:3,domain,complete:true,generation:'old-'+domain,asOf:stamp.asOf,businessDate:stamp.businessDate,sourceVersion:version(domain),data:{items:[{id:'old'}]},contentValues:{}});
 
 /** Synthetic server: `walks[domain]` is the number of chunks of a changed walk; other domains are unchanged. */
-function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patched=[],cursors=false,v4=null,reconciledAt,clockOffset=0,corrupt=[],failReconcile=new Set(),dropReconcile=new Set(),stored={},attempt,dayChange=null,rejectDates=false,reconcileTruth={},flags,rowDelta=null,rejectInline=false,tamperInline=false,hold=30,needDiffers=null,tamperNeed=null,needGeneration=null,stall=null,staleReconcile=new Set(),backgroundSync,userAgent,maxTouchPoints}={}){
+function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patched=[],cursors=false,v4=null,reconciledAt,clockOffset=0,corrupt=[],failReconcile=new Set(),dropReconcile=new Set(),stored={},attempt,dayChange=null,rejectDates=false,reconcileTruth={},flags,rowDelta=null,rejectInline=false,tamperInline=false,hold=30,needDiffers=null,tamperNeed=null,needGeneration=null,stall=null,badBody=null,staleReconcile=new Set(),backgroundSync,userAgent,maxTouchPoints}={}){
  // R171: the device rule (ig-group-url.ts chatDevice) reads this navigator; without a user agent the existing tests run as
  // a phone (backgroundSync false), so their hidden behaviour is unchanged.
  const navigator={onLine:true,...(userAgent!==undefined?{userAgent,maxTouchPoints:maxTouchPoints??0}:{})};
@@ -60,6 +60,8 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
    await tick();
    // R195: a request that gets no answer until its flight is aborted (the app went to the background).
    if(stall?.active&&stall.domain===domain&&!body.reconcile&&(stall.step===undefined||stall.step===(body.cursor?Number(body.cursor):0)))await new Promise((_,reject)=>{const stop=()=>reject(Error('aborted'));if(init.signal.aborted)stop();else init.signal.addEventListener('abort',stop)});
+   // R195: an ok answer whose body cannot be read (cut off while it was read), once, after badBody.gate.
+   if(badBody?.active&&badBody.domain===domain&&!body.reconcile){await badBody.gate;badBody.active=false;return {status:200,ok:true,json:async()=>{throw SyntaxError('Unexpected end of JSON input')},blob:async()=>null,clone(){return this}}}
    if(body.reconcile&&dropReconcile.has(domain)){reconciles.push({domain,result:'dropped'});navigator.onLine=false;throw TypeError('Failed to fetch')}
    if(body.reconcile&&failReconcile.has(domain)){reconciles.push({domain,result:'failed'});return reply(503,{code:'temporary'})}
    if(body.reconcile&&staleReconcile.has(domain)){reconciles.push({domain,result:'stale'});return reply(200,{schemaVersion:3,domain,...stamp,reconcile:true,result:'stale',sourceVersion:changed(domain),patches:[],values:{},complete:true,nextCursor:null})}
@@ -919,5 +921,59 @@ test('R195 a stale answer that clears on its retry completes the pass',async()=>
   staleReconcile.clear();h.advance(5*60*1000+1000);await idle(h);await until(()=>h.repo.log.some(entry=>entry[0]==='reconciled'));
   assert.deepEqual(h.reconciles.slice(4).map(entry=>entry.domain+':'+entry.result),['cash:match'],'only the unchecked domain is asked again');
   assert.equal(h.repo.rows.has('meta:reconcile-tried-at'),false);
+ }finally{h.stop()}
+});
+
+// Chase on 3404772: the count is of consecutive cut-offs; a chunk that arrives in between ends the run.
+test('R195 UX-R195-01 a long walk cut off five times with a successful chunk between each: every one is a suspension, never the quiet retry or a failure',async()=>{
+ const stall={domain:'records',step:1,active:true},h=harness({walks:{records:9},stall});const failedSeen=new Set(),stop=h.subscribe(()=>failedSeen.add(h.state().failedDomains));try{
+  for(let round=1;round<=5;round++){
+   await until(()=>asked(h,'records').some(request=>request.cursor===String(round))&&h.state().activity==='records');
+   h.hide();h.advance(60000);h.fireTimeout();await until(()=>suspendedEvents(h).length===round);
+   stall.step=round+1;h.show();h.window.dispatchEvent(new Event('focus'));
+  }
+  stall.active=false;await settled(h);stop();
+  assert.equal(retryEvents(h).length,5,'five suspensions and no quiet retry: '+retryEvents(h).map(event=>event.message).join(', '));assert.equal(suspendedEvents(h).length,5);
+  assert.equal(failedEvents(h).length,0);assert.deepEqual([...failedSeen],['']);assert.equal(h.timers.includes(3000),false,'the quiet retry is intact');
+  assert.equal(h.diagnostics().domains.records.interruptions,5);assert.equal(h.diagnostics().domains.records.failures,0);
+  assert.deepEqual(h.repo.rows.get('dataset:records').data.items.map(item=>item.id),Array.from({length:9},(_,index)=>'records-'+index));
+ }finally{stop();h.stop()}
+});
+test('R195 an on-time timeout stays a timeout when saving the kept chunks takes long (the cut-off is decided before that save)',async()=>{
+ const stall={domain:'records',step:2,active:true},h=harness({backgroundSync:true,walks:{records:5},stall,hold:60000});try{
+  await until(()=>asked(h,'records').some(request=>request.cursor==='2')&&h.state().activity==='records');
+  const save=h.repo.saveDatasetProgress;let slow=0;h.repo.saveDatasetProgress=async(...args)=>{slow++;h.advance(6000);return save(...args)};
+  h.advance(25000);h.fireTimeout();await until(()=>retryEvents(h).length===1);
+  assert.equal(slow,1,'the unsaved chunk was saved in the catch');assert.match(retryEvents(h)[0].message,/^0 timeout \d+ms$/);assert.equal(suspendedEvents(h).length,0);
+ }finally{h.stop()}
+});
+test('R195 a body cut off while it is read: a suspension on a phone hidden during the segment; on time and visible it stays 200 invalid_json',async()=>{
+ let release;const badBody={domain:'collection',active:true,gate:new Promise(resolve=>{release=resolve})},h=harness({walks:{collection:1},badBody});try{
+  await until(()=>asked(h,'collection').length===1&&h.state().activity==='collection');
+  h.hide();release();await until(()=>suspendedEvents(h).length===1);
+  assert.equal(retryEvents(h).length,1);assert.equal(h.state().failedDomains,'');assert.equal(h.diagnostics().domains.collection.failures,0);assert.equal(h.timers.includes(3000),false,'no quiet retry');
+  h.show();await settled(h);assert.equal(failedEvents(h).length,0);assert.equal(h.repo.rows.get('dataset:collection').data.items[0].id,'collection-0');
+ }finally{h.stop()}
+ const visible=harness({walks:{collection:1},badBody:{domain:'collection',active:true,gate:Promise.resolve()}});try{
+  await settled(visible);
+  assert.equal(retryEvents(visible).length,1);assert.match(retryEvents(visible)[0].message,/^200 invalid_json \d+ms$/);assert.equal(suspendedEvents(visible).length,0);
+  assert.equal(visible.diagnostics().domains.collection.failures,1);assert.ok(visible.timers.includes(3000),'the R163 quiet retry, as before');
+ }finally{visible.stop()}
+});
+// Chase on 3404772: a flagged area that stays stale must not hold the slot's normal pass back once its tries are used.
+test('R195 after a Full sync a flagged area that stays stale ends the flagged pass at 6 tries; the normal pass of the slot then runs',async()=>{
+ const now=bangkok(19,6,5),slot=bangkok(19,6,0),staleReconcile=new Set(['cash']);
+ // The normal pass is due but held by a failed attempt's 30-minute back-off, so the flagged pass after the Full sync goes first.
+ const h=harness({reconciledAt:bangkok(18,18,30),clockOffset:now-Date.now(),staleReconcile,attempt:{at:now,slot,done:[]},flags:[{domain:'cash',checkedAt:bangkok(18,18,0),notifiedAt:bangkok(18,18,0)}]});try{
+  await settled(h);await wait(150);assert.equal(h.reconciles.length,0,'held back');
+  h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{all:true,full:true}}));
+  await until(()=>h.reconciles.length===1,6000);
+  for(let attempt=2;attempt<=6;attempt++){h.advance(5*60*1000+1000);await idle(h);await until(()=>h.reconciles.length===attempt)}
+  assert.deepEqual(h.reconciles.map(entry=>entry.domain+':'+entry.result),Array(6).fill('cash:stale'),'the flagged pass asks only the flagged area');
+  assert.equal(h.clientEvents.filter(event=>event.kind==='reconcile-unchecked').length,1);
+  // Past the back-off, in the same slot: the normal pass checks the other domains; cash is not asked a seventh time.
+  h.advance(6*60*1000);await idle(h);await until(()=>h.reconciles.some(entry=>entry.domain==='management'));await wait(150);
+  assert.deepEqual(h.reconciles.slice(6).map(entry=>entry.domain+':'+entry.result),['records:match','collection:match','management:match']);
+  assert.deepEqual(flagged(h),['cash'],'the flag stays: the mismatch was not checked again');assert.equal(h.repo.rows.get('meta:reconciled-at'),bangkok(18,18,30),'the slot is not saved as completed');
  }finally{h.stop()}
 });

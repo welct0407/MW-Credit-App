@@ -578,7 +578,8 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
      partials.set(task,save?{partial:full,bundle,saved:full.nextCursor,unsaved:0,revision}:{partial:full,bundle,saved:durable,unsaved,revision});
      chunkCounts.set(task,full.chunks);if(value.progress?.total>0)fractions.set(task,Math.min(.99,value.progress.completed/value.progress.total));
      // The next segment of a walk in progress goes first and starts without the settle delay.
-     enqueue(task,true);continued=true;return;
+     // R195: a chunk that arrived ends a run of cut-off requests ("in a row" counts consecutive ones only).
+     suspensions.delete(task);enqueue(task,true);continued=true;return;
     }
     // Commit against the durable bundle, not a memoized copy of it.
     if(memo){bundle=await repo.readDataset(task);if((partial.base??null)!==datasetBase(bundle))throw refuse('base_changed')}
@@ -597,6 +598,9 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    }
   }catch(error){errored=true;if(!stopped){
    // Keep the chunks this walk applied in memory: a failed segment resumes after them.
+   // R195: whether the background cut this segment off is decided now, before the progress save below is awaited (a
+   // slow save must not make an on-time timeout look late).
+   const cut=cutOff(segmentAt,segmentMark,REQUEST_TIMEOUT_MS),cutMs=Date.now()-segmentAt;
    const kept=partials.get(task);partials.delete(task);if(kept)knownWalks.add(task);
    if(kept?.unsaved){try{const current=await repo.readRevision();if(current!==null&&await repo.saveDatasetProgress(task,kept.partial,current,kept.saved)&&current!==kept.revision)recheckDomains.add(task)}catch{/* The durable row stays at its earlier cursor. */}}
    // R133: the status and code of the failure; an abort is the request timeout here (offline and stop are handled apart).
@@ -607,8 +611,9 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    // R195 (UX-R195-01): cut off by the background, not by the server. The domain stays queued with its partial (the
    // cycle, the header progress and "Updated HH:MM" behave as for a walk in progress) and is asked again: no failure, no
    // hold, no back-off, and the R163 quiet retry is not used up. On a hidden phone it waits until the page is shown.
-   else if(!isMedia&&(failure.code==='timeout'||failure.code==='network')&&(suspensions.get(task)??0)<DATASET_SUSPEND_MAX&&cutOff(segmentAt,segmentMark,REQUEST_TIMEOUT_MS)){
-    suspensions.set(task,(suspensions.get(task)??0)+1);domainDiagnostics(diag,task).interruptions++;recordClientEvent({kind:'dataset-retry',code:task,message:'0 suspended '+(Date.now()-segmentAt)+'ms'});
+   // A body cut off while it was read (invalid_json) counts like a timeout or a lost connection here, and only here.
+   else if(!isMedia&&cut&&(failure.code==='timeout'||failure.code==='network'||failure.code==='invalid_json')&&(suspensions.get(task)??0)<DATASET_SUSPEND_MAX){
+    suspensions.set(task,(suspensions.get(task)??0)+1);domainDiagnostics(diag,task).interruptions++;recordClientEvent({kind:'dataset-retry',code:task,message:'0 suspended '+cutMs+'ms'});
     if(hidden())suspended.add(task);enqueue(task,true);quiet=true;
    }else if(quietRetry(task,failure))quiet=true;else{fail(task,failure);if(!isMedia)giveUp(task)}}}finally{
    clearTimeout(timeout);if(active.get(task)===flight)active.delete(task);releaseVersions();
@@ -738,6 +743,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  // new pass. One reconcile-unchecked client event at the cap.
  const staleTries=new Map<string,{slot:number;tries:number;at:number}>();
  const staleGated=(domain:string,slot:number)=>{const gate=staleTries.get(domain);return !!gate&&gate.slot===slot&&(gate.tries>=RECONCILE_STALE_MAX||Date.now()-gate.at<RECONCILE_STALE_RETRY_MS&&Date.now()>=gate.at)};
+ const staleCapped=(domain:string,slot:number)=>{const gate=staleTries.get(domain);return !!gate&&gate.slot===slot&&gate.tries>=RECONCILE_STALE_MAX};
  const noteStale=(domain:string,slot:number)=>{const prior=staleTries.get(domain),tries=(prior?.slot===slot?prior.tries:0)+1;staleTries.set(domain,{slot,tries,at:Date.now()});if(tries===RECONCILE_STALE_MAX)recordClientEvent({kind:'reconcile-unchecked',code:domain})};
  async function checkReceipts(){
   for(const path of media){if(refusedNow(path))continue;const saved=await repo.readDatasetMedia(mediaKey(path)).catch(()=>null);const version=mediaVersion.get(path)??Number.POSITIVE_INFINITY;
@@ -755,7 +761,11 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    if(fullSyncCheck&&!dataCheck.length)fullSyncCheck=false;
    if(fullSyncCheck){
     let finished=true;
-    for(const flag of [...dataCheck]){if(!reconcileIdle()){finished=false;break}const slot=reconcileSlot(Date.now());if(staleGated(flag.domain,slot)){finished=false;continue}const result=await reconcileDomain(flag.domain,slot,false);if(result==='failed')break;if(result==='retry')noteStale(flag.domain,slot);if(result==='skipped'||result==='retry')finished=false}
+    for(const flag of [...dataCheck]){if(!reconcileIdle()){finished=false;break}const slot=reconcileSlot(Date.now());
+     // R195: a flagged area that used its stale retries for this slot no longer holds the flagged pass open (the slot's
+     // normal pass can run; the flag stays, as a mismatch that was not checked again).
+     if(staleCapped(flag.domain,slot))continue;if(staleGated(flag.domain,slot)){finished=false;continue}
+     const result=await reconcileDomain(flag.domain,slot,false);if(result==='failed')break;if(result==='retry')noteStale(flag.domain,slot);if(result==='skipped'||result==='retry'&&!staleCapped(flag.domain,slot))finished=false}
     if(finished)fullSyncCheck=false;return;
    }
    const last=await repo.readReconciledAt(),now=Date.now();
