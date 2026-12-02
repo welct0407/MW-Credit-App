@@ -303,6 +303,13 @@ export const noRefusal=()=>null;
  * still answers inside the client's 25 s: the walk chunk that follows in the same request packs only until the request
  * deadline (DELTA_REQUEST_DEADLINE_MS in offline-dataset-delta.mjs). */
 export const TARGETED_LIMITS=Object.freeze({rows:2000,borrowers:8,payments:400,expenses:200,loans:200,charges:4000,milliseconds:15000});
+/** R196 (Chase on 8a3fb5e1): the limit that binds. No batch of a targeted delta starts once the request is this old,
+ * counted from the moment it began to wait for its read lane (the lane wait and the reads before the delta count).
+ * The time is checked between batches, so the worst case of a request is this limit, plus the one statement already
+ * running (statementMs, 8 s), plus the one page of the walk chunk that answers instead: about 10 s + 8 s + a page,
+ * inside the client's 25 s request timer in all but a pathological statement. TARGETED_LIMITS.milliseconds stays as
+ * an upper bound on the targeted read's own time. */
+export const TARGETED_REQUEST_MS=10000;
 /** changes: [{table,key}] from public.pwa_row_changes. Resolves the affected borrowers, unassigned
  * payments and expenses, or null (walk) for anything it cannot attribute: a missing row (delete or key
  * change), a cash account/holder change (labels in every record) or an unknown table.
@@ -372,12 +379,14 @@ async function allPages(read){const items=[];let cursor=null,first=null;for(let 
  * - A row that moved to another owner (loan, charge, payment refs) leaves the old owner's rows stale: the client
  *   holds the old row and walks instead (apps/pwa/src/dataset-patch.ts deltaMovesRows).
  * Bounded by TARGETED_LIMITS (counts and elapsed time); above them the caller walks. */
-export async function readRecordsTargeted(client,actor,stamp,{borrowers,payments,expenses,dashboard}){
+/** deadlineAt (R196): the time (Date.now) after which no further batch starts; the request's TARGETED_REQUEST_MS. */
+export async function readRecordsTargeted(client,actor,stamp,{borrowers,payments,expenses,dashboard},{deadlineAt=Number.POSITIVE_INFINITY}={}){
  const started=Date.now(),B=sortIds(borrowers);
+ if(started>=deadlineAt)throw Error('targeted_time');
  // Counts and time are checked as the delta is built (after every detail batch), so it stops at the limit.
  let values=0;const cap=4*MAX_CHUNK_VALUES;
  // R195: the elapsed-time limit throws its own message ('targeted_time'), so the refusal log tells it from a count.
- const within=(count,limit)=>{if(count>limit||values>cap)throw Error('targeted_limit');if(Date.now()-started>TARGETED_LIMITS.milliseconds)throw Error('targeted_time')};
+ const within=(count,limit)=>{if(count>limit||values>cap)throw Error('targeted_limit');if(Date.now()-started>TARGETED_LIMITS.milliseconds||Date.now()>=deadlineAt)throw Error('targeted_time')};
  const patches={push(...items){for(const patch of items){values+=patch.mode==='append'||patch.mode==='upsert'?patch.value.length:1;this.list.push(patch)}within(0,0)},list:[]};
  const ids=async(sql,params)=>sortIds((await client.query(sql,params)).rows.map(row=>row.id));
  const loans=B.length?await ids('SELECT "Row ID" AS id FROM public."Loans" WHERE "Ref Borrowers"=ANY($1::text[])',[B]):[];within(loans.length,TARGETED_LIMITS.loans);
@@ -438,9 +447,10 @@ const replaceWhere=(key,field,values,value,sort)=>({key,mode:'replaceWhere',fiel
 const rowPatchValues=patches=>patches.reduce((sum,patch)=>sum+(['append','upsert','replaceWhere'].includes(patch.mode)?patch.value.length:1),0);
 /** Every page of one phase, as the walk writes it. */
 async function phasePages(phase,c,a,stamp){const patches=[];let state=null;for(let page=0;page<200;page++){const value=await phase(c,a,stamp,state);patches.push(...value.patches);state=value.state;if(state===null)return patches}throw Error('source_unavailable')}
-function rowBudget(){
+function rowBudget(deadlineAt=Number.POSITIVE_INFINITY){
  const started=Date.now(),list=[];
- return {list,push(...items){list.push(...items);if(rowPatchValues(list)>4*MAX_CHUNK_VALUES)throw Error('targeted_limit');if(Date.now()-started>TARGETED_LIMITS.milliseconds)throw Error('targeted_time')}};
+ if(started>=deadlineAt)throw Error('targeted_time');
+ return {list,push(...items){list.push(...items);if(rowPatchValues(list)>4*MAX_CHUNK_VALUES)throw Error('targeted_limit');if(Date.now()-started>TARGETED_LIMITS.milliseconds||Date.now()>=deadlineAt)throw Error('targeted_time')}};
 }
 const collectionRowTables=['Borrowers','Loans','Charges','Payments','Payment Allocations','Repayments','Cash Ledger','pwa_payment_commands','pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests'];
 // R146/R149: tables whose change-log key is the borrower itself (the summary row; a user's seen row, first key column).
@@ -465,8 +475,8 @@ export async function resolveCollectionScope(client,changes,refuse=noRefusal){
  return {borrowers,loans:sortIds(changes.filter(row=>row.table==='Loans').map(row=>row.key))};
 }
 /** items, upcoming and upcomingDetailsByKey whole; charges, receipts and borrowerUpcomingByKey for the borrowers. */
-export async function readCollectionTargeted(client,actor,stamp,{borrowers}){
- const B=sortIds(borrowers),patches=rowBudget();
+export async function readCollectionTargeted(client,actor,stamp,{borrowers},{deadlineAt=Number.POSITIVE_INFINITY}={}){
+ const B=sortIds(borrowers),patches=rowBudget(deadlineAt);
  patches.push(replace('items',[]),...await phasePages(collectionPhases[0],client,actor,stamp));
  patches.push(replace('upcomingDetailsByKey',{}),...await phasePages(collectionPhases[2],client,actor,stamp),...await phasePages(collectionPhases[3],client,actor,stamp));
  if(B.length){
@@ -526,8 +536,8 @@ export async function resolveCashScope(client,changes,refuse=noRefusal){
  return {accountDays,from,ledgerIds};
 }
 /** overview and preferences whole, and every re-read account-day statement exactly as the walk writes it. */
-export async function readCashTargeted(client,actor,_stamp,{accountDays}){
- const patches=rowBudget();
+export async function readCashTargeted(client,actor,_stamp,{accountDays},{deadlineAt=Number.POSITIVE_INFINITY}={}){
+ const patches=rowBudget(deadlineAt);
  patches.push(replace('overview',await readCashOverview(client)),replace('preferences',await readPreferences(client,actor)));
  for(const [accountId,date] of accountDays){
   const key=JSON.stringify([accountId,date]);let cursor=null;

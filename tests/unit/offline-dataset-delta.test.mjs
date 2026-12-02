@@ -498,3 +498,84 @@ test('R196 a packed chunk above the inline caps is answered as the page-count ma
  // With the default budget the same data travels inline, chunk by chunk, under the caps.
  const packed=await read({inlineValues:true});assert.ok(Object.keys(packed.values).length>0);assert.ok(Buffer.byteLength(JSON.stringify(packed.values))<4*1024*1024);
 });
+
+// R196 (Chase on 8a3fb5e1): one request clock. No batch of a targeted delta starts once the request is 10 s old, counted
+// from the moment it began to wait for its read lane; the refusal is targeted_time and the walk chunk answers instead.
+test('R196 the request clock binds a delta: slow batches stop at 10 s of request time, the lane wait counts, a fast delta is unaffected',async()=>{
+ const {TARGETED_REQUEST_MS,TARGETED_LIMITS}=await import('../../services/business/offline-dataset-chunks.mjs');
+ assert.equal(TARGETED_REQUEST_MS,10000);assert.ok(TARGETED_REQUEST_MS<TARGETED_LIMITS.milliseconds&&TARGETED_REQUEST_MS+8000<25000,'the limit, plus one statement, stays inside the client timer');
+ const shaped=shapedVersion('d'.repeat(64)),since={seq:'10',xmin:'500',businessDate:stamp.businessDate};
+ const lines=[],write=console.log,now=Date.now;let skew=0;console.log=line=>{lines.push(line)};Date.now=()=>now()+skew;
+ // One changed borrower; each targeted batch moves the clock by `slow` ms (the first is the loans of the borrower).
+ const run=async({slow=0,waited=0,domain='records',request={}}={})=>{
+  skew=0;lines.length=0;const queries=[];
+  const client={query:async(sql,params=[])=>{queries.push(sql);
+   if(sql.startsWith('SELECT to_char'))return {rows:[stamp]};
+   if(/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) offline_v4$/.test(sql))return {rows:[]};
+   if(sql.includes("to_regclass('public.pwa_row_changes')"))return {rows:[{available:true}]};
+   if(sql.includes('coalesce(max(seq),0)::text AS seq'))return {rows:[{seq:'20',minSeq:'1',xmin:'600'}]};
+   if(sql.includes('has_table_privilege(to_regclass'))return {rows:[]};
+   if(sql.includes(' UNION ALL ')||sql.includes('AS fingerprint'))return {rows:sql.split(' UNION ALL ').map(part=>({relation:/^SELECT '([^']+)'/.exec(part)?.[1],fingerprint:'1:42'}))};
+   if(sql.includes('FROM public.pwa_row_changes WHERE table_name=ANY'))return {rows:[{table:'Borrowers',key:'SYNTHETIC-KEY'}]};
+   if(sql.includes('"Hidden Flag" IS TRUE'))return {rowCount:0,rows:[]};
+   if(/WHERE (?:\w+\.)?"Row ID"=ANY\(\$1::text\[\]\)$/.test(sql))return {rows:params[0].map(key=>({key,borrowers:[key],payment:null,expense:null,unassigned:false}))};
+   if(sql.includes('FROM public."Loans" WHERE "Ref Borrowers"')){skew+=slow;return {rows:[]}}
+   if(sql.includes('FROM public."Payments" WHERE "Ref Borrower"')){skew+=slow;return {rows:[]}}
+   throw Error('walk');}};
+  let outcome;try{outcome=await readOfflineDatasetDelta(client,actor,domain,{cursor:null,need:[],sourceVersion:shaped,acceptChanged:true,since,...request},{requestStartedAt:now()-waited})}catch(error){outcome=error.message}
+  const logged=lines.map(line=>JSON.parse(line)).filter(entry=>entry.event==='offline_delta_refused');
+  return {outcome,logged,queries,targeted:queries.filter(sql=>/FROM public\."(Loans|Payments|Charges)" WHERE/.test(sql)).length,changeLog:queries.some(sql=>sql.includes('FROM public.pwa_row_changes WHERE table_name=ANY'))};
+ };
+ try{
+  // A batch that takes 11 s: the next one does not start (15 s of the delta's own time were not reached).
+  const slow=await run({slow:11000});
+  assert.equal(slow.outcome,'walk');assert.equal(slow.logged.length,1,'logged once');assert.equal(slow.logged[0].reason,'targeted_time');assert.equal(slow.logged[0].kind,'records');assert.ok(slow.logged[0].ms>=11000);
+  assert.equal(slow.targeted,1,'no batch after the limit');
+  // 6 s in the lane and a 5 s batch: the wait counts, the delta stops after that batch.
+  const waited=await run({slow:5000,waited:6000});assert.equal(waited.logged[0].reason,'targeted_time');assert.equal(waited.targeted,1);assert.ok(waited.logged[0].ms>=11000,'the logged time is the request time');
+  // Without the wait the same batches are inside the limit: the delta goes on (and ends here on the fixture's unknown read).
+  const inside=await run({slow:4000});assert.equal(inside.targeted,2);assert.notEqual(inside.logged[0].reason,'targeted_time');
+  // The request is already 10 s old when it leaves the lane: no delta read at all, one line, the walk chunk answers.
+  const late=await run({waited:10000});assert.equal(late.outcome,'walk');assert.equal(late.changeLog,false,'not even the change log is read');assert.equal(late.targeted,0);
+  assert.deepEqual(late.logged.map(entry=>[entry.kind,entry.reason]),[['records','targeted_time']]);
+  // The same for a row delta (collection) and for a day change after it: still one line.
+  const row=await run({waited:10000,domain:'collection',request:{rowDeltas:true}});assert.equal(row.changeLog,false);assert.deepEqual(row.logged.map(entry=>[entry.kind,entry.reason]),[['row','targeted_time']]);
+  const day=await run({waited:10000,domain:'cash',request:{rowDeltas:true,dates:true,since:{...since,businessDate:'2026-10-13'}}});assert.equal(day.changeLog,false);assert.deepEqual(day.logged.map(entry=>[entry.kind,entry.reason]),[['day','targeted_time']]);
+  // A row delta whose batches are slow stops the same way (collection re-reads its lists first).
+  const fast=await run();assert.equal(fast.targeted,2,'a fast delta reads on');assert.ok(fast.logged.every(entry=>entry.reason!=='targeted_time'));
+  // A start time ahead of now (a clock that moved) is not trusted: the clock starts now.
+  const ahead=await run({waited:-60000});assert.ok(ahead.logged.every(entry=>entry.ms<5000));
+ }finally{console.log=write;Date.now=now}
+});
+test('R196 the walk chunk after a refused delta packs until the request deadline counted from the lane wait: at least one page',async()=>{
+ const read=waited=>readOfflineDatasetDelta(syntheticRecordsClient(),actor,'records',{cursor:null,need:[],sourceVersion:null,acceptChanged:true,inlineValues:true},{requestStartedAt:Date.now()-waited});
+ assert.equal((await read(18000)).chunksCompleted,1);assert.equal((await read(40000)).chunksCompleted,1);assert.ok((await read(10000)).chunksCompleted>1,'8 s left: more than a page');
+});
+// R196 (Chase finding 3): the day-change answer has the same fallback as a plain walk chunk.
+test('R196 an answer that cannot travel inline is built again from the page-count chunk, for the walk and the day change alike',async()=>{
+ const {packedAnswer}=await import('../../services/business/offline-dataset-delta.mjs');
+ const pageCounts={deterministicPages:8},seen=[],answer=(refs,values)=>({patches:[{key:'rows',mode:'append',refs}],values});
+ const build=results=>async packing=>{seen.push(packing);return results.shift()};
+ // Budget-packed, names values, carries none: built again by page counts.
+ const again=answer(['a'],{a:1});assert.equal(await packedAnswer({budget:{}},pageCounts,build([answer(['a','b'],{}),again])),again);assert.deepEqual(seen,[{budget:{}},pageCounts]);
+ // Inline, or nothing to carry, or already packed by page counts: built once.
+ for(const [packing,first] of [[{budget:{}},answer(['a'],{a:1})],[{budget:{}},answer([],{})],[pageCounts,answer(['a'],{})]]){seen.length=0;assert.equal(await packedAnswer(packing,pageCounts,build([first])),first);assert.equal(seen.length,1)}
+ // A refusal (the day moved) is passed on.
+ seen.length=0;assert.equal(await packedAnswer({budget:{}},pageCounts,build([null])),null);assert.equal(seen.length,1);
+ const source=(await import('node:fs')).readFileSync(new URL('../../services/business/offline-dataset-delta.mjs',import.meta.url),'utf8');
+ assert.equal(source.match(/return packedAnswer\(/g).length,2,'the plain walk answer and the day-change answer both go through it');
+});
+// R196 (Chase finding 4): expired reconciliation places are dropped at every dataset request.
+test('R196 a kept reconciliation place is dropped after 5 minutes by any dataset request, not only by the next reconciliation',async()=>{
+ const {reconcilePlacesKept,RECONCILE_RESUME_MS}=await import('../../services/business/offline-dataset-delta.mjs');
+ const walk=await storedWalk(),digests=await digestsOf(walk.data,sha256Text),write=console.log,now=Date.now;let skew=0;console.log=()=>{};Date.now=()=>now()+skew;
+ try{
+  const who={...actor,subject:'sweep'},version=await readOfflineSourceVersion(syntheticRecordsClient(),who,'records',stamp.businessDate),before=reconcilePlacesKept();
+  assert.equal((await readOfflineDatasetDelta(syntheticRecordsClient(),who,'records',{reconcile:true,sourceVersion:version,digests},{reconcileBudgetMs:-1})).resumable,true);
+  assert.equal(reconcilePlacesKept(),Math.min(2,before+1));
+  // An ordinary check inside the life keeps it; one after 5 minutes drops it (and every other expired place).
+  const check=()=>readOfflineDatasetDelta(syntheticRecordsClient(),actor,'records',{cursor:null,need:[],sourceVersion:null,acceptChanged:true});
+  skew+=RECONCILE_RESUME_MS-1000;await check();assert.ok(reconcilePlacesKept()>=1);
+  skew+=1000;await check();assert.equal(reconcilePlacesKept(),0);
+ }finally{console.log=write;Date.now=now}
+});

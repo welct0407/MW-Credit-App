@@ -1,4 +1,4 @@
-import {WALK_PACK,readOfflineDatasetChunk,readRecordsTargeted,resolveRecordsScope,resolveCollectionScope,readCollectionTargeted,resolveCashScope,readCashTargeted,readOfflineStamp,dayTraversal,offlineDayKeys,TARGETED_LIMITS,MAX_CHUNK_VALUES,noRefusal} from './offline-dataset-chunks.mjs';
+import {WALK_PACK,readOfflineDatasetChunk,readRecordsTargeted,resolveRecordsScope,resolveCollectionScope,readCollectionTargeted,resolveCashScope,readCashTargeted,readOfflineStamp,dayTraversal,offlineDayKeys,TARGETED_LIMITS,TARGETED_REQUEST_MS,MAX_CHUNK_VALUES,noRefusal} from './offline-dataset-chunks.mjs';
 import {createHash} from 'node:crypto';
 import {deltaValueHash,deltaCursorTraversal,encodeDeltaChunk,readDeltaCursor,readDeltaRequest,wrapDeltaCursor} from '../api/offline-dataset-delta.mjs';
 import {applyDatasetPatch,datasetDigests,digestDifferences} from '../lib/offline-dataset-digest.mjs';
@@ -164,20 +164,20 @@ async function guarded(client,work,refuse=noRefusal){
 const patchValueCount=patches=>patches.reduce((sum,patch)=>sum+(['append','upsert','replaceWhere'].includes(patch.mode)?patch.value.length:1),0);
 /** R078 row deltas for collection and cash (clients declaring rowDeltas): {patches, scope} or null (walk). scope
  * travels to the client, which checks the rows that may have left it (deltaScopeMoves). */
-async function readRowDelta(client,actor,domain,request,stamp,current,refuse=noRefusal){
+async function readRowDelta(client,actor,domain,request,stamp,current,refuse=noRefusal,deadlineAt=Number.POSITIVE_INFINITY){
  const rows=await readChangedRows(client,domain,request.since,current,TARGETED_LIMITS.rows,{refuse});
  if(!rows)return null;if(!rows.length)return refuse('no_changes');
- if(domain==='collection'){const scope=await resolveCollectionScope(client,rows,refuse);if(!scope)return null;const patches=await readCollectionTargeted(client,actor,stamp,scope);return patchValueCount(patches)>4*MAX_CHUNK_VALUES?refuse('patch_limit'):{patches,scope}}
+ if(domain==='collection'){const scope=await resolveCollectionScope(client,rows,refuse);if(!scope)return null;const patches=await readCollectionTargeted(client,actor,stamp,scope,{deadlineAt});return patchValueCount(patches)>4*MAX_CHUNK_VALUES?refuse('patch_limit'):{patches,scope}}
  const scope=await resolveCashScope(client,rows,refuse);if(!scope)return null;
- const patches=await readCashTargeted(client,actor,stamp,scope);
+ const patches=await readCashTargeted(client,actor,stamp,scope,{deadlineAt});
  return patchValueCount(patches)>4*MAX_CHUNK_VALUES?refuse('patch_limit'):{patches,scope:{ledgerIds:scope.ledgerIds,from:scope.from}};
 }
 /** Records changed since the client's cursor, as targeted patches; null means walk instead. */
-async function readRecordsDelta(client,actor,request,stamp,current,refuse=noRefusal){
+async function readRecordsDelta(client,actor,request,stamp,current,refuse=noRefusal,deadlineAt=Number.POSITIVE_INFINITY){
  const rows=await readChangedRows(client,'records',request.since,current,TARGETED_LIMITS.rows,{refuse});
  if(!rows)return null;if(!rows.length)return refuse('no_changes');
  const scope=await resolveRecordsScope(client,rows,refuse);if(!scope)return null;
- const patches=await readRecordsTargeted(client,actor,stamp,scope);
+ const patches=await readRecordsTargeted(client,actor,stamp,scope,{deadlineAt});
  return patchValueCount(patches)>4*MAX_CHUNK_VALUES?refuse('patch_limit'):patches;
 }
 // R078 day change (owner, 19 October 2026: "smaller is better, but it shouldn't compromise data integrity").
@@ -190,8 +190,19 @@ async function readRecordsDelta(client,actor,request,stamp,current,refuse=noRefu
 export const DAY_CHANGE_MAX_DAYS=14;
 /** Tables whose changes reach only keys the day plan re-reads (records: the dashboard-only tables). */
 const dayRereadTables=Object.freeze({records:['Settlements','Partners','Cash Pool Contributions','r008_cash_account_cutover','Statistics','Daily Analytics'],cash:[],management:['Daily Analytics','Statistics','Loan Assessment SQL Lab']});
+/** R196: an answer built from a budget-packed chunk that still cannot travel inline (it names values and carries none:
+ * one page above the inline caps) is built again from the page-count chunk (inline when that one fits), so a need
+ * request that follows repeats exactly its manifest (an R194 client fails a need answer whose manifest differs). Used
+ * by the plain walk answer and the day-change answer. build(packing) may answer null (a refusal), which is returned.
+ * @param {{budget?:object,deterministicPages?:number}} packing
+ * @param {{deterministicPages:number}} pageCounts
+ * @param {(packing:object)=>Promise<any>} build */
+export async function packedAnswer(packing,pageCounts,build){
+ const value=await build(packing);
+ return value&&packing.budget&&value.patches.some(patch=>patch.refs.length)&&!Object.keys(value.values).length?build(pageCounts):value;
+}
 /** @param {(usedValues?:number,usedBytes?:number)=>object} [walkOptions] R196: how the re-read chunk is packed. */
-async function readDayChange(client,actor,domain,request,stamp,current,sourceVersion,refuse=noRefusal,walkOptions=()=>({deterministicPages:offlineDeterministicPages[domain]})){
+async function readDayChange(client,actor,domain,request,stamp,current,sourceVersion,refuse=noRefusal,walkOptions=()=>({deterministicPages:offlineDeterministicPages[domain]}),deadlineAt=Number.POSITIVE_INFINITY){
  const from=request.since.businessDate,days=(Date.parse(stamp.businessDate+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000,traversal=dayTraversal(domain,from);
  if(!traversal||!(days>=1&&days<=DAY_CHANGE_MAX_DAYS))return refuse('day_range');
  const rows=await readChangedRows(client,domain,request.since,current,TARGETED_LIMITS.rows,{acrossDays:true,refuse});
@@ -202,14 +213,18 @@ async function readDayChange(client,actor,domain,request,stamp,current,sourceVer
  if(rest.length){
   if(domain!=='records')return refuse('day_tables',rest[0].table);
   const scope=await resolveRecordsScope(client,rest,refuse);if(!scope)return null;
-  targeted=await readRecordsTargeted(client,actor,stamp,{...scope,dashboard:false});
+  targeted=await readRecordsTargeted(client,actor,stamp,{...scope,dashboard:false},{deadlineAt});
  }
  // R196: the re-read is packed by budget for an inline client; the targeted rows travel in the same answer and count
  // against it (walkOptions falls back to the page counts when they leave no room under the inline caps).
- const chunk=await readOfflineDatasetChunk(client,actor,traversal,null,walkOptions(patchValueCount(targeted),targeted.length?Buffer.byteLength(JSON.stringify(targeted)):0));
- if(chunk.businessDate!==stamp.businessDate)return refuse('day_moved');
  const {ind:keep,dep:reread}=offlineDayKeys[domain];
+ // The same fallback as a plain walk chunk (packedAnswer): an answer that cannot travel inline is built again from the
+ // page-count chunk, so its need request repeats that manifest.
+ return packedAnswer(walkOptions(patchValueCount(targeted),targeted.length?Buffer.byteLength(JSON.stringify(targeted)):0),{deterministicPages:offlineDeterministicPages[domain]},async packing=>{
+ const chunk=await readOfflineDatasetChunk(client,actor,traversal,null,packing);
+ if(chunk.businessDate!==stamp.businessDate)return refuse('day_moved');
  return {...encodeDeltaChunk({...chunk,patches:[...targeted,...chunk.patches],sourceVersion,delta:true,dayChange:{from,keep,reread},...publicCursor(current),nextCursor:chunk.nextCursor?wrapDeltaCursor(chunk.nextCursor,sourceVersion):null},request.need,{dates:true,inline:request.inlineValues}),schemaVersion:4};
+ });
 }
 // R078 reconciliation (owner, 19 October 2026: twice a day). The client sends the digests of its stored bundle
 // and that bundle's source version; the server walks the domain in this request (one snapshot, no round trips),
@@ -223,6 +238,8 @@ async function readDayChange(client,actor,domain,request,stamp,current,sourceVer
 // between. No new request field: an R195 server would answer 400 and the client would switch reconciliation off.
 export const RECONCILE_BUDGET_MS=35*1000,RECONCILE_RESUME_MS=5*60*1000,RECONCILE_RESUME_MAX=2;
 const RECONCILE_CACHE_MS=12*60*60*1000,reconcileCache=new Map(),reconcileResume=new Map();
+/** Drops the kept places older than RECONCILE_RESUME_MS (or stamped ahead of now). */
+function sweepReconcileResume(now=Date.now()){for(const [entry,value] of reconcileResume)if(now-value.at>=RECONCILE_RESUME_MS||now<value.at)reconcileResume.delete(entry)}
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 async function readOfflineReconcile(client,actor,domain,request,stamp,budgetMs=RECONCILE_BUDGET_MS){
  const started=Date.now(),base={schemaVersion:3,domain,...stamp,reconcile:true,patches:[],values:{},complete:true,nextCursor:null};let resumed=false;
@@ -234,7 +251,7 @@ async function readOfflineReconcile(client,actor,domain,request,stamp,budgetMs=R
  let server=cached&&Date.now()-cached.at<RECONCILE_CACHE_MS?cached.digests:null;
  if(server)reconcileResume.delete(key);
  if(!server){
-  for(const [entry,value] of reconcileResume)if(Date.now()-value.at>=RECONCILE_RESUME_MS||Date.now()<value.at)reconcileResume.delete(entry);
+  sweepReconcileResume();
   const kept=reconcileResume.get(key);reconcileResume.delete(key);resumed=!!kept;
   /** @type {Record<string,unknown>} */
   const data=kept?.data??{};let cursor=kept?.cursor??null;
@@ -258,10 +275,19 @@ async function readOfflineReconcile(client,actor,domain,request,stamp,budgetMs=R
  * TARGETED_LIMITS.milliseconds (15 s); when it is refused, the walk chunk of the same request packs only until this
  * deadline (at least one page). */
 export const DELTA_REQUEST_DEADLINE_MS=18000;
-/** options (tests): reconcileBudgetMs and walkBudget override RECONCILE_BUDGET_MS and WALK_PACK. */
+/** R196: the kept reconciliation places still held (tests). */
+export const reconcilePlacesKept=()=>reconcileResume.size;
+/** options.requestStartedAt (R196): when the request began to wait for its read lane (Date.now; the caller's lane wait);
+ * the request clock of TARGETED_REQUEST_MS and DELTA_REQUEST_DEADLINE_MS starts there. Tests: reconcileBudgetMs and
+ * walkBudget override RECONCILE_BUDGET_MS and WALK_PACK. */
 export async function readOfflineDatasetDelta(client,actor,domain,input,options={}){
  if(!offlineSourceTables[domain])throw Error('invalid_request');
- const request=readDeltaRequest(input),cursor=readDeltaCursor(request.cursor),started=Date.now();
+ // R196: expired reconciliation places go at every request, not only at the next reconciliation.
+ sweepReconcileResume();
+ const request=readDeltaRequest(input),cursor=readDeltaCursor(request.cursor),started=Number.isFinite(options.requestStartedAt)?Math.min(options.requestStartedAt,Date.now()):Date.now();
+ // R196: one request clock. No targeted batch starts after targetedUntil; a delta not yet begun by then is refused as
+ // targeted_time without a read, and the walk chunk below packs only until the request deadline (at least one page).
+ const targetedUntil=started+TARGETED_REQUEST_MS,late=refuse=>{if(Date.now()<targetedUntil)return false;refuse('targeted_time');return true};
  const stamp=await readOfflineStamp(client);
  if(request.reconcile)return readOfflineReconcile(client,actor,domain,request,stamp,options.reconcileBudgetMs);
  // A continuing traversal: the domain's walk, or its day-change re-read.
@@ -297,17 +323,17 @@ export async function readOfflineDatasetDelta(client,actor,domain,input,options=
  let refusal=!cursor&&(wantsRow||wantsRecords||wantsDay)?{kind:wantsDay?'day':wantsRow?'row':'records',reason:shapeCurrent?'log_unavailable':'shape'}:null;
  const refuseAs=kind=>(reason,table,sqlState)=>{refusal={kind,reason,...(typeof table==='string'&&allTables.has(table)?{table}:{}),...(sqlState?{sqlState}:{})};return null};
  if(!cursor&&request.since&&shapeCurrent&&request.rowDeltas&&(domain==='collection'||domain==='cash')&&current){
-  const refuse=refuseAs('row'),value=await guarded(client,()=>readRowDelta(client,actor,domain,request,stamp,current,refuse),refuse);
+  const refuse=refuseAs('row'),value=late(refuse)?null:await guarded(client,()=>readRowDelta(client,actor,domain,request,stamp,current,refuse,targetedUntil),refuse);
   if(value)return {...encodeDelta({domain,generation:'v4:'+current.seq,startedAt:stamp.asOf,...stamp,sourceVersion,delta:true,patches:value.patches,scope:value.scope,complete:true,nextCursor:null,progress:{completed:1,total:1},...changes,...peers},request.need),schemaVersion:4};
  }
  if(!cursor&&request.since&&shapeCurrent&&domain==='records'&&current){
-  const refuse=refuseAs('records'),patches=await guarded(client,()=>readRecordsDelta(client,actor,request,stamp,current,refuse),refuse);
+  const refuse=refuseAs('records'),patches=late(refuse)?null:await guarded(client,()=>readRecordsDelta(client,actor,request,stamp,current,refuse,targetedUntil),refuse);
   // The fingerprint of this snapshot travels with the delta, so the client stores the two together.
   if(patches)return {...encodeDelta({domain,generation:'v4:'+current.seq,startedAt:stamp.asOf,...stamp,sourceVersion,delta:true,patches,complete:true,nextCursor:null,progress:{completed:1,total:1},...changes,...peers},request.need),schemaVersion:4};
  }
  // A client that hydrates businessDate (dates) and holds a bundle of an earlier business date.
  if(!cursor&&request.since&&shapeCurrent&&request.dates&&current&&request.since.businessDate<stamp.businessDate&&offlineDayKeys[domain]){
-  const refuse=refuseAs('day'),value=await guarded(client,()=>readDayChange(client,actor,domain,request,stamp,current,sourceVersion,refuse,walkOptions),refuse);
+  const refuse=refuseAs('day'),value=late(refuse)?null:await guarded(client,()=>readDayChange(client,actor,domain,request,stamp,current,sourceVersion,refuse,walkOptions,targetedUntil),refuse);
   if(value)return value;
  }
  if(refusal)log('INFO','offline_delta_refused',{domain,kind:refusal.kind,reason:refusal.reason,ms:Date.now()-started,...(refusal.table?{table:refusal.table}:{}),...(refusal.sqlState?{sqlState:refusal.sqlState}:{})});
@@ -324,9 +350,5 @@ export async function readOfflineDatasetDelta(client,actor,domain,input,options=
   }
   return encode({...chunk,sourceVersion,...changes,...peers,nextCursor:chunk.nextCursor?wrapDeltaCursor(chunk.nextCursor,sourceVersion):null},request.need);
  };
- const packing=walkOptions(),value=await answer(packing);
- // R196: a budget-packed chunk that still cannot travel inline (one page above the inline caps) is answered as the
- // page-count chunk instead (inline when that one fits), so a need request that follows repeats exactly its manifest (an
- // R194 client fails a need answer whose manifest differs).
- return packing.budget&&value.patches.some(patch=>patch.refs.length)&&!Object.keys(value.values).length?answer({deterministicPages:offlineDeterministicPages[domain]}):value;
+ return packedAnswer(walkOptions(),{deterministicPages:offlineDeterministicPages[domain]},answer);
 }
