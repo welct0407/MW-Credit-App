@@ -9,17 +9,18 @@ const transpile=file=>ts.transpileModule(readFileSync(new URL('../../apps/pwa/sr
 const readCache=transpile('read-cache.ts'),datasetRefresh=transpile('dataset-refresh.ts');
 const SCOPE='synthetic-owner';
 function fixture(){
- const window=new EventTarget(),data=new Map(),syncing=new Set(),used=[],deferred=new Map(),reads=[];let holding=false;
+ const window=new EventTarget(),data=new Map(),syncing=new Set(),used=[],released=[],deferred=new Map(),reads=[];let holding=false;
  const offlineDataset={readOfflineDataset:async(_access,path)=>{reads.push(path);return data.get(path)??null},isOfflineDatasetCursor:()=>false,refreshOfflineDataset:async()=>{},receiptMediaCandidates:()=>[],
   routeDomain:pathname=>pathname.startsWith('/api/management')?'management':pathname.startsWith('/api/cash-')?'cash':'records',
-  datasetDomainSyncing:(scope,domain)=>scope===SCOPE&&syncing.has(domain),noteDatasetDomainUsed:domain=>used.push(domain)};
+  datasetDomainSyncing:(scope,domain)=>scope===SCOPE&&syncing.has(domain),// R195: the note returns its release (an open view of the domain until then).
+  noteDatasetDomainUsed:domain=>{used.push(domain);return()=>{released.push(domain)}}};
  const hold={deferWhileInteracting:(token,_scope,run)=>{if(holding)deferred.set(token,run);else run()},cancelDeferred:token=>deferred.delete(token)};
  const exports={},dependencies={'./client-events':{recordClientEvent:()=>{}},'./request-activity':{beginRequest:()=>()=>{}},'./offline-dataset':offlineDataset,'./environment':{commandOriginAllowed:()=>false,chatOriginAllowed:()=>false},'./interaction-hold':hold};
  runInNewContext(readCache,{exports,require:name=>dependencies[name],Response,Blob,URL,AbortController,DOMException,structuredClone,setTimeout,clearTimeout,CustomEvent,Event,navigator:{onLine:true},location:{origin:'https://synthetic.invalid'},window});
  const access={origin:'https://synthetic.invalid',offline:{scopeName:SCOPE,environment:'synthetic',syncAuthorized:async()=>true,readDataset:async()=>null}};
  const ready=(domain='records',changed=true,scopeName=SCOPE)=>window.dispatchEvent(new CustomEvent('mw-offline-dataset-ready',{detail:{scopeName,domain,changed}}));
  const subscribe=(path,applied)=>exports.subscribeOfflineDataset(access,path,value=>applied.push(value),undefined,{hold:true});
- return {exports,window,data,syncing,used,reads,deferred,access,ready,subscribe,offlineDataset,setHolding:value=>{holding=value},release:()=>{for(const [token,run] of deferred){deferred.delete(token);run()}}};
+ return {exports,window,data,syncing,used,released,reads,deferred,access,ready,subscribe,offlineDataset,setHolding:value=>{holding=value},release:()=>{for(const [token,run] of deferred){deferred.delete(token);run()}}};
 }
 const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
 test('a change while unsubscribed is applied once when the path is subscribed again',async()=>{
@@ -28,7 +29,20 @@ test('a change while unsubscribed is applied once when the path is subscribed ag
  f.data.set('/api/expense-records',{items:['new']});f.ready();
  stop=f.subscribe('/api/expense-records',applied);await settle();assert.deepEqual(applied,[{items:['new']}]);stop();
  stop=f.subscribe('/api/expense-records',applied);await settle();assert.equal(applied.length,1,'the same change is not replayed twice');stop();
- assert.deepEqual(f.used,['records','records','records']);
+ assert.deepEqual(f.used,['records','records','records']);assert.deepEqual(f.released,['records','records','records'],'R195: each subscription releases its domain when it stops');
+});
+// R195: Management follows an own write only while a Management view is open: the subscription and the refresh hook hold
+// their domain from the note to their cleanup.
+test('R195 a subscription and the refresh hook release their domain on cleanup, once; a stub without a release is tolerated',async()=>{
+ const f=fixture(),applied=[];
+ const stop=f.subscribe('/api/management/cash-position',applied);assert.deepEqual(f.used,['management']);assert.deepEqual(f.released,[],'held while subscribed');
+ stop();assert.deepEqual(f.released,['management']);
+ const hook=hookHarness(f,{domain:'management',enabled:true,reload:()=>{}});assert.deepEqual(f.used,['management','management']);assert.deepEqual(f.released,['management']);
+ hook.render({enabled:false});assert.deepEqual(f.released,['management'],'a page under a form stays mounted: still open');
+ hook.render({domain:'cash'});assert.deepEqual(f.released,['management','management'],'another domain releases the first');assert.deepEqual(f.used,['management','management','cash']);
+ hook.unmount();assert.deepEqual(f.released,['management','management','cash']);
+ f.offlineDataset.noteDatasetDomainUsed=domain=>f.used.push(domain);
+ f.subscribe('/api/expense-records',applied)();hookHarness(f,{domain:'records',enabled:true,reload:()=>{}}).unmount();
 });
 test('a live subscription applies the change itself and is not replayed afterwards',async()=>{
  const f=fixture(),applied=[];f.data.set('/api/borrowers?limit=25&q=',{items:['b1']});

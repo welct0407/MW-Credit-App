@@ -17,12 +17,13 @@ export function useDatasetRefresh(access:Access,domain:string,enabled:boolean,re
  enabledRef.current=enabled;reloadRef.current=reload;
  const run=()=>{seen.current=count();writes.current=ownWriteCount();reloadRef.current()};
  // biome-ignore lint/correctness/useExhaustiveDependencies: count and run read the current scope, domain and options through refs and arguments listed here
- useEffect(()=>{noteDatasetDomainUsed(domain);seen.current=count();writes.current=ownWriteCount();
+ useEffect(()=>{const release=noteDatasetDomainUsed(domain);seen.current=count();writes.current=ownWriteCount();
   const written=()=>{if(enabledRef.current)run()};
   // An unchanged check reloads only for a change missed while that check was running.
   const ready=(event:Event)=>{const detail=(event as CustomEvent).detail;if(!scope||detail?.scopeName!==scope||detail.domain!==domain||!enabledRef.current||detail.changed===false&&seen.current===count())return;run()};
   window.addEventListener('mw-read-invalidated',written);if(changes)window.addEventListener('mw-offline-dataset-ready',ready);
-  return()=>{window.removeEventListener('mw-read-invalidated',written);window.removeEventListener('mw-offline-dataset-ready',ready)}},[scope,domain,changes]);
+  // R195: the page counts as an open view of its domain while it is mounted (a test stub may return nothing).
+  return()=>{if(typeof release==='function')release();window.removeEventListener('mw-read-invalidated',written);window.removeEventListener('mw-offline-dataset-ready',ready)}},[scope,domain,changes]);
  // biome-ignore lint/correctness/useExhaustiveDependencies: enabled is the trigger; count and run read the rest
  useEffect(()=>{if(!enabled)return;if(writes.current!==ownWriteCount()||scope&&seen.current!==count()&&!datasetDomainSyncing(scope,domain))run()},[enabled,scope,domain,changes]);
 }

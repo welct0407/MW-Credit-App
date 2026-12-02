@@ -145,6 +145,32 @@ test('Cash Position: an own write confirms the Management data too, so a new pay
  expect(log).toContain('management');
  await page.evaluate(()=>(window as any).__stopPreparation());
 });
+// R195 (owner, 2 December 2026): Management follows an own write only while a Management view is open. With none open a
+// save asks nothing of Management (one walking section at a time on the server); the next Management view to open checks
+// it once, at once, although Management was checked seconds before (UX-R195-04).
+test('R195 Management closed: a save sends no Management request; opening Cash Position then checks Management once',async({page})=>{
+ const server={versions:Object.fromEntries(domains.map(d=>[d,OLD])),data:{records:{},management:{position:position(1)}} as Record<string,any>},log:string[]=[];
+ let shown=position(1);const checks:string[]=[];
+ // A check is the first request of a domain's turn (a need request completes it).
+ page.on('request',request=>{const url=new URL(request.url());if(!url.pathname.endsWith('offline-dataset'))return;const body=request.postDataJSON()??{};if(!body.need?.length)checks.push(url.searchParams.get('domain')??'notifications')});
+ await fixture(page,'r195-management-due',{management:{position:position(1)}});
+ await serve(page,(path,method,url)=>path==='/api/management/cash-position'?shown:expenseReads([])(path,method,url),server,log);
+ await select(page,'prepared-expenses');
+ await start(page);await settled(page);log.length=0;checks.length=0;
+ // An expense is added from the Expenses screen: the server's Management data changes too.
+ server.data.management={position:position(2)};server.versions.management=NEW;shown=position(2);
+ await page.evaluate(()=>window.dispatchEvent(new Event('mw-read-invalidated')));
+ await expect.poll(()=>checks.includes('records')).toBe(true);await settled(page);
+ expect(log).not.toContain('management');
+ expect((await page.evaluate(async()=>(await(window as any).__syncRepo.readDataset('management')).data.position.expensesPayable.count))).toBe(1);
+ // Cash Position opens: one Management check, and the saved Management data follows the write.
+ await select(page,'prepared-position');
+ await expect(page.locator('.cash-expenses-payable')).toContainText('2 expenses',{timeout:8000});
+ await expect.poll(()=>page.evaluate(async()=>(await(window as any).__syncRepo.readDataset('management')).data.position.expensesPayable.count)).toBe(2);
+ await settled(page);
+ expect(checks.filter(domain=>domain==='management')).toHaveLength(1);
+ await page.evaluate(()=>(window as any).__stopPreparation());
+});
 
 test('Expenses: an expense saved offline appears when it syncs, on Back from the record that was open',async({page})=>{
  const first=expense('E-1','2026-10-10'),queued=expense('E-OFFLINE','2026-10-12',{payeeName:'Synthetic offline payee'});

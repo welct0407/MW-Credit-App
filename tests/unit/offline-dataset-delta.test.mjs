@@ -314,3 +314,87 @@ test('R154 hotfix: versions carry the shape stamp; a client version of an earlie
  const old=await run('d'.repeat(64));assert.equal(old.deltaTried,false,'an earlier shape never takes the delta path');assert.equal(old.outcome,'walk','it reads the walk');
  const current=await run(shapedVersion('d'.repeat(64)));assert.equal(current.deltaTried,true,'the current shape takes the delta path');
 });
+
+// R195 diagnostics: a delta the client asked for (since) and the server refused is logged once per request, just before
+// the walk chunk: offline_delta_refused {domain, kind, reason, ms, table?}. The line is INFO (deploy checks count ERROR
+// entries), names a table only from the fixed source tables, and never a row key.
+test('R195 offline_delta_refused: one INFO line per refused delta with its reason; none for an unchanged answer, a continuing walk or a request without a delta',async()=>{
+ const shaped=shapedVersion('d'.repeat(64)),since={seq:'10',xmin:'500',businessDate:stamp.businessDate},yesterday={...since,businessDate:'2026-10-13'};
+ const borrowerRow=key=>({key,borrowers:[key],payment:null,expense:null,unassigned:false});
+ // The database of one request: the change log (available, its rows or an error), the lookups, and the walk as an error
+ // ('walk'), which the request reaches only after the refusal is logged.
+ const database=({available=true,minSeq='1',rows=[],changeLog,read=()=>null}={})=>({query:async(sql,params=[])=>{
+  if(sql.startsWith('SELECT to_char'))return {rows:[stamp]};
+  if(/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) offline_v4$/.test(sql))return {rows:[]};
+  if(sql.includes("to_regclass('public.pwa_row_changes')"))return {rows:[{available}]};
+  if(sql.includes('coalesce(max(seq),0)::text AS seq'))return {rows:[{seq:'20',minSeq,xmin:'600'}]};
+  if(sql.includes('has_table_privilege(to_regclass'))return {rows:[]};
+  if(sql.includes(' UNION ALL ')||sql.includes('AS fingerprint'))return {rows:sql.split(' UNION ALL ').map(part=>({relation:/^SELECT '([^']+)'/.exec(part)?.[1],fingerprint:'1:42'}))};
+  if(sql.includes('FROM public.pwa_row_changes WHERE table_name=ANY')){if(changeLog)throw changeLog;return {rows}}
+  const value=read(sql,params);if(value)return value;
+  throw Error('walk');}});
+ const lines=[],write=console.log,now=Date.now;let skew=0;
+ console.log=line=>{lines.push(line)};Date.now=()=>now()+skew;
+ const refused=async(domain,request,options)=>{lines.length=0;skew=0;let outcome;try{outcome=await readOfflineDatasetDelta(database(options),actor,domain,{cursor:null,need:[],sourceVersion:shaped,acceptChanged:true,...request})}catch(error){outcome=error.message}
+  const logged=lines.map(line=>JSON.parse(line)).filter(entry=>entry.event==='offline_delta_refused');return {outcome,logged}};
+ const lookups=(found,extra=()=>null)=>(sql,params)=>extra(sql,params)??(/WHERE (?:\w+\.)?"Row ID"=ANY\(\$1::text\[\]\)$/.test(sql)?{rows:found(params[0])}:null);
+ const cases=[
+  ['log_unavailable','records',{since},{available:false},{kind:'records'}],
+  ['shape','records',{since,sourceVersion:'d'.repeat(64)},{},{kind:'records'}],
+  ['day_differs','collection',{since:yesterday,rowDeltas:true,dates:true},{},{kind:'row'}],
+  ['cursor_ahead','records',{since:{...since,seq:'21'}},{},{kind:'records'}],
+  ['cursor_gap','records',{since},{minSeq:'15'},{kind:'records'}],
+  ['rows_limit','records',{since},{rows:Array.from({length:2001},(_,index)=>({table:'Payments',key:'SYNTHETIC-KEY-'+index}))},{kind:'records'}],
+  ['truncate','cash',{since,rowDeltas:true},{rows:[{table:'Cash Ledger',key:'*'}]},{kind:'row'}],
+  ['no_changes','records',{since},{rows:[]},{kind:'records'}],
+  ['unmapped_table','records',{since},{rows:[{table:'Cash Accounts',key:'SYNTHETIC-KEY'}]},{kind:'records',table:'Cash Accounts'}],
+  ['unmapped_table','collection',{since,rowDeltas:true},{rows:[{table:'Statistics',key:'SYNTHETIC-KEY'}]},{kind:'row',table:'Statistics'}],
+  ['cash_walk_table','cash',{since,rowDeltas:true},{rows:[{table:'Cash Holders',key:'SYNTHETIC-KEY'}]},{kind:'row',table:'Cash Holders'}],
+  ['missing_row','records',{since},{rows:[{table:'Payments',key:'SYNTHETIC-KEY'}],read:lookups(()=>[])},{kind:'records',table:'Payments'}],
+  ['missing_row','cash',{since,rowDeltas:true},{rows:[{table:'Cash Ledger',key:'SYNTHETIC-KEY'}],read:lookups(()=>[])},{kind:'row',table:'Cash Ledger'}],
+  ['no_borrower','records',{since},{rows:[{table:'Loans',key:'SYNTHETIC-KEY'}],read:lookups(ids=>ids.map(key=>({key,borrowers:[null],payment:null,expense:null,unassigned:false})))},{kind:'records',table:'Loans'}],
+  ['hidden_borrower','collection',{since,rowDeltas:true},{rows:[{table:'Borrowers',key:'SYNTHETIC-KEY'}],read:lookups(ids=>ids.map(borrowerRow),sql=>sql.includes('"Hidden Flag" IS TRUE')?{rowCount:1,rows:[{}]}:null)},{kind:'row'}],
+  ['scope_limit','records',{since},{rows:Array.from({length:9},(_,index)=>({table:'Borrowers',key:'SYNTHETIC-KEY-'+index})),read:lookups(ids=>ids.map(borrowerRow))},{kind:'records'}],
+  ['targeted_count','records',{since},{rows:[{table:'Borrowers',key:'SYNTHETIC-KEY'}],read:lookups(ids=>ids.map(borrowerRow),sql=>sql.includes('FROM public."Loans" WHERE "Ref Borrowers"')?{rows:Array.from({length:201},(_,index)=>({id:'L'+index}))}:null)},{kind:'records'}],
+  // The 5 s limit of a targeted delta is the cause (the clock moves while the delta is built), not a count.
+  ['targeted_time','records',{since},{rows:[{table:'Borrowers',key:'SYNTHETIC-KEY'}],read:lookups(ids=>ids.map(borrowerRow),sql=>{if(!sql.includes('FROM public."Loans" WHERE "Ref Borrowers"'))return null;skew=6000;return {rows:[]}})},{kind:'records'}],
+  ['day_range','cash',{since:{...since,businessDate:'2026-09-01'},dates:true},{},{kind:'day'}],
+  ['day_tables','cash',{since:yesterday,dates:true},{rows:[{table:'Cash Ledger',key:'SYNTHETIC-KEY'}]},{kind:'day',table:'Cash Ledger'}],
+  ['version_mismatch','management',{since:yesterday,dates:true},{rows:[]},{kind:'day'}],
+  ['error','records',{since},{changeLog:Object.assign(Error('SYNTHETIC SQL TEXT'),{code:'57014'})},{kind:'records',sqlState:'57014'}],
+  ['error','records',{since},{changeLog:Error('SYNTHETIC SQL TEXT')},{kind:'records'}],
+ ];
+ try{
+  for(const [reason,domain,request,options,expected] of cases){
+   const {outcome,logged}=await refused(domain,request,options),label=reason+' '+domain;
+   assert.equal(outcome,'walk',label+': the request goes on to the walk');assert.equal(logged.length,1,label+': one line');
+   const {ms,...entry}=logged[0];
+   assert.deepEqual(entry,{domain,reason,...expected,severity:'INFO',event:'offline_delta_refused'},label);assert.ok(Number.isInteger(ms)&&ms>=0,label);
+   assert.equal(lines.some(line=>line.includes('SYNTHETIC')),false,label+': no row key and no error text');
+  }
+  // Forge's cautions: below ERROR, and none of the names the log metric mw_api_result_codes keys on.
+  const text=JSON.stringify(cases.map(([reason])=>reason));for(const name of ['read_request','command_request','session_invalid','session_check_unavailable','body_timeout'])assert.equal(text.includes(name),false,name);
+  // No line: an unchanged answer, a request without a change cursor, a domain and day with no delta to try, and a
+  // continuing walk (its cursor).
+  lines.length=0;
+  const fingerprints=database(),current=await readOfflineSourceVersion(fingerprints,actor,'records',stamp.businessDate);
+  assert.equal((await readOfflineDatasetDelta(database(),actor,'records',{cursor:null,need:[],sourceVersion:current,since})).unchanged,true);
+  await assert.rejects(readOfflineDatasetDelta(database(),actor,'records',{cursor:null,need:[],sourceVersion:shaped}),/walk/);
+  await assert.rejects(readOfflineDatasetDelta(database(),actor,'management',{cursor:null,need:[],sourceVersion:shaped,since,dates:true}),/walk/);
+  await assert.rejects(readOfflineDatasetDelta(database(),actor,'collection',{cursor:null,need:[],sourceVersion:shaped,since,dates:true}),/walk/,'collection without rowDeltas has no delta');
+  const inner=encodeTraversalCursor({...readTraversalCursor(null,{actor,domain:'cash',...stamp,phases:3}),phase:2});
+  await assert.rejects(readOfflineDatasetDelta(database(),actor,'cash',{cursor:wrapDeltaCursor(inner,shaped),need:[],sourceVersion:shaped,since,rowDeltas:true}),/walk|invalid_request/);
+  assert.deepEqual(lines.filter(line=>line.includes('offline_delta_refused')),[]);
+ }finally{console.log=write;Date.now=now}
+});
+// R195: the resolvers and the change-log read name their refusal through an optional trailing callback and still answer null.
+test('R195 readChangedRows and the scope resolvers report why they answer null; without the callback they behave as before',async()=>{
+ const {resolveRecordsScope,resolveCollectionScope,resolveCashScope}=await import('../../services/business/offline-dataset-chunks.mjs');
+ const seen=[],refuse=(reason,table)=>{seen.push(table?reason+':'+table:reason);return null};
+ const since={seq:'10',xmin:'500',businessDate:stamp.businessDate},current={seq:'20',xmin:'600',businessDate:stamp.businessDate,minSeq:'5'},none={query:async()=>({rows:[],rowCount:0})};
+ assert.equal(await readChangedRows(none,'records',since,null,2000,{refuse}),null);assert.equal(await readChangedRows(none,'records',{...since,businessDate:'2026-10-13'},current,2000,{refuse}),null);
+ assert.deepEqual(await readChangedRows(none,'records',{...since,businessDate:'2026-10-13'},current,2000,{acrossDays:true,refuse}),[]);
+ assert.equal(await resolveRecordsScope(none,[{table:'Unknown',key:'k'}],refuse),null);assert.equal(await resolveCollectionScope(none,[{table:'Cash Accounts',key:'k'}],refuse),null);assert.equal(await resolveCashScope(none,[{table:'r008_cash_account_cutover',key:'k'}],refuse),null);
+ assert.deepEqual(seen,['log_unavailable','day_differs','unmapped_table:Unknown','unmapped_table:Cash Accounts','cash_walk_table:r008_cash_account_cutover']);
+ assert.equal(await resolveRecordsScope(none,[{table:'Unknown',key:'k'}]),null);assert.equal(await resolveCashScope(none,[{table:'Cash Holders',key:'k'}]),null);
+});

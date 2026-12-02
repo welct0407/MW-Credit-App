@@ -1,4 +1,4 @@
-import {readOfflineDatasetChunk,readRecordsTargeted,resolveRecordsScope,resolveCollectionScope,readCollectionTargeted,resolveCashScope,readCashTargeted,readOfflineStamp,dayTraversal,offlineDayKeys,TARGETED_LIMITS,MAX_CHUNK_VALUES} from './offline-dataset-chunks.mjs';
+import {readOfflineDatasetChunk,readRecordsTargeted,resolveRecordsScope,resolveCollectionScope,readCollectionTargeted,resolveCashScope,readCashTargeted,readOfflineStamp,dayTraversal,offlineDayKeys,TARGETED_LIMITS,MAX_CHUNK_VALUES,noRefusal} from './offline-dataset-chunks.mjs';
 import {createHash} from 'node:crypto';
 import {deltaValueHash,deltaCursorTraversal,encodeDeltaChunk,readDeltaCursor,readDeltaRequest,wrapDeltaCursor} from '../api/offline-dataset-delta.mjs';
 import {applyDatasetPatch,datasetDigests,digestDifferences} from '../lib/offline-dataset-digest.mjs';
@@ -132,6 +132,7 @@ export async function readOfflineSourceVersions(client,actor,businessDate){
 // difference the log cannot explain (TRUNCATE, writes with triggers bypassed, a gap, a delete, anything
 // unmapped or over the limits, any error) falls back to the v3 walk. Only records answers with a delta.
 const changeTables=Object.fromEntries(Object.entries(offlineSourceTables).map(([domain,sources])=>[domain,[...new Set(sources.map(source=>source.split('#')[0]))]]));
+const allTables=new Set(Object.values(changeTables).flat());
 /** The change-log position of this request's snapshot, or null where the log is absent or unreadable. */
 export async function readChangeCursor(client,businessDate){
  const available=(await client.query(`SELECT CASE WHEN to_regclass('public.pwa_row_changes') IS NULL THEN false ELSE has_table_privilege(to_regclass('public.pwa_row_changes'),'SELECT') END AS available`)).rows[0]?.available===true;
@@ -144,37 +145,40 @@ export const TRUNCATE_MARKER='*';
 const publicCursor=cursor=>cursor?{changes:{seq:cursor.seq,xmin:cursor.xmin,businessDate:cursor.businessDate}}:{};
 /** Rows changed since the client's cursor: seq after it, or written by a transaction still in progress at
  * that snapshot (seq is assigned at insert, not commit). Null when the cursor cannot be continued (gap, other
- * database, size bound, a TRUNCATE marker). acrossDays: a day change reads the rows of an earlier day's cursor. */
-export async function readChangedRows(client,domain,since,current,limit=TARGETED_LIMITS.rows,{acrossDays=false}={}){
- if(!current||!acrossDays&&since.businessDate!==current.businessDate)return null;
- const seq=BigInt(since.seq);if(seq>BigInt(current.seq)||current.minSeq!==null&&seq<BigInt(current.minSeq)-1n)return null;
+ * database, size bound, a TRUNCATE marker). acrossDays: a day change reads the rows of an earlier day's cursor.
+ * R195: refuse(reason,table?) names why the answer is null (it returns null). */
+export async function readChangedRows(client,domain,since,current,limit=TARGETED_LIMITS.rows,{acrossDays=false,refuse=noRefusal}={}){
+ if(!current)return refuse('log_unavailable');if(!acrossDays&&since.businessDate!==current.businessDate)return refuse('day_differs');
+ const seq=BigInt(since.seq);if(seq>BigInt(current.seq))return refuse('cursor_ahead');if(current.minSeq!==null&&seq<BigInt(current.minSeq)-1n)return refuse('cursor_gap');
  const rows=(await client.query(`SELECT table_name AS "table",row_key AS key FROM public.pwa_row_changes WHERE table_name=ANY($1::text[]) AND (seq>$2::bigint OR txid>=$3::xid8) ORDER BY seq LIMIT $4`,[changeTables[domain],since.seq,since.xmin,limit+1])).rows;
  // V97 (50825c4) logs a TRUNCATE of a tracked table as one marker row: the domain walks.
- return rows.length>limit||rows.some(row=>row.key===TRUNCATE_MARKER)?null:rows;
+ return rows.length>limit?refuse('rows_limit'):rows.some(row=>row.key===TRUNCATE_MARKER)?refuse('truncate'):rows;
 }
-async function guarded(client,work){
+// R195: a thrown targeted limit is named by its cause (count or the 5 s time limit); any other error is 'error' with its SQLSTATE.
+async function guarded(client,work,refuse=noRefusal){
  await client.query('SAVEPOINT offline_v4');
  try{const value=await work();await client.query('RELEASE SAVEPOINT offline_v4');return value}
- catch(error){if(error?.message==='offline_read_cancelled')throw error;await client.query('ROLLBACK TO SAVEPOINT offline_v4');await client.query('RELEASE SAVEPOINT offline_v4');return null}
+ catch(error){if(error?.message==='offline_read_cancelled')throw error;await client.query('ROLLBACK TO SAVEPOINT offline_v4');await client.query('RELEASE SAVEPOINT offline_v4');
+  return refuse(error?.message==='targeted_limit'?'targeted_count':error?.message==='targeted_time'?'targeted_time':'error',undefined,typeof error?.code==='string'&&/^[0-9A-Z]{5}$/.test(error.code)?error.code:undefined)}
 }
 const patchValueCount=patches=>patches.reduce((sum,patch)=>sum+(['append','upsert','replaceWhere'].includes(patch.mode)?patch.value.length:1),0);
 /** R078 row deltas for collection and cash (clients declaring rowDeltas): {patches, scope} or null (walk). scope
  * travels to the client, which checks the rows that may have left it (deltaScopeMoves). */
-async function readRowDelta(client,actor,domain,request,stamp,current){
- const rows=await readChangedRows(client,domain,request.since,current);
- if(!rows?.length)return null;
- if(domain==='collection'){const scope=await resolveCollectionScope(client,rows);if(!scope)return null;const patches=await readCollectionTargeted(client,actor,stamp,scope);return patchValueCount(patches)>4*MAX_CHUNK_VALUES?null:{patches,scope}}
- const scope=await resolveCashScope(client,rows);if(!scope)return null;
+async function readRowDelta(client,actor,domain,request,stamp,current,refuse=noRefusal){
+ const rows=await readChangedRows(client,domain,request.since,current,TARGETED_LIMITS.rows,{refuse});
+ if(!rows)return null;if(!rows.length)return refuse('no_changes');
+ if(domain==='collection'){const scope=await resolveCollectionScope(client,rows,refuse);if(!scope)return null;const patches=await readCollectionTargeted(client,actor,stamp,scope);return patchValueCount(patches)>4*MAX_CHUNK_VALUES?refuse('patch_limit'):{patches,scope}}
+ const scope=await resolveCashScope(client,rows,refuse);if(!scope)return null;
  const patches=await readCashTargeted(client,actor,stamp,scope);
- return patchValueCount(patches)>4*MAX_CHUNK_VALUES?null:{patches,scope:{ledgerIds:scope.ledgerIds,from:scope.from}};
+ return patchValueCount(patches)>4*MAX_CHUNK_VALUES?refuse('patch_limit'):{patches,scope:{ledgerIds:scope.ledgerIds,from:scope.from}};
 }
 /** Records changed since the client's cursor, as targeted patches; null means walk instead. */
-async function readRecordsDelta(client,actor,request,stamp,current){
- const rows=await readChangedRows(client,'records',request.since,current);
- if(!rows?.length)return null;
- const scope=await resolveRecordsScope(client,rows);if(!scope)return null;
+async function readRecordsDelta(client,actor,request,stamp,current,refuse=noRefusal){
+ const rows=await readChangedRows(client,'records',request.since,current,TARGETED_LIMITS.rows,{refuse});
+ if(!rows)return null;if(!rows.length)return refuse('no_changes');
+ const scope=await resolveRecordsScope(client,rows,refuse);if(!scope)return null;
  const patches=await readRecordsTargeted(client,actor,stamp,scope);
- return patchValueCount(patches)>4*MAX_CHUNK_VALUES?null:patches;
+ return patchValueCount(patches)>4*MAX_CHUNK_VALUES?refuse('patch_limit'):patches;
 }
 // R078 day change (owner, 19 October 2026: "smaller is better, but it shouldn't compromise data integrity").
 // A bundle read on an earlier business date keeps its date-independent keys (offlineDayKeys ind) and the day plan
@@ -186,21 +190,21 @@ async function readRecordsDelta(client,actor,request,stamp,current){
 export const DAY_CHANGE_MAX_DAYS=14;
 /** Tables whose changes reach only keys the day plan re-reads (records: the dashboard-only tables). */
 const dayRereadTables=Object.freeze({records:['Settlements','Partners','Cash Pool Contributions','r008_cash_account_cutover','Statistics','Daily Analytics'],cash:[],management:['Daily Analytics','Statistics','Loan Assessment SQL Lab']});
-async function readDayChange(client,actor,domain,request,stamp,current,sourceVersion){
+async function readDayChange(client,actor,domain,request,stamp,current,sourceVersion,refuse=noRefusal){
  const from=request.since.businessDate,days=(Date.parse(stamp.businessDate+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000,traversal=dayTraversal(domain,from);
- if(!traversal||!(days>=1&&days<=DAY_CHANGE_MAX_DAYS))return null;
- const rows=await readChangedRows(client,domain,request.since,current,TARGETED_LIMITS.rows,{acrossDays:true});
+ if(!traversal||!(days>=1&&days<=DAY_CHANGE_MAX_DAYS))return refuse('day_range');
+ const rows=await readChangedRows(client,domain,request.since,current,TARGETED_LIMITS.rows,{acrossDays:true,refuse});
  if(!rows)return null;
- if(!rows.length&&(request.sourceVersion===null||await readOfflineSourceVersion(client,actor,domain,from)!==request.sourceVersion))return null;
+ if(!rows.length&&(request.sourceVersion===null||await readOfflineSourceVersion(client,actor,domain,from)!==request.sourceVersion))return refuse('version_mismatch');
  const rest=rows.filter(row=>!dayRereadTables[domain].includes(row.table));
  let targeted=[];
  if(rest.length){
-  if(domain!=='records')return null;
-  const scope=await resolveRecordsScope(client,rest);if(!scope)return null;
+  if(domain!=='records')return refuse('day_tables',rest[0].table);
+  const scope=await resolveRecordsScope(client,rest,refuse);if(!scope)return null;
   targeted=await readRecordsTargeted(client,actor,stamp,{...scope,dashboard:false});
  }
  const chunk=await readOfflineDatasetChunk(client,actor,traversal,null,{deterministicPages:offlineDeterministicPages[domain]});
- if(chunk.businessDate!==stamp.businessDate)return null;
+ if(chunk.businessDate!==stamp.businessDate)return refuse('day_moved');
  const {ind:keep,dep:reread}=offlineDayKeys[domain];
  return {...encodeDeltaChunk({...chunk,patches:[...targeted,...chunk.patches],sourceVersion,delta:true,dayChange:{from,keep,reread},...publicCursor(current),nextCursor:chunk.nextCursor?wrapDeltaCursor(chunk.nextCursor,sourceVersion):null},request.need,{dates:true,inline:request.inlineValues}),schemaVersion:4};
 }
@@ -237,7 +241,7 @@ async function readOfflineReconcile(client,actor,domain,request,stamp){
 }
 export async function readOfflineDatasetDelta(client,actor,domain,input){
  if(!offlineSourceTables[domain])throw Error('invalid_request');
- const request=readDeltaRequest(input),cursor=readDeltaCursor(request.cursor);
+ const request=readDeltaRequest(input),cursor=readDeltaCursor(request.cursor),started=Date.now();
  const stamp=await readOfflineStamp(client);
  if(request.reconcile)return readOfflineReconcile(client,actor,domain,request,stamp);
  // A continuing traversal: the domain's walk, or its day-change re-read.
@@ -256,20 +260,27 @@ export async function readOfflineDatasetDelta(client,actor,domain,input){
  if(!cursor&&!request.need.length&&request.sourceVersion===sourceVersion)return {schemaVersion:3,domain,...stamp,sourceVersion,unchanged:true,patches:[],values:{},complete:true,nextCursor:null,progress:{completed:1,total:1},...changes,...peers};
  // R154 hotfix: a bundle read under an earlier shape never takes a row delta or a day change; it walks below.
  const shapeCurrent=acceptsRowDelta(request.sourceVersion);
+ // R195 diagnostics: why a delta the client asked for (since) was not answered, logged once per request just before
+ // the walk chunk (INFO; the last attempt's reason). table is one of the fixed source table names only: never a row key
+ // or any borrower data.
+ const wantsRow=!!request.since&&request.rowDeltas&&(domain==='collection'||domain==='cash'),wantsRecords=!!request.since&&domain==='records',wantsDay=!!request.since&&request.dates&&request.since.businessDate<stamp.businessDate&&!!offlineDayKeys[domain];
+ let refusal=!cursor&&(wantsRow||wantsRecords||wantsDay)?{kind:wantsDay?'day':wantsRow?'row':'records',reason:shapeCurrent?'log_unavailable':'shape'}:null;
+ const refuseAs=kind=>(reason,table,sqlState)=>{refusal={kind,reason,...(typeof table==='string'&&allTables.has(table)?{table}:{}),...(sqlState?{sqlState}:{})};return null};
  if(!cursor&&request.since&&shapeCurrent&&request.rowDeltas&&(domain==='collection'||domain==='cash')&&current){
-  const value=await guarded(client,()=>readRowDelta(client,actor,domain,request,stamp,current));
+  const refuse=refuseAs('row'),value=await guarded(client,()=>readRowDelta(client,actor,domain,request,stamp,current,refuse),refuse);
   if(value)return {...encodeDelta({domain,generation:'v4:'+current.seq,startedAt:stamp.asOf,...stamp,sourceVersion,delta:true,patches:value.patches,scope:value.scope,complete:true,nextCursor:null,progress:{completed:1,total:1},...changes,...peers},request.need),schemaVersion:4};
  }
  if(!cursor&&request.since&&shapeCurrent&&domain==='records'&&current){
-  const patches=await guarded(client,()=>readRecordsDelta(client,actor,request,stamp,current));
+  const refuse=refuseAs('records'),patches=await guarded(client,()=>readRecordsDelta(client,actor,request,stamp,current,refuse),refuse);
   // The fingerprint of this snapshot travels with the delta, so the client stores the two together.
   if(patches)return {...encodeDelta({domain,generation:'v4:'+current.seq,startedAt:stamp.asOf,...stamp,sourceVersion,delta:true,patches,complete:true,nextCursor:null,progress:{completed:1,total:1},...changes,...peers},request.need),schemaVersion:4};
  }
  // A client that hydrates businessDate (dates) and holds a bundle of an earlier business date.
  if(!cursor&&request.since&&shapeCurrent&&request.dates&&current&&request.since.businessDate<stamp.businessDate&&offlineDayKeys[domain]){
-  const value=await guarded(client,()=>readDayChange(client,actor,domain,request,stamp,current,sourceVersion));
+  const refuse=refuseAs('day'),value=await guarded(client,()=>readDayChange(client,actor,domain,request,stamp,current,sourceVersion,refuse),refuse);
   if(value)return value;
  }
+ if(refusal)log('INFO','offline_delta_refused',{domain,kind:refusal.kind,reason:refusal.reason,ms:Date.now()-started,...(refusal.table?{table:refusal.table}:{}),...(refusal.sqlState?{sqlState:refusal.sqlState}:{})});
  // Stable page counts make manifest/content replay deterministic while avoiding a separate HTTP
  // round trip for every small page; the byte and value budgets still apply between pages.
  const chunk={...await readOfflineDatasetChunk(client,actor,traversal,cursor?.inner??null,{deterministicPages:offlineDeterministicPages[domain]}),...(day?{dayChange:day}:{})};

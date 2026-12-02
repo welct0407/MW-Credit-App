@@ -277,12 +277,16 @@ export async function readOfflineDatasetChunk(client,actor,domain,cursor=null,{s
 const upsert=(key,value,path,order)=>({key,mode:'upsert',value,...(path?{path}:{}),...(order?{order}:{})});
 const removeRows=(key,value,path,by)=>({key,mode:'remove',value,...(path?{path}:{}),...(by?{by}:{})});
 const sortIds=ids=>[...new Set(ids)].filter(id=>typeof id==='string').sort((a,b)=>a<b?-1:a>b?1:0);
+/** R195: the refusal callback of a caller that does not log (it names why a delta answers null, and returns null).
+ * @type {(reason:string,table?:string,sqlState?:string)=>null} */
+export const noRefusal=()=>null;
 /** Limits of one targeted delta; above them a walk is cheaper and simpler. */
 export const TARGETED_LIMITS=Object.freeze({rows:2000,borrowers:8,payments:400,expenses:200,loans:200,charges:4000,milliseconds:5000});
 /** changes: [{table,key}] from public.pwa_row_changes. Resolves the affected borrowers, unassigned
  * payments and expenses, or null (walk) for anything it cannot attribute: a missing row (delete or key
- * change), a cash account/holder change (labels in every record) or an unknown table. */
-export async function resolveRecordsScope(client,changes){
+ * change), a cash account/holder change (labels in every record) or an unknown table.
+ * R195: refuse(reason,table?) names why it answers null (it returns null; the caller logs offline_delta_refused). */
+export async function resolveRecordsScope(client,changes,refuse=noRefusal){
  const keys=new Map();for(const {table,key} of changes){if(!keys.has(table))keys.set(table,new Set());keys.get(table).add(key)}
  const borrowers=new Set(),payments=new Set(),expenses=new Set(),dashboard=changes.length>0;
  const dashboardOnly=['Settlements','Partners','Cash Pool Contributions','r008_cash_account_cutover','Statistics','Daily Analytics'];
@@ -304,15 +308,15 @@ export async function resolveRecordsScope(client,changes){
  };
  for(const [table,set] of keys){
   if(dashboardOnly.includes(table))continue;
-  const sql=lookups[table];if(!sql)return null;
+  const sql=lookups[table];if(!sql)return refuse('unmapped_table',table);
   const ids=sortIds(set),rows=(await client.query(sql,[ids])).rows,found=new Set(rows.map(item=>item.key));
-  if(ids.some(id=>!found.has(id)))return null;
+  if(ids.some(id=>!found.has(id)))return refuse('missing_row',table);
   // A loan or charge without a borrower is not in any walk's details; it cannot be attributed.
-  if((table==='Loans'||table==='Charges')&&rows.some(item=>!(item.borrowers??[]).some(Boolean)))return null;
+  if((table==='Loans'||table==='Charges')&&rows.some(item=>!(item.borrowers??[]).some(Boolean)))return refuse('no_borrower',table);
   for(const item of rows){for(const borrower of item.borrowers??[])if(borrower)borrowers.add(borrower);if(item.payment&&item.unassigned)payments.add(item.payment);if(item.expense)expenses.add(item.expense)}
  }
  // A payment attributed to a borrower is re-sent with that borrower's rows.
- if(borrowers.size>TARGETED_LIMITS.borrowers||payments.size>TARGETED_LIMITS.payments||expenses.size>TARGETED_LIMITS.expenses)return null;
+ if(borrowers.size>TARGETED_LIMITS.borrowers||payments.size>TARGETED_LIMITS.payments||expenses.size>TARGETED_LIMITS.expenses)return refuse('scope_limit');
  return {borrowers:sortIds(borrowers),payments:sortIds(payments),expenses:sortIds(expenses),dashboard};
 }
 async function detailRows(client,stamp,key,read,ids,check=null){
@@ -351,7 +355,8 @@ export async function readRecordsTargeted(client,actor,stamp,{borrowers,payments
  const started=Date.now(),B=sortIds(borrowers);
  // Counts and time are checked as the delta is built (after every detail batch), so it stops at the limit.
  let values=0;const cap=4*MAX_CHUNK_VALUES;
- const within=(count,limit)=>{if(count>limit||values>cap||Date.now()-started>TARGETED_LIMITS.milliseconds)throw Error('targeted_limit')};
+ // R195: the elapsed-time limit throws its own message ('targeted_time'), so the refusal log tells it from a count.
+ const within=(count,limit)=>{if(count>limit||values>cap)throw Error('targeted_limit');if(Date.now()-started>TARGETED_LIMITS.milliseconds)throw Error('targeted_time')};
  const patches={push(...items){for(const patch of items){values+=patch.mode==='append'||patch.mode==='upsert'?patch.value.length:1;this.list.push(patch)}within(0,0)},list:[]};
  const ids=async(sql,params)=>sortIds((await client.query(sql,params)).rows.map(row=>row.id));
  const loans=B.length?await ids('SELECT "Row ID" AS id FROM public."Loans" WHERE "Ref Borrowers"=ANY($1::text[])',[B]):[];within(loans.length,TARGETED_LIMITS.loans);
@@ -406,7 +411,7 @@ export async function readRecordsTargeted(client,actor,stamp,{borrowers,payments
 
 // R078 row deltas for collection and cash (owner, 19 October 2026: post-write cycle under 3 s). Same contract as
 // the records delta: a resolver returns null (walk) for anything it cannot map safely; the targeted read throws
-// 'targeted_limit' above TARGETED_LIMITS (the caller walks). The client checks rows that may have left the scope
+// 'targeted_limit' above TARGETED_LIMITS ('targeted_time' past its milliseconds; the caller walks). The client checks rows that may have left the scope
 // (shared deltaMovesRows / deltaScopeMoves): the change log has no old values.
 const replaceWhere=(key,field,values,value,sort)=>({key,mode:'replaceWhere',field,values,value,...(sort?{sort}:{})});
 const rowPatchValues=patches=>patches.reduce((sum,patch)=>sum+(['append','upsert','replaceWhere'].includes(patch.mode)?patch.value.length:1),0);
@@ -414,7 +419,7 @@ const rowPatchValues=patches=>patches.reduce((sum,patch)=>sum+(['append','upsert
 async function phasePages(phase,c,a,stamp){const patches=[];let state=null;for(let page=0;page<200;page++){const value=await phase(c,a,stamp,state);patches.push(...value.patches);state=value.state;if(state===null)return patches}throw Error('source_unavailable')}
 function rowBudget(){
  const started=Date.now(),list=[];
- return {list,push(...items){list.push(...items);if(rowPatchValues(list)>4*MAX_CHUNK_VALUES||Date.now()-started>TARGETED_LIMITS.milliseconds)throw Error('targeted_limit')}};
+ return {list,push(...items){list.push(...items);if(rowPatchValues(list)>4*MAX_CHUNK_VALUES)throw Error('targeted_limit');if(Date.now()-started>TARGETED_LIMITS.milliseconds)throw Error('targeted_time')}};
 }
 const collectionRowTables=['Borrowers','Loans','Charges','Payments','Payment Allocations','Repayments','Cash Ledger','pwa_payment_commands','pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests'];
 // R146/R149: tables whose change-log key is the borrower itself (the summary row; a user's seen row, first key column).
@@ -422,20 +427,20 @@ const collectionRowTables=['Borrowers','Loans','Charges','Payments','Payment All
 const borrowerKeyedChatTables=['pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests'];
 /** Collection works per borrower, through the records lookups. A Cash Accounts change, an unmapped table or a
  * hidden changed borrower walks. loans: the changed loans (the client checks they did not leave a borrower). */
-export async function resolveCollectionScope(client,changes){
- if(changes.some(row=>!collectionRowTables.includes(row.table)))return null;
+export async function resolveCollectionScope(client,changes,refuse=noRefusal){
+ const unmapped=changes.find(row=>!collectionRowTables.includes(row.table));if(unmapped)return refuse('unmapped_table',unmapped.table);
  // R146: a group chat summary row is keyed by its borrower (stored, replaced or removed); the records lookups do not
  // know the table, so its keys are mapped here and only the other changes go through them. R149: a user's seen row
  // (V147) is logged under its borrower too; its item is re-read with the reading user's own value.
  const chat=sortIds(changes.filter(row=>borrowerKeyedChatTables.includes(row.table)).map(row=>row.key));
- const scope=await resolveRecordsScope(client,changes.filter(row=>!borrowerKeyedChatTables.includes(row.table)));if(!scope)return null;
+ const scope=await resolveRecordsScope(client,changes.filter(row=>!borrowerKeyedChatTables.includes(row.table)),refuse);if(!scope)return null;
  const changed=sortIds([...changes.filter(row=>row.table==='Borrowers').map(row=>row.key),...chat]);
- if(changed.length&&(await client.query('SELECT 1 FROM public."Borrowers" WHERE "Row ID"=ANY($1::text[]) AND "Hidden Flag" IS TRUE LIMIT 1',[changed])).rowCount)return null;
+ if(changed.length&&(await client.query('SELECT 1 FROM public."Borrowers" WHERE "Row ID"=ANY($1::text[]) AND "Hidden Flag" IS TRUE LIMIT 1',[changed])).rowCount)return refuse('hidden_borrower');
  // A changed payment also touches the borrowers whose charges it is allocated to or repays (receipts list it
  // under them, so a payment moved to another borrower leaves its old borrower's row).
  const payments=sortIds(changes.filter(row=>row.table==='Payments').map(row=>row.key));
  const charged=payments.length?(await client.query(`SELECT l."Ref Borrowers" AS id FROM public."Payment Allocations" a JOIN public."Charges" c ON c."Row ID"=a."Ref Charge" JOIN public."Loans" l ON l."Row ID"=c."Ref Loans" WHERE a."Ref Payment"=ANY($1::text[]) UNION SELECT l."Ref Borrowers" AS id FROM public."Repayments" r JOIN public."Charges" c ON c."Row ID"=r."Ref Charges" JOIN public."Loans" l ON l."Row ID"=c."Ref Loans" WHERE r."Ref Payment"=ANY($1::text[])`,[payments])).rows.map(row=>row.id):[];
- const borrowers=sortIds([...scope.borrowers,...charged,...chat]);if(borrowers.length>TARGETED_LIMITS.borrowers)return null;
+ const borrowers=sortIds([...scope.borrowers,...charged,...chat]);if(borrowers.length>TARGETED_LIMITS.borrowers)return refuse('scope_limit');
  return {borrowers,loans:sortIds(changes.filter(row=>row.table==='Loans').map(row=>row.key))};
 }
 /** items, upcoming and upcomingDetailsByKey whole; charges, receipts and borrowerUpcomingByKey for the borrowers. */
@@ -477,15 +482,15 @@ export const CASH_ACCOUNT_DAY_LIMIT=30;
  * onward, since a backdated row shifts later running balances; a label row re-reads its ledger rows' days. A
  * change to accounts, holders, statement context or the R008 cutover, a missing ledger row, an unmapped table or
  * more than CASH_ACCOUNT_DAY_LIMIT account-days walks. */
-export async function resolveCashScope(client,changes){
+export async function resolveCashScope(client,changes,refuse=noRefusal){
  const keys=new Map();for(const {table,key} of changes){if(!keys.has(table))keys.set(table,new Set());keys.get(table).add(key)}
  const shift=[],labels=[];let ledgerIds=[];
  for(const [table,set] of keys){
-  if(cashWalkTables.includes(table))return null;
+  if(cashWalkTables.includes(table))return refuse('cash_walk_table',table);
   if(cashOverviewTables.includes(table))continue;
   const ids=sortIds(set);
-  if(table==='Cash Ledger'){const rows=(await client.query(`SELECT ${ledgerColumns} FROM public."Cash Ledger" g WHERE g."Row ID"=ANY($1::text[])`,[ids])).rows;if(rows.length!==ids.length)return null;shift.push(...rows);ledgerIds=ids;continue}
-  const sql=cashLabelSql[table];if(!sql)return null;
+  if(table==='Cash Ledger'){const rows=(await client.query(`SELECT ${ledgerColumns} FROM public."Cash Ledger" g WHERE g."Row ID"=ANY($1::text[])`,[ids])).rows;if(rows.length!==ids.length)return refuse('missing_row',table);shift.push(...rows);ledgerIds=ids;continue}
+  const sql=cashLabelSql[table];if(!sql)return refuse('unmapped_table',table);
   labels.push(...(await client.query(sql,[ids])).rows);
  }
  const accounts=sortIds([...shift,...labels].flatMap(row=>[row.from,row.to]));
@@ -495,7 +500,7 @@ export async function resolveCashScope(client,changes){
  for(const row of shift)for(const account of [row.from,row.to]){if(!account)continue;const list=days.get(account)??[];if(!list.length)continue;const start=row.day>list[0]?row.day:list[0];if(from[account]===undefined||start<from[account])from[account]=start}
  for(const [account,start] of Object.entries(from))for(const day of days.get(account)??[])if(day>=start)wanted.add(JSON.stringify([account,day]));
  for(const row of labels)for(const account of [row.from,row.to])if(account&&(days.get(account)??[]).includes(row.day))wanted.add(JSON.stringify([account,row.day]));
- if(wanted.size>CASH_ACCOUNT_DAY_LIMIT)return null;
+ if(wanted.size>CASH_ACCOUNT_DAY_LIMIT)return refuse('scope_limit');
  const accountDays=[...wanted].map(key=>JSON.parse(key)).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]<b[1]?-1:a[1]>b[1]?1:0);
  return {accountDays,from,ledgerIds};
 }

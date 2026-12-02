@@ -40,7 +40,8 @@ if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){win
 function rememberSeen(key:string,count:number){seenCounters.delete(key);seenCounters.set(key,count);while(seenCounters.size>SEEN_PATHS_MAX)seenCounters.delete(seenCounters.keys().next().value!)}
 export function subscribeOfflineDataset<T=any>(access:Access,path:string,apply:(data:T)=>void,onMissing?:()=>void,options:{hold?:HoldScope}={}){
  const repository=access.offline,scope=repository?.scopeName,domain=routeDomain(new URL(path,access.origin).pathname),token=Symbol(path),key=scope+'|'+path;let active=true,generation=0;
- noteDatasetDomainUsed?.(domain);
+ // R195: counted as an open view of its domain until this subscription stops (a test stub may return nothing).
+ const release=noteDatasetDomainUsed?.(domain);
  // An unchanged check still applies a change this path missed (it was skipped while that check was running).
  const update=(event:Event)=>{const detail=(event as CustomEvent).detail;if(!active||!scope||detail?.scopeName!==scope||detail.domain!==domain)return;const now=datasetChangeCount(scope,domain);
   if(detail.changed===false){const seen=seenCounters.get(key);if(seen===undefined||seen===now)return}rememberSeen(key,now);const current=++generation;
@@ -52,7 +53,7 @@ export function subscribeOfflineDataset<T=any>(access:Access,path:string,apply:(
  // domain is being fetched: its ready event follows. A path subscribed for the first time only starts remembering.
  else if(scope){const seen=seenCounters.get(key),now=datasetChangeCount(scope,domain);
   if(seen!==undefined&&seen!==now&&!datasetDomainSyncing?.(scope,domain))update(new CustomEvent('mw-offline-dataset-ready',{detail:{scopeName:scope,domain,changed:true}}));else if(seen===undefined)rememberSeen(key,now)}
- return()=>{active=false;generation++;if(cancelDeferred(token)&&scope)rememberHeld(key);window.removeEventListener('mw-offline-dataset-ready',update)};
+ return()=>{active=false;generation++;if(typeof release==='function')release();if(cancelDeferred(token)&&scope)rememberHeld(key);window.removeEventListener('mw-offline-dataset-ready',update)};
 }
 export type CachedReadResult<T>={response:Response;data:T;fromCache:boolean};
 const failures=new Set<string>(),refreshFailures=new Set<string>(),listeners=new Set<()=>void>();

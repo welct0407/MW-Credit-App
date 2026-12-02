@@ -1,5 +1,5 @@
 // Self-contained (no relative imports) so unit tests can load it directly.
-/** R072 troubleshooting payload (schemaVersion 2 since R133; additive over 1): pure helpers. The payload is only ever written encrypted (troubleshooting-envelope.ts). */
+/** R072 troubleshooting payload (schemaVersion 3 since R195: each domain's interruptions, last local error and timings; 2 since R133; each additive over the one before): pure helpers. The payload is only ever written encrypted (troubleshooting-envelope.ts). */
 export type PendingRowInput={key:string;savedAt:number;value?:any;sync?:{state?:string;code?:string;outcome?:any;attempted?:boolean;deferred?:boolean;status?:number}};
 const hex=(bytes:ArrayBuffer)=>Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
 export const sha256Hex=async(value:string|ArrayBuffer)=>hex(await globalThis.crypto.subtle.digest('SHA-256',typeof value==='string'?new TextEncoder().encode(value):value));
@@ -56,7 +56,7 @@ export function scrubTroubleshooting<T>(value:T,secrets:(string|null|undefined)[
  const visit=(item:unknown):unknown=>typeof item==='string'?text(item):Array.isArray(item)?item.map(visit):item&&typeof item==='object'?Object.fromEntries(Object.entries(item).map(([key,child])=>[text(key),sensitiveKey(key)&&child!==null&&child!==undefined?'[redacted]':visit(child)])):item;
  return visit(value) as T;
 }
-export const TROUBLESHOOTING_SCHEMA_VERSION=2;
+export const TROUBLESHOOTING_SCHEMA_VERSION=3;
 export type TroubleshootingSections={app:unknown;device:unknown;serviceWorker:unknown;session:unknown;events:unknown[];offline?:unknown;pending?:{failed:unknown[];queued:unknown[]};signedOutStorage?:unknown;notes?:string[]};
 /** The whole payload passes the scrubber last. */
 export function buildTroubleshootingPayload(sections:TroubleshootingSections,{createdAt=new Date(),secrets=[]}:{createdAt?:Date;secrets?:(string|null|undefined)[]}={}){

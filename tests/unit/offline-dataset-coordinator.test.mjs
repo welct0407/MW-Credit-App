@@ -39,12 +39,12 @@ function repository(bundles){
 const complete=domain=>({schemaVersion:1,protocolVersion:3,domain,complete:true,generation:'old-'+domain,asOf:stamp.asOf,businessDate:stamp.businessDate,sourceVersion:version(domain),data:{items:[{id:'old'}]},contentValues:{}});
 
 /** Synthetic server: `walks[domain]` is the number of chunks of a changed walk; other domains are unchanged. */
-function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patched=[],cursors=false,v4=null,reconciledAt,clockOffset=0,corrupt=[],failReconcile=new Set(),dropReconcile=new Set(),stored={},attempt,dayChange=null,rejectDates=false,reconcileTruth={},flags,rowDelta=null,rejectInline=false,tamperInline=false,hold=30,needDiffers=null,tamperNeed=null,backgroundSync,userAgent,maxTouchPoints}={}){
+function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patched=[],cursors=false,v4=null,reconciledAt,clockOffset=0,corrupt=[],failReconcile=new Set(),dropReconcile=new Set(),stored={},attempt,dayChange=null,rejectDates=false,reconcileTruth={},flags,rowDelta=null,rejectInline=false,tamperInline=false,hold=30,needDiffers=null,tamperNeed=null,needGeneration=null,stall=null,staleReconcile=new Set(),backgroundSync,userAgent,maxTouchPoints}={}){
  // R171: the device rule (ig-group-url.ts chatDevice) reads this navigator; without a user agent the existing tests run as
  // a phone (backgroundSync false), so their hidden behaviour is unchanged.
  const navigator={onLine:true,...(userAgent!==undefined?{userAgent,maxTouchPoints:maxTouchPoints??0}:{})};
  const device={exports:{}};runInNewContext(deviceSource,{exports:device.exports,navigator});
- const requests=[],flights=new Map(),timers=[],reconciles=[],clientEvents=[];let inflight=0,maxInflight=0;
+ const requests=[],flights=new Map(),timers=[],reconciles=[],clientEvents=[],requestTimers=[];let inflight=0,maxInflight=0,walksInflight=0,maxWalks=0;
  const window=new EventTarget(),document=Object.assign(new EventTarget(),{visibilityState:'visible'});
  const repo=repository(Object.fromEntries(all.map(domain=>[domain,corrupt.includes(domain)?{...complete(domain),data:{items:[{id:'old',corrupted:true}]}}:cursors&&domain==='records'?{...complete(domain),changes:{seq:'10',xmin:'500',businessDate:stamp.businessDate},data:{items:[{id:'old'},{id:'gone'}],paymentMonths:[{borrowerId:'b1',month:'2026-10'},{borrowerId:'b2',month:'2026-10'}]}}:patched.includes(domain)?{...complete(domain),localPending:['own-request'],data:{items:[{id:'local',localPending:{requestId:'own-request',at:1}}]}}:stored[domain]??complete(domain)])));
  const reply=(status,json)=>({status,ok:status>=200&&status<300,json:async()=>structuredClone(json),blob:async()=>null,clone:()=>reply(status,json)});
@@ -52,10 +52,17 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
   const target=new URL(url),domain=target.searchParams.get('domain')??'notifications',body=JSON.parse(init.body??'{}');
   requests.push({domain,cursor:body.cursor,sourceVersion:body.sourceVersion,since:body.since??null,dates:body.dates===true,rowDeltas:body.rowDeltas===true,inlineValues:body.inlineValues===true,need:body.need?.length??0,versions:body.versions===true,acceptChanged:body.acceptChanged===true,at:Date.now()});
   inflight++;maxInflight=Math.max(maxInflight,inflight);flights.set(domain,(flights.get(domain)??0)+1);assert.equal(flights.get(domain),1,'one request per domain at a time');
+  // R195: a request of the server's walk lane (a continuing walk, or a check without a source version); a light check
+  // whose answer turns out to be a walk is not one.
+  const walkLane=domain!=='notifications'&&!body.reconcile&&(!!body.cursor||body.sourceVersion===null);
+  if(walkLane){walksInflight++;maxWalks=Math.max(maxWalks,walksInflight)}
   try{
    await tick();
+   // R195: a request that gets no answer until its flight is aborted (the app went to the background).
+   if(stall?.active&&stall.domain===domain&&!body.reconcile&&(stall.step===undefined||stall.step===(body.cursor?Number(body.cursor):0)))await new Promise((_,reject)=>{const stop=()=>reject(Error('aborted'));if(init.signal.aborted)stop();else init.signal.addEventListener('abort',stop)});
    if(body.reconcile&&dropReconcile.has(domain)){reconciles.push({domain,result:'dropped'});navigator.onLine=false;throw TypeError('Failed to fetch')}
    if(body.reconcile&&failReconcile.has(domain)){reconciles.push({domain,result:'failed'});return reply(503,{code:'temporary'})}
+   if(body.reconcile&&staleReconcile.has(domain)){reconciles.push({domain,result:'stale'});return reply(200,{schemaVersion:3,domain,...stamp,reconcile:true,result:'stale',sourceVersion:changed(domain),patches:[],values:{},complete:true,nextCursor:null})}
    if(body.reconcile){const truth=await patchModule.datasetDigests(reconcileTruth[domain]??complete(domain).data,sha256),keys=patchModule.digestDifferences(truth,body.digests);reconciles.push({domain,result:keys.length?'mismatch':'match',keys});
     return reply(200,{schemaVersion:3,domain,...stamp,reconcile:true,result:body.sourceVersion!==version(domain)&&!walks[domain]?'stale':keys.length?'mismatch':'match',keys,patches:[],values:{},complete:true,nextCursor:null})}
    if(rejectVersions&&body.versions)return reply(400,{code:'invalid_request'});
@@ -70,24 +77,30 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
     const last=dayStep===dayChange.chunks.length-1,chunk={domain,generation:'day-'+domain,startedAt:dayStamp.asOf,...dayStamp,sourceVersion:changed(domain),patches:dayChange.chunks[dayStep],complete:last,nextCursor:last?null:'day:'+(dayStep+1),progress:{completed:dayStep+1,total:dayChange.chunks.length}};
     return reply(200,dayStep===0?{...encodeDeltaChunk({...chunk,delta:true,dayChange:{from:stamp.businessDate,keep:dayChange.keep,reread:dayChange.reread},changes:{seq:'30',xmin:'700',businessDate:dayStamp.businessDate}},body.need??[],{dates:true}),schemaVersion:4}:encodeDeltaChunk({...chunk,dayChange:{from:stamp.businessDate}},body.need??[],{dates:true}));
    }
-   if(v4&&body.since&&domain==='records')return reply(200,{...encodeDeltaChunk({domain,generation:'v4:20',startedAt:stamp.asOf,...stamp,sourceVersion:changed(domain),delta:true,patches:v4.patches,complete:true,nextCursor:null,progress:{completed:1,total:1},changes:{seq:'20',xmin:'600',businessDate:stamp.businessDate}},body.need??[]),schemaVersion:4});
+   if(v4&&body.since&&domain==='records'&&!(v4.needWalks&&body.need?.length))return reply(200,{...encodeDeltaChunk({domain,generation:'v4:20',startedAt:stamp.asOf,...stamp,sourceVersion:changed(domain),delta:true,patches:v4.patches,complete:true,nextCursor:null,progress:{completed:1,total:1},changes:{seq:'20',xmin:'600',businessDate:stamp.businessDate}},body.need??[]),schemaVersion:4});
    const step=body.cursor?Number(body.cursor):0;
    if(failing&&failing.domain===domain&&failing.times>0){failing.times--;return failing.status===0?(()=>{throw TypeError('Failed to fetch')})():reply(failing.status,failing.code?{code:failing.code,message:'SYNTHETIC SERVER TEXT'}:{})}
    if(failOnce&&failOnce.domain===domain&&failOnce.step===step&&!failOnce.done){failOnce.seen=(failOnce.seen??0)+1;if(failOnce.seen>=(failOnce.count??1))failOnce.done=true;return reply(503,{code:'temporary'})}
    const versions=body.versions&&!body.cursor?{versions:Object.fromEntries(data.map(name=>[name,walks[name]?changed(name):version(name)]))}:{};
-   if(!walks[domain]&&body.sourceVersion===version(domain))return reply(200,{schemaVersion:3,domain,...stamp,sourceVersion:version(domain),unchanged:true,patches:[],values:{},complete:true,nextCursor:null,progress:{completed:1,total:1},...versions});
+   if(!walks[domain]&&!body.need?.length&&body.sourceVersion===version(domain))return reply(200,{schemaVersion:3,domain,...stamp,sourceVersion:version(domain),unchanged:true,patches:[],values:{},complete:true,nextCursor:null,progress:{completed:1,total:1},...versions});
    const chunks=walks[domain]??1,last=step===chunks-1;
-   // Chase R163: the first need answer of needDiffers.domain carries other patches (a changed manifest, 200 manifest_changed); tamperNeed's value hash does not match its content (invalid_content).
-   const differs=!!(body.need?.length&&needDiffers&&needDiffers.domain===domain&&!needDiffers.done);
-   if(differs)needDiffers.done=true;
-   const answer=encodeDeltaChunk({schemaVersion:2,domain,generation:'new-'+domain,startedAt:stamp.asOf,...stamp,sourceVersion:walks[domain]?changed(domain):version(domain),patches:[{key:'items',mode:'append',value:[differs?{id:domain+'-other'}:walks[domain]?{id:domain+'-'+step}:{id:'old'}]}],complete:last,nextCursor:last?null:String(step+1),progress:{completed:step+1,total:chunks},...versions},body.need??[]);
+   // R195: need answers of needDiffers.domain carry other patches than the answer they complete. mode 'stays': the data
+   // changed once and every later answer has the new row; 'always': every need answer has yet another row. tamperNeed's
+   // value hash does not match its content (invalid_content). needGeneration: the need answer of a walk chunk (step)
+   // comes from another generation, once.
+   let other=null;
+   if(needDiffers&&needDiffers.domain===domain&&(body.need?.length||needDiffers.count)){if(body.need?.length&&(needDiffers.mode==='always'||!needDiffers.count))needDiffers.count=(needDiffers.count??0)+1;other={id:domain+'-other'+(needDiffers.mode==='always'?needDiffers.count:'')}}
+   const strange=!!(body.need?.length&&needGeneration&&needGeneration.domain===domain&&needGeneration.step===step&&!needGeneration.done);if(strange)needGeneration.done=true;
+   const answer=encodeDeltaChunk({schemaVersion:2,domain,generation:(strange?'other-':'new-')+domain,startedAt:stamp.asOf,...stamp,sourceVersion:walks[domain]?changed(domain):version(domain),patches:[{key:'items',mode:'append',value:[other??(walks[domain]?{id:domain+'-'+step}:{id:'old'})]}],complete:last,nextCursor:last?null:String(step+1),progress:{completed:step+1,total:chunks},...versions},body.need??[]);
    if(body.need?.length&&tamperNeed&&tamperNeed.domain===domain&&!tamperNeed.done){tamperNeed.done=true;for(const key of Object.keys(answer.values))answer.values[key]={...answer.values[key],tampered:true}}
    return reply(200,answer);
-  }finally{inflight--;flights.set(domain,flights.get(domain)-1)}
+  }finally{inflight--;flights.set(domain,flights.get(domain)-1);if(walkLane)walksInflight--}
  }
  // R171: the latest 30 s timer is the poll (DATASET_POLL_MS); poll() cancels it and runs it now.
  let pollTimer=null;
- const trackedTimeout=(callback,delay)=>{timers.push(delay);const handle=setTimeout(callback,delay===3000?hold:delay);if(delay===30000)pollTimer={callback,handle};return handle};
+ // R195: the 25 s request timers are also kept, so a test can fire them (fireTimeout) as a frozen page does, late; it first
+ // waits until only the stalled request is in flight (a timer of a finished request aborts nothing).
+ const trackedTimeout=(callback,delay)=>{timers.push(delay);if(delay===25000)requestTimers.push(callback);const handle=setTimeout(callback,delay===3000?hold:delay);if(delay===30000)pollTimer={callback,handle};return handle};
  let offset=clockOffset;
  class Clock extends Date{constructor(...args){if(args.length)super(...args);else super(Date.now()+offset)}static now(){return Date.now()+offset}}
  const sandbox={Date:Clock,exports:{},require:name=>name==='./client-events'?{recordClientEvent:event=>clientEvents.push(event)}:name==='./request-activity'?{activitySnapshot:()=>0,subscribeActivity:()=>()=>{}}:name==='./dataset-patch'?patchModule:name==='./ig-group-url'?device.exports:(()=>{throw Error('Unexpected import '+name)})(),
@@ -100,7 +113,7 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
  if(attempt!==undefined)repo.rows.set('meta:reconcile-tried-at',attempt);
  if(flags!==undefined)repo.rows.set('meta:reconcile-flags',flags);
  const visibility=value=>{document.visibilityState=value;document.dispatchEvent(new Event('visibilitychange'))};
- return {exports:sandbox.exports,navigator,document,device:device.exports,hide:()=>visibility('hidden'),show:()=>visibility('visible'),poll:()=>{const pending=pollTimer;pollTimer=null;if(pending){clearTimeout(pending.handle);pending.callback()}},advance:ms=>{offset+=ms},reconcileSlot:sandbox.exports.reconcileSlot,reconciles,clientEvents,requests,repo,events,stop,state,timers,maxInflight:()=>maxInflight,window,diagnostics:()=>sandbox.exports.datasetDiagnostics(repo.scopeName),subscribe:listener=>sandbox.exports.subscribeOfflinePreparation(listener)};
+ return {exports:sandbox.exports,navigator,document,device:device.exports,hide:()=>visibility('hidden'),show:()=>visibility('visible'),poll:()=>{const pending=pollTimer;pollTimer=null;if(pending){clearTimeout(pending.handle);pending.callback()}},advance:ms=>{offset+=ms},fireTimeout:()=>{for(const fire of requestTimers.splice(0))fire()},maxWalks:()=>maxWalks,reconcileSlot:sandbox.exports.reconcileSlot,reconciles,clientEvents,requests,repo,events,stop,state,timers,maxInflight:()=>maxInflight,window,diagnostics:()=>sandbox.exports.datasetDiagnostics(repo.scopeName),subscribe:listener=>sandbox.exports.subscribeOfflinePreparation(listener)};
 }
 const settled=async h=>{await until(()=>h.state().state==='ready'&&!h.state().domainsPending&&h.state().lastChecked!==null)};
 
@@ -119,6 +132,10 @@ test('a changed peer walks while records confirms; two data domains run at once,
   const domainsAsked=new Set(h.requests.map(request=>request.domain));
   assert.deepEqual([...domainsAsked].sort(),['cash','notifications','records'],'unchanged collection/management were confirmed by the records answer');
   assert.ok(h.maxInflight()<=2&&h.maxInflight()>=2,'max in flight '+h.maxInflight());
+  // R195: cash's check found its walk while records walked (its first chunk is kept); its walk then waits for records'.
+  assert.equal(h.maxWalks(),1,'one walking domain at a time');
+  const walkOrder=h.requests.filter(request=>request.cursor&&!request.need).map(request=>request.domain).filter((domain,index,list)=>domain!==list[index-1]);
+  assert.deepEqual(walkOrder,['records','cash'],'the walk already started finishes before the next one continues');
   assert.equal(h.repo.rows.get('dataset:records').sourceVersion,changed('records'));assert.deepEqual(h.repo.rows.get('dataset:records').data.items.map(item=>item.id),['records-0','records-1','records-2','records-3','records-4','records-5']);
   assert.equal(h.repo.rows.get('dataset:cash').data.items.length,3);
   assert.ok(h.events.includes('records:true')&&h.events.includes('cash:true')&&h.events.includes('collection:false'));
@@ -170,12 +187,37 @@ test('R140: once a management path is used, an own write confirms management too
  const h=harness();try{
   await settled(h);h.requests.length=0;h.events.length=0;
   assert.equal(h.exports.datasetDomainSyncing(h.repo.scopeName,'management'),false);
-  h.exports.noteDatasetDomainUsed('management');
+  const release=h.exports.noteDatasetDomainUsed('management');
   h.window.dispatchEvent(new Event('mw-read-invalidated'));
   assert.equal(h.exports.datasetDomainSyncing(h.repo.scopeName,'records'),true,'a queued confirm counts as syncing');
   await until(()=>h.requests.length>0);await settled(h);
   assert.ok(h.events.includes('management:false'),'management was confirmed with the own write');
   assert.equal(h.exports.datasetDomainSyncing(h.repo.scopeName,'records'),false,'nothing is left marked in flight');
+  assert.equal(h.requests.some(request=>request.domain==='management'),false,'no management view was closed meanwhile: nothing is due');
+  // R195: the management view closed (released once, a second call counts nothing): the next own write leaves management
+  // out; the next management view to open checks it at once, although management was checked seconds ago (UX-R195-04).
+  release();release();h.requests.length=0;h.events.length=0;
+  assert.deepEqual([...h.exports.confirmDomains()],['records','collection','cash']);
+  h.window.dispatchEvent(new Event('mw-read-invalidated'));await until(()=>h.requests.length>0);await settled(h);
+  assert.equal(h.events.some(event=>event.startsWith('management:')),false,'management is not confirmed while no management view is open');
+  assert.equal(h.requests.some(request=>request.domain==='management'),false);
+  const again=h.exports.noteDatasetDomainUsed('management');
+  assert.equal(h.exports.datasetDomainSyncing(h.repo.scopeName,'management'),true,'the check is queued before the view replays (R140)');
+  await until(()=>h.events.includes('management:false'));await settled(h);
+  assert.equal(h.requests.filter(request=>request.domain==='management').length,1,'one management request when the view opens');
+  // Nothing is due any more: another view opening asks nothing.
+  h.requests.length=0;h.exports.noteDatasetDomainUsed('management')();await wait(300);assert.equal(h.requests.length,0);
+  // UX-R195-05: a save from a management screen whose list was unsubscribed by the form on top: due on the return to the list.
+  again();h.window.dispatchEvent(new Event('mw-read-invalidated'));await until(()=>h.requests.length>0);await settled(h);h.requests.length=0;
+  h.exports.noteDatasetDomainUsed('management');await until(()=>h.requests.some(request=>request.domain==='management'));await settled(h);
+  assert.equal(h.requests.filter(request=>request.domain==='management').length,1);
+ }finally{h.stop()}
+});
+test('R195 a write settled during a cycle (the trailing recheck) without a management view also leaves management due',async()=>{
+ const h=harness({walks:{records:4}});try{
+  await until(()=>h.requests.some(request=>request.domain==='records'&&request.cursor));
+  h.window.dispatchEvent(new Event('mw-read-invalidated'));await settled(h);await until(()=>!h.state().domainsPending);h.requests.length=0;
+  h.exports.noteDatasetDomainUsed('management');await until(()=>h.requests.some(request=>request.domain==='management'));await settled(h);
  }finally{h.stop()}
 });
 test('a bundle with a locally applied own write walks instead of accepting an unchanged answer',async()=>{
@@ -564,18 +606,68 @@ test('R163 a lost connection (status 0 network) is retried once; offline during 
   assert.equal(asked(h,'collection').length,2);assert.equal(failedEvents(h).length,0);assert.equal(h.state().failedDomains,'');
  }finally{h.stop()}
 });
-test('R163 a need answer whose patches differ once is 200 manifest_changed and retried; a tampered need value is invalid_content',async()=>{
- const needDiffers={domain:'collection',done:false},h=harness({walks:{collection:1},needDiffers});try{
+// R195 (owner's iPhone, R194: 7 of 13 failed checks were 200 manifest_changed): a need answer that differs from the answer
+// it completes is adopted (the newest answer with hash-verified values), bounded to 3 per check.
+test('R195 a need answer whose patches differ is adopted: no retry event, the newest data is stored; a tampered need value is invalid_content',async()=>{
+ const needDiffers={domain:'collection',mode:'stays'},h=harness({walks:{collection:1},needDiffers});try{
   await settled(h);
-  assert.equal(retryEvents(h).length,1);assert.match(retryEvents(h)[0].message,/^200 manifest_changed \d+ms$/);assert.equal(failedEvents(h).length,0);
-  const collection=h.diagnostics().domains.collection;assert.equal(collection.lastCode,null,'cleared by the success');assert.equal(collection.lastStatus,200);
-  assert.equal(h.repo.rows.get('dataset:collection').data.items[0].id,'collection-0');
+  assert.equal(retryEvents(h).length,0,'no quiet retry');assert.equal(failedEvents(h).length,0);
+  assert.deepEqual(h.repo.rows.get('dataset:collection').data.items.map(item=>item.id),['collection-other'],'the adopted (newest) answer is stored');
+  assert.deepEqual(h.requests.filter(request=>request.domain==='collection').map(request=>request.need),[0,1,1],'two need round trips: the adopted answer, then its value');
+  const collection=h.diagnostics().domains.collection;assert.equal(collection.failures,0);assert.equal(collection.lastStatus,200);assert.equal(collection.lastCode,null);
+  // R195 timings (troubleshooting schema 3): the last answered check and the slowest one since the start.
+  assert.equal(collection.lastTimings.adopted,1);assert.equal(collection.lastTimings.needRounds,2);
+  for(const field of ['waitMs','bodyMs','needMs','applyMs','saveMs'])assert.ok(Number.isInteger(collection.lastTimings[field])&&collection.lastTimings[field]>=0,field);
+  assert.equal(collection.slowest.kind,'walk');assert.equal(typeof collection.slowest.at,'number');assert.equal(collection.interruptions,0);
+  assert.equal(h.diagnostics().domains.records.slowest.kind,'unchanged');
  }finally{h.stop()}
  const tamperNeed={domain:'collection',done:false},t=harness({walks:{collection:1},tamperNeed});try{
   await settled(t);
   assert.equal(retryEvents(t).length,1);assert.match(retryEvents(t)[0].message,/^200 invalid_content \d+ms$/);assert.equal(failedEvents(t).length,0);
   assert.ok(t.repo.rows.get('dataset:collection').data.items.every(item=>!item.tampered),'the tampered value is never stored');
  }finally{t.stop()}
+});
+test('R195 need answers that always differ: manifest_changed after 3 adoptions (the R163 quiet retry, then the failure)',async()=>{
+ const needDiffers={domain:'collection',mode:'always'},h=harness({walks:{collection:1},needDiffers});try{
+  await until(()=>retryEvents(h).length===1);
+  assert.match(retryEvents(h)[0].message,/^200 manifest_changed \d+ms$/);
+  assert.deepEqual(h.requests.filter(request=>request.domain==='collection').slice(0,5).map(request=>request.need),[0,1,1,1,1],'three answers adopted, the fourth differing one ends the check');
+  await until(()=>h.state().failedDomains==='collection'&&!h.state().activity.includes('collection'));
+  assert.match(failedEvents(h)[0].message,/^200 manifest_changed \d+ms$/);assert.equal(h.diagnostics().domains.collection.lastTimings.adopted,3);
+  assert.deepEqual(h.repo.rows.get('dataset:collection').data.items.map(item=>item.id),['old'],'nothing unfinished is stored');
+ }finally{h.stop()}
+});
+test('R195 a v4 delta whose need answer is a walk chunk is adopted; the next need request sends no change cursor',async()=>{
+ const h=harness({cursors:true,walks:{records:1},v4:{needWalks:true,patches:[{key:'items',mode:'upsert',value:[{id:'new'}]}]}});try{
+  await settled(h);
+  const records=h.requests.filter(request=>request.domain==='records');
+  assert.deepEqual(records.map(request=>[!!request.since,request.need>0,request.dates]),[[true,false,true],[true,true,true],[false,true,true]],'the walk chunk is completed without since; dates stays');
+  assert.equal(retryEvents(h).length,0);assert.equal(failedEvents(h).length,0);
+  const bundle=h.repo.rows.get('dataset:records');assert.deepEqual(bundle.data.items.map(item=>item.id),['records-0'],'the walk replaced the bundle');assert.equal(bundle.sourceVersion,changed('records'));
+  assert.equal(h.diagnostics().domains.records.slowest.kind,'walk');
+ }finally{h.stop()}
+});
+test('R195 a need answer of another generation inside a walk is generation_changed (quiet retry, the walk resumes)',async()=>{
+ const needGeneration={domain:'records',step:2,done:false},h=harness({walks:{records:4},needGeneration});try{
+  await settled(h);
+  assert.equal(retryEvents(h).length,1);assert.match(retryEvents(h)[0].message,/^200 generation_changed \d+ms$/);assert.equal(failedEvents(h).length,0);
+  assert.deepEqual(asked(h,'records').map(request=>request.cursor??'start'),['start','1','2','2','3'],'resumed at the chunk that failed');
+  assert.deepEqual(h.repo.rows.get('dataset:records').data.items.map(item=>item.id),['records-0','records-1','records-2','records-3']);
+ }finally{h.stop()}
+});
+// R195 diagnostics: a local failure without a code names the error's class and the step, never its message.
+test('R195 an untagged local error is 200 client <name> <stage>; the name is part of the once-per-domain key',async()=>{
+ const h=harness({walks:{records:2}});try{
+  await settled(h);const save=h.repo.saveDatasetProgress;let thrown=()=>new TypeError('SYNTHETIC PRIVATE TEXT');
+  h.repo.saveDatasetProgress=async(domain,...rest)=>{if(domain==='records')throw thrown();return save(domain,...rest)};
+  h.window.dispatchEvent(new Event('focus'));await until(()=>h.state().failedDomains==='records'&&!h.state().activity.includes('records'));
+  assert.match(retryEvents(h)[0].message,/^200 client TypeError save \d+ms$/);assert.match(failedEvents(h)[0].message,/^200 client TypeError save \d+ms$/);assert.equal(failedEvents(h).length,1);
+  const records=h.diagnostics().domains.records;assert.equal(records.lastCode,'client');assert.equal(records.lastErrorName,'TypeError');assert.equal(records.lastErrorStage,'save');
+  // Another class is a new event; a name that is not plain letters is reported as Error.
+  thrown=()=>Object.assign(Error('x'),{name:'Bad name 1 '+'SYNTHETIC'});h.window.dispatchEvent(new Event('focus'));
+  await until(()=>failedEvents(h).length===2);assert.match(failedEvents(h)[1].message,/^200 client Error save \d+ms$/);
+  assert.equal(JSON.stringify(h.clientEvents).includes('SYNTHETIC'),false,'no message text is kept');
+ }finally{h.stop()}
 });
 test('R163 a full sync with a 503 in the middle of a walk resumes after the kept chunks, never goes back and ends',async()=>{
  const failOnce={domain:'records',step:3,done:true};const h=harness({walks:{records:5},failOnce});try{
@@ -724,4 +816,108 @@ test('R171 UX-HSYNC-05 a quiet retry while hidden publishes no failure; an overd
   assert.equal(g.state().updateFailed,true,'the header shows the section "not updated"');
   g.show();g.window.dispatchEvent(new Event('focus'));await until(()=>g.state().failedDomains==='');
  }finally{g.stop()}
+});
+
+// R195 (owner's iPhone, R194: two 158 s "timeouts" were requests cut off while the app was in the background): such a
+// request is asked again quietly. fireTimeout() fires the request's 25 s timer as a frozen page does, late.
+const suspendedEvents=h=>retryEvents(h).filter(event=>/^0 suspended \d+ms$/.test(event.message));
+test('R195 UX-R195-01 a phone request cut off in the background: no failure, the partial and the cycle are kept, the walk resumes on return',async()=>{
+ const stall={domain:'records',step:2,active:false},h=harness({walks:{records:5},stall});try{
+  await settled(h);const checked=h.state().lastChecked,cycles=h.diagnostics().recentCycles.length;h.requests.length=0;h.advance(1000);
+  const failedSeen=new Set(),progress=[];const stop=h.subscribe(()=>{failedSeen.add(h.state().failedDomains);progress.push(h.state().progress)});
+  stall.active=true;h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{all:true}}));
+  await until(()=>asked(h,'records').some(request=>request.cursor==='2'));
+  await until(()=>h.state().activity==='records');h.hide();h.advance(158000);h.fireTimeout();await until(()=>suspendedEvents(h).length===1);await wait(300);
+  assert.match(suspendedEvents(h)[0].message,/^0 suspended 158\d{3}ms$/);assert.equal(suspendedEvents(h)[0].code,'records');
+  assert.equal(h.state().failedDomains,'');assert.equal(h.state().domainsPending,true,'the section stays queued');assert.equal(h.state().lastChecked,checked,'the sync has not ended with the old time');
+  assert.equal(h.repo.rows.get('dataset-progress:records').nextCursor,'2','the partial is kept');
+  assert.equal(asked(h,'records').filter(request=>request.cursor==='2').length,1,'nothing is asked while the phone is hidden');
+  stall.active=false;h.show();h.window.dispatchEvent(new Event('focus'));await until(()=>h.state().lastChecked>checked&&!h.state().domainsPending);stop();
+  assert.deepEqual(asked(h,'records').map(request=>request.cursor??'start'),['start','1','2','2','3','4'],'resumed after the kept chunks, not restarted');
+  assert.deepEqual([...failedSeen],[''],'never failed');assert.equal(failedEvents(h).length,0);assert.equal(retryEvents(h).length,1,'only the suspended event');
+  for(let index=1;index<progress.length;index++)assert.ok(progress[index]>=progress[index-1]||progress[index]===100,'progress '+progress.join(','));
+  assert.equal(h.diagnostics().recentCycles.length,cycles+1,'one cycle: the return joined it');
+  const records=h.diagnostics().domains.records;assert.equal(records.interruptions,1);assert.equal(records.failures,0);
+  assert.equal(h.timers.includes(3000),false,'no quiet-retry hold');assert.equal(h.timers.some(delay=>delay>=29000&&delay<=31000&&delay!==30000),false,'no back-off');
+ }finally{h.stop()}
+});
+test('R195 repeated lock and unlock: 3 suspensions in a row per domain, the quiet retry is intact, then the normal path',async()=>{
+ const stall={domain:'collection',active:true},h=harness({walks:{collection:1},stall});try{
+  // Stalled from the start: collection's first check (the records answer names it changed) never gets its answer.
+  for(let round=1;round<=3;round++){
+   await until(()=>asked(h,'collection').length===round&&h.state().activity==='collection');h.hide();h.advance(60000);h.fireTimeout();
+   await until(()=>suspendedEvents(h).length===round);assert.equal(h.state().failedDomains,'');
+   h.show();
+  }
+  assert.equal(retryEvents(h).length,3);assert.equal(failedEvents(h).length,0);assert.equal(h.diagnostics().domains.collection.interruptions,3);assert.equal(h.diagnostics().domains.collection.failures,0);
+  // The fourth in a row takes the normal path: the R163 quiet retry (still unused), then the failure.
+  await until(()=>asked(h,'collection').length===4&&h.state().activity==='collection');h.hide();h.advance(60000);h.fireTimeout();
+  await until(()=>retryEvents(h).length===4);assert.match(retryEvents(h)[3].message,/^0 timeout \d+ms$/);assert.equal(h.state().failedDomains,'','the quiet retry was not used up by the suspensions');
+  // A success resets the count.
+  stall.active=false;h.show();h.window.dispatchEvent(new Event('focus'));await settled(h);
+  stall.active=true;const before=asked(h,'collection').length;h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{all:true,full:true}}));
+  await until(()=>asked(h,'collection').length===before+1&&h.state().activity==='collection');h.hide();h.advance(60000);h.fireTimeout();await until(()=>suspendedEvents(h).length===4);
+  stall.active=false;h.show();await until(()=>!h.state().fullSync&&!h.state().domainsPending&&h.state().state==='ready');assert.equal(h.state().failedDomains,'');
+ }finally{h.stop()}
+});
+test('R195 a computer: hidden with an on-time timer is still a timeout; a timer that fires 5 s late is a suspension on any device',async()=>{
+ const stall={domain:'collection',active:true},h=harness({backgroundSync:true,walks:{collection:1},stall,hold:60000});try{
+  await until(()=>asked(h,'collection').length===1&&h.state().activity==='collection');h.hide();
+  await until(()=>asked(h,'collection').length===1&&h.state().activity==='collection');h.advance(25000);h.fireTimeout();
+  await until(()=>retryEvents(h).length===1);assert.match(retryEvents(h)[0].message,/^0 timeout \d+ms$/,'hidden is normal on a computer');assert.equal(suspendedEvents(h).length,0);
+  h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{all:true}}));
+  await until(()=>asked(h,'collection').length===2&&h.state().activity==='collection');h.advance(30000);stall.active=false;h.fireTimeout();
+  await until(()=>suspendedEvents(h).length===1);assert.equal(h.state().failedDomains,'');
+  // A hidden computer asks again at once (it keeps syncing while hidden).
+  await until(()=>asked(h,'collection').length===3);await until(()=>!h.state().domainsPending);assert.equal(h.state().failedDomains,'');
+ }finally{h.stop()}
+});
+// R195: one walking domain at a time (the server has a single walk lane); light checks keep two flights.
+test('R195 a full sync walks one domain at a time, each walk to its end; light checks still run two at a time',async()=>{
+ const h=harness({walks:{records:3,collection:3,cash:2,management:2}});try{
+  await settled(h);assert.equal(h.maxWalks(),1,'first cycle');
+  h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{all:true,full:true}}));
+  await until(()=>h.state().fullSync);await until(()=>!h.state().fullSync&&!h.state().domainsPending&&h.state().state==='ready');
+  assert.equal(h.maxWalks(),1,'never two walking domains in flight');assert.equal(h.maxInflight(),2,'notifications still runs beside a walk');
+  const order=h.requests.filter(request=>request.domain!=='notifications'&&request.sourceVersion===null&&!request.need).map(request=>request.domain).filter((domain,index,list)=>domain!==list[index-1]);
+  assert.deepEqual(order,['records','collection','cash','management'],'no walk is interleaved with another');
+ }finally{h.stop()}
+ const light=harness({rejectVersions:true});try{await settled(light);assert.equal(light.maxInflight(),2);assert.equal(light.maxWalks(),0)}finally{light.stop()}
+});
+test('R195 UX-R195-02 a walking section a screen waits for takes the next turn, before the walk already started',async()=>{
+ const h=harness({walks:{records:14,cash:3}});try{
+  await until(()=>asked(h,'cash').length===1&&asked(h,'records').some(request=>request.cursor==='2'));
+  const from=h.requests.length;h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{domain:'cash',foreground:true}}));
+  await until(()=>h.events.includes('cash:true'));
+  const after=h.requests.slice(from).filter(request=>!request.need&&request.cursor),last=after.map(request=>request.domain).lastIndexOf('cash');
+  assert.deepEqual(after.filter(request=>request.domain==='cash').map(request=>request.cursor),['1','2']);
+  assert.ok(after.slice(0,last).filter(request=>request.domain==='records').length<=1,'at most the records chunk in flight went first: '+after.slice(0,last+1).map(request=>request.domain+request.cursor).join(','));
+  assert.ok(asked(h,'records').length<14,'cash finished while records still walks');
+  await settled(h);assert.equal(h.maxWalks(),1);assert.equal(h.repo.rows.get('dataset:records').data.items.length,14);
+ }finally{h.stop()}
+});
+// R195: a reconciliation answer `stale` (or `changed`) is not a check: the domain is asked again later, bounded.
+test('R195 a stale reconciliation answer is not counted as checked: not done, not saved, retried after 5 minutes, at most 6 times',async()=>{
+ const staleReconcile=new Set(['cash']),h=harness({reconciledAt:bangkok(19,6,30),clockOffset:bangkok(19,18,1)-Date.now(),staleReconcile});try{
+  await settled(h);await until(()=>h.reconciles.some(entry=>entry.domain==='management'));await until(()=>h.repo.rows.has('meta:reconcile-tried-at'));
+  assert.deepEqual(h.reconciles.map(entry=>entry.domain+':'+entry.result),['records:match','collection:match','cash:stale','management:match']);
+  const tried=h.repo.rows.get('meta:reconcile-tried-at');assert.deepEqual(JSON.parse(JSON.stringify(tried.done)),['records','collection','management'],'cash is not done');assert.equal(tried.at,0,'no 30-minute back-off');
+  assert.equal(h.repo.rows.get('meta:reconciled-at'),bangkok(19,6,30),'the pass is not recorded as completed');
+  for(let poll=0;poll<3;poll++)await idle(h);
+  assert.equal(h.reconciles.length,4,'no retry inside 5 minutes');
+  for(let attempt=2;attempt<=6;attempt++){h.advance(5*60*1000+1000);await idle(h);await until(()=>h.reconciles.length===3+attempt);assert.equal(h.reconciles.at(-1).domain+':'+h.reconciles.at(-1).result,'cash:stale')}
+  assert.deepEqual(h.clientEvents.filter(event=>event.kind==='reconcile-unchecked').map(event=>event.code),['cash'],'one event at the cap');
+  staleReconcile.clear();
+  for(let poll=0;poll<2;poll++){h.advance(5*60*1000+1000);await idle(h)}
+  assert.equal(h.reconciles.length,9,'it stops after 6 tries in the slot');assert.equal(h.clientEvents.filter(event=>event.kind==='reconcile-unchecked').length,1);
+  assert.equal(h.repo.rows.get('meta:reconciled-at'),bangkok(19,6,30),'the slot is never saved as completed');
+ }finally{h.stop()}
+});
+test('R195 a stale answer that clears on its retry completes the pass',async()=>{
+ const staleReconcile=new Set(['cash']),h=harness({reconciledAt:bangkok(19,6,30),clockOffset:bangkok(19,18,1)-Date.now(),staleReconcile});try{
+  await settled(h);await until(()=>h.reconciles.some(entry=>entry.domain==='management'));
+  staleReconcile.clear();h.advance(5*60*1000+1000);await idle(h);await until(()=>h.repo.log.some(entry=>entry[0]==='reconciled'));
+  assert.deepEqual(h.reconciles.slice(4).map(entry=>entry.domain+':'+entry.result),['cash:match'],'only the unchecked domain is asked again');
+  assert.equal(h.repo.rows.has('meta:reconcile-tried-at'),false);
+ }finally{h.stop()}
 });

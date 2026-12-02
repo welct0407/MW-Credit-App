@@ -56,7 +56,10 @@ async function offline(repository:OwnerOfflineRepository,preparation:OfflinePrep
  const counts=await repository.diagnosticCounts(),diagnostics=datasetDiagnostics(repository.scopeName);
  // R133 (R130 records 503): each domain's last request, status and error code; the recent check cycles; the receipt
  // counts and a read of a few stored receipts (R132 unreadable blob).
- const domainRequests=(domain:string)=>{const value=diagnostics.domains[domain];return {lastAttemptAt:isoTime(value?.lastAttemptAt),lastSuccessAt:isoTime(value?.lastSuccessAt),lastFailureAt:isoTime(value?.lastFailureAt),lastStatus:value?.lastStatus??null,lastCode:value?.lastCode??null,lastDurationMs:value?.lastDurationMs??null,attempts:value?.attempts??0,failures:value?.failures??0}};
+ const domainRequests=(domain:string)=>{const value=diagnostics.domains[domain];return {lastAttemptAt:isoTime(value?.lastAttemptAt),lastSuccessAt:isoTime(value?.lastSuccessAt),lastFailureAt:isoTime(value?.lastFailureAt),lastStatus:value?.lastStatus??null,lastCode:value?.lastCode??null,lastDurationMs:value?.lastDurationMs??null,attempts:value?.attempts??0,failures:value?.failures??0,
+  // R195 (schema 3): requests cut off by the background, the class and step of the last local failure, and where the
+  // last answered check and the slowest one since the app started spent their time.
+  interruptions:value?.interruptions??0,lastErrorName:value?.lastErrorName??null,lastErrorStage:value?.lastErrorStage??null,lastTimings:value?.lastTimings??null,slowest:value?.slowest?{...value.slowest,at:isoTime(value.slowest.at)}:null}};
  const receipts=diagnostics.receipts;
  return {preparation:preparation&&{state:preparation.state,completed:preparation.completed,total:preparation.total,updating:preparation.updating,updateFailed:preparation.updateFailed,failedDomains:preparation.failedDomains?preparation.failedDomains.split(','):[],lastCheckedAgeMinutes:minutes(preparation.lastChecked),activity:preparation.activity??''},
   domains:domains.map(domain=>({domain,complete:counts.datasets.includes(domain),partial:counts.progress.includes(domain),...domainRequests(domain)})),leaseAgeMinutes:minutes(counts.leaseVerifiedAt),kinds:counts.kinds,
