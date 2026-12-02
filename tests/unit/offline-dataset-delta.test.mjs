@@ -197,16 +197,19 @@ test('cash statements pack 16 account-day pages per request inside the value bud
  const days=Array.from({length:40},(_,i)=>({accountId:'account-'+String(Math.floor(i/10)).padStart(2,'0'),date:'2026-10-'+String(1+i%10).padStart(2,'0')}));
  const client={query:async(sql,params)=>{
   if(sql.startsWith('SELECT to_char'))return {rows:[stamp]};
-  if(sql.includes('ORDER BY "Ref Cash Account" COLLATE "C","Statement Date" LIMIT 1')){const [account,date]=params;return {rows:days.filter(day=>account===null||day.accountId>account||day.accountId===account&&day.date>date).slice(0,1)}}
-  if(sql.includes('"Ref Cash Account"=$1 AND "Statement Date"=$2::date'))return {rows:[{date:params[1],openingBalance:'0',moneyIn:'1',moneyOut:'0',netMovement:'1',closingBalance:'1',transactionCount:'3',initialized:true}]};
-  if(sql.includes('"Sort Timestamp"'))return {rows:[0,1,2].map(n=>({id:'ledger'+n,ledgerId:'ledger'+n,direction:'IN',timestamp:'2026-10-01 10:00:0'+n,amount:'1'}))};
+  // R197: the ordered list of account-days is read once per request, and the statements' first pages are read ahead
+  // through the bulk client (one batched statement per query template).
+  if(sql.endsWith('ORDER BY "Ref Cash Account" COLLATE "C","Statement Date"')){lists++;return {rows:structuredClone(days)}}
+  if(sql.includes('jsonb_array_elements($1::jsonb) WITH ORDINALITY')){batches++;return {rows:JSON.parse(params[0]).map((args,index)=>({batchIndex:index+1,values:sql.includes('"Sort Timestamp"')?[0,1,2].map(n=>({id:'ledger'+n,ledgerId:'ledger'+n,direction:'IN',timestamp:'2026-10-01 10:00:0'+n,amount:'1'})):[{date:args[1],openingBalance:'0',moneyIn:'1',moneyOut:'0',netMovement:'1',closingBalance:'1',transactionCount:'3',initialized:true}]}))}}
   throw Error('Unexpected SQL: '+sql.slice(0,80));
- }};
+ }};let lists=0,batches=0;
  let cursor=encodeTraversalCursor({...readTraversalCursor(null,{actor,domain:'cash',...stamp,phases:3}),phase:2}),requests=0,statements=0;
  for(;;){const chunk=await readOfflineDatasetChunk(client,actor,'cash',cursor,{deterministicPages:offlineDeterministicPages.cash});requests++;
   const values=chunk.patches.reduce((sum,patch)=>sum+(patch.mode==='append'?patch.value.length:1),0);assert.ok(values<=MAX_CHUNK_VALUES);assert.ok(Buffer.byteLength(JSON.stringify(chunk.patches))<1024*1024);
   statements+=chunk.patches.filter(patch=>patch.mode==='replace').length;if(chunk.complete)break;cursor=chunk.nextCursor;assert.ok(requests<20)}
  assert.equal(statements,40);assert.equal(requests,3);
+ // 40 statements in 3 requests: one list read per request, and two batched statements (summary, rows) per read-ahead of 16.
+ assert.equal(lists,3);assert.equal(batches,6,'statement reads go in batches, not one by one');
 });
 
 // R078 protocol v4 contract pieces (the real SQL path runs in tests/integration/offline-delta-v4-lab.test.mjs).

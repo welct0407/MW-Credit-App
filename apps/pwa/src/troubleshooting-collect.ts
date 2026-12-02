@@ -66,8 +66,15 @@ async function offline(repository:OwnerOfflineRepository,preparation:OfflinePrep
   recentCycles:diagnostics.recentCycles.map(cycle=>({startedAt:isoTime(cycle.startedAt),trigger:cycle.trigger,durationMs:cycle.durationMs,failedDomains:cycle.failedDomains})),
   receiptCounts:receipts&&{downloaded:receipts.downloaded,queued:receipts.queued,failed:receipts.failed,refused:receipts.refused,lastRefusalAt:isoTime(receipts.lastRefusalAt)},
   receiptSample:await section(()=>repository.sampleDatasetMedia(3)),
+  // R197 (schema 4): what the last reconciliation heals changed (counts and field names only; never ids or values).
+  reconcileDiffs:await section(async()=>healDiffs(await repository.readReconcileDiffs())),
   drafts:counts.kinds.draft??0,snapshots:counts.kinds.snapshot??0,receipts:counts.kinds['dataset-media']??0,pending:counts.kinds.pending??0};
 }
+/** R197: the stored heal-time differences, reduced to their known fields and shapes (a second guard after the recorder). */
+const healName=(value:unknown,limit:number)=>typeof value==='string'&&new RegExp('^[A-Za-z][A-Za-z0-9,]{0,'+(limit-1)+'}$').test(value)?value:null;
+const healCount=(value:unknown)=>typeof value==='number'&&Number.isInteger(value)&&value>=0?value:null;
+export const healDiffs=(stored:unknown)=>(Array.isArray(stored)?stored:[]).slice(-5).map((entry:any)=>({domain:healName(entry?.domain,20),at:isoTime(entry?.at),writtenBy:healName(entry?.writtenBy,20),
+ keys:(Array.isArray(entry?.keys)?entry.keys:[]).slice(0,64).map((item:any)=>({key:healName(item?.key,64),added:healCount(item?.added),removed:healCount(item?.removed),changed:healCount(item?.changed),fields:(Array.isArray(item?.fields)?item.fields:[]).map((field:unknown)=>healName(field,40)).filter((field:string|null):field is string=>field!==null&&!field.includes(',')).slice(0,24)}))}));
 /** R133: the build the server offers now, next to the running one (an app left on an old build). */
 async function latestBuild(){
  const response=await fetch('/build-version.json',{cache:'no-store',credentials:'omit'});if(!response.ok)return {unavailable:'status '+response.status};

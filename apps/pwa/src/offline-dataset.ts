@@ -128,6 +128,35 @@ const sha256Hex=async(text:string)=>Array.from(new Uint8Array(await crypto.subtl
 /** A protocol v4 change cursor (services/api/offline-dataset-delta.mjs validChangeCursor). */
 export const validChangeCursor=(value:any)=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')==='businessDate,seq,xmin'&&/^(0|[1-9]\d{0,18})$/.test(value.seq)&&/^(0|[1-9]\d{0,19})$/.test(value.xmin)&&/^\d{4}-\d{2}-\d{2}$/.test(value.businessDate);
 const hasLocalRows=(value:any):boolean=>Array.isArray(value)?value.some(hasLocalRows):!!value&&typeof value==='object'&&(Object.hasOwn(value,'localPending')||Object.values(value).some(hasLocalRows));
+/** R197 (evidence for the reconciliation mismatches): what a heal walk changed in one mismatched key. Counts and field
+ * names only: never a row id, a map key or a value. */
+export type DatasetHealKeyDiff={key:string;added:number;removed:number;changed:number;fields:string[]};
+/** writtenBy: how the bundle the heal replaced was last written ('walk', 'delta', 'day'; 'patch,' in front when that
+ * write settled rows an own write had applied locally; 'unknown' for a bundle from before R197). */
+export type DatasetHealDiff={domain:string;at:number;writtenBy:string;keys:DatasetHealKeyDiff[]};
+export const DATASET_HEAL_DIFFS=5;
+/** Keys whose value is a map by an id (a borrower, a loan, an account-day): its keys are never reported. */
+const HEAL_ID_KEYED=new Set(['paymentDrafts','loanRelated','statementsByKey','borrowerUpcomingByKey','upcomingDetailsByKey','charts','sections']);
+const HEAL_FIELD=/^[A-Za-z][A-Za-z0-9]{0,39}$/,HEAL_FIELDS_MAX=24;
+const plainObject=(value:any)=>!!value&&typeof value==='object'&&!Array.isArray(value);
+export function datasetHealDiff(before:any,after:any,keys:string[]):DatasetHealKeyDiff[]{
+ const same=(a:any,b:any)=>JSON.stringify(canonicalValue(a))===JSON.stringify(canonicalValue(b));
+ return keys.filter(key=>typeof key==='string'&&/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(key)).slice(0,64).map(key=>{
+  const forbidden=new Set<string>(),fields=new Set<string>();let added=0,removed=0,changed=0;
+  // Rows by identity: array rows by their id (or position), the entries of an id-keyed map by their key; any other
+  // value is one row. Identities only match old and new rows; they are never reported.
+  const rows=(value:any)=>{const map=new Map<string,any>();
+   if(Array.isArray(value))value.forEach((row,index)=>{const id=plainObject(row)?row.id??row.eventId??null:null,name=typeof id==='string'||typeof id==='number'?'i:'+id:'#'+index;if(typeof id==='string')forbidden.add(id);map.set(name,row)});
+   else if(plainObject(value)&&HEAL_ID_KEYED.has(key))for(const [name,row] of Object.entries(value)){forbidden.add(name);map.set('k:'+name,row)}
+   else if(value!==undefined)map.set('value',value);
+   return map};
+  const old=rows(before?.[key]),next=rows(after?.[key]);
+  for(const [name,row] of next){if(!old.has(name)){added++;continue}const prior=old.get(name);if(same(prior,row))continue;changed++;
+   if(plainObject(prior)&&plainObject(row))for(const field of new Set([...Object.keys(prior),...Object.keys(row)]))if(field!=='asOf'&&!same(prior[field],row[field]))fields.add(field)}
+  for(const name of old.keys())if(!next.has(name))removed++;
+  return {key,added,removed,changed,fields:[...fields].filter(field=>HEAL_FIELD.test(field)&&!forbidden.has(field)).sort().slice(0,HEAL_FIELDS_MAX)};
+ });
+}
 /** The data domains reconciled (notifications has its own endpoint and no source version). */
 export const DATASET_RECONCILE_DOMAINS=Object.freeze(['records','collection','cash','management']);
 export type DataCheckFlag={domain:string;checkedAt:number;notifiedAt:number|null};
@@ -572,7 +601,8 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
     if(v4&&(deltaMovesRows(bundle.data,value.patches)||deltaScopeMoves(bundle.data,value.scope))){walkNext.add(task);enqueue(task,true);continued=true;return}
     const data=day?dayBase:v4?structuredClone(bundle.data):memo?partial?.data??{}:structuredClone(partial?.data??{});
     for(const patch of value.patches)applyDatasetPatch(data,patch);
-    full={schemaVersion:1,...(forced&&(!partial||partial.forced)?{forced:true}:{}),...(day||partial?.dayChange?{dayChange:{from:day?day.from:partial.dayChange.from}}:{}),...(v4||value.changes||partial?.changes?{changes:v4?value.changes:partial?.changes??(validChangeCursor(value.changes)?value.changes:null)}:{}),protocolVersion:value.schemaVersion,base,sourceVersion:torn?null:value.sourceVersion,contentValues:value.contentValues,domain:task,businessDate:value.businessDate,asOf:value.asOf,startedAt:partial?.startedAt??value.startedAt??value.asOf,generation:value.generation,complete:value.complete,data,chunks:(partial?.chunks??0)+1,nextCursor:value.nextCursor,progress:value.progress};
+    // R197: how this bundle is written (the heal-time diff reports it for the bundle a later heal replaces).
+    full={schemaVersion:1,writtenBy:(localPatch(bundle)?'patch,':'')+(day||partial?.dayChange?'day':v4?'delta':'walk'),...(forced&&(!partial||partial.forced)?{forced:true}:{}),...(day||partial?.dayChange?{dayChange:{from:day?day.from:partial.dayChange.from}}:{}),...(v4||value.changes||partial?.changes?{changes:v4?value.changes:partial?.changes??(validChangeCursor(value.changes)?value.changes:null)}:{}),protocolVersion:value.schemaVersion,base,sourceVersion:torn?null:value.sourceVersion,contentValues:value.contentValues,domain:task,businessDate:value.businessDate,asOf:value.asOf,startedAt:partial?.startedAt??value.startedAt??value.asOf,generation:value.generation,complete:value.complete,data,chunks:(partial?.chunks??0)+1,nextCursor:value.nextCursor,progress:value.progress};
     // An own write applied locally (item 6) is settled once no locally patched row remains; otherwise the
     // next check walks (no change cursor, no source version) so the server's rows replace every local one.
     if(v4&&localPatch(bundle)){if(hasLocalRows(full.data))Object.assign(full,{localPending:bundle.localPending,changes:null,sourceVersion:null})}
@@ -599,6 +629,13 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    const keep=!isMedia&&!v4&&!dataChanged&&!torn&&!partial&&!!bundle?.complete&&!bundle.cacheStale&&full.sourceVersion===bundle.sourceVersion&&full.businessDate===bundle.businessDate;
    timingKind=day||partial?.dayChange?'day':v4?'delta':'walk';timing.applyMs+=lap();stage='save';
    const saved=isMedia?await repo.saveDatasetMedia('blob:'+url.href,value,revision):keep||await repo.saveDataset(task,full,revision,durable,base,dataChanged||!!bundle?.cacheStale);if(!saved)throw refuse('save_refused');timing.saveMs+=lap();partials.delete(task);knownWalks.delete(task);if(walkOwner===task)walkOwner=null;if(!isMedia&&full.chunks)chunkCounts.set(task,full.chunks);
+   // R197: a heal walk committed: what it changed in the mismatched keys is recorded (counts and field names only; the
+   // last DATASET_HEAL_DIFFS in IndexedDB meta, one reconcile-diff client event). Evidence only: it never fails the sync.
+   if(!isMedia&&!keep&&bundle?.needsWalk===true&&Array.isArray(bundle.healKeys)){try{
+    const entry:DatasetHealDiff={domain:task,at:Date.now(),writtenBy:typeof bundle.writtenBy==='string'&&/^[a-z,]{1,20}$/.test(bundle.writtenBy)?bundle.writtenBy:'unknown',keys:datasetHealDiff(bundle.data,full.data,bundle.healKeys)};
+    await repo.saveReconcileDiffs([...await repo.readReconcileDiffs(),entry].slice(-DATASET_HEAL_DIFFS));
+    recordClientEvent({kind:'reconcile-diff',code:task,message:entry.keys.map(item=>item.key).join(',')});
+   }catch{/* The heal itself is done. */}}
    if(stopped)return;completed.add(task);cycleDone.add(task);queue=queue.filter(queued=>queued!==task);succeeded(task);if(!v4)walkNext.delete(task);if(forced)forceWalk.delete(task);if(task==='records')await refreshMedia(full);
    if(!isMedia){
     domainChecked.set(task,Date.now());
@@ -749,7 +786,8 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   // The heal is durable: no source version, no change cursor (a v4 delta would patch the corrupted rows) and a
   // needsWalk marker that forces the walk again after a reload; the walk's commit writes a bundle without it.
   const {cacheStale:_stale,changes:_changes,...stored}=bundle;
-  if(!await repo.saveDataset(domain,{...stored,sourceVersion:null,needsWalk:true},revision,null,datasetBase(bundle),false))return 'skipped';
+  // R197: the mismatched keys travel with the marker, so the heal walk's commit can record what it changed in them.
+  if(!await repo.saveDataset(domain,{...stored,sourceVersion:null,needsWalk:true,healKeys:keys},revision,null,datasetBase(bundle),false))return 'skipped';
   forceWalk.add(domain);if(!active.size&&!queue.length)beginCycle([domain],'repair');else{cycleDomains.add(domain);cycleDone.delete(domain);fractions.delete(domain)}enqueue(domain);status();schedule();
   return 'mismatch';
  }

@@ -26,6 +26,7 @@ function repository(bundles){
   syncAuthorized:async()=>true,readRevision:async()=>0,readCacheRevision:async()=>0,
   readReconciledAt:async()=>rows.get('meta:reconciled-at')??null,saveReconciledAt:async at=>{rows.set('meta:reconciled-at',at);log.push(['reconciled',at]);return true},
   readReconcileFlags:async()=>structuredClone(rows.get('meta:reconcile-flags')??[]),saveReconcileFlags:async flags=>{if(flags.length)rows.set('meta:reconcile-flags',structuredClone(flags));else rows.delete('meta:reconcile-flags');log.push(['flags',flags.map(flag=>flag.domain)]);return true},
+  readReconcileDiffs:async()=>structuredClone(rows.get('meta:reconcile-diffs')??[]),saveReconcileDiffs:async diffs=>{rows.set('meta:reconcile-diffs',structuredClone(diffs));log.push(['diffs',diffs.length]);return true},
   readReconcileAttempt:async()=>structuredClone(rows.get('meta:reconcile-tried-at')??null),saveReconcileAttempt:async attempt=>{if(attempt)rows.set('meta:reconcile-tried-at',structuredClone(attempt));else rows.delete('meta:reconcile-tried-at');log.push(['attempt',attempt&&structuredClone(attempt)]);return true},
   readDataset:async domain=>{const row=rows.get('dataset:'+domain);return row?{...structuredClone(row),cacheStale:false}:null},
   readDatasetProgress:async domain=>structuredClone(progress(domain)),
@@ -1039,5 +1040,66 @@ test('R196 at most 2 continuations: a third resumable answer fails the pass as b
  const old={domain:'cash',times:Infinity,resumable:false},g=harness({reconciledAt:bangkok(19,6,30),clockOffset:bangkok(19,18,1)-Date.now(),busyReconcile:old});try{
   await settled(g);await until(()=>g.repo.rows.has('meta:reconcile-tried-at'));
   assert.deepEqual(g.reconciles.map(entry=>entry.domain+':'+entry.result),['records:match','collection:match','cash:unavailable']);
+ }finally{g.stop()}
+});
+
+// R197 (evidence for the reconciliation mismatches): a heal walk records what it changed in the mismatched keys: counts
+// and field names only. Ids, map keys and values must never appear.
+test('R197 the heal diff reports counts and field names per key, and never an id, a map key or a value',()=>{
+ const h=harness();h.stop();const diff=h.exports.datasetHealDiff;
+ const before={payments:[{id:'P-SECRET-1',amountReceived:'100.00',notes:'SECRET NOTE',borrowerName:'SECRET NAME'},{id:'P-SECRET-2',amountReceived:'5.00'},{id:'P-SECRET-3',amountReceived:'7.00'}],
+  paymentDrafts:{'B-SECRET-1':{due:{charges:[{id:'C-SECRET',amountRemaining:'4'}]},all:{charges:[]}},'B-SECRET-2':{due:{charges:[]}}},
+  overview:{dashboard:{cashPoolRemaining:'900.00'},businessDate:'2026-12-01'},paymentMonths:[{borrowerId:'B-SECRET-1',month:'2026-11',count:1}],untouched:[{id:'U-SECRET',value:1}]};
+ const after={payments:[{id:'P-SECRET-1',amountReceived:'120.00',notes:'SECRET NOTE',borrowerName:'OTHER SECRET NAME',asOf:'2026-12-02T00:00:00.000Z'},{id:'P-SECRET-3',amountReceived:'7.00'},{id:'P-SECRET-4',amountReceived:'9.00'}],
+  paymentDrafts:{'B-SECRET-1':{due:{charges:[]},all:{charges:[]}},'B-SECRET-3':{due:{charges:[]}}},
+  overview:{dashboard:{cashPoolRemaining:'950.00'},businessDate:'2026-12-01'},paymentMonths:[{borrowerId:'B-SECRET-1',month:'2026-11',count:2}],untouched:[{id:'U-SECRET',value:1}]};
+ const result=JSON.parse(JSON.stringify(diff(before,after,['payments','paymentDrafts','overview','paymentMonths','untouched','missing','bad key!','B-SECRET-1'])));
+ assert.deepEqual(result,[
+  {key:'payments',added:1,removed:1,changed:1,fields:['amountReceived','borrowerName']},
+  {key:'paymentDrafts',added:1,removed:1,changed:1,fields:['due']},
+  {key:'overview',added:0,removed:0,changed:1,fields:['dashboard']},
+  {key:'paymentMonths',added:0,removed:0,changed:1,fields:['count']},
+  {key:'untouched',added:0,removed:0,changed:0,fields:[]},
+  {key:'missing',added:0,removed:0,changed:0,fields:[]},
+ ]);
+ const text=JSON.stringify(result);for(const secret of ['SECRET','P-','B-','C-','U-','100.00','120.00','900.00','2026-11','NAME'])assert.equal(text.includes(secret),false,secret);
+ // A row whose field names are themselves ids (a map the recorder does not know) or not plain names: nothing is reported.
+ const odd=JSON.parse(JSON.stringify(diff({rows:[{id:'x','B-SECRET-9':1,'field with space':1,['a'.repeat(41)]:1,ok:1}]},{rows:[{id:'x','B-SECRET-9':2,'field with space':2,['a'.repeat(41)]:2,ok:2}]},['rows'])));
+ assert.deepEqual(odd,[{key:'rows',added:0,removed:0,changed:1,fields:['ok']}]);
+ // A field named like a row's id is dropped; at most 24 field names are kept.
+ const named=JSON.parse(JSON.stringify(diff({rows:[{id:'amount',amount:1},{id:'y',z:1}]},{rows:[{id:'amount',amount:2},{id:'y',z:2}]},['rows'])));assert.deepEqual(named[0].fields,['z']);
+ const wide=Object.fromEntries(Array.from({length:40},(_,index)=>['f'+String(index).padStart(2,'0'),1]));
+ assert.equal(diff({rows:[{id:'x',...wide}]},{rows:[{id:'x',...Object.fromEntries(Object.keys(wide).map(key=>[key,2]))}]},['rows'])[0].fields.length,24);
+});
+test('R197 a heal walk that commits records its diff (last 5, IndexedDB meta) and one reconcile-diff event; bundles carry how they were written',async()=>{
+ const h=harness({reconciledAt:bangkok(18,18,30),clockOffset:bangkok(19,6,5)-Date.now(),corrupt:['cash']});try{
+  await settled(h);await until(()=>h.repo.log.some(entry=>entry[0]==='reconciled'),6000);
+  const diffs=JSON.parse(JSON.stringify(h.repo.rows.get('meta:reconcile-diffs')));
+  assert.equal(diffs.length,1);const {at,...entry}=diffs[0];assert.equal(typeof at,'number');
+  // The seeded bundle is from before R197 (no marker): unknown. The corrupted row gained no id change: one changed row, the field name only.
+  assert.deepEqual(entry,{domain:'cash',writtenBy:'unknown',keys:[{key:'items',added:0,removed:0,changed:1,fields:['corrupted']}]});
+  assert.deepEqual(h.clientEvents.filter(event=>event.kind==='reconcile-diff').map(event=>[event.code,event.message]),[['cash','items']]);
+  assert.equal(JSON.stringify(diffs).includes('old'),false,'no row id');
+  const healed=h.repo.rows.get('dataset:cash');assert.equal(healed.writtenBy,'walk');assert.equal('healKeys' in healed,false);assert.equal('needsWalk' in healed,false);
+  assert.equal(h.repo.rows.get('dataset:records').writtenBy,undefined,'an unchanged bundle is not rewritten, so it keeps what it had');
+  // The marker travelled with the heal: the bundle saved for the heal named the mismatched keys.
+  const marked=h.repo.saves.filter(entry=>entry[0]==='cash')[0][1];assert.equal(marked.needsWalk,true);assert.deepEqual(JSON.parse(JSON.stringify(marked.healKeys)),['items']);
+ }finally{h.stop()}
+ // A delta-written bundle says so; a bundle that an own write had patched locally says that too.
+ const patches=[{key:'items',mode:'upsert',value:[{id:'old',name:'changed'}]}];
+ const d=harness({cursors:true,v4:{patches}});try{await settled(d);assert.equal(d.repo.rows.get('dataset:records').writtenBy,'delta')}finally{d.stop()}
+ const p=harness({patched:['records']});try{await settled(p);assert.equal(p.repo.rows.get('dataset:records').writtenBy,'patch,walk')}finally{p.stop()}
+});
+test('R197 at most 5 heal diffs are kept, newest last; a failure to store one never fails the heal',async()=>{
+ const stored=Array.from({length:5},(_,index)=>({domain:'records',at:index,writtenBy:'walk',keys:[]}));
+ const h=harness({reconciledAt:bangkok(18,18,30),clockOffset:bangkok(19,6,5)-Date.now(),corrupt:['cash']});h.repo.rows.set('meta:reconcile-diffs',stored);
+ try{
+  await settled(h);await until(()=>h.repo.log.some(entry=>entry[0]==='reconciled'),6000);
+  const diffs=h.repo.rows.get('meta:reconcile-diffs');assert.equal(diffs.length,5);assert.equal(diffs.at(-1).domain,'cash');assert.deepEqual(diffs.slice(0,4).map(entry=>entry.at),[1,2,3,4]);
+ }finally{h.stop()}
+ const g=harness({reconciledAt:bangkok(18,18,30),clockOffset:bangkok(19,6,5)-Date.now(),corrupt:['cash']});g.repo.saveReconcileDiffs=async()=>{throw Error('storage')};
+ try{
+  await settled(g);await until(()=>g.repo.log.some(entry=>entry[0]==='reconciled'),6000);
+  assert.equal(g.state().failedDomains,'');assert.deepEqual(JSON.parse(JSON.stringify(g.repo.rows.get('dataset:cash').data)),{items:[{id:'old'}]});assert.equal(g.clientEvents.some(event=>event.kind==='reconcile-diff'),false);
  }finally{g.stop()}
 });

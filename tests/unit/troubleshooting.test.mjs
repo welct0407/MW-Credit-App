@@ -52,7 +52,7 @@ test('the scrubber removes tokens, keys, push endpoints, origins, emails, the ra
  for(const key of ['x-api-key','authToken','sessionToken','cookie','Set_Cookie','client_secret','privateKey','PRIVATE_KEY','credentials','Authorization'])assert.equal(fields[key],'[redacted]',key);
  assert.equal(/"S\d+"/.test(JSON.stringify(fields)),false);assert.deepEqual(fields.session,{status:'signed_out'});assert.equal(fields.sessionStatus,'ready');assert.equal(fields.accountHash,'abc');assert.equal(fields.keyId,'k');assert.equal(fields.requestId,'r');
  const built=report.buildTroubleshootingPayload({app:{},device:{},serviceWorker:{},session:{},events:[{message:'Bearer zzz '+uid}]},{createdAt,secrets:[uid]});
- assert.equal(built.schemaVersion,3,'R195: schema 3 (additive)');assert.equal(built.createdAt,'2026-10-18T05:06:07.000Z');assert.equal(JSON.stringify(built).includes(uid),false);assert.equal(JSON.stringify(built).includes('zzz'),false);
+ assert.equal(built.schemaVersion,4,'R197: schema 4 (additive)');assert.equal(built.createdAt,'2026-10-18T05:06:07.000Z');assert.equal(JSON.stringify(built).includes(uid),false);assert.equal(JSON.stringify(built).includes('zzz'),false);
 });
 test('failed saves keep full content with receipt images as descriptors; queued rows and signed-out rows are summaries',async()=>{
  const image=new Blob([new Uint8Array([1,2,3,4,5])],{type:'image/jpeg'}),now=Date.parse('2026-10-18T06:00:00Z');
@@ -188,6 +188,12 @@ test('the decrypt CLI prints the schema, each domain and the startup marks; a sc
   assert.match(v3,/^Schema: 3$/m);assert.match(v3,/^ {2}records: status 200, code unknown, last success 1 min ago, last failure unknown$/m);
   assert.match(v3,/^ {4}last check: wait 812 ms, body 40 ms, need 1210 ms \(2 round\(s\), 1 adopted\), apply 95 ms, save 33 ms; slowest \(walk, 7 min ago\): wait 9000 ms, body 50 ms, need 0 ms \(0 round\(s\), 0 adopted\), apply 400 ms, save 120 ms; interruptions 2; last local error TypeError at apply$/m);
   assert.match(v3,/^ {2}cash: status unknown, code unknown, last success unknown, last failure unknown\nStartup:/m,'no timings line for a domain without them');
+  // R197: schema 1 to 3 files print no heal lines; a schema 4 file prints them only when a heal was recorded.
+  for(const output of [v1,v2,v3])assert.doesNotMatch(output,/Heal diffs/);
+  const reconcileDiffs=[{domain:'cash',at:new Date(createdAt.getTime()-9*60000).toISOString(),writtenBy:'patch,delta',keys:[{key:'statementsByKey',added:1,removed:0,changed:2,fields:['items','summary']},{key:'overview',added:0,removed:0,changed:1,fields:[]}]},{domain:'records',at:null,writtenBy:'unknown',keys:[]}];
+  const v4=await decrypt({schemaVersion:4,createdAt:createdAt.toISOString(),app:{release:'R197'},events:[],offline:{domains:[{domain:'cash',lastStatus:200,lastCode:null}],reconcileDiffs}},'v4');
+  assert.match(v4,/^Schema: 4$/m);assert.match(v4,/^Heal diffs:\n {2}cash \(9 min ago, last written by patch,delta\): statementsByKey \+1 -0 ~2 \[items, summary\]; overview \+0 -0 ~1\n {2}records \(unknown, last written by unknown\): no key\nStartup:/m);
+  const none=await decrypt({schemaVersion:4,createdAt:createdAt.toISOString(),app:{release:'R197'},events:[],offline:{domains:[],reconcileDiffs:[]}},'v4-none');assert.doesNotMatch(none,/Heal diffs/);
  }finally{rmSync(work,{recursive:true,force:true})}
 });
 // R163: a quiet retry of a data domain is one dataset-retry event (same message format as dataset-failed); it is kept in the
