@@ -52,7 +52,7 @@ test('the scrubber removes tokens, keys, push endpoints, origins, emails, the ra
  for(const key of ['x-api-key','authToken','sessionToken','cookie','Set_Cookie','client_secret','privateKey','PRIVATE_KEY','credentials','Authorization'])assert.equal(fields[key],'[redacted]',key);
  assert.equal(/"S\d+"/.test(JSON.stringify(fields)),false);assert.deepEqual(fields.session,{status:'signed_out'});assert.equal(fields.sessionStatus,'ready');assert.equal(fields.accountHash,'abc');assert.equal(fields.keyId,'k');assert.equal(fields.requestId,'r');
  const built=report.buildTroubleshootingPayload({app:{},device:{},serviceWorker:{},session:{},events:[{message:'Bearer zzz '+uid}]},{createdAt,secrets:[uid]});
- assert.equal(built.schemaVersion,2);assert.equal(built.createdAt,'2026-10-18T05:06:07.000Z');assert.equal(JSON.stringify(built).includes(uid),false);assert.equal(JSON.stringify(built).includes('zzz'),false);
+ assert.equal(built.schemaVersion,3,'R195: schema 3 (additive)');assert.equal(built.createdAt,'2026-10-18T05:06:07.000Z');assert.equal(JSON.stringify(built).includes(uid),false);assert.equal(JSON.stringify(built).includes('zzz'),false);
 });
 test('failed saves keep full content with receipt images as descriptors; queued rows and signed-out rows are summaries',async()=>{
  const image=new Blob([new Uint8Array([1,2,3,4,5])],{type:'image/jpeg'}),now=Date.parse('2026-10-18T06:00:00Z');
@@ -179,7 +179,15 @@ test('the decrypt CLI prints the schema, each domain and the startup marks; a sc
   assert.match(v2,/^Startup: startupCheckDone 300 ms, provisionalShown unknown, sessionConfirmedMs 812 ms, workspaceFirstRender unknown, firstSyncDone unknown$/m);
   const v1=await decrypt({...payload,offline:{domains:[{domain:'records',complete:true,partial:false}]}},'v1');
   assert.match(v1,/^Schema: 1$/m);assert.match(v1,/^ {2}records: status unknown, code unknown, last success unknown, last failure unknown$/m);assert.match(v1,/^Startup: startupCheckDone unknown/m);
-  const bare=await decrypt(payload,'bare');assert.match(bare,/^Domains: unknown$/m);assert.match(bare,/Failed saves: 1/);
+  // R195: schema 1 and 2 files print exactly one line per domain, as before (no timings line).
+  assert.equal(v2.split('\n').filter(line=>line.startsWith('  ')).length,2);assert.doesNotMatch(v2,/last check|interruptions/);assert.equal(v1.split('\n').filter(line=>line.startsWith('  ')).length,1);assert.doesNotMatch(v1,/last check|interruptions/);
+  assert.equal(v2,['Written '+join(work,'v2.json')+' (0600)','Schema: 2','Environment: synthetic','Release: R133 (unknown)','Created: '+createdAt.toISOString(),'Events: 0','Failed saves: 0, queued: 0','Domains:','  records: status 503, code command_unavailable, last success unknown, last failure 2 min ago','  cash: status 200, code unknown, last success 5 min ago, last failure unknown','Startup: startupCheckDone 300 ms, provisionalShown unknown, sessionConfirmedMs 812 ms, workspaceFirstRender unknown, firstSyncDone unknown',''].join('\n'),'the schema 2 output is byte-identical');
+  // Schema 3: a second line for a domain that has timings; a domain without them (never answered) prints one line.
+  const lastTimings={waitMs:812,bodyMs:40,needMs:1210,applyMs:95,saveMs:33,needRounds:2,adopted:1},slowest={waitMs:9000,bodyMs:50,needMs:0,applyMs:400,saveMs:120,needRounds:0,adopted:0,kind:'walk',at:new Date(createdAt.getTime()-7*60000).toISOString()};
+  const v3=await decrypt({schemaVersion:3,createdAt:createdAt.toISOString(),app:{release:'R195'},events:[],offline:{domains:[{domain:'records',lastStatus:200,lastCode:null,lastSuccessAt:new Date(createdAt.getTime()-60000).toISOString(),lastFailureAt:null,interruptions:2,lastErrorName:'TypeError',lastErrorStage:'apply',lastTimings,slowest},{domain:'cash',lastStatus:null,lastCode:null,interruptions:0,lastErrorName:null,lastErrorStage:null,lastTimings:null,slowest:null}]}},'v3');
+  assert.match(v3,/^Schema: 3$/m);assert.match(v3,/^ {2}records: status 200, code unknown, last success 1 min ago, last failure unknown$/m);
+  assert.match(v3,/^ {4}last check: wait 812 ms, body 40 ms, need 1210 ms \(2 round\(s\), 1 adopted\), apply 95 ms, save 33 ms; slowest \(walk, 7 min ago\): wait 9000 ms, body 50 ms, need 0 ms \(0 round\(s\), 0 adopted\), apply 400 ms, save 120 ms; interruptions 2; last local error TypeError at apply$/m);
+  assert.match(v3,/^ {2}cash: status unknown, code unknown, last success unknown, last failure unknown\nStartup:/m,'no timings line for a domain without them');
  }finally{rmSync(work,{recursive:true,force:true})}
 });
 // R163: a quiet retry of a data domain is one dataset-retry event (same message format as dataset-failed); it is kept in the

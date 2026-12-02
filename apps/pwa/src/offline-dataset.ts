@@ -26,7 +26,16 @@ function publish(scope:string,value:OfflinePreparation){const prior=states.get(s
 /** R133 troubleshooting (R130 records 503): the last request of each data domain and the recent check cycles, per scope, in
  * memory only. lastStatus is the HTTP status (0: timeout or lost connection), lastCode the error code a non-ok answer named
  * (or 'timeout', 'network', 'client' for a local failure); no response text is kept. */
-export type DatasetDomainDiagnostics={lastAttemptAt:number|null;lastSuccessAt:number|null;lastFailureAt:number|null;lastStatus:number|null;lastCode:string|null;lastDurationMs:number|null;attempts:number;failures:number};
+export type DatasetDomainDiagnostics={lastAttemptAt:number|null;lastSuccessAt:number|null;lastFailureAt:number|null;lastStatus:number|null;lastCode:string|null;lastDurationMs:number|null;attempts:number;failures:number;
+ /** R195: requests cut off while the app was in the background or frozen (retried quietly, never a failure); the name and
+  * stage of the last local ('client') failure (the error's class name only, never its message); where the last answered
+  * check spent its time, and the slowest one since the app started. */
+ interruptions:number;lastErrorName:string|null;lastErrorStage:DatasetStage|null;lastTimings:DatasetTimings|null;slowest:(DatasetTimings&{at:number;kind:string})|null};
+/** R195: the step a check was in when it failed locally. */
+export type DatasetStage='local'|'token'|'request'|'body'|'need'|'apply'|'save';
+/** R195: one check's time in milliseconds: waiting for the first answer, reading its body, the need round trips
+ * (needRounds of them, `adopted` with a newer answer), processing on the device (hashing, patching) and the local save. */
+export type DatasetTimings={waitMs:number;bodyMs:number;needMs:number;applyMs:number;saveMs:number;needRounds:number;adopted:number};
 /** repair: a reconciliation mismatch heals its domain by a forced walk. */
 export type DatasetCycleTrigger='first'|'tap'|'full'|'poll'|'focus'|'invalidate'|'screen'|'repair';
 export type DatasetCycle={startedAt:number;trigger:DatasetCycleTrigger;durationMs:number|null;failedDomains:string[]};
@@ -35,7 +44,7 @@ export const DATASET_RECENT_CYCLES=10;
 type ScopeDiagnostics={domains:Map<string,DatasetDomainDiagnostics>;cycles:DatasetCycle[];open:DatasetCycle|null;reported:Map<string,Set<string>>;receipts:(()=>DatasetReceiptCounts)|null};
 const diagnostics=new Map<string,ScopeDiagnostics>();
 const scopeDiagnostics=(scopeName:string)=>{let value=diagnostics.get(scopeName);if(!value){value={domains:new Map(),cycles:[],open:null,reported:new Map(),receipts:null};diagnostics.set(scopeName,value)}return value};
-const domainDiagnostics=(scope:ScopeDiagnostics,domain:string)=>{let value=scope.domains.get(domain);if(!value){value={lastAttemptAt:null,lastSuccessAt:null,lastFailureAt:null,lastStatus:null,lastCode:null,lastDurationMs:null,attempts:0,failures:0};scope.domains.set(domain,value)}return value};
+const domainDiagnostics=(scope:ScopeDiagnostics,domain:string)=>{let value=scope.domains.get(domain);if(!value){value={lastAttemptAt:null,lastSuccessAt:null,lastFailureAt:null,lastStatus:null,lastCode:null,lastDurationMs:null,attempts:0,failures:0,interruptions:0,lastErrorName:null,lastErrorStage:null,lastTimings:null,slowest:null};scope.domains.set(domain,value)}return value};
 /** Copies for the troubleshooting file (read-only). recentCycles ends with the cycle still running (durationMs null). */
 export function datasetDiagnostics(scopeName?:string){
  const scope=scopeName?diagnostics.get(scopeName):undefined;
@@ -104,6 +113,9 @@ const HOUR=60*60*1000,BANGKOK_OFFSET=7*HOUR;
 export const RECONCILE_MAX_AGE_MS=12*HOUR,RECONCILE_TIMEOUT_MS=50*1000;
 /** A pass that could not finish (unavailable, 5xx, timeout, network) waits this long before it is tried again. */
 export const RECONCILE_RETRY_MS=30*60*1000;
+/** R195: a domain the server could not compare (`stale`: its data moved since the bundle; `changed`: it moved during the
+ * comparison) is not checked: it is asked again after this long, at most RECONCILE_STALE_MAX times per slot. */
+export const RECONCILE_STALE_RETRY_MS=5*60*1000,RECONCILE_STALE_MAX=6;
 /** The latest 06:00 or 18:00 Bangkok boundary at or before `now` (Bangkok has no daylight saving). */
 export function reconcileSlot(now:number){const local=now+BANGKOK_OFFSET,day=Math.floor(local/(24*HOUR))*24*HOUR;return Math.max(...[day-6*HOUR,day+6*HOUR,day+18*HOUR].filter(at=>at<=local))-BANGKOK_OFFSET}
 /** A stored time ahead of now (a phone clock that was wrong) counts as due, never as "done for a while". */
@@ -120,9 +132,17 @@ export type DataCheckFlag={domain:string;checkedAt:number;notifiedAt:number|null
 export const DATASET_CONFIRM_DOMAINS=Object.freeze(['records','collection','cash']);
 /** R140 (owner, 11 November 2026): once a management view was opened in this session, an own write also confirms the
  * management domain, so Position, Financial and Analytics totals follow a write at once instead of on the 30 s poll. */
-let managementUsed=false;
-export function noteDatasetDomainUsed(domain:string){if(domain==='management')managementUsed=true}
-export const confirmDomains=()=>managementUsed?[...DATASET_CONFIRM_DOMAINS,'management']:[...DATASET_CONFIRM_DOMAINS];
+/** R195 (owner, 2 December 2026): only while a management view is open (a count of the open views; each caller releases
+ * its own in its cleanup, once). A write confirmed without management sets managementDue; the next management view to open
+ * then checks management at once (not a background prepare, so the R064 minimum age does not hold it back). */
+let managementUsed=0,managementDue=false;
+export function noteDatasetDomainUsed(domain:string):()=>void{
+ if(domain!=='management')return()=>{};
+ managementUsed++;let released=false;
+ if(managementDue){managementDue=false;window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{domain:'management'}}))}
+ return()=>{if(released)return;released=true;managementUsed--};
+}
+export const confirmDomains=()=>managementUsed>0?[...DATASET_CONFIRM_DOMAINS,'management']:[...DATASET_CONFIRM_DOMAINS];
 /** R140: whether a data domain has a check queued, in flight or a walk in progress (its mw-offline-dataset-ready
  * follows, carrying any own write already settled), per signed-in scope; registered by the running coordinator. */
 const syncingProbes=new Map<string,(domain:string)=>boolean>();
@@ -142,6 +162,14 @@ export const DATASET_QUIET_RETRY_MS=3000;
 const REQUEST_TIMEOUT_MS=25000;
 /** services/api/offline-dataset-delta.mjs rejects a need list longer than this. */
 const NEED_BATCH=2048;
+/** R195: a need answer that differs from the answer it completes (data changed in between, or the server's targeted delta
+ * fell back to a walk chunk) is adopted, at most this many times per check; one more is the R163 manifest_changed. */
+const NEED_ADOPT_MAX=3;
+/** R195: a request that ends in a timeout or a lost connection after the page was hidden (a phone), or whose 25 s timer
+ * fired this late (JavaScript was frozen; any device), was cut off by the background, not by the server: the domain stays
+ * queued and is asked again without a failure, at most DATASET_SUSPEND_MAX times in a row per domain. */
+export const DATASET_SUSPEND_MAX=3;
+const SUSPEND_LATE_MS=5000;
 /** R066: receipts are kept offline for payments whose payment date (the date the
  * user sees on the payment) is within the last 30 days; a receipt time stands in
  * when a row has no payment date. Older receipts load online on demand only. */
@@ -194,6 +222,19 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  // cursor of that durable row. A chunk lost before it was saved is fetched again on resume.
  type WalkPartial={partial:any;bundle:any;saved:string|null;unsaved:number;revision:number};
  const partials=new Map<string,WalkPartial>();
+ // R195 (owner's iPhone, R194: records, collection and management walked at once behind the server's single walk lane):
+ // one walking domain at a time. A domain walks when it has a walk in progress (in memory, or a durable row kept at
+ // start or after a failed segment: knownWalks), must walk next (forceWalk, walkNext) or has no complete bundle yet;
+ // notifications has its own endpoint. The turn goes to the walk already started (walkOwner, until it commits, fails
+ // or is forgotten), then in queue order; the domain a screen waits for starts beside it (pick). Light checks still run two at a
+ // time; one whose answer turns out to be a walk keeps its first chunk and queues behind the owner.
+ const knownWalks=new Set<string>();let walkOwner:string|null=null;
+ const isWalk=(task:string)=>!isMediaTask(task)&&task!=='notifications'&&(partials.has(task)||forceWalk.has(task)||walkNext.has(task)||!completed.has(task)||knownWalks.has(task));
+ // R195: hiddenMarks counts the times the page went to the background; a request compares it with its value at the
+ // start of its segment. suspensions: consecutive cut-off requests per domain; suspended: cut-off domains of a hidden
+ // phone, which start again when the page is shown.
+ let hiddenMarks=0;const suspensions=new Map<string,number>(),suspended=new Set<string>();
+ const cutOff=(since:number,mark:number,limit:number)=>Date.now()-since>=limit+SUSPEND_LATE_MS||!backgroundSync&&(hiddenMarks!==mark||reallyHidden());
  const cycleDomains=new Set<string>(),cycleDone=new Set<string>();
  // UX-SYNC-01: the shown progress never moves back within a cycle (two domains in flight, joining domains).
  let progressFloor=0;
@@ -257,19 +298,21 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  // R163 quiet retry: holds keeps a re-queued domain from starting before its time (one timer for the earliest);
  // quietUsed: domains that had their quiet retry, or failed visibly, since their last success.
  const holds=new Map<string,number>(),quietUsed=new Set<string>();let holdTimer:ReturnType<typeof setTimeout>|undefined;
- const held=(task:string)=>(holds.get(task)??0)>Date.now();
+ const held=(task:string)=>(holds.get(task)??0)>Date.now()||suspended.has(task)&&hidden();
  const armHold=()=>{if(holdTimer){clearTimeout(holdTimer);holdTimer=undefined}if(stopped||!holds.size)return;const due=Math.min(...holds.values());holdTimer=setTimeout(()=>{holdTimer=undefined;for(const [task,at] of [...holds])if(at<=Date.now())holds.delete(task);armHold();void pump()},Math.max(0,due-Date.now()))};
  const releaseHolds=()=>{if(!holds.size)return;holds.clear();armHold()};
- const succeeded=(task:string)=>{failed.delete(task);backoff.delete(task);quietMedia.delete(task);if(holds.delete(task))armHold();quietUsed.delete(task);if(!isMediaTask(task)){diag.reported.delete(task);const value=domainDiagnostics(diag,task);value.lastSuccessAt=Date.now()}};
+ const succeeded=(task:string)=>{failed.delete(task);backoff.delete(task);quietMedia.delete(task);if(holds.delete(task))armHold();quietUsed.delete(task);suspensions.delete(task);if(!isMediaTask(task)){diag.reported.delete(task);const value=domainDiagnostics(diag,task);value.lastSuccessAt=Date.now()}};
  // R133: one dataset-failed client event per domain and distinct code (the status when there is none) until the domain
  // succeeds, so a long outage alternating statuses does not fill the log; background failures included, never a receipt
  // or the offline path.
- const failureMessage=(status:number,code:string|null,durationMs:number|null)=>status+(code?' '+code:'')+(durationMs!==null?' '+durationMs+'ms':'');
- const reportFailure=(task:string,status:number,code:string|null,durationMs:number|null)=>{const key=code??'status '+status,seen=diag.reported.get(task)??new Set<string>();if(seen.has(key))return;seen.add(key);diag.reported.set(task,seen);recordClientEvent({kind:'dataset-failed',code:task,message:failureMessage(status,code,durationMs)})};
- type Failure={status:number;code:string|null;durationMs:number};
- const noteFailure=(task:string,failure:Failure)=>{const value=domainDiagnostics(diag,task);value.lastFailureAt=Date.now();value.failures++;value.lastStatus=failure.status;value.lastCode=failure.code};
- const fail=(task:string,failure?:Failure)=>{failed.add(task);if(isMediaTask(task))quietMedia.add(task);else quietUsed.add(task);const attempts=(backoff.get(task)?.attempts??0)+1;backoff.set(task,{attempts,next:Date.now()+DATASET_RETRY_BACKOFF_MS[Math.min(attempts,DATASET_RETRY_BACKOFF_MS.length)-1]});
-  if(!isMediaTask(task)&&failure){noteFailure(task,failure);reportFailure(task,failure.status,failure.code,failure.durationMs)}};
+ // R195: a local failure without a code of its own ('client') also names the error's class and the step it was in
+ // ('200 client TypeError apply 12ms'); the class is part of the once-per-domain key. No message text is kept.
+ type Failure={status:number;code:string|null;durationMs:number|null;name?:string;stage?:DatasetStage};
+ const failureMessage=({status,code,durationMs,name,stage}:Failure)=>status+(code?' '+code:'')+(name?' '+name+' '+(stage??'local'):'')+(durationMs!==null?' '+durationMs+'ms':'');
+ const reportFailure=(task:string,failure:Failure)=>{const key=(failure.code??'status '+failure.status)+(failure.name?' '+failure.name:''),seen=diag.reported.get(task)??new Set<string>();if(seen.has(key))return;seen.add(key);diag.reported.set(task,seen);recordClientEvent({kind:'dataset-failed',code:task,message:failureMessage(failure)})};
+ const noteFailure=(task:string,failure:Failure)=>{const value=domainDiagnostics(diag,task);value.lastFailureAt=Date.now();value.failures++;value.lastStatus=failure.status;value.lastCode=failure.code;if(failure.name){value.lastErrorName=failure.name;value.lastErrorStage=failure.stage??null}};
+ const fail=(task:string,failure?:Failure)=>{failed.add(task);if(walkOwner===task)walkOwner=null;if(isMediaTask(task))quietMedia.add(task);else quietUsed.add(task);const attempts=(backoff.get(task)?.attempts??0)+1;backoff.set(task,{attempts,next:Date.now()+DATASET_RETRY_BACKOFF_MS[Math.min(attempts,DATASET_RETRY_BACKOFF_MS.length)-1]});
+  if(!isMediaTask(task)&&failure){noteFailure(task,failure);reportFailure(task,failure)}};
  // R163: a transient failure of a data domain (no answer, timeout, 5xx, or an ok answer this client rejected for a reason
  // other than authorization or a missing revision) is retried once, quietly: diagnostics and a dataset-retry event, no
  // failed state, back-off or give-up; the task stays queued (the cycle stays open) and starts once its hold ends.
@@ -277,7 +320,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   if(isMediaTask(task)||paused||stopped||quietUsed.has(task)||failed.has(task))return false;
   const transient=failure.code==='network'||failure.code==='timeout'||failure.status>=500||failure.status>=200&&failure.status<300&&failure.code!=='not_authorized'&&failure.code!=='no_revision';
   if(!transient)return false;
-  quietUsed.add(task);noteFailure(task,failure);recordClientEvent({kind:'dataset-retry',code:task,message:failureMessage(failure.status,failure.code,failure.durationMs)});
+  quietUsed.add(task);noteFailure(task,failure);recordClientEvent({kind:'dataset-retry',code:task,message:failureMessage(failure)});
   holds.set(task,Date.now()+DATASET_QUIET_RETRY_MS);queue=queue.filter(queued=>queued!==task);enqueue(task,true);armHold();return true;
  };
  const resetBackoff=()=>{backoff.clear();if(retryTimer){clearTimeout(retryTimer);retryTimer=undefined}};
@@ -290,7 +333,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  let soon=false;
  const schedule=()=>{if(stopped||timer||soon)return;if(reallyHidden()&&backgroundSync){soon=true;void Promise.resolve().then(()=>{soon=false;void pump()});return}timer=setTimeout(()=>{timer=undefined;void pump()},200)};
  const addMedia=()=>{if(domains.every(domain=>completed.has(domain)))for(const path of media)if(!completed.has(path)&&!failed.has(path)&&!refusedNow(path))enqueue(path)};
- const forget=async(task:string)=>{partials.delete(task);await repo.discardDatasetProgress(task)};
+ const forget=async(task:string)=>{partials.delete(task);knownWalks.delete(task);if(walkOwner===task)walkOwner=null;await repo.discardDatasetProgress(task)};
  // The receipt window moves with time: recompute it whenever the records check completes.
  const refreshMedia=async(records:any)=>{const oldVersions=new Map(mediaVersion);mediaVersion.clear();media=mediaKeys(records);for(const path of media)if(oldVersions.get(path)!==mediaVersion.get(path)){completed.delete(path);succeeded(path)}await pruneMedia()};
  const giveUp=(task:string)=>{if(task===requestedDomain)failedEvent(task)};
@@ -321,7 +364,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    if(bundle?.complete&&bundle.needsWalk===true)forceWalk.add(domain);
    if(bundle?.complete){completed.add(domain);if(domain==='records'){mediaVersion.clear();media=mediaKeys(bundle);await pruneMedia()}}
    // A day change's first chunk is protocol 4 (Chase on 825fdc1): its partial resumes like a protocol 3 one.
-   if(partial&&bundle?.complete&&partial.protocolVersion!==3&&!(partial.protocolVersion===4&&partial.dayChange))await repo.discardDatasetProgress(domain);
+   if(partial&&bundle?.complete&&partial.protocolVersion!==3&&!(partial.protocolVersion===4&&partial.dayChange))await repo.discardDatasetProgress(domain);else if(partial)knownWalks.add(domain);
    if(partial?.chunks)chunkCounts.set(domain,partial.chunks);
    if(partial?.progress?.total>0)fractions.set(domain,Math.min(.99,partial.progress.completed/partial.progress.total));
    if(navigator.onLine&&!access.offlineOnly){enqueue(domain)}
@@ -333,13 +376,21 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  // receipt never delays them. While the user is busy (a live read in flight) or the app is hidden,
  // only a domain a screen is waiting on runs.
  const pick=():string|undefined=>{
-  const free=(task:string)=>!active.has(task)&&!held(task)&&!(versionsPending&&versionPeer(task)&&task!==requestedDomain);
+  const startable=(task:string)=>!active.has(task)&&!held(task)&&!(versionsPending&&versionPeer(task)&&task!==requestedDomain);
+  // R195: at most one walking domain in flight; `turn` is the walking domain that may start now. UX-R195-02 (a chunk
+  // took 2-16 s in PROD, up to the 25 s timeout): the walking domain a screen waits for does not wait for another
+  // domain's chunk; it starts beside the walk in flight, on the second data flight (DATASET_DATA_FLIGHTS still bounds
+  // it, never one domain twice), and never becomes the walk owner. Without a waiting screen: one walk at a time.
+  const walks=queue.filter(task=>isWalk(task)&&startable(task));
+  const turn=requestedDomain&&walks.includes(requestedDomain)?requestedDomain:[...active.keys()].some(isWalk)?undefined:walkOwner&&walks.includes(walkOwner)?walkOwner:walks[0];
+  const free=(task:string)=>startable(task)&&(!isWalk(task)||task===turn);
+  const take=(index:number)=>{const task=queue.splice(index,1)[0];if(isWalk(task)&&task!==requestedDomain)walkOwner=task;return task};
   if(activitySnapshot()>0||hidden()){
    const index=requestedDomain?queue.indexOf(requestedDomain):-1;
-   return index>=0&&free(requestedDomain!)&&dataFlights()<DATASET_DATA_FLIGHTS?queue.splice(index,1)[0]:undefined;
+   return index>=0&&free(requestedDomain!)&&dataFlights()<DATASET_DATA_FLIGHTS?take(index):undefined;
   }
   const index=queue.findIndex(task=>!isMediaTask(task)&&free(task));
-  if(index>=0)return dataFlights()<DATASET_DATA_FLIGHTS?queue.splice(index,1)[0]:undefined;
+  if(index>=0)return dataFlights()<DATASET_DATA_FLIGHTS?take(index):undefined;
   if(active.size||queue.some(task=>!isMediaTask(task)))return undefined;
   return queue.shift();
  };
@@ -349,13 +400,13 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   if(!navigator.onLine||access.offlineOnly){paused=true;status();return}
   if((activitySnapshot()>0||hidden())&&!requestedDomain){status();return;}
   addMedia();if(!queue.length){status();return}
-  if(!await repo.syncAuthorized()){paused=true;if(requestedDomain&&!active.has(requestedDomain)){reportFailure(requestedDomain,0,'not_authorized',null);failedEvent(requestedDomain)}status();return}if(stopped)return;paused=false;
+  if(!await repo.syncAuthorized()){paused=true;if(requestedDomain&&!active.has(requestedDomain)){reportFailure(requestedDomain,{status:0,code:'not_authorized',durationMs:null});failedEvent(requestedDomain)}status();return}if(stopped)return;paused=false;
   // Picking is synchronous: overlapping pumps never start the same task twice or exceed the limits.
   for(let task=pick();task!==undefined;task=pick())void run(task);
   status();
  }
  async function run(task:string){
-  const isMedia=isMediaTask(task),flight=new AbortController(),mediaAt=isMedia?mediaVersion.get(task):undefined;active.set(task,flight);
+  const isMedia=isMediaTask(task),flight=new AbortController(),mediaAt=isMedia?mediaVersion.get(task):undefined;active.set(task,flight);suspended.delete(task);
   const startedAt=Date.now(),record=isMedia?null:domainDiagnostics(diag,task);if(record){record.attempts++;record.lastAttemptAt=startedAt}
   let lastResponse:Response|null=null;
   // R163: a local rejection names its reason (a fixed code) with the status of the last answer (0 before any answer).
@@ -369,6 +420,12 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   const releaseVersions=()=>{if(!ownsVersions)return;ownsVersions=false;versionsPending=false;if(!stopped)void pump()};
   status();
   let timeout=setTimeout(()=>flight.abort(),REQUEST_TIMEOUT_MS);
+  // R195: each request segment (the first request, each need round trip) has its own timer, start time and hidden mark.
+  let segmentAt=Date.now(),segmentMark=hiddenMarks;
+  const armTimeout=()=>{clearTimeout(timeout);timeout=setTimeout(()=>flight.abort(),REQUEST_TIMEOUT_MS);segmentAt=Date.now();segmentMark=hiddenMarks};
+  // R195 diagnostics: the step this check is in (named when it fails locally) and where its time goes.
+  let stage:DatasetStage='local',lapAt=Date.now(),timingKind='',errored=false;
+  const timing:DatasetTimings={waitMs:0,bodyMs:0,needMs:0,applyMs:0,saveMs:0,needRounds:0,adopted:0},lap=()=>{const now=Date.now(),ms=now-lapAt;lapAt=now;return ms};
   let softGiveUp=false,continued=false;
   try{
    let revision=await repo.readRevision();if(revision===null||stopped)throw refuse('no_revision');
@@ -380,6 +437,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    const refreshRevision=async()=>{const current=await repo.readRevision();if(current===null||stopped)throw refuse('no_revision');if(current!==revision){revision=current;revisionMoved()}};
    const memo=isMedia?undefined:partials.get(task);
    const partial=isMedia?null:memo?memo.partial:await repo.readDatasetProgress(task);
+   if(!isMedia&&!partial)knownWalks.delete(task);
    let bundle=isMedia?null:memo?memo.bundle:await repo.readDataset(task);
    // Cursor of the durable progress row (the commit below expects it), not of the in-memory partial.
    const durable:string|null=memo?memo.saved:partial?.nextCursor??null;
@@ -397,14 +455,16 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    // A day change (level 4) also uses the change cursor of cash and management bundles.
    const since=delta&&!partial&&!forced&&!walkNext.has(task)&&(task==='records'&&level>=3||dates&&DATASET_DAY_DOMAINS.includes(task)||rowDeltas)&&validChangeCursor(bundle?.changes)?bundle.changes:null;
    if(!askVersions)releaseVersions();
-   const token=await access.token().catch(()=>{throw refuse('token_failed')});if(stopped||flight.signal.aborted)throw Error();
+   stage='token';const token=await access.token().catch(()=>{throw refuse('token_failed')});if(stopped||flight.signal.aborted)throw Error();
    // R133: a request that got no answer (not the timeout) is a network failure, status 0.
    const answered=(request:Promise<Response>)=>request.catch(error=>{throw flight.signal.aborted?error:datasetFailure(0,'network')});
-   const fetchSegment=(need:string[]=[])=>answered(fetch(url,{method:delta?'POST':'GET',...(!delta?{}:{body:JSON.stringify({cursor:partial?.nextCursor??null,need,sourceVersion:forced||localPatch(bundle)?null:bundle?.sourceVersion??null,...(level>=1?{acceptChanged:true}:{}),...(askVersions&&!need.length?{versions:true}:{}),...(since?{since}:{}),...(dates?{dates:true}:{}),...(rowDeltas?{rowDeltas:true}:{}),...(inlineValues?{inlineValues:true}:{})})}),signal:flight.signal,headers:{Authorization:'Bearer '+token,...(!delta?{}:{'Content-Type':'application/json'})},credentials:'omit',cache:'no-store',redirect:'error'}));
+   // plain (R195): a need request completing an answer that is not a v4 delta sends no change cursor, so the server goes
+   // straight to that walk chunk instead of trying the targeted delta (5 s) again; dates stays (the hashes depend on it).
+   const fetchSegment=(need:string[]=[],plain=false)=>answered(fetch(url,{method:delta?'POST':'GET',...(!delta?{}:{body:JSON.stringify({cursor:partial?.nextCursor??null,need,sourceVersion:forced||localPatch(bundle)?null:bundle?.sourceVersion??null,...(level>=1?{acceptChanged:true}:{}),...(askVersions&&!need.length?{versions:true}:{}),...(since&&!plain?{since}:{}),...(dates?{dates:true}:{}),...(rowDeltas?{rowDeltas:true}:{}),...(inlineValues?{inlineValues:true}:{})})}),signal:flight.signal,headers:{Authorization:'Bearer '+token,...(!delta?{}:{'Content-Type':'application/json'})},credentials:'omit',cache:'no-store',redirect:'error'}));
    // Legacy 409: the final chunk is lost, so the walk restarts once; a repeat is
    // not a failure (saved data stays available, the next check walks again).
    const changedOnServer=async()=>{await forget(task);fractions.delete(task);chunkCounts.delete(task);const retries=changedRetries.get(task)??0;if(retries<1){changedRetries.set(task,retries+1);enqueue(task);return}softGiveUp=true;cycleDone.add(task);if(bundle?.complete)ready(task,false);else giveUp(task)};
-   let response=await fetchSegment();lastResponse=response;
+   stage='request';lap();let response=await fetchSegment();lastResponse=response;timing.waitMs=lap();
    if(response.status===401||response.status===403){access.authFailure(response.status);paused=true;throw datasetFailure(response.status,null)}
    // Only a definitive refusal is remembered: 422 with the code receipt_reference_unsupported, for the receipt time
    // asked for. Any other answer (503, another 4xx, a timeout, a lost connection) retries on the usual back-off.
@@ -416,49 +476,60 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    }
    if(response.status===400&&delta&&level>0){const error=await response.json().catch(()=>({}));if(error?.code==='invalid_request'){pathLevels.set(url.pathname,inlineValues?5:rowDeltas?4:level>=4?3:since?2:askVersions?1:0);enqueue(task,true);continued=true;return}throw datasetFailure(400,error?.code)}
    if(response.status===409&&!isMedia){const error=await response.json().catch(()=>({}));if(error?.code==='dataset_changed'){await changedOnServer();return}throw datasetFailure(409,error?.code)}
-   if(!response.ok)throw isMedia?datasetFailure(response.status,null):await failureOf(response);let value=isMedia?await response.blob():await readJson(response);
+   if(!response.ok)throw isMedia?datasetFailure(response.status,null):await failureOf(response);stage='body';let value=isMedia?await response.blob():await readJson(response);timing.bodyMs=lap();stage='apply';
    if(stopped||flight.signal.aborted)throw Error();if(!await repo.syncAuthorized())throw refuse('not_authorized');
    await refreshRevision();
    if(askVersions){try{if(value?.schemaVersion===3)await applyVersions(value.versions)}catch{/* The peers then check on their own. */}releaseVersions()}
    let full=value;
    // schemaVersion 4: a records delta since the bundle's change cursor (complete, applied onto the bundle), or a
    // day change (dayChange: possibly several chunks, applied onto the bundle's kept keys).
-   const v4=!isMedia&&value.schemaVersion===4&&value.delta===true&&!!since,day=v4&&value.dayChange!==undefined?value.dayChange:null;
+   // R195: both follow the answer the need round trip adopts (let).
+   let v4=!isMedia&&value.schemaVersion===4&&value.delta===true&&!!since,day=v4&&value.dayChange!==undefined?value.dayChange:null;
    if(!isMedia&&(value.schemaVersion===3||v4)){
     if(value.unchanged){
      if(value.domain!==task||!value.complete||value.nextCursor!==null||!bundle?.complete||partial||value.sourceVersion!==bundle.sourceVersion)throw refuse('invalid_unchanged');
      // UX-REFRESH-02: a current bundle is not rewritten; only the check time is recorded.
      // A bundle without a change cursor takes the one of this check once (protocol v4 starts from it).
-     const cursor=!bundle.changes&&validChangeCursor(value.changes)?{changes:value.changes}:null;
+     const cursor=!bundle.changes&&validChangeCursor(value.changes)?{changes:value.changes}:null;timingKind='unchanged';timing.applyMs+=lap();stage='save';
      if((bundle.cacheStale||cursor)&&!await repo.saveDataset(task,{...bundle,cacheStale:false,...cursor},revision,null,base,!!bundle.cacheStale))throw refuse('save_refused');
-     completed.add(task);cycleDone.add(task);succeeded(task);changedRetries.delete(task);domainChecked.set(task,Date.now());if(forced)forceWalk.delete(task);
+     timing.saveMs+=lap();completed.add(task);cycleDone.add(task);succeeded(task);changedRetries.delete(task);domainChecked.set(task,Date.now());if(forced)forceWalk.delete(task);
      if(task==='records')await refreshMedia(bundle);
      ready(task,false);return;
     }
     const indexed=valueIndexes.get(task);
     const values=indexed?.base===datasetBase(bundle)?indexed.values:await indexDataset(bundle);
     valueIndexes.set(task,{base:datasetBase(bundle),values});Object.assign(values,partial?.contentValues??{});
-    if(!Array.isArray(value.patches))throw refuse('invalid_manifest');
-    const refs=value.patches.flatMap((patch:any)=>patch.refs??[]);
-    if(refs.some((ref:any)=>typeof ref!=='string'||!/^[a-f0-9]{64}$/.test(ref)))throw refuse('invalid_reference');
-    // Inline values (level 6) are verified like fetched ones; a missing or wrong one is asked for with need.
-    const wanted=new Set<string>(refs);for(const [hash,item] of Object.entries(value.values??{}))if(!(hash in values)&&wanted.has(hash)&&await valueHash(item)===hash)values[hash]=item;
-    const missing=[...new Set<string>(refs.filter((ref:string)=>!(ref in values)))];
-    if(missing.length){
-     const manifest=JSON.stringify(value.patches),generation=value.generation;
-     // Content re-requests are extra round trips, each with its own timeout. The
-     // server caps one need list at NEED_BATCH hashes; batch as defence in depth.
-     for(let offset=0;offset<missing.length;offset+=NEED_BATCH){
-      clearTimeout(timeout);timeout=setTimeout(()=>flight.abort(),REQUEST_TIMEOUT_MS);
-      response=await fetchSegment(missing.slice(offset,offset+NEED_BATCH));lastResponse=response;
-      if(response.status===401||response.status===403){access.authFailure(response.status);paused=true;throw datasetFailure(response.status,null)}
-      if(response.status===409){await changedOnServer();return}
-      if(!response.ok)throw await failureOf(response);const batch=await readJson(response);
-      if(partial&&batch.generation!==generation)throw refuse('generation_changed');
-      if(JSON.stringify(batch.patches)!==manifest)throw refuse('manifest_changed');
-      for(const [hash,item] of Object.entries(batch.values??{})){if(await valueHash(item)!==hash)throw refuse('invalid_content');values[hash]=item}
-      value=batch;
-     }
+    // R195 (owner's iPhone, R194: 7 of 13 failed checks were 200 manifest_changed): the need round trip adopts the newest
+    // answer. Values are content-addressed and hash-verified and each answer is consistent in itself, so the newest
+    // answer with verified values is as good as a first answer: its patches, generation and cursors replace the earlier
+    // ones (the versions shortcut and the unchanged branch above stay with the first answer). Bounded: NEED_ADOPT_MAX
+    // differing answers per check; a round with the same manifest must shrink the missing list. A walk in progress keeps
+    // its generation (the end-of-walk `changed` check covers a walk torn between chunks).
+    for(let fetched=false,lastMissing=-1;;){
+     if(!Array.isArray(value.patches))throw refuse('invalid_manifest');
+     const refs=value.patches.flatMap((patch:any)=>patch.refs??[]);
+     if(refs.some((ref:any)=>typeof ref!=='string'||!/^[a-f0-9]{64}$/.test(ref)))throw refuse('invalid_reference');
+     // Inline values (level 6) are verified like fetched ones; a missing or wrong one is asked for with need. A value
+     // of a need answer whose hash does not match is invalid_content.
+     const wanted=new Set<string>(refs);
+     for(const [hash,item] of Object.entries(value.values??{})){if(fetched){if(await valueHash(item)!==hash)throw refuse('invalid_content');values[hash]=item}else if(!(hash in values)&&wanted.has(hash)&&await valueHash(item)===hash)values[hash]=item}
+     const missing=[...new Set<string>(refs.filter((ref:string)=>!(ref in values)))];
+     if(!missing.length)break;
+     if(lastMissing>=0&&missing.length>=lastMissing)throw refuse('missing_content');
+     // Content re-requests are extra round trips, each with its own timeout. The server caps one need list at
+     // NEED_BATCH hashes; the rest follows in the next round.
+     timing.applyMs+=lap();stage='need';armTimeout();
+     response=await fetchSegment(missing.slice(0,NEED_BATCH),!v4);lastResponse=response;
+     if(response.status===401||response.status===403){access.authFailure(response.status);paused=true;throw datasetFailure(response.status,null)}
+     if(response.status===409){await changedOnServer();return}
+     if(!response.ok)throw await failureOf(response);const batch=await readJson(response);
+     timing.needRounds++;timing.needMs+=lap();stage='apply';
+     if(!batch||typeof batch!=='object'||batch.unchanged)throw refuse('manifest_changed');
+     const batchV4=batch.schemaVersion===4&&batch.delta===true&&!!since;
+     if(batch.schemaVersion!==3&&!batchV4)throw refuse('unsupported_protocol');
+     if(partial&&batch.generation!==partial.generation)throw refuse('generation_changed');
+     if(JSON.stringify(batch.patches)!==JSON.stringify(value.patches)){if(timing.adopted>=NEED_ADOPT_MAX)throw refuse('manifest_changed');timing.adopted++;lastMissing=-1}else lastMissing=missing.length;
+     value=batch;fetched=true;v4=batchV4;day=v4&&value.dayChange!==undefined?value.dayChange:null;
     }
     if(stopped||flight.signal.aborted)throw Error('Stale delta response');if(!await repo.syncAuthorized())throw refuse('not_authorized');
     await refreshRevision();
@@ -503,11 +574,14 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
      if(!value.nextCursor||value.nextCursor===partial?.nextCursor)throw refuse('cursor_not_advanced');
      // R078: persist the first chunk of a walk (a resume point), then every few chunks, and before a pause.
      const unsaved=(memo?.unsaved??0)+1,save=durable===null||unsaved>=DATASET_PROGRESS_SAVE_CHUNKS||reallyHidden()||!navigator.onLine;
+     timingKind=day||partial?.dayChange?'day':'walk';timing.applyMs+=lap();stage='save';
      if(save&&!await repo.saveDatasetProgress(task,full,revision,durable))throw refuse('progress_refused');
+     timing.saveMs+=lap();
      partials.set(task,save?{partial:full,bundle,saved:full.nextCursor,unsaved:0,revision}:{partial:full,bundle,saved:durable,unsaved,revision});
      chunkCounts.set(task,full.chunks);if(value.progress?.total>0)fractions.set(task,Math.min(.99,value.progress.completed/value.progress.total));
      // The next segment of a walk in progress goes first and starts without the settle delay.
-     enqueue(task,true);continued=true;return;
+     // R195: a chunk that arrived ends a run of cut-off requests ("in a row" counts consecutive ones only).
+     suspensions.delete(task);enqueue(task,true);continued=true;return;
     }
     // Commit against the durable bundle, not a memoized copy of it.
     if(memo){bundle=await repo.readDataset(task);if((partial.base??null)!==datasetBase(bundle))throw refuse('base_changed')}
@@ -516,30 +590,45 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    // UX-REFRESH-02: a single-chunk check that changed nothing (notifications has no source
    // watermark and re-sends its content each time) keeps the stored bundle as it is.
    const keep=!isMedia&&!v4&&!dataChanged&&!torn&&!partial&&!!bundle?.complete&&!bundle.cacheStale&&full.sourceVersion===bundle.sourceVersion&&full.businessDate===bundle.businessDate;
-   const saved=isMedia?await repo.saveDatasetMedia('blob:'+url.href,value,revision):keep||await repo.saveDataset(task,full,revision,durable,base,dataChanged||!!bundle?.cacheStale);if(!saved)throw refuse('save_refused');partials.delete(task);if(!isMedia&&full.chunks)chunkCounts.set(task,full.chunks);
+   timingKind=day||partial?.dayChange?'day':v4?'delta':'walk';timing.applyMs+=lap();stage='save';
+   const saved=isMedia?await repo.saveDatasetMedia('blob:'+url.href,value,revision):keep||await repo.saveDataset(task,full,revision,durable,base,dataChanged||!!bundle?.cacheStale);if(!saved)throw refuse('save_refused');timing.saveMs+=lap();partials.delete(task);knownWalks.delete(task);if(walkOwner===task)walkOwner=null;if(!isMedia&&full.chunks)chunkCounts.set(task,full.chunks);
    if(stopped)return;completed.add(task);cycleDone.add(task);queue=queue.filter(queued=>queued!==task);succeeded(task);if(!v4)walkNext.delete(task);if(forced)forceWalk.delete(task);if(task==='records')await refreshMedia(full);
    if(!isMedia){
     domainChecked.set(task,Date.now());
     if(torn){const retries=changedRetries.get(task)??0;if(retries<2){changedRetries.set(task,retries+1);recheckDomains.add(task)}}else changedRetries.delete(task);
     ready(task,dataChanged);
    }
-  }catch(error){if(!stopped){
+  }catch(error){errored=true;if(!stopped){
    // Keep the chunks this walk applied in memory: a failed segment resumes after them.
-   const kept=partials.get(task);partials.delete(task);
+   // R195: whether the background cut this segment off is decided now, before the progress save below is awaited (a
+   // slow save must not make an on-time timeout look late).
+   const cut=cutOff(segmentAt,segmentMark,REQUEST_TIMEOUT_MS),cutMs=Date.now()-segmentAt;
+   const kept=partials.get(task);partials.delete(task);if(kept)knownWalks.add(task);
    if(kept?.unsaved){try{const current=await repo.readRevision();if(current!==null&&await repo.saveDatasetProgress(task,kept.partial,current,kept.saved)&&current!==kept.revision)recheckDomains.add(task)}catch{/* The durable row stays at its earlier cursor. */}}
    // R133: the status and code of the failure; an abort is the request timeout here (offline and stop are handled apart).
    const tagged=error instanceof Error&&typeof (error as DatasetFailure).status==='number'?error as DatasetFailure:null;
-   const failure={status:tagged?tagged.status:flight.signal.aborted?0:lastResponse?.status??0,code:tagged?tagged.code:flight.signal.aborted?'timeout':'client',durationMs:Date.now()-startedAt};
-   if(!navigator.onLine||flight.signal.aborted&&flight.signal.reason==='offline'){enqueue(task);paused=!navigator.onLine||!!access.offlineOnly}else if(quietRetry(task,failure))quiet=true;else{fail(task,failure);if(!isMedia)giveUp(task)}}}finally{
+   const errorName=typeof (error as {name?:unknown})?.name==='string'&&/^[A-Za-z]{1,40}$/.test((error as {name:string}).name)?(error as {name:string}).name:'Error';
+   const failure:Failure={status:tagged?tagged.status:flight.signal.aborted?0:lastResponse?.status??0,code:tagged?tagged.code:flight.signal.aborted?'timeout':'client',durationMs:Date.now()-startedAt,...(!tagged&&!flight.signal.aborted?{name:errorName,stage}:{})};
+   if(!navigator.onLine||flight.signal.aborted&&flight.signal.reason==='offline'){enqueue(task);paused=!navigator.onLine||!!access.offlineOnly}
+   // R195 (UX-R195-01): cut off by the background, not by the server. The domain stays queued with its partial (the
+   // cycle, the header progress and "Updated HH:MM" behave as for a walk in progress) and is asked again: no failure, no
+   // hold, no back-off, and the R163 quiet retry is not used up. On a hidden phone it waits until the page is shown.
+   // A body cut off while it was read (invalid_json) counts like a timeout or a lost connection here, and only here.
+   else if(!isMedia&&cut&&(failure.code==='timeout'||failure.code==='network'||failure.code==='invalid_json')&&(suspensions.get(task)??0)<DATASET_SUSPEND_MAX){
+    suspensions.set(task,(suspensions.get(task)??0)+1);domainDiagnostics(diag,task).interruptions++;recordClientEvent({kind:'dataset-retry',code:task,message:'0 suspended '+cutMs+'ms'});
+    if(hidden())suspended.add(task);enqueue(task,true);quiet=true;
+   }else if(quietRetry(task,failure))quiet=true;else{fail(task,failure);if(!isMedia)giveUp(task)}}}finally{
    clearTimeout(timeout);if(active.get(task)===flight)active.delete(task);releaseVersions();
    // A quiet retry keeps the failure's status and code (quietRetry recorded them); the task stays queued, so the
    // cycle, a full sync's forced walk, the requested domain and lastChecked below behave as for a walk in progress.
-   if(record&&!stopped){record.lastDurationMs=Date.now()-startedAt;if(lastResponse&&!failed.has(task)&&!quiet){record.lastStatus=lastResponse.status;record.lastCode=null}}
+   if(record&&!stopped){record.lastDurationMs=Date.now()-startedAt;if(lastResponse&&!failed.has(task)&&!quiet){record.lastStatus=lastResponse.status;record.lastCode=null}
+    // R195: the timings of a check that got an answer; the slowest one (by their sum) is kept since the app started.
+    if(lastResponse){const total=(value:DatasetTimings)=>value.waitMs+value.bodyMs+value.needMs+value.applyMs+value.saveMs;record.lastTimings={...timing};if(!record.slowest||total(timing)>total(record.slowest))record.slowest={...timing,at:startedAt,kind:errored?'failed':timingKind||'other'}}}
    // A full sync requested while this check ran walks the domain next; a forced walk that failed ends its part of the full sync.
    if(!stopped&&forceWalk.has(task)){if(forced&&failed.has(task))forceWalk.delete(task);else if(!forced&&!queue.includes(task)&&!failed.has(task))enqueue(task,true)}if(!queue.includes(task)||failed.has(task)||softGiveUp){if(task===requestedDomain)requestedDomain=null}
    if(!stopped){
     addMedia();const dataBusy=domainRunning();
-    if(!queue.length&&!dataBusy&&(recheck||recheckDomains.size)){const targets=recheck?[...new Set([...confirmDomains(),...recheckDomains])]:[...recheckDomains];recheck=false;recheckDomains.clear();beginCycle(targets,'invalidate');for(const domain of targets)enqueue(domain)}
+    if(!queue.length&&!dataBusy&&(recheck||recheckDomains.size)){const targets=recheck?[...new Set([...confirmDomains(),...recheckDomains])]:[...recheckDomains];if(recheck&&!targets.includes('management'))managementDue=true;recheck=false;recheckDomains.clear();beginCycle(targets,'invalidate');for(const domain of targets)enqueue(domain)}
     if(!isMedia&&!dataBusy&&!queue.some(queued=>!isMediaTask(queued))&&!failedDomains().length&&domains.every(domain=>completed.has(domain)))lastChecked=Date.now();
     if(!isMedia&&!dataBusy&&!queue.some(queued=>!isMediaTask(queued)))closeCycle();
     status();if(queue.length&&!paused){if(continued)void pump();else schedule()}else if(failed.size)retryLater();else if(!active.size)void maybeReconcile()
@@ -560,11 +649,14 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   // server refused are asked for once more (their refusal markers are cleared).
   if(event?.type==='mw-offline-prepare'&&detail?.full&&!priority){fullSyncCheck=dataCheck.length>0;for(const domain of domains)forceWalk.add(domain);for(const path of media)completed.delete(path);refused.clear();void repo.clearDatasetMediaRefusals().catch(()=>{});failed.clear()}
   // R078 item 6: an own write is confirmed by checking the domains it touches (DATASET_CONFIRM_DOMAINS), not a
-  // full cycle; management follows on the regular poll unless a management path was opened this session (R140: then it
-  // is confirmed too, so the Cash Position payables follow an expense). A domain already walking is confirmed after its walk.
+  // full cycle; management follows on the regular poll unless a management view is open (R140, R195: then it is
+  // confirmed too, so the Cash Position payables follow an expense). A domain already walking is confirmed after its walk.
   if(event?.type==='mw-read-invalidated'){
    failed.clear();invalidations++;
    const confirm=confirmDomains().filter(domain=>(domains as readonly string[]).includes(domain));
+   // R195 (UX-R195-04/05): no management view is open, so this write is not confirmed in management now; the next
+   // management view to open checks it (noteDatasetDomainUsed). The 30 s poll still refreshes it meanwhile.
+   if(!confirm.includes('management'))managementDue=true;
    if(!active.size&&!queue.length){beginCycle(confirm,'invalidate');for(const domain of confirm)enqueue(domain)}
    else for(const domain of confirm){if(active.has(domain)||partials.has(domain))recheckDomains.add(domain);else if(!queue.includes(domain)){cycleDomains.add(domain);cycleDone.delete(domain);fractions.delete(domain);enqueue(domain)}}
   }
@@ -591,7 +683,8 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  // quietUsed are left as they are (resetBackoff clears the back-off only).
  const focused=()=>{resetBackoff();check(true)},online=()=>{resetBackoff();check()};
  // UX-HSYNC-05 (R171): visible again also re-arms the hold timer, so a hold that fell due while hidden fires at once.
- const visible=()=>{if(document.visibilityState!=='hidden'){resetBackoff();check(true);armHold()}status()};
+ // R195: every move to the background is counted (hiddenMarks; pagehide too, where no visibilitychange arrives).
+ const visible=()=>{if(document.visibilityState!=='hidden'){resetBackoff();check(true);armHold()}else hiddenMarks++;status()},pageHidden=()=>{hiddenMarks++};
  // APP-OFFLINE-03: background poll every 30 seconds while visible and online; every focus,
  // visible-again and own-write invalidation (mw-read-invalidated) also refresh. Any full cycle
  // re-arms the poll, so a focus refresh is not followed by a redundant poll moments later.
@@ -616,25 +709,27 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   if(!await repo.saveReconcileFlags(next).catch(()=>false)||stopped)return;
   dataCheck=next;if(persistent&&!prior)dataCheckNotice=checkedAt+'|'+domain;status();
  }
- async function reconcileDomain(domain:string,slot:number,heal=true):Promise<'match'|'mismatch'|'other'|'skipped'|'failed'>{
+ // R195: 'retry': the server could not compare (stale or changed); the domain is not checked and is asked again later.
+ async function reconcileDomain(domain:string,slot:number,heal=true):Promise<'match'|'mismatch'|'other'|'retry'|'skipped'|'failed'>{
   const [bundle,partial]=await Promise.all([repo.readDataset(domain),repo.readDatasetProgress(domain)]);
   if(!bundle?.complete||partial||partials.has(domain)||active.has(domain)||queue.includes(domain)||localPatch(bundle)||hasLocalRows(bundle.data)||typeof bundle.sourceVersion!=='string')return 'skipped';
   const [revision,cacheRevision]=[await repo.readRevision(),await repo.readCacheRevision()];if(revision===null)return 'skipped';
   const digests=await datasetDigests(bundle.data,sha256Hex),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),RECONCILE_TIMEOUT_MS);
-  let value:any;
+  const askedAt=Date.now(),askedMark=hiddenMarks;let value:any;
   try{
    const response=await fetch(new URL('/api/offline-dataset?domain='+domain+'&protocol=3',access.origin),{method:'POST',body:JSON.stringify({reconcile:true,sourceVersion:bundle.sourceVersion,digests}),headers:{Authorization:'Bearer '+await access.token(),'Content-Type':'application/json'},signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
    if(response.status===400){reconcileUnsupported=true;return 'skipped'}
    if(response.status===401||response.status===403){access.authFailure(response.status);return 'failed'}
    if(!response.ok)return 'failed';value=await response.json();
   // A connection lost mid-request is not a server failure: no back-off, the pass resumes once online.
-  }catch{return stopped||!navigator.onLine?'skipped':'failed'}finally{clearTimeout(timer)}
+  // R195: neither is a request cut off by the background (a hidden phone, or a timer that fired late): no 30-minute back-off.
+  }catch{return stopped||!navigator.onLine||cutOff(askedAt,askedMark,RECONCILE_TIMEOUT_MS)?'skipped':'failed'}finally{clearTimeout(timer)}
   if(stopped)return 'skipped';
   if(value?.reconcile!==true||value.domain!==domain)return 'failed';
   // The stored data must still be the data that was digested.
   if(await repo.readRevision()!==revision||await repo.readCacheRevision()!==cacheRevision||datasetBase(await repo.readDataset(domain))!==datasetBase(bundle))return 'skipped';
   if(value.result==='match'){recordClientEvent({kind:'reconcile-match',code:domain});await setDataCheck(domain,false);return 'match'}
-  if(value.result!=='mismatch')return value.result==='stale'||value.result==='changed'?'other':'failed';
+  if(value.result!=='mismatch')return value.result==='stale'||value.result==='changed'?'retry':'failed';
   const keys=(Array.isArray(value.keys)?value.keys:[]).filter((key:unknown)=>typeof key==='string'&&/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(key));
   recordClientEvent({kind:'reconcile-mismatch',code:domain,message:keys.join(',')});
   if(!heal||healedSlot.get(domain)===slot){await setDataCheck(domain,true);return 'other'}healedSlot.set(domain,slot);
@@ -645,6 +740,13 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   forceWalk.add(domain);if(!active.size&&!queue.length)beginCycle([domain],'repair');else{cycleDomains.add(domain);cycleDone.delete(domain);fractions.delete(domain)}enqueue(domain);status();schedule();
   return 'mismatch';
  }
+ // R195: a domain answered 'retry' is asked again after RECONCILE_STALE_RETRY_MS, at most RECONCILE_STALE_MAX times per
+ // slot (in memory); after that it stays unchecked, so the slot is never saved as completed and the next slot starts a
+ // new pass. One reconcile-unchecked client event at the cap.
+ const staleTries=new Map<string,{slot:number;tries:number;at:number}>();
+ const staleGated=(domain:string,slot:number)=>{const gate=staleTries.get(domain);return !!gate&&gate.slot===slot&&(gate.tries>=RECONCILE_STALE_MAX||Date.now()-gate.at<RECONCILE_STALE_RETRY_MS&&Date.now()>=gate.at)};
+ const staleCapped=(domain:string,slot:number)=>{const gate=staleTries.get(domain);return !!gate&&gate.slot===slot&&gate.tries>=RECONCILE_STALE_MAX};
+ const noteStale=(domain:string,slot:number)=>{const prior=staleTries.get(domain),tries=(prior?.slot===slot?prior.tries:0)+1;staleTries.set(domain,{slot,tries,at:Date.now()});if(tries===RECONCILE_STALE_MAX)recordClientEvent({kind:'reconcile-unchecked',code:domain})};
  async function checkReceipts(){
   for(const path of media){if(refusedNow(path))continue;const saved=await repo.readDatasetMedia(mediaKey(path)).catch(()=>null);const version=mediaVersion.get(path)??Number.POSITIVE_INFINITY;
    if(!(saved?.data instanceof Blob)||saved.data.size<=0||!(saved.savedAt>=version)){completed.delete(path);succeeded(path)}}
@@ -661,7 +763,11 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    if(fullSyncCheck&&!dataCheck.length)fullSyncCheck=false;
    if(fullSyncCheck){
     let finished=true;
-    for(const flag of [...dataCheck]){if(!reconcileIdle()){finished=false;break}const result=await reconcileDomain(flag.domain,reconcileSlot(Date.now()),false);if(result==='failed')break;if(result==='skipped')finished=false}
+    for(const flag of [...dataCheck]){if(!reconcileIdle()){finished=false;break}const slot=reconcileSlot(Date.now());
+     // R195: a flagged area that used its stale retries for this slot no longer holds the flagged pass open (the slot's
+     // normal pass can run; the flag stays, as a mismatch that was not checked again).
+     if(staleCapped(flag.domain,slot))continue;if(staleGated(flag.domain,slot)){finished=false;continue}
+     const result=await reconcileDomain(flag.domain,slot,false);if(result==='failed')break;if(result==='retry')noteStale(flag.domain,slot);if(result==='skipped'||result==='retry'&&!staleCapped(flag.domain,slot))finished=false}
     if(finished)fullSyncCheck=false;return;
    }
    const last=await repo.readReconciledAt(),now=Date.now();
@@ -672,8 +778,12 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    const stored=await repo.readReconcileAttempt(),slot=reconcileSlot(now),attempt=stored&&stored.at<=now&&stored.slot===slot?stored:null;
    if(reconcileBackingOff(now,attempt))return;
    const done=new Set(attempt?.done??[]);let complete=true,failedPass=false;
+   // R195: nothing left to ask now (every open domain waits for its stale retry): no request, no local receipt check.
+   const open=DATASET_RECONCILE_DOMAINS.filter(domain=>!done.has(domain));if(open.length&&open.every(domain=>staleGated(domain,slot)))return;
    for(const domain of DATASET_RECONCILE_DOMAINS){if(done.has(domain))continue;if(!reconcileIdle()){complete=false;break}
+    if(staleGated(domain,slot)){complete=false;continue}
     const result=await reconcileDomain(domain,slot);if(result==='skipped'){complete=false;continue}if(result==='failed'){complete=false;failedPass=true;break}
+    if(result==='retry'){complete=false;noteStale(domain,slot);continue}
     // A healed domain is checked again once its walk commits (the pass resumes at the next idle moment).
     if(result==='mismatch')complete=false;else done.add(domain)}
    await checkReceipts();
@@ -684,12 +794,12 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  }
  const offline=()=>{paused=true;for(const flight of active.values())flight.abort('offline');status()};
  const unsubscribe=subscribeActivity(()=>{status();if(activitySnapshot()===0)schedule()});
- window.addEventListener('mw-offline-queued',resume);window.addEventListener('online',online);window.addEventListener('offline',offline);window.addEventListener('focus',focused);document.addEventListener('visibilitychange',visible);window.addEventListener('mw-read-invalidated',request);window.addEventListener('mw-offline-prepare',request);
+ window.addEventListener('mw-offline-queued',resume);window.addEventListener('online',online);window.addEventListener('offline',offline);window.addEventListener('focus',focused);document.addEventListener('visibilitychange',visible);window.addEventListener('pagehide',pageHidden);window.addEventListener('mw-read-invalidated',request);window.addEventListener('mw-offline-prepare',request);
  // R133 troubleshooting: receipt counts of this preparation (read when the file is made).
  const receiptCounts=()=>{const markers=[...refused.values()];return {downloaded:media.filter(path=>completed.has(path)).length,queued:queue.filter(isMediaTask).length+[...active.keys()].filter(isMediaTask).length,failed:[...failed].filter(isMediaTask).length,refused:media.filter(refusedNow).length,lastRefusalAt:markers.length?Math.max(...markers.map(marker=>marker.at)):null}};
  diag.receipts=receiptCounts;
  void initialize();
- return()=>{stopped=true;if(syncingProbes.get(repo.scopeName)===probe)syncingProbes.delete(repo.scopeName);closeCycle();if(diag.receipts===receiptCounts)diag.receipts=null;if(timer)clearTimeout(timer);if(retryTimer)clearTimeout(retryTimer);if(holdTimer)clearTimeout(holdTimer);holds.clear();for(const flight of active.values())flight.abort();unsubscribe();window.removeEventListener('mw-offline-queued',resume);window.removeEventListener('online',online);window.removeEventListener('offline',offline);window.removeEventListener('focus',focused);document.removeEventListener('visibilitychange',visible);if(pollTimer)clearTimeout(pollTimer);window.removeEventListener('mw-read-invalidated',request);window.removeEventListener('mw-offline-prepare',request);states.delete(repo.scopeName);listeners.forEach(listener=>{listener()})};
+ return()=>{stopped=true;if(syncingProbes.get(repo.scopeName)===probe)syncingProbes.delete(repo.scopeName);closeCycle();if(diag.receipts===receiptCounts)diag.receipts=null;if(timer)clearTimeout(timer);if(retryTimer)clearTimeout(retryTimer);if(holdTimer)clearTimeout(holdTimer);holds.clear();for(const flight of active.values())flight.abort();unsubscribe();window.removeEventListener('mw-offline-queued',resume);window.removeEventListener('online',online);window.removeEventListener('offline',offline);window.removeEventListener('focus',focused);document.removeEventListener('visibilitychange',visible);window.removeEventListener('pagehide',pageHidden);if(pollTimer)clearTimeout(pollTimer);window.removeEventListener('mw-read-invalidated',request);window.removeEventListener('mw-offline-prepare',request);states.delete(repo.scopeName);listeners.forEach(listener=>{listener()})};
 }
 
 export const routeDomain=(route:string)=>route.startsWith('/api/management')?'management':route.startsWith('/api/cash-')||route==='/api/preferences'?'cash':route.startsWith('/api/notifications')?'notifications':route.startsWith('/api/collection')||route.includes('/upcoming')||route.includes('/collection-receipts')?'collection':'records';

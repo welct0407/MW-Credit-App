@@ -58,11 +58,11 @@
       \ date paging uses fresh API reads"
     "request_safety": "Abort and generation guards reject stale borrower results; controls do not submit borrower changes"
     "financial_effect": "Read-only forecast; no charge or financial write"
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
     "source": "https://github.com/welct0407/MW-Credit-App/blob/95fab655431a4459e22ec1dbdd1541d035333d78/apps/pwa/src/SharedBorrowerDetail.tsx"
     "read_only_source": "https://github.com/welct0407/MW-Credit-App/blob/68e8a39e63e44123dcbab3f819c72d711e2a3240/apps/pwa/src/live-main.tsx"
   "navigation":
@@ -77,11 +77,11 @@
       \ Back action or disabled control cancel the gesture."
     "source": "https://github.com/welct0407/MW-Credit-App/blob/5d046627481ff151f299bad30b784ca418f4b58c/apps/pwa/src/swipe-back.ts"
     "shell_source": "https://github.com/welct0407/MW-Credit-App/blob/5d046627481ff151f299bad30b784ca418f4b58c/apps/pwa/src/live-main.tsx"
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
     "workspace_gestures": "Eligible root rightward left-edge drag opens the menu interactively; existing leftward root gesture\
       \ remains compatible. Drawer left drag closes interactively. Reference-choice context refresh preserves entered fields;\
       \ static/unsafe edits show preserve-entries feedback, and queue pull uses safe sync. Input/dialog/selection/horizontal-scroll\
@@ -113,7 +113,32 @@
         \ busy/status before clearing detail, so late cached revalidation cannot reopen the date after Back."
       "source": "https://github.com/welct0407/MW-Credit-App/blob/a5c6de58138625dba6257ad0fb0931ebaf0d0512/apps/pwa/src/CollectionRecords.tsx"
   "collection_receiving_ui":
-    "collection_chat_summary": "R146 (released 13 November 2026): CollectionChatSummary card on the Collection detail, under the amounts and above the borrower note, from the detail envelope's groupChat (no second subscription; applied only when the user is not touching or scrolling and no late-charge scroll restore is pending). Read-only plain text. Headline, up to four points tagged by speaker, freshness line (time if generated today, else date) and last-message line. R150 (in development): the whole summary is always shown (no expander, no expanded state); all card times, including the today test and the stale date, use the browser's local time zone (the rest of the app keeps Bangkok business time); speaker tags are outline pills with per-role colours (chat-role-<role> classes on .collection-chat-summary: borrower #1d5fa8, other borrower #4a4fb0, partner #6a6200, referrer #a3336f, MW Credit #0b6b7a, other #666666) and the last-message role takes the same colour at weight 600; payment-status colours are not reused; light theme only. Stale after 72 hours from lastMessageAt: muted, \"Last conversation <date>\" replaces the freshness line, no last-message line. Per-field language fallback; hidden without a summary (R148: also when the agent finds nothing collection-relevant and prunes the group's rows); the card and the borrower note have distinct React keys, so a previous borrower's card is never left mounted; 'Shared group' label. List mark: chat icon glued to the last word of the borrower name, shown when chatSummaryAt is within 72 hours and differs from the version this device last rendered. R165 (V150, released 16 November 2026): a 44 by 44 px icon-only refresh button in the card heading (visual option A) calls POST /api/collection/{borrowerId}/chat-refresh and shows a waiting state from groupChatRefresh {requestedAt, completedAt, outcome}; the PWA polls every 15 seconds while the card is open and stops after 6 minutes; the card stays hidden without a summary (no empty-state card). R149 (V147, released 13 November 2026): the seen value is also synced per account: chatSeenAt on the list item (the caller's partner's last-seen time) and POST /api/collection/{borrowerId}/chat-seen; the mark shows only when chatSummaryAt is within 72 hours and newer than the server value, the page's session memory and the device's local value; chat-seen-sync.ts posts once per newly shown version, unsent values in localStorage mw-credit.chat-seen-unsent:<scope>, flushed on mount, online, visibility and render (401, 409, 429, 5xx and network errors keep, 400, 403 and 404 drop); a reader-only shell sends nothing. Local seen state: localStorage key mw-credit.chat-seen:<offline scope name>, a map of borrower id to lastMessageAt, entries older than 30 days dropped, updated when the card renders (window event mw-chat-seen refreshes the list); unreadable or unwritable storage gives no marks. Copy: Group chat summary / สรุปแชทกลุ่ม, Shared group / กลุ่มร่วม, New group chat summary / มีสรุปแชทกลุ่มใหม่ (screen reader). Sample fixture: SAMPLE-002."
+    "collection_chat_summary": "R146 (released 13 November 2026): CollectionChatSummary card on the Collection detail, under\
+      \ the amounts and above the borrower note, from the detail envelope's groupChat (no second subscription; applied only\
+      \ when the user is not touching or scrolling and no late-charge scroll restore is pending). Read-only plain text. Headline,\
+      \ up to four points tagged by speaker, freshness line (time if generated today, else date) and last-message line. R150\
+      \ (in development): the whole summary is always shown (no expander, no expanded state); all card times, including the\
+      \ today test and the stale date, use the browser's local time zone (the rest of the app keeps Bangkok business time);\
+      \ speaker tags are outline pills with per-role colours (chat-role-<role> classes on .collection-chat-summary: borrower\
+      \ #1d5fa8, other borrower #4a4fb0, partner #6a6200, referrer #a3336f, MW Credit #0b6b7a, other #666666) and the last-message\
+      \ role takes the same colour at weight 600; payment-status colours are not reused; light theme only. Stale after 72\
+      \ hours from lastMessageAt: muted, \"Last conversation <date>\" replaces the freshness line, no last-message line. Per-field\
+      \ language fallback; hidden without a summary (R148: also when the agent finds nothing collection-relevant and prunes\
+      \ the group's rows); the card and the borrower note have distinct React keys, so a previous borrower's card is never\
+      \ left mounted; 'Shared group' label. List mark: chat icon glued to the last word of the borrower name, shown when chatSummaryAt\
+      \ is within 72 hours and differs from the version this device last rendered. R165 (V150, released 16 November 2026):\
+      \ a 44 by 44 px icon-only refresh button in the card heading (visual option A) calls POST /api/collection/{borrowerId}/chat-refresh\
+      \ and shows a waiting state from groupChatRefresh {requestedAt, completedAt, outcome}; the PWA polls every 15 seconds\
+      \ while the card is open and stops after 6 minutes; the card stays hidden without a summary (no empty-state card). R149\
+      \ (V147, released 13 November 2026): the seen value is also synced per account: chatSeenAt on the list item (the caller's\
+      \ partner's last-seen time) and POST /api/collection/{borrowerId}/chat-seen; the mark shows only when chatSummaryAt\
+      \ is within 72 hours and newer than the server value, the page's session memory and the device's local value; chat-seen-sync.ts\
+      \ posts once per newly shown version, unsent values in localStorage mw-credit.chat-seen-unsent:<scope>, flushed on mount,\
+      \ online, visibility and render (401, 409, 429, 5xx and network errors keep, 400, 403 and 404 drop); a reader-only shell\
+      \ sends nothing. Local seen state: localStorage key mw-credit.chat-seen:<offline scope name>, a map of borrower id to\
+      \ lastMessageAt, entries older than 30 days dropped, updated when the card renders (window event mw-chat-seen refreshes\
+      \ the list); unreadable or unwritable storage gives no marks. Copy: Group chat summary / สรุปแชทกลุ่ม, Shared group\
+      \ / กลุ่มร่วม, New group chat summary / มีสรุปแชทกลุ่มใหม่ (screen reader). Sample fixture: SAMPLE-002."
     "collection_note": "Textarea grows to fit loaded/edited contents and on resize. Autosave after 650ms pause or blur queues\
       \ a durable saved-note request, deferred during IME. Preserve versions, immutable pending identity and unknown-outcome\
       \ recovery; chained later text is bound only after predecessor applied and current full borrower fields still match."
@@ -136,11 +161,11 @@
     - "https://github.com/welct0407/MW-Credit-App/blob/9b0224032acb841c4d8ff42210d7a285881bdc89/apps/pwa/src/PaymentCorrectionForm.tsx"
     - "https://github.com/welct0407/MW-Credit-App/blob/9b0224032acb841c4d8ff42210d7a285881bdc89/apps/pwa/src/PaymentResult.tsx"
     - "https://github.com/welct0407/MW-Credit-App/blob/9b0224032acb841c4d8ff42210d7a285881bdc89/apps/pwa/src/live-style.css"
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
   "phase5_ui":
     "money_display": "THB currency presentation uses whole baht across affected views; editable amounts, storage and financial\
       \ calculation precision remain unchanged."
@@ -154,11 +179,11 @@
     - "https://github.com/welct0407/MW-Credit-App/blob/2ef73db0f91769f1566cd83d91467390080c36ab/apps/pwa/src/LoanRelated.tsx"
     - "https://github.com/welct0407/MW-Credit-App/blob/8ba8e6320f44fb147c54474302adb0076c2e4bd2/apps/pwa/src/OfflinePayments.tsx"
     - "https://github.com/welct0407/MW-Credit-App/blob/2ef73db0f91769f1566cd83d91467390080c36ab/apps/pwa/src/display-money.ts"
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
   "saved_change_queue":
     "contents": "Only saved/confirmed unsynced requests, including autosaved notes. Applied/posted requests removed; rejected/conflicting\
       \ requests retained for review. Ordinary drafts/snapshots hidden. Waiting to sync sidebar/mobile button shows a top-right\
@@ -190,11 +215,11 @@
     - "https://github.com/welct0407/MW-Credit-App/blob/dfaa46d280e99e9f3694d735d75e615074249a97/apps/pwa/src/CollectionNote.tsx"
     - "https://github.com/welct0407/MW-Credit-App/blob/dfaa46d280e99e9f3694d735d75e615074249a97/apps/pwa/src/domain-draft.ts"
     - "https://github.com/welct0407/MW-Credit-App/blob/dfaa46d280e99e9f3694d735d75e615074249a97/apps/pwa/src/live-main.tsx"
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
     "manual_sync": "Sync now is inside Waiting to sync page, visible when saved changes exist. It uses the same guarded engine;\
       \ repeated activation cannot overlap. Outcome reports offline/authorization, remaining requests or attention truthfully;\
       \ does not claim complete while unresolved/blocked changes remain."
@@ -222,7 +247,8 @@
       \ no separate paused banner, Retry, incomplete strip or Preparing notice, and a hidden polite live region announces\
       \ only transitions. Offline reads do not record a refresh failure. Distinct ! badge/tooltip/live status indicates current-page\
       \ refresh failure even without cache; scope epoch blocks late prior-page failures. Successful retry clears failure;\
-      \ cached fallback indication is separate."
+      \ cached fallback indication is separate. R195: a request cut off by the app going to the background is queued again\
+      \ quietly and does not mark a section failed or show a warning (at most 3 in a row per section)."
     "isolation": "Owner issuer/uid and environment namespace; full URL/query and relevant Asia/Bangkok business date keys;\
       \ account/session authorization lease and read-revision guards; no cross-owner/environment/search/date leakage."
     "bounds":
@@ -247,11 +273,11 @@
     - "https://github.com/welct0407/MW-Credit-App/blob/2963e0ec6d04fb020a51cf1e23a8711c03587093/apps/pwa/src/read-cache.ts"
     - "https://github.com/welct0407/MW-Credit-App/blob/2963e0ec6d04fb020a51cf1e23a8711c03587093/apps/pwa/src/owner-offline.ts"
     - "https://github.com/welct0407/MW-Credit-App/blob/2963e0ec6d04fb020a51cf1e23a8711c03587093/apps/pwa/src/live-main.tsx"
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
     "remediation_source":
     - "https://github.com/welct0407/MW-Credit-App/blob/b77a1ef3d58c488a2113b97948aefe83945e84ec/apps/pwa/src/read-cache.ts"
   "offline_datasets":
@@ -265,17 +291,23 @@
       \ and paging can work offline once prepared. Ordinary queued forms use prepared reference data."
     "preparation": "One bounded request at a time. Foreground navigation pauses the next chunk without discarding in-flight\
       \ server work. Online/focus resumes durable cursor stages; manual active-domain requests coalesce. Failed preparation\
-      \ retries at 5/15/30 seconds; local applied mutation restarts its read revision."
+      \ retries at 5/15/30 seconds; local applied mutation restarts its read revision. R195: one walking section runs at a\
+      \ time (light checks still two at a time; without a waiting screen at most one walk is in flight; a walking section\
+      \ a screen waits for starts beside the walk in flight, on the second data flight, and never becomes the walk owner).\
+      \ A request cut off by the app going to the background (timer 5 s or more late, or a really hidden phone page) is queued\
+      \ again without failure, warning, back-off or the R163 quiet retry, at most 3 in a row per section; a cut-off section\
+      \ on a hidden phone waits until the page is shown. The need round trip adopts a newer server answer (up to 3 per check)\
+      \ instead of failing with manifest_changed."
     "storage": "Complete bundles/media remain separate from response LRU. Partial stages resume; completed data and checkpoint\
       \ atomically CAS original local mutation revision, expected cursor and prior complete base. Response-cache epoch is\
       \ separate; missing initial epoch disables cache/fallback for that read while valid online response succeeds. Downloads\
       \ never rewrite pending requests/drafts; retained complete data remains visible on update/failure."
     "coverage": "Used server read DTOs, existing membership/financial calculations, eligible records and recent cash-statement\
-      \ dates. Receipt media uses authenticated native reads, not raw storage access or signed URLs. A receipt the server refuses\
-      \ with HTTP 422 receipt_reference_unsupported is remembered per receipt version (receipt time; unparseable counts as 0)\
-      \ in IndexedDB kind dataset-media-refused, swept with offline read data after 7 days, and is not asked for again by\
-      \ background preparation for 24 hours (a marker dated ahead of now counts as expired; a failed first read of the markers\
-      \ is retried); a changed receipt downloads normally and Full sync retries once. Any other failure keeps the\
+      \ dates. Receipt media uses authenticated native reads, not raw storage access or signed URLs. A receipt the server\
+      \ refuses with HTTP 422 receipt_reference_unsupported is remembered per receipt version (receipt time; unparseable counts\
+      \ as 0) in IndexedDB kind dataset-media-refused, swept with offline read data after 7 days, and is not asked for again\
+      \ by background preparation for 24 hours (a marker dated ahead of now counts as expired; a failed first read of the\
+      \ markers is retried); a changed receipt downloads normally and Full sync retries once. Any other failure keeps the\
       \ normal retry; an on-screen receipt view still asks the network."
     "progress": "Status text left of the refresh icon shows the percentage (12px) above a 60x6 bar only during the first download\
       \ or a refresh-icon-started dataset check, until its queued domains are checked, using cycle-completed work separate\
@@ -290,11 +322,11 @@
     - "https://github.com/welct0407/MW-Credit-App/blob/283ac3c50ec4a1a98fca2af9c06b51693aa2e992/apps/pwa/src/owner-offline.ts"
     - "https://github.com/welct0407/MW-Credit-App/blob/283ac3c50ec4a1a98fca2af9c06b51693aa2e992/apps/pwa/src/read-cache.ts"
     - "https://github.com/welct0407/MW-Credit-App/blob/283ac3c50ec4a1a98fca2af9c06b51693aa2e992/apps/pwa/src/live-main.tsx"
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
     "traversal": "Protocol 2 bounded resumable traversal; cursors bind actor/domain/day/start/phase/state/generation. startedAt\
       \ through final asOf is an interval of authoritative per-request reads, not a global MVCC snapshot. Old complete bundle\
       \ stays available across pause/failure/reconnect."
@@ -302,7 +334,9 @@
       \ Visible 30s poll and reconnect/focus detect other-user changes quietly. The one header refresh icon refreshes the\
       \ screen, delta-checks every domain (detail.all), including domains that did not fail and joining a check already in\
       \ flight, then wakes the saved-change sync; it also runs beside an open edit. Signals coalesce while an existing cycle\
-      \ remains active, including cycles longer than the poll, preserving queues/cursors rather than adding endless work."
+      \ remains active, including cycles longer than the poll, preserving queues/cursors rather than adding endless work.\
+      \ R195 (owner decision of 2 December 2026, narrowing R140): an own write confirms the management domain only while a\
+      \ Management screen is open; one opened later runs the owed check; the 30 s poll is unchanged."
     "source_gate": "Main domains hash raw source-table content/xmin with actor/day scope, testing sourceVersion at traversal\
       \ start/end; unchanged sources bypass DTO providers. Recipient notifications always scan protected manifests with sourceVersion=null,\
       \ no cheap source gate. No CDC/schema or universal snapshot claim."
@@ -316,10 +350,10 @@
     - "https://github.com/welct0407/MW-Credit-App/blob/b77a1ef3d58c488a2113b97948aefe83945e84ec/services/production/business-runtime.mjs"
     "production_incident": "R060 Released15October2026 at00:19:59Bangkok verification checkpoint. Confirmed priorproduction-business403-before-SQL\
       \ denial corrected by only removing mode-specific veto; ownerTesting/principalAllowed/transactioncapability guards retained.\
-      \ Source a2f683eb74f3c3c5dc027520642a07a07f4c1558 deployed to DEV and PROD command (revisions in Environment_Inventory.md) Ready100%;\
-      \ CI404units and3focused cases passed. Live exactenvironment/health/auth-gate verified, no authenticated PROD dataset\
-      \ success/full-traversal claim (bounded natural logs had no events). R059 smoke had not tested signed-in dataset content;\
-      \ dashboard/preferences200 did not imply broader dashboard failure."
+      \ Source a2f683eb74f3c3c5dc027520642a07a07f4c1558 deployed to DEV and PROD command (revisions in Environment_Inventory.md)\
+      \ Ready100%; CI404units and3focused cases passed. Live exactenvironment/health/auth-gate verified, no authenticated\
+      \ PROD dataset success/full-traversal claim (bounded natural logs had no events). R059 smoke had not tested signed-in\
+      \ dataset content; dashboard/preferences200 did not imply broader dashboard failure."
     "recovery_source": "https://github.com/welct0407/MW-Credit-App/blob/a2f683eb74f3c3c5dc027520642a07a07f4c1558/services/payment-command/store.mjs"
   "app_updates":
     "checks": "Check while visible and online every60s and on focus, reconnect, pageshow or header refresh. Header shows Checking\
@@ -327,33 +361,42 @@
     "automatic_apply": "Apply on any focused page only when actual dirty edits/in-flight work permit it; presence of Back\
       \ alone is not a blocker. Recheck safety immediately before reload and on controller change."
     "retry": "One automatic attempt per worker; manual retry remains available."
-    "startup_gate": "R083 (Released 20 October 2026, source a4fc75d). The startup build check skips registration.update() when the page entry is current, no worker is waiting or installing and the active worker reports the latest version. A signed-in device with an authorized offline bundle shows the workspace from device-cached data while the check runs; one central gate in live-main makes network reads and writes wait for the check (no failure recorded) and proceed when it passes. No Checking app indicator while the workspace shows. A newer build keeps the workspace rendered with Updating app until reload; if a form blocks the reload the existing A new version is ready banner applies and writes proceed on the current build. A failed check after the workspace was shown keeps the workspace with the inline banner Couldn't check the app version. Changes are paused. (Thai: ตรวจสอบเวอร์ชันแอปไม่สำเร็จ หยุดการบันทึกไว้ก่อน) and Retry. First launch without cache, signed-out and offline startup are unchanged."
+    "startup_gate": "R083 (Released 20 October 2026, source a4fc75d). The startup build check skips registration.update()\
+      \ when the page entry is current, no worker is waiting or installing and the active worker reports the latest version.\
+      \ A signed-in device with an authorized offline bundle shows the workspace from device-cached data while the check runs;\
+      \ one central gate in live-main makes network reads and writes wait for the check (no failure recorded) and proceed\
+      \ when it passes. No Checking app indicator while the workspace shows. A newer build keeps the workspace rendered with\
+      \ Updating app until reload; if a form blocks the reload the existing A new version is ready banner applies and writes\
+      \ proceed on the current build. A failed check after the workspace was shown keeps the workspace with the inline banner\
+      \ Couldn't check the app version. Changes are paused. (Thai: ตรวจสอบเวอร์ชันแอปไม่สำเร็จ หยุดการบันทึกไว้ก่อน) and Retry.\
+      \ First launch without cache, signed-out and offline startup are unchanged."
     "restore": "After safe reload restore only top-level menu and management section from session state, never record IDs\
       \ or editor contents."
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
     "sources":
     - "https://github.com/welct0407/MW-Credit-App/blob/a4fc75d8c9d421f2b70b0b68019bcbf360a0006c/apps/pwa/src/usePwa.ts"
     - "https://github.com/welct0407/MW-Credit-App/blob/a4fc75d8c9d421f2b70b0b68019bcbf360a0006c/apps/pwa/src/app-update-safety.ts"
     - "https://github.com/welct0407/MW-Credit-App/blob/a4fc75d8c9d421f2b70b0b68019bcbf360a0006c/apps/pwa/src/live-main.tsx"
     - "https://github.com/welct0407/MW-Credit-App/blob/a4fc75d8c9d421f2b70b0b68019bcbf360a0006c/apps/pwa/src/live-style.css"
   "direct_loan_delete":
-    "submission": "Loan Delete submits the existing online operation without a durable pending queue, after one native confirm (R185,\
-      \ Released; no confirm screen, and none when a stored delete request is being recovered). If scoped session recovery metadata cannot be retained, no POST is sent."
+    "submission": "Loan Delete submits the existing online operation without a durable pending queue, after one native confirm\
+      \ (R185, Released; no confirm screen, and none when a stored delete request is being recovered). If scoped session recovery\
+      \ metadata cannot be retained, no POST is sent."
     "recovery": "Session key scopes owner/environment/loan and stores only request UUID plus expected version. Reopen automatically\
       \ checks GET status without reposting; explicit retry uses the sameUUID only after unresolved status. Applied returns\
       \ to prior view; known rejection displays its actual stable reason."
     "safety": "Existing server authorization, version, dependency and reconciliation constraints remain unchanged; no backend/SQL\
       \ deletion rule change. Unknown outcome keeps request identity, no fresh retry UUID."
     "source": "https://github.com/welct0407/MW-Credit-App/blob/1e0dd73ae856ef55fdcdd6fc1e8097d5d9335817/apps/pwa/src/LoanRecord.tsx"
-    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting\
-      \ and PRODHosting (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed, browserworkflow\
-      \ steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live deletion or physicaldevice\
-      \ claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery in inventory\
-      \ and existingdevelopmentrecord."
+    "delivery": "R061Released15October2026 at03:27:42Bangkok: app/artifactsource1e0dd73, runner5e823791, DEVHosting and PRODHosting\
+      \ (versions in Environment_Inventory.md). AppCI411units and12localdesktop/mobile cases passed; runnerCI415units passed,\
+      \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
+      \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
+      \ in inventory and existingdevelopmentrecord."
   "editable_settings":
     "borrower_ai": "Owner-selected new borrower AI Collection Enabled default true. Existing true/false/null values and old\
       \ canonical replay are preserved; omission by legacy inputs does not overwrite existing flags."
@@ -369,9 +412,9 @@
       \ fallback. Invalid newly selected date/account defaults are rejected locally before queueing; unchanged existing aged/inactive\
       \ values remain preserved."
     "delivery": "R062 Released. Tested source327aa25 passed Settings4/4, 8 unique desktop/mobile cases (zero skips), app CI38646759254\
-      \ and DB CI38646752123/38646759300. DEV V92, command and Hosting verified (pins in Environment_Inventory.md). PROD V92 applied\
-      \ 15 October 2026 10:00:28 Bangkok from tooling successor6c3e4fab; validation93 and authority restoration passed. Existing\
-      \ Borrower/Partner contents match backup. PROD command (Ready100%) and Hosting (pins in Environment_Inventory.md)\
+      \ and DB CI38646752123/38646759300. DEV V92, command and Hosting verified (pins in Environment_Inventory.md). PROD V92\
+      \ applied 15 October 2026 10:00:28 Bangkok from tooling successor6c3e4fab; validation93 and authority restoration passed.\
+      \ Existing Borrower/Partner contents match backup. PROD command (Ready100%) and Hosting (pins in Environment_Inventory.md)\
       \ verified15October2026 10:02:59Bangkok: exactbindings, artifactbytes/no-store, health200, unauthpreferences401; reader/notify/jobs\
       \ unchanged, no authenticated business-write claim; R063 Open, next R064."
     "sources":
@@ -382,13 +425,13 @@
     - "https://github.com/welct0407/MW-Credit-App/blob/327aa25d58867d280d148aee3991cf386c4be244/apps/pwa/src/live-main.tsx"
     "borrower_name": "Owner rule (17 October 2026, R068 W5): every borrower has a non-blank name. Borrower create/update with\
       \ a blank name returns 422 borrower_name_required before any write (services/business/borrowers.mjs, services/payment-command/store.mjs;\
-      \ the agent conversation API that shared this rule was removed in R091). Loan create for a borrower whose stored name is blank returns 422 borrower_name_required,\
-      \ checked after the governed operation applied while it holds the borrower lock; the transaction is rolled back so nothing\
-      \ is recorded. Recorded requests replay their stored outcome. PWA: name is required (' *'), Save is blocked, New loan\
-      \ is disabled on a nameless borrower. No SQL change: the column stays nullable and existing nameless borrowers were\
-      \ not counted (database not reachable); they must be named on their next edit and cannot get a loan until then. Not\
-      \ covered: the borrower-list 'New loan for ...' shortcut (the server refuses instead). The server part is live only\
-      \ with the R068 runtime image."
+      \ the agent conversation API that shared this rule was removed in R091). Loan create for a borrower whose stored name\
+      \ is blank returns 422 borrower_name_required, checked after the governed operation applied while it holds the borrower\
+      \ lock; the transaction is rolled back so nothing is recorded. Recorded requests replay their stored outcome. PWA: name\
+      \ is required (' *'), Save is blocked, New loan is disabled on a nameless borrower. No SQL change: the column stays\
+      \ nullable and existing nameless borrowers were not counted (database not reachable); they must be named on their next\
+      \ edit and cannot get a loan until then. Not covered: the borrower-list 'New loan for ...' shortcut (the server refuses\
+      \ instead). The server part is live only with the R068 runtime image."
   "disbursing_partner_rule": "Loan disbursement accounts are the active Cash Accounts of holder ch:lisa (GET /api/loan-options,\
     \ services/payment-command/store.mjs). The management expense reference lists expenses paid by holder ch:tommy (apps/pwa/src/ManagementExpenseReference.tsx).\
     \ Changing the disbursing partner requires a code release."
@@ -512,18 +555,17 @@
       \ pending edits and actor/recipient boundaries"
     "state": "value"
   "/content/hybrid_read_cache/behavior":
-    "reference": "https://github.com/welct0407/MW-Credit-App/blob/32faf1bc0f49343f46e560d345634489e00db732/apps/pwa/src/SyncStatus.tsx"
-    "reason": "R071 final header behaviour (owner direction 17 October 2026): one refresh icon syncs everything; status text\
-      \ with percentage and bar, then updated time; failures in the status text; offline reads do not mark the refresh failed"
+    "reference": "Byte's implementation commit 3404772 (apps/pwa/src/offline-dataset.ts) and the R195 change note"
+    "reason": "R195 sync warnings and diagnostics: quiet re-queue of background cut-offs, one walking section, Management\
+      \ confirmed only while a Management screen is open"
     "state": "value"
   "/content/offline_datasets/delivery":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/1e0dd73ae856ef55fdcdd6fc1e8097d5d9335817/apps/pwa/src/LoanRecord.tsx"
     "reason": "Reconcile owner-approved verified R061UI-only PROD delivery while preserving constraint/test/live-smoke limits."
     "state": "value"
   "/content/offline_datasets/preparation":
-    "reference": "https://github.com/welct0407/MW-Credit-App/blob/374fe98ed21ab233f068dd337d7cbaef0eb24788/apps/pwa/src/offline-dataset.ts"
-    "reason": "Resumable bounded protocol-2 preparation fixes measured DEV timeouts while retaining legacy compatibility and\
-      \ existing DTO/authorization contracts"
+    "reference": "Byte's commit 94a62eb (apps/pwa/src/offline-dataset.ts) and the R195 change note"
+    "reason": "R195: a waited-for walking section starts beside the walk in flight instead of taking the next turn"
     "state": "value"
   "/content/offline_datasets/storage":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/6a3cf8cde2710a45b0368bc7f177f21bdab2693c/apps/pwa/src/offline-dataset.ts"
@@ -546,9 +588,9 @@
       \ poll coalescing; API unchanged"
     "state": "value"
   "/content/offline_datasets/incremental":
-    "reference": "https://github.com/welct0407/MW-Credit-App/blob/32faf1bc0f49343f46e560d345634489e00db732/apps/pwa/src/SyncStatus.tsx"
-    "reason": "R071 final header behaviour (owner direction 17 October 2026): one refresh icon syncs everything; status text\
-      \ with percentage and bar, then updated time; failures in the status text; offline reads do not mark the refresh failed"
+    "reference": "Byte's implementation commit 3404772 (apps/pwa/src/offline-dataset.ts) and the R195 change note"
+    "reason": "R195 sync warnings and diagnostics: quiet re-queue of background cut-offs, one walking section, Management\
+      \ confirmed only while a Management screen is open"
     "state": "value"
   "/content/offline_datasets/source_gate":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/6a3cf8cde2710a45b0368bc7f177f21bdab2693c/apps/pwa/src/offline-dataset.ts"
@@ -596,7 +638,8 @@
     "state": "value"
   "/content/app_updates/startup_gate":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/a4fc75d8c9d421f2b70b0b68019bcbf360a0006c/apps/pwa/src/usePwa.ts"
-    "reason": "Document R083 fast dashboard startup: skip needless worker update, cached workspace behind one startup gate; source pinned to main a4fc75d (R083 Released)."
+    "reason": "Document R083 fast dashboard startup: skip needless worker update, cached workspace behind one startup gate;\
+      \ source pinned to main a4fc75d (R083 Released)."
     "state": "value"
   "/content/app_updates/sources":
     "reference": "https://github.com/welct0407/MW-Credit-App/blob/a5c3f9f7141ece8b522fbdb76024d132a24cae11/apps/pwa/src/workspace-gestures.ts"
