@@ -7,6 +7,7 @@
 | New product work | **R198 — Open** |
 | Next unused number | **R199**, only opened in the R198 closure pull request |
 | Current runtime baseline | [Environment inventory](Environment_Inventory.md) |
+| Open scope (R198) | Sync speed, "release 4, step 1": V157 batch payment versions and two journal indexes, a PROD migration with a verified backup ([change note](../../Change%20Logs/CHANGE_NOTES_R198_SYNC_JOURNAL_INDEXES_2026-12-02.md)) |
 
 R121 (PWA sync fix: a receipt the server refuses with 422 `receipt_reference_unsupported` is remembered per receipt version for 24 hours and not re-requested on open, poll or focus, and the header bar follows the data domains only; PWA Hosting only, no SQL, server or infrastructure change; [change note](https://github.com/welct0407/MW-Credit-App/blob/ac3edbf/Change%20Logs/CHANGE_NOTES_R121_RECEIPT_REFUSAL_2026-11-04.md)) is Released to DEV and PROD on 4 November 2026 under the owner's instruction "Yes go ahead and push all the way to prod" (DEV first); Hosting only (no SQL, images, Terraform, notify, jobs, VM or Metabase, no backup needed); PROD package `3f885fa` (PR #232), baseline R120 `a36046c`, tag `R121` on `3f885fa` (Release tag workflow run 41837166568). Applied and verified read-only (both origins on R121, `sw.js` no-store, `/health` 200, no ERROR logs); no authenticated PROD read was made. [R121 promotion record](https://github.com/welct0407/MW-Credit-App/blob/ac3edbf/Change%20Logs/CHANGE_NOTES_R121_RECEIPT_REFUSAL_2026-11-04.md#prod-promotion-record-forge-4-november-2026-utc)
 
