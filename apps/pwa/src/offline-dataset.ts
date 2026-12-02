@@ -225,8 +225,8 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  // R195 (owner's iPhone, R194: records, collection and management walked at once behind the server's single walk lane):
  // one walking domain at a time. A domain walks when it has a walk in progress (in memory, or a durable row kept at
  // start or after a failed segment: knownWalks), must walk next (forceWalk, walkNext) or has no complete bundle yet;
- // notifications has its own endpoint. The turn goes to the domain a screen waits for, then to the walk already
- // started (walkOwner, until it commits, fails or is forgotten), then in queue order. Light checks still run two at a
+ // notifications has its own endpoint. The turn goes to the walk already started (walkOwner, until it commits, fails
+ // or is forgotten), then in queue order; the domain a screen waits for starts beside it (pick). Light checks still run two at a
  // time; one whose answer turns out to be a walk keeps its first chunk and queues behind the owner.
  const knownWalks=new Set<string>();let walkOwner:string|null=null;
  const isWalk=(task:string)=>!isMediaTask(task)&&task!=='notifications'&&(partials.has(task)||forceWalk.has(task)||walkNext.has(task)||!completed.has(task)||knownWalks.has(task));
@@ -377,12 +377,14 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  // only a domain a screen is waiting on runs.
  const pick=():string|undefined=>{
   const startable=(task:string)=>!active.has(task)&&!held(task)&&!(versionsPending&&versionPeer(task)&&task!==requestedDomain);
-  // R195: at most one walking domain in flight; `turn` is the walking domain that may start now (UX-R195-02: the
-  // domain a screen waits for goes before the walk already started, after the chunk in flight at most).
-  const walks=[...active.keys()].some(isWalk)?[]:queue.filter(task=>isWalk(task)&&startable(task));
-  const turn=requestedDomain&&walks.includes(requestedDomain)?requestedDomain:walkOwner&&walks.includes(walkOwner)?walkOwner:walks[0];
+  // R195: at most one walking domain in flight; `turn` is the walking domain that may start now. UX-R195-02 (a chunk
+  // took 2-16 s in PROD, up to the 25 s timeout): the walking domain a screen waits for does not wait for another
+  // domain's chunk; it starts beside the walk in flight, on the second data flight (DATASET_DATA_FLIGHTS still bounds
+  // it, never one domain twice), and never becomes the walk owner. Without a waiting screen: one walk at a time.
+  const walks=queue.filter(task=>isWalk(task)&&startable(task));
+  const turn=requestedDomain&&walks.includes(requestedDomain)?requestedDomain:[...active.keys()].some(isWalk)?undefined:walkOwner&&walks.includes(walkOwner)?walkOwner:walks[0];
   const free=(task:string)=>startable(task)&&(!isWalk(task)||task===turn);
-  const take=(index:number)=>{const task=queue.splice(index,1)[0];if(isWalk(task)&&(walkOwner===null||task!==requestedDomain))walkOwner=task;return task};
+  const take=(index:number)=>{const task=queue.splice(index,1)[0];if(isWalk(task)&&task!==requestedDomain)walkOwner=task;return task};
   if(activitySnapshot()>0||hidden()){
    const index=requestedDomain?queue.indexOf(requestedDomain):-1;
    return index>=0&&free(requestedDomain!)&&dataFlights()<DATASET_DATA_FLIGHTS?take(index):undefined;

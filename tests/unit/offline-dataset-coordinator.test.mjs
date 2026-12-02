@@ -886,16 +886,19 @@ test('R195 a full sync walks one domain at a time, each walk to its end; light c
  }finally{h.stop()}
  const light=harness({rejectVersions:true});try{await settled(light);assert.equal(light.maxInflight(),2);assert.equal(light.maxWalks(),0)}finally{light.stop()}
 });
-test('R195 UX-R195-02 a walking section a screen waits for takes the next turn, before the walk already started',async()=>{
- const h=harness({walks:{records:14,cash:3}});try{
+test('R195 UX-R195-02 a walking section a screen waits for starts beside the walk in flight (the second flight), without becoming the owner',async()=>{
+ const h=harness({walks:{records:14,cash:3,collection:2}});try{
   await until(()=>asked(h,'cash').length===1&&asked(h,'records').some(request=>request.cursor==='2'));
+  assert.equal(h.maxWalks(),1,'no waiting screen: one walk at a time');
   const from=h.requests.length;h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{domain:'cash',foreground:true}}));
   await until(()=>h.events.includes('cash:true'));
-  const after=h.requests.slice(from).filter(request=>!request.need&&request.cursor),last=after.map(request=>request.domain).lastIndexOf('cash');
+  const after=h.requests.slice(from).filter(request=>!request.need&&request.cursor);
   assert.deepEqual(after.filter(request=>request.domain==='cash').map(request=>request.cursor),['1','2']);
-  assert.ok(after.slice(0,last).filter(request=>request.domain==='records').length<=1,'at most the records chunk in flight went first: '+after.slice(0,last+1).map(request=>request.domain+request.cursor).join(','));
+  assert.equal(h.maxWalks(),2,'cash walked beside records, not behind its chunks');assert.equal(h.maxInflight(),2,'still two data flights at most');
   assert.ok(asked(h,'records').length<14,'cash finished while records still walks');
-  await settled(h);assert.equal(h.maxWalks(),1);assert.equal(h.repo.rows.get('dataset:records').data.items.length,14);
+  // Records stayed the owner: it continues before collection's walk (queued behind it) does, and those two never overlap.
+  await settled(h);const rest=h.requests.filter(request=>!request.need&&request.cursor&&request.domain!=='cash').map(request=>request.domain).filter((domain,index,list)=>domain!==list[index-1]);
+  assert.deepEqual(rest,['records','collection']);assert.equal(h.repo.rows.get('dataset:records').data.items.length,14);
  }finally{h.stop()}
 });
 // R195: a reconciliation answer `stale` (or `changed`) is not a check: the domain is asked again later, bounded.
