@@ -247,7 +247,16 @@ export async function readOfflineStamp(client){
  * a response therefore never carries more values than that. */
 export const MAX_CHUNK_VALUES=2048;
 const patchValues=patches=>patches.reduce((sum,patch)=>sum+(patch.mode==='append'?patch.value.length:1),0);
-export async function readOfflineDatasetChunk(client,actor,domain,cursor=null,{singlePage=false,deterministicPages=null,maxValues=MAX_CHUNK_VALUES}={}){
+/** R196 (owner, 2 December 2026): the pack budget of a walk chunk for a client that takes its values inline and sent no
+ * need list. Pages are packed until the page that crosses 3 s, 1.5 MB of patch JSON or 4096 values (at least one page, at
+ * most 64), instead of a fixed page count. hardValues and hardBytes keep the chunk under the inline caps
+ * (INLINE_VALUE_COUNT, INLINE_VALUE_BYTES): a page that would pass them is left for the next request, so an inline
+ * client never needs a need round. A request with a need list keeps the deterministic page counts (a replay is
+ * reproducible); cursors are positions, so a boundary of either packing is a valid cursor for the other. */
+export const WALK_PACK=Object.freeze({milliseconds:3000,bytes:1536*1024,values:4096,pages:64,hardValues:8192,hardBytes:3*1024*1024});
+/** budget (R196): {milliseconds,bytes,values,pages,hardValues,hardBytes}, any field overriding WALK_PACK; packs by budget
+ * and ignores singlePage, deterministicPages and maxValues. */
+export async function readOfflineDatasetChunk(client,actor,domain,cursor=null,{singlePage=false,deterministicPages=null,maxValues=MAX_CHUNK_VALUES,budget=null}={}){
  // domain: a domain, or its day-change traversal (dayTraversal); the chunk names the domain either way.
  const {domain:name,phases}=phasesOf(domain);if(!phases)throw Error('invalid_request');
  const stamp=await readOfflineStamp(client);
@@ -258,12 +267,21 @@ export async function readOfflineDatasetChunk(client,actor,domain,cursor=null,{s
  // A page that would push the response past the value budget is left for the
  // next request (same cursor, same page: replay stays deterministic), so one
  // need request can always fetch everything a response references.
- for(let count=0;count<(deterministicPages??(singlePage?1:8));count++){
+ const pack=budget?{...WALK_PACK,...budget}:null;
+ for(let count=0;!pack&&count<(deterministicPages??(singlePage?1:8));count++){
   const value=await phases[next.phase](client,actor,stamp,next.state),pageValues=patchValues(value.patches);
   if(count>0&&values+pageValues>maxValues)break;
   patches.push(...value.patches);bytes+=Buffer.byteLength(JSON.stringify(value.patches));values+=pageValues;
   next={...next,phase:next.phase+(value.state===null?1:0),state:value.state,done:next.done+1};
   if(next.phase===phases.length||(!deterministicPages&&performance.now()-started>=750)||bytes>=524288||values>=maxValues)break;
+ }
+ // R196: by budget. The first page always goes; a later page that would pass a hard limit waits for the next request.
+ if(pack)for(let count=0;count<pack.pages;count++){
+  const value=await phases[next.phase](client,actor,stamp,next.state),pageValues=patchValues(value.patches),pageBytes=Buffer.byteLength(JSON.stringify(value.patches));
+  if(count>0&&(values+pageValues>pack.hardValues||bytes+pageBytes>pack.hardBytes))break;
+  patches.push(...value.patches);bytes+=pageBytes;values+=pageValues;
+  next={...next,phase:next.phase+(value.state===null?1:0),state:value.state,done:next.done+1};
+  if(next.phase===phases.length||performance.now()-started>=pack.milliseconds||bytes>=pack.bytes||values>=pack.values)break;
  }
  const complete=next.phase===phases.length;
  return {schemaVersion:2,domain:name,generation:traversal.generation,startedAt:traversal.startedAt,...stamp,patches,nextCursor:complete?null:encodeTraversalCursor(next),complete,progress:{completed:next.phase,total:phases.length},chunksCompleted:next.done};
@@ -281,7 +299,10 @@ const sortIds=ids=>[...new Set(ids)].filter(id=>typeof id==='string').sort((a,b)
  * @type {(reason:string,table?:string,sqlState?:string)=>null} */
 export const noRefusal=()=>null;
 /** Limits of one targeted delta; above them a walk is cheaper and simpler. */
-export const TARGETED_LIMITS=Object.freeze({rows:2000,borrowers:8,payments:400,expenses:200,loans:200,charges:4000,milliseconds:5000});
+/** R196 (owner, 2 December 2026: keep saves on "changes only"): 15 s for one targeted delta, from 5 s. A refused delta
+ * still answers inside the client's 25 s: the walk chunk that follows in the same request packs only until the request
+ * deadline (DELTA_REQUEST_DEADLINE_MS in offline-dataset-delta.mjs). */
+export const TARGETED_LIMITS=Object.freeze({rows:2000,borrowers:8,payments:400,expenses:200,loans:200,charges:4000,milliseconds:15000});
 /** changes: [{table,key}] from public.pwa_row_changes. Resolves the affected borrowers, unassigned
  * payments and expenses, or null (walk) for anything it cannot attribute: a missing row (delete or key
  * change), a cash account/holder change (labels in every record) or an unknown table.

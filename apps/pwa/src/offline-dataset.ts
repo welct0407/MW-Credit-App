@@ -115,6 +115,8 @@ export const RECONCILE_MAX_AGE_MS=12*HOUR,RECONCILE_TIMEOUT_MS=50*1000;
 export const RECONCILE_RETRY_MS=30*60*1000;
 /** R195: a domain the server could not compare (`stale`: its data moved since the bundle; `changed`: it moved during the
  * comparison) is not checked: it is asked again after this long, at most RECONCILE_STALE_MAX times per slot. */
+/** R196: continuations of one domain's reconciliation in a pass (the server resumes its walk; see reconcileDomain). */
+export const RECONCILE_CONTINUE_MAX=2;
 export const RECONCILE_STALE_RETRY_MS=5*60*1000,RECONCILE_STALE_MAX=6;
 /** The latest 06:00 or 18:00 Bangkok boundary at or before `now` (Bangkok has no daylight saving). */
 export function reconcileSlot(now:number){const local=now+BANGKOK_OFFSET,day=Math.floor(local/(24*HOUR))*24*HOUR;return Math.max(...[day-6*HOUR,day+6*HOUR,day+18*HOUR].filter(at=>at<=local))-BANGKOK_OFFSET}
@@ -477,6 +479,11 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    if(response.status===400&&delta&&level>0){const error=await response.json().catch(()=>({}));if(error?.code==='invalid_request'){pathLevels.set(url.pathname,inlineValues?5:rowDeltas?4:level>=4?3:since?2:askVersions?1:0);enqueue(task,true);continued=true;return}throw datasetFailure(400,error?.code)}
    if(response.status===409&&!isMedia){const error=await response.json().catch(()=>({}));if(error?.code==='dataset_changed'){await changedOnServer();return}throw datasetFailure(409,error?.code)}
    if(!response.ok)throw isMedia?datasetFailure(response.status,null):await failureOf(response);stage='body';let value=isMedia?await response.blob():await readJson(response);timing.bodyMs=lap();stage='apply';
+   // R196: the 25 s timer covers a request up to its parsed answer, not the work on the device that follows (hashing and
+   // applying a larger inline chunk on a phone); it is armed again only around the next request (armTimeout). The R195
+   // cut-off test is unaffected: only a timeout, a lost connection or an unreadable body can be one, and none of them
+   // happens after this point without a new request.
+   clearTimeout(timeout);
    if(stopped||flight.signal.aborted)throw Error();if(!await repo.syncAuthorized())throw refuse('not_authorized');
    await refreshRevision();
    if(askVersions){try{if(value?.schemaVersion===3)await applyVersions(value.versions)}catch{/* The peers then check on their own. */}releaseVersions()}
@@ -522,7 +529,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
      response=await fetchSegment(missing.slice(0,NEED_BATCH),!v4);lastResponse=response;
      if(response.status===401||response.status===403){access.authFailure(response.status);paused=true;throw datasetFailure(response.status,null)}
      if(response.status===409){await changedOnServer();return}
-     if(!response.ok)throw await failureOf(response);const batch=await readJson(response);
+     if(!response.ok)throw await failureOf(response);const batch=await readJson(response);clearTimeout(timeout);
      timing.needRounds++;timing.needMs+=lap();stage='apply';
      if(!batch||typeof batch!=='object'||batch.unchanged)throw refuse('manifest_changed');
      const batchV4=batch.schemaVersion===4&&batch.delta===true&&!!since;
@@ -714,8 +721,12 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   const [bundle,partial]=await Promise.all([repo.readDataset(domain),repo.readDatasetProgress(domain)]);
   if(!bundle?.complete||partial||partials.has(domain)||active.has(domain)||queue.includes(domain)||localPatch(bundle)||hasLocalRows(bundle.data)||typeof bundle.sourceVersion!=='string')return 'skipped';
   const [revision,cacheRevision]=[await repo.readRevision(),await repo.readCacheRevision()];if(revision===null)return 'skipped';
-  const digests=await datasetDigests(bundle.data,sha256Hex),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),RECONCILE_TIMEOUT_MS);
-  const askedAt=Date.now(),askedMark=hiddenMarks;let value:any;
+  const digests=await datasetDigests(bundle.data,sha256Hex);let value:any;
+  // R196: a server that reached its budget keeps its place and says so (`unavailable` with resumable:true); the same
+  // request is sent again at once, at most RECONCILE_CONTINUE_MAX times per domain and pass, then the pass fails as
+  // before. An R195 server never sends resumable.
+  for(let round=0;;round++){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),RECONCILE_TIMEOUT_MS),askedAt=Date.now(),askedMark=hiddenMarks;
   try{
    const response=await fetch(new URL('/api/offline-dataset?domain='+domain+'&protocol=3',access.origin),{method:'POST',body:JSON.stringify({reconcile:true,sourceVersion:bundle.sourceVersion,digests}),headers:{Authorization:'Bearer '+await access.token(),'Content-Type':'application/json'},signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
    if(response.status===400){reconcileUnsupported=true;return 'skipped'}
@@ -725,6 +736,8 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   // R195: neither is a request cut off by the background (a hidden phone, or a timer that fired late): no 30-minute back-off.
   }catch{return stopped||!navigator.onLine||cutOff(askedAt,askedMark,RECONCILE_TIMEOUT_MS)?'skipped':'failed'}finally{clearTimeout(timer)}
   if(stopped)return 'skipped';
+  if(!(value?.reconcile===true&&value.domain===domain&&value.result==='unavailable'&&value.resumable===true&&round<RECONCILE_CONTINUE_MAX))break;
+  }
   if(value?.reconcile!==true||value.domain!==domain)return 'failed';
   // The stored data must still be the data that was digested.
   if(await repo.readRevision()!==revision||await repo.readCacheRevision()!==cacheRevision||datasetBase(await repo.readDataset(domain))!==datasetBase(bundle))return 'skipped';

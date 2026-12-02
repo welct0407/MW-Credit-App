@@ -1,6 +1,6 @@
 import {wakeContext} from '../notifications/postcommit.mjs';
 import { canonicalCommand } from '../contracts/payment-command.mjs';
-import { beginRequest } from '../lib/http-boundary.mjs';
+import { beginRequest, endJson } from '../lib/http-boundary.mjs';
 import { UUID_V4_ANY_CASE as uuid } from '../lib/ids.mjs';
 import { logUnavailable } from '../lib/log.mjs';
 import { buildInfo } from '../lib/build-info.mjs';
@@ -146,7 +146,7 @@ function buildHandler({ origins, verifyPrincipal, store, completionLogger = () =
     // R089: a recognition answer also logs its outcome category (log metric mw_recognition_outcome).
     const boundary = beginRequest(req, res, { origins: allowedOrigins, methods: ['GET','POST','PATCH','DELETE'], headers: ['Authorization','Content-Type','X-Borrower-ID','X-MW-Wake-Deadline'], logger: completionLogger,
       record: ({ requestId, status }) => ({ event: 'command_request', requestId, operation, method: ['GET','POST','PATCH','DELETE','OPTIONS'].includes(req.method) ? req.method : 'OTHER', status, code, durationMs: boundary.durationMs(), ...(operation === 'receipt_recognition' && warning ? { warning } : {}) }) });
-    const send = (status, value) => { code = codes.has(value?.code) ? value.code : status < 400 ? 'ok' : 'command_unavailable'; res.statusCode = status; res.end(value === undefined ? undefined : JSON.stringify(value)); };
+    const send = (status, value) => { code = codes.has(value?.code) ? value.code : status < 400 ? 'ok' : 'command_unavailable'; res.statusCode = status; endJson(req, res, value === undefined ? undefined : JSON.stringify(value)); };
     const reject = (status, reason) => send(status, { ok: false, code: reason });
     const rejectBody = error => reject(error.bodyCode === 'body_too_large' ? 413 : error.bodyCode === 'body_timeout' ? 503 : 400, error.bodyCode || 'invalid_request');
     if (boundary.originDenied) return reject(403, 'origin_denied');

@@ -66,3 +66,45 @@ test('reconciliation matches a walked bundle, names exactly a mutated key, and r
   console.log('mutated keys named: '+report.join(', '));
  }finally{await Promise.all([client.end(),writer.end()])}
 });
+
+// R196 (reconciliation headroom by resuming): a walk that reaches its budget keeps its place in memory and the next
+// request with the same key continues. A reconciliation split over several requests gives the result of one.
+test('R196 a reconciliation split over two or more requests matches, and names a mutated key, exactly as one request does',{skip:!disposable&&'set MW_V4_LAB_URL to a disposable 127.0.0.1 loan_manager_dev'},async()=>{
+ const client=new pg.Client({connectionString:url});await client.connect();
+ try{
+  const q=(sql,params)=>client.query(sql,params);
+  if(!(await q(`SELECT 1 FROM public."Cash Accounts" WHERE "Row ID"='CI-DAD'`)).rowCount)await q(readFileSync(new URL('../../scripts/database/Test-CashAccountFixtures.sql',import.meta.url),'utf8').replace(/^\\.*$/gm,''));
+  if(!(await q('SELECT 1 FROM public."Statistics"')).rowCount)await q(`INSERT INTO "Statistics"("Row ID","Statistics ID") VALUES ('lab-statistics','lab')`);
+  if(!(await q(`SELECT 1 FROM public."Partners" WHERE "Row ID"='lab-partner'`)).rowCount)await q(`INSERT INTO "Partners"("Row ID","Partner Role","Partner Name") VALUES ('lab-partner','B','Lab partner')`);
+  // Enough borrowers for the records walk to take several chunks (and so several requests at one chunk each).
+  const id=randomUUID().slice(0,8);
+  for(let n=0;n<40;n++){const borrower=`RS-B-${id}-${n}`,loan=`RS-L-${id}-${n}`;
+   await q(`INSERT INTO "Borrowers"("Row ID","Borrower Name") VALUES ($1,$2)`,[borrower,'Resume '+id+' '+n]);
+   await q(`INSERT INTO "Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Status","Loan Type","Auto Charge Enabled") VALUES ('CI-LISA',$1,$2,current_date-10,100::money,'ยังไม่ปิดยอด','กำหนดวันชำระ',false)`,[loan,borrower]);
+   for(const day of [2,1])await q(`INSERT INTO "Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") VALUES ($1,$2,current_date-$3::int,30::money,5::money)`,[`RS-CH-${id}-${n}-${day}`,loan,day]);
+  }
+  // Each reader has its own cache key (the digest cache and the kept places are per actor), so no case answers from another's.
+  const as=subject=>({...actor,subject});
+  const walkAs=async(reader,domain)=>{const data={};let cursor=null;for(let step=0;step<800;step++){const answer=await rr(client,()=>readOfflineDatasetDelta(client,reader,domain,{cursor,need:[],sourceVersion:null,acceptChanged:true,inlineValues:true}));for(const patch of answer.patches)applyDatasetPatch(data,{...patch,value:patch.mode==='append'||patch.mode==='upsert'?patch.refs.map(ref=>structuredClone(answer.values[ref])):structuredClone(answer.values[patch.refs[0]])});if(answer.complete)return {data,sourceVersion:answer.sourceVersion};cursor=answer.nextCursor}throw Error('Walk did not complete')};
+  const ask=async(reader,domain,state,options)=>rr(client,async()=>readOfflineDatasetDelta(client,reader,domain,{reconcile:true,sourceVersion:state.sourceVersion,digests:await datasetDigests(state.data,sha256)},options));
+  const split=async(reader,domain,state)=>{const answers=[];for(let round=0;round<400;round++){const answer=await ask(reader,domain,state,{reconcileBudgetMs:-1});answers.push(answer);if(answer.result!=='unavailable')return answers;assert.equal(answer.resumable,true)}throw Error('The split reconciliation did not finish')};
+  const report=[];
+  for(const domain of ['records','collection','cash','management']){
+   const whole=as('rs-whole-'+id),parted=as('rs-split-'+id),wrong=as('rs-wrong-'+id);
+   const state=await walkAs(whole,domain),one=await ask(whole,domain,state);assert.equal(one.result,'match',domain);assert.equal(one.resumable,undefined);
+   const splitState=await walkAs(parted,domain),parts=await split(parted,domain,splitState);
+   assert.equal(parts.at(-1).result,'match',domain+' split over '+parts.length+' requests');assert.equal(parts.at(-1).digest,one.digest,domain+': the same digest as one request');
+   const key=Object.keys(state.data).sort().find(name=>Array.isArray(state.data[name])&&state.data[name].length&&typeof state.data[name][0]==='object')??Object.keys(state.data).sort().find(name=>state.data[name]&&typeof state.data[name]==='object');
+   const wrongState=await walkAs(wrong,domain),corrupt=structuredClone(wrongState.data),target=Array.isArray(corrupt[key])?corrupt[key][0]:corrupt[key];target.corrupted=true;
+   const mismatch=(await split(wrong,domain,{...wrongState,data:corrupt})).at(-1);assert.equal(mismatch.result,'mismatch',domain);assert.deepEqual(mismatch.keys,[key],domain);
+   report.push(domain+': '+parts.length+' request(s)');
+  }
+  assert.ok(report.some(line=>/: ([2-9]|\d\d+) request/.test(line)),'at least one domain was split over two or more requests: '+report.join(', '));
+  // A write between two parts of a split reconciliation: the next part sees another version (stale), never a result
+  // from data read on both sides of the write.
+  const reader=as('rs-stale-'+id),state=await walkAs(reader,'records'),first=await ask(reader,'records',state,{reconcileBudgetMs:-1});assert.equal(first.result,'unavailable');assert.equal(first.resumable,true);
+  await q(`UPDATE "Borrowers" SET "Borrower Note"='between parts' WHERE "Row ID"=$1`,[`RS-B-${id}-0`]);
+  assert.equal((await ask(reader,'records',state,{reconcileBudgetMs:-1})).result,'stale');
+  console.log('split reconciliation: '+report.join(', '));
+ }finally{await client.end()}
+});

@@ -356,8 +356,8 @@ test('R195 offline_delta_refused: one INFO line per refused delta with its reaso
   ['hidden_borrower','collection',{since,rowDeltas:true},{rows:[{table:'Borrowers',key:'SYNTHETIC-KEY'}],read:lookups(ids=>ids.map(borrowerRow),sql=>sql.includes('"Hidden Flag" IS TRUE')?{rowCount:1,rows:[{}]}:null)},{kind:'row'}],
   ['scope_limit','records',{since},{rows:Array.from({length:9},(_,index)=>({table:'Borrowers',key:'SYNTHETIC-KEY-'+index})),read:lookups(ids=>ids.map(borrowerRow))},{kind:'records'}],
   ['targeted_count','records',{since},{rows:[{table:'Borrowers',key:'SYNTHETIC-KEY'}],read:lookups(ids=>ids.map(borrowerRow),sql=>sql.includes('FROM public."Loans" WHERE "Ref Borrowers"')?{rows:Array.from({length:201},(_,index)=>({id:'L'+index}))}:null)},{kind:'records'}],
-  // The 5 s limit of a targeted delta is the cause (the clock moves while the delta is built), not a count.
-  ['targeted_time','records',{since},{rows:[{table:'Borrowers',key:'SYNTHETIC-KEY'}],read:lookups(ids=>ids.map(borrowerRow),sql=>{if(!sql.includes('FROM public."Loans" WHERE "Ref Borrowers"'))return null;skew=6000;return {rows:[]}})},{kind:'records'}],
+  // The time limit of a targeted delta (R196: 15 s) is the cause (the clock moves while the delta is built), not a count.
+  ['targeted_time','records',{since},{rows:[{table:'Borrowers',key:'SYNTHETIC-KEY'}],read:lookups(ids=>ids.map(borrowerRow),sql=>{if(!sql.includes('FROM public."Loans" WHERE "Ref Borrowers"'))return null;skew=16000;return {rows:[]}})},{kind:'records'}],
   ['day_range','cash',{since:{...since,businessDate:'2026-09-01'},dates:true},{},{kind:'day'}],
   ['day_tables','cash',{since:yesterday,dates:true},{rows:[{table:'Cash Ledger',key:'SYNTHETIC-KEY'}]},{kind:'day',table:'Cash Ledger'}],
   ['version_mismatch','management',{since:yesterday,dates:true},{rows:[]},{kind:'day'}],
@@ -397,4 +397,104 @@ test('R195 readChangedRows and the scope resolvers report why they answer null; 
  assert.equal(await resolveRecordsScope(none,[{table:'Unknown',key:'k'}],refuse),null);assert.equal(await resolveCollectionScope(none,[{table:'Cash Accounts',key:'k'}],refuse),null);assert.equal(await resolveCashScope(none,[{table:'r008_cash_account_cutover',key:'k'}],refuse),null);
  assert.deepEqual(seen,['log_unavailable','day_differs','unmapped_table:Unknown','unmapped_table:Cash Accounts','cash_walk_table:r008_cash_account_cutover']);
  assert.equal(await resolveRecordsScope(none,[{table:'Unknown',key:'k'}]),null);assert.equal(await resolveCashScope(none,[{table:'Cash Holders',key:'k'}]),null);
+});
+
+// R196 (owner, 2 December 2026): walk chunks carry their values for a client that takes them inline, packed by a
+// time/size budget instead of a page count; a request with a need list keeps the deterministic page counts.
+const {applyDatasetPatch:applyPatch,datasetDigests:digestsOf}=await import('../../services/lib/offline-dataset-digest.mjs');
+const {createHash:hashOf}=await import('node:crypto');
+const sha256Text=text=>hashOf('sha256').update(text).digest('hex');
+/** A whole records walk as a client stores it: inline values where the answer carries them, else by need requests. */
+async function storedWalk(request={},options={},reader=actor){
+ const data={},chunks=[];let cursor=null,needRequests=0;
+ for(let step=0;step<400;step++){
+  const answer=await readOfflineDatasetDelta(syntheticRecordsClient(),reader,'records',{cursor,need:[],sourceVersion:null,acceptChanged:true,...request},options);
+  const refs=[...new Set(answer.patches.flatMap(patch=>patch.refs))],values={...answer.values};
+  for(let missing=refs.filter(ref=>!(ref in values));missing.length;missing=refs.filter(ref=>!(ref in values))){
+   const batch=await readOfflineDatasetDelta(syntheticRecordsClient(),reader,'records',{cursor,need:missing.slice(0,2048),sourceVersion:null,acceptChanged:true,...request},options);needRequests++;
+   assert.deepEqual(batch.patches,answer.patches,'the need answer repeats the manifest');const before=Object.keys(values).length;Object.assign(values,batch.values);assert.ok(Object.keys(values).length>before);
+  }
+  for(const [hash,value] of Object.entries(values))assert.equal(deltaValueHash(value),hash);
+  for(const patch of answer.patches)applyPatch(data,{...patch,value:patch.mode==='append'?patch.refs.map(ref=>values[ref]):values[patch.refs[0]]});
+  chunks.push({pages:answer.chunksCompleted-(chunks.at(-1)?.done??0),done:answer.chunksCompleted,values:refs.length,inline:Object.keys(answer.values).length});
+  if(answer.complete)return {data,chunks,needRequests,pages:answer.chunksCompleted};cursor=answer.nextCursor;
+ }
+ throw Error('Traversal did not complete');
+}
+test('R196 a walk gives the same bundle and digests by need (page counts), inline one page per chunk, and inline by the default budget',async()=>{
+ const legacy=await storedWalk(),single=await storedWalk({inlineValues:true},{walkBudget:{milliseconds:0}}),packed=await storedWalk({inlineValues:true});
+ assert.ok(legacy.needRequests>=legacy.chunks.length,'an old client fetches every chunk a second time');assert.ok(legacy.chunks.every(chunk=>chunk.inline===0));
+ for(const walk of [single,packed]){assert.equal(walk.needRequests,0,'an inline client never needs a need round');assert.ok(walk.chunks.every(chunk=>chunk.inline===chunk.values));assert.equal(walk.pages,legacy.pages,'the same pages in all')}
+ assert.ok(single.chunks.every(chunk=>chunk.pages===1),'no time left: one page per chunk');assert.equal(single.chunks.length,legacy.pages);
+ assert.ok(packed.chunks.length<=legacy.chunks.length,'packed '+packed.chunks.length+' chunks, by page count '+legacy.chunks.length);
+ assert.ok(packed.chunks.every(chunk=>chunk.pages<=64&&chunk.values<=8192));
+ assert.deepEqual(single.data,legacy.data);assert.deepEqual(packed.data,legacy.data);
+ assert.deepEqual(await digestsOf(packed.data,sha256Text),await digestsOf(legacy.data,sha256Text));assert.deepEqual(await digestsOf(single.data,sha256Text),await digestsOf(legacy.data,sha256Text));
+});
+test('R196 the budget stops after the page that crosses the value or byte budget; a need list always packs by the page counts',async()=>{
+ const read=(request,options)=>readOfflineDatasetDelta(syntheticRecordsClient(),actor,'records',{cursor:null,need:[],sourceVersion:null,acceptChanged:true,...request},options);
+ const legacy=await read({}),byValues=await read({inlineValues:true},{walkBudget:{values:1}}),byBytes=await read({inlineValues:true},{walkBudget:{bytes:1}}),byPages=await read({inlineValues:true},{walkBudget:{pages:3}});
+ assert.equal(byValues.chunksCompleted,1);assert.equal(byBytes.chunksCompleted,1);assert.equal(byPages.chunksCompleted,3);assert.ok(legacy.chunksCompleted>3&&legacy.chunksCompleted<=offlineDeterministicPages.records,'pages by count: '+legacy.chunksCompleted);
+ // A later page that would pass a hard limit (the inline caps) is left for the next request; the first page always goes.
+ const hard=await read({inlineValues:true},{walkBudget:{hardValues:1}});assert.equal(hard.chunksCompleted,1);assert.ok(Object.keys(hard.values).length>0);
+ // The need request of any client, inline or not, repeats the page-count manifest; a boundary of one packing is a valid cursor for the other.
+ const need=legacy.patches.flatMap(patch=>patch.refs).slice(0,5),replay=await read({inlineValues:true,need},{walkBudget:{milliseconds:0}});
+ assert.deepEqual(replay.patches,legacy.patches);assert.deepEqual(Object.keys(replay.values).sort(),[...new Set(need)].sort());
+ const fromBudget={inlineValues:true,cursor:byPages.nextCursor,need:[legacy.patches[0].refs[0]]},next=await read(fromBudget),again=await read(fromBudget,{walkBudget:{milliseconds:0}});
+ assert.ok(next.chunksCompleted>4,'page counts from a budget boundary: '+next.chunksCompleted);assert.deepEqual(again.patches,next.patches,'and reproducible');
+ const mixed=await read({inlineValues:true,cursor:legacy.nextCursor},{walkBudget:{milliseconds:0}});assert.equal(mixed.chunksCompleted,legacy.chunksCompleted+1,'budget from a page-count boundary');
+});
+test('R196 the request deadline: a walk chunk after 18 s of the request packs one page; with time left it packs on',async()=>{
+ const now=Date.now;let skew=0;Date.now=()=>now()+skew;
+ try{
+  // The clock moves once the request has started (its first read), as a refused 15 s delta would move it.
+  const read=late=>{skew=0;let moved=false;return readOfflineDatasetDelta(syntheticRecordsClient({onQuery:sql=>{if(!moved&&sql.startsWith('SELECT to_char')){moved=true;skew=late}}}),actor,'records',{cursor:null,need:[],sourceVersion:null,acceptChanged:true,inlineValues:true})};
+  assert.equal((await read(18000)).chunksCompleted,1,'no time left: one page, still an answer');assert.equal((await read(60000)).chunksCompleted,1);
+  assert.ok((await read(0)).chunksCompleted>1,'time left: more than a page');
+ }finally{Date.now=now}
+});
+// R196: a reconciliation that reaches its budget keeps its place; the next request with the same key continues.
+test('R196 a reconciliation split over several requests gives the result of one; a kept place is taken once, lives 5 minutes and at most 2 are kept',async()=>{
+ const {RECONCILE_BUDGET_MS,RECONCILE_RESUME_MS,RECONCILE_RESUME_MAX}=await import('../../services/business/offline-dataset-delta.mjs');
+ assert.equal(RECONCILE_BUDGET_MS,35000);assert.equal(RECONCILE_RESUME_MS,5*60*1000);assert.equal(RECONCILE_RESUME_MAX,2);
+ const walk=await storedWalk(),digests=await digestsOf(walk.data,sha256Text),chunkCount=walk.chunks.length;assert.ok(chunkCount>=3,'the fixture walks in several chunks: '+chunkCount);
+ const lines=[],write=console.log,now=Date.now;let skew=0;console.log=line=>{lines.push(line)};Date.now=()=>now()+skew;
+ try{
+  const reader=subject=>({...actor,subject});
+  const ask=async(subject,options,sent=digests)=>{const who=reader(subject);return readOfflineDatasetDelta(syntheticRecordsClient(),who,'records',{reconcile:true,sourceVersion:await readOfflineSourceVersion(syntheticRecordsClient(),who,'records',stamp.businessDate),digests:sent},options)};
+  // One chunk per request (the budget is already used after it): chunkCount-1 resumable answers, then the result.
+  const split=async(subject,sent,limit=50)=>{const answers=[];for(let round=0;round<limit;round++){const answer=await ask(subject,{reconcileBudgetMs:-1},sent);answers.push(answer);if(answer.result!=='unavailable')return answers}throw Error('did not finish')};
+  const whole=await ask('one-request');assert.equal(whole.result,'match');assert.equal(whole.resumable,undefined);
+  const parts=await split('split');
+  assert.equal(parts.length,chunkCount);assert.ok(parts.slice(0,-1).every(answer=>answer.result==='unavailable'&&answer.resumable===true&&answer.reconcile===true&&answer.complete===true));
+  assert.equal(parts.at(-1).result,'match');assert.equal(parts.at(-1).digest,whole.digest,'the same digest as one request');assert.deepEqual(parts.at(-1).keys,[]);
+  // A mismatch is found the same way, and names the same keys.
+  const wrong={digest:'0'.repeat(64),keys:{...digests.keys,[Object.keys(digests.keys)[0]]:'0'.repeat(64)}};
+  const mismatch=(await split('split-mismatch',wrong)).at(-1),direct=await ask('direct-mismatch',undefined,wrong);
+  assert.equal(mismatch.result,'mismatch');assert.deepEqual(mismatch.keys,direct.keys);assert.deepEqual(mismatch.keys,[Object.keys(digests.keys)[0]]);
+  // The log line of a resumable answer says so (INFO), and the continuation is marked.
+  const logged=lines.map(line=>JSON.parse(line)).filter(entry=>entry.event==='offline_reconcile');
+  assert.ok(logged.some(entry=>entry.result==='unavailable'&&entry.resumable===true&&entry.severity==='INFO'));assert.ok(logged.some(entry=>entry.result==='match'&&entry.resumed===true));
+  // Life: a place older than 5 minutes is dropped, the walk starts again (chunkCount more requests, not chunkCount-1).
+  assert.equal((await ask('expired',{reconcileBudgetMs:-1})).resumable,true);skew+=RECONCILE_RESUME_MS;
+  assert.equal((await split('expired')).length,chunkCount);
+  assert.equal((await ask('fresh',{reconcileBudgetMs:-1})).resumable,true);skew+=RECONCILE_RESUME_MS-1000;assert.equal((await split('fresh')).length,chunkCount-1,'inside its life it continues');
+  // At most 2 places: a third pushes the oldest out.
+  for(const subject of ['first','second','third'])assert.equal((await ask(subject,{reconcileBudgetMs:-1})).resumable,true);
+  assert.equal((await split('third')).length,chunkCount-1);assert.equal((await split('second')).length,chunkCount-1);assert.equal((await split('first')).length,chunkCount,'the oldest place was evicted');
+  // Taken once: after a finished pass the next one is answered from the digest cache (one request, nothing kept).
+  assert.equal((await ask('split',{reconcileBudgetMs:-1})).result,'match');
+ }finally{console.log=write;Date.now=now}
+});
+test('R196 a packed chunk above the inline caps is answered as the page-count manifest, so its need request repeats it',async()=>{
+ // The fixture with 16 KB of notes on every detail row: the whole walk is more than the 4 MB that may travel inline.
+ const fat=()=>{const client=syntheticRecordsClient();return {query:async(sql,params)=>{const result=await client.query(sql,params);for(const row of result.rows??[])for(const value of Array.isArray(row.values)?row.values:[])if(typeof value?.notes==='string')value.notes='x'.repeat(16384);return result}}};
+ const read=(request,options)=>readOfflineDatasetDelta(fat(),actor,'records',{cursor:null,need:[],sourceVersion:null,acceptChanged:true,...request},options);
+ // No limit at all: one chunk holds the whole walk.
+ const unbounded={milliseconds:600000,pages:100000,values:1e9,bytes:1e12,hardValues:1e9,hardBytes:1e12};
+ const legacy=await read({}),answer=await read({inlineValues:true},{walkBudget:unbounded});
+ assert.equal(legacy.complete,false);assert.equal(Object.keys(answer.values).length,new Set(legacy.patches.flatMap(patch=>patch.refs)).size,'that smaller chunk does travel inline');assert.equal(JSON.stringify(answer.patches),JSON.stringify(legacy.patches),'the page-count manifest');assert.equal(answer.nextCursor,legacy.nextCursor);
+ const need=legacy.patches.flatMap(patch=>patch.refs).slice(0,3),replay=await read({inlineValues:true,need},{walkBudget:unbounded});assert.equal(JSON.stringify(replay.patches),JSON.stringify(answer.patches));assert.equal(Object.keys(replay.values).length,new Set(need).size);
+ // With the default budget the same data travels inline, chunk by chunk, under the caps.
+ const packed=await read({inlineValues:true});assert.ok(Object.keys(packed.values).length>0);assert.ok(Buffer.byteLength(JSON.stringify(packed.values))<4*1024*1024);
 });

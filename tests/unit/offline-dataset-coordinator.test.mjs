@@ -39,7 +39,7 @@ function repository(bundles){
 const complete=domain=>({schemaVersion:1,protocolVersion:3,domain,complete:true,generation:'old-'+domain,asOf:stamp.asOf,businessDate:stamp.businessDate,sourceVersion:version(domain),data:{items:[{id:'old'}]},contentValues:{}});
 
 /** Synthetic server: `walks[domain]` is the number of chunks of a changed walk; other domains are unchanged. */
-function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patched=[],cursors=false,v4=null,reconciledAt,clockOffset=0,corrupt=[],failReconcile=new Set(),dropReconcile=new Set(),stored={},attempt,dayChange=null,rejectDates=false,reconcileTruth={},flags,rowDelta=null,rejectInline=false,tamperInline=false,hold=30,needDiffers=null,tamperNeed=null,needGeneration=null,stall=null,badBody=null,staleReconcile=new Set(),backgroundSync,userAgent,maxTouchPoints}={}){
+function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patched=[],cursors=false,v4=null,reconciledAt,clockOffset=0,corrupt=[],failReconcile=new Set(),dropReconcile=new Set(),stored={},attempt,dayChange=null,rejectDates=false,reconcileTruth={},flags,rowDelta=null,rejectInline=false,tamperInline=false,hold=30,needDiffers=null,tamperNeed=null,needGeneration=null,stall=null,badBody=null,staleReconcile=new Set(),busyReconcile=null,backgroundSync,userAgent,maxTouchPoints}={}){
  // R171: the device rule (ig-group-url.ts chatDevice) reads this navigator; without a user agent the existing tests run as
  // a phone (backgroundSync false), so their hidden behaviour is unchanged.
  const navigator={onLine:true,...(userAgent!==undefined?{userAgent,maxTouchPoints:maxTouchPoints??0}:{})};
@@ -60,11 +60,13 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
    await tick();
    // R195: a request that gets no answer until its flight is aborted (the app went to the background) or the test
    // lets it go on (releaseStall: a gate that orders events without relying on time).
-   if(stall?.active&&stall.domain===domain&&!body.reconcile&&(stall.step===undefined||stall.step===(body.cursor?Number(body.cursor):0)))await new Promise((resolve,reject)=>{const stop=()=>reject(Error('aborted'));stallGates.push(resolve);if(init.signal.aborted)stop();else init.signal.addEventListener('abort',stop)});
+   if(stall?.active&&stall.domain===domain&&!body.reconcile&&(stall.step===undefined||stall.step===(body.cursor?Number(body.cursor):0))&&(!stall.need||body.need?.length))await new Promise((resolve,reject)=>{const stop=()=>reject(Error('aborted'));stallGates.push(resolve);if(init.signal.aborted)stop();else init.signal.addEventListener('abort',stop)});
    // R195: an ok answer whose body cannot be read (cut off while it was read), once, after badBody.gate.
    if(badBody?.active&&badBody.domain===domain&&!body.reconcile){await badBody.gate;badBody.active=false;return {status:200,ok:true,json:async()=>{throw SyntaxError('Unexpected end of JSON input')},blob:async()=>null,clone(){return this}}}
    if(body.reconcile&&dropReconcile.has(domain)){reconciles.push({domain,result:'dropped'});navigator.onLine=false;throw TypeError('Failed to fetch')}
    if(body.reconcile&&failReconcile.has(domain)){reconciles.push({domain,result:'failed'});return reply(503,{code:'temporary'})}
+   // R196: the server reached its budget (busyReconcile.times answers for its domain), resumable or not (an R195 server).
+   if(body.reconcile&&busyReconcile&&busyReconcile.domain===domain&&busyReconcile.times>0){busyReconcile.times--;reconciles.push({domain,result:'unavailable'});return reply(200,{schemaVersion:3,domain,...stamp,reconcile:true,result:'unavailable',...(busyReconcile.resumable?{resumable:true}:{}),patches:[],values:{},complete:true,nextCursor:null})}
    if(body.reconcile&&staleReconcile.has(domain)){reconciles.push({domain,result:'stale'});return reply(200,{schemaVersion:3,domain,...stamp,reconcile:true,result:'stale',sourceVersion:changed(domain),patches:[],values:{},complete:true,nextCursor:null})}
    if(body.reconcile){const truth=await patchModule.datasetDigests(reconcileTruth[domain]??complete(domain).data,sha256),keys=patchModule.digestDifferences(truth,body.digests);reconciles.push({domain,result:keys.length?'mismatch':'match',keys});
     return reply(200,{schemaVersion:3,domain,...stamp,reconcile:true,result:body.sourceVersion!==version(domain)&&!walks[domain]?'stale':keys.length?'mismatch':'match',keys,patches:[],values:{},complete:true,nextCursor:null})}
@@ -103,11 +105,13 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
  let pollTimer=null;
  // R195: the 25 s request timers are also kept, so a test can fire them (fireTimeout) as a frozen page does, late; it first
  // waits until only the stalled request is in flight (a timer of a finished request aborts nothing).
- const trackedTimeout=(callback,delay)=>{timers.push(delay);if(delay===25000)requestTimers.push(callback);const handle=setTimeout(callback,delay===3000?hold:delay);if(delay===30000)pollTimer={callback,handle};return handle};
+ const trackedTimeout=(callback,delay)=>{timers.push(delay);const handle=setTimeout(callback,delay===3000?hold:delay);if(delay===25000)requestTimers.push({callback,handle});if(delay===30000)pollTimer={callback,handle};return handle};
+ // R196: a cleared request timer can no longer fire (fireTimeout fires only the timers still armed).
+ const trackedClear=handle=>{const index=requestTimers.findIndex(timer=>timer.handle===handle);if(index>=0)requestTimers.splice(index,1);clearTimeout(handle)};
  let offset=clockOffset;
  class Clock extends Date{constructor(...args){if(args.length)super(...args);else super(Date.now()+offset)}static now(){return Date.now()+offset}}
  const sandbox={Date:Clock,exports:{},require:name=>name==='./client-events'?{recordClientEvent:event=>clientEvents.push(event)}:name==='./request-activity'?{activitySnapshot:()=>0,subscribeActivity:()=>()=>{}}:name==='./dataset-patch'?patchModule:name==='./ig-group-url'?device.exports:(()=>{throw Error('Unexpected import '+name)})(),
-  window,document,navigator,fetch,setTimeout:trackedTimeout,clearTimeout,URL,crypto:globalThis.crypto,TextEncoder,structuredClone,Intl,CustomEvent,Event,AbortController,console};
+  window,document,navigator,fetch,setTimeout:trackedTimeout,clearTimeout:trackedClear,URL,crypto:globalThis.crypto,TextEncoder,structuredClone,Intl,CustomEvent,Event,AbortController,console};
  runInNewContext(source,sandbox);
  const events=[];window.addEventListener('mw-offline-dataset-ready',event=>events.push(event.detail.domain+':'+event.detail.changed));
  const stop=sandbox.exports.startOfflinePreparation({origin,offline:repo,token:async()=>'synthetic',authFailure:()=>{}},{backgroundSync:backgroundSync??(userAgent===undefined?false:undefined)});
@@ -116,7 +120,7 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
  if(attempt!==undefined)repo.rows.set('meta:reconcile-tried-at',attempt);
  if(flags!==undefined)repo.rows.set('meta:reconcile-flags',flags);
  const visibility=value=>{document.visibilityState=value;document.dispatchEvent(new Event('visibilitychange'))};
- return {exports:sandbox.exports,navigator,document,device:device.exports,hide:()=>visibility('hidden'),show:()=>visibility('visible'),poll:()=>{const pending=pollTimer;pollTimer=null;if(pending){clearTimeout(pending.handle);pending.callback()}},advance:ms=>{offset+=ms},releaseStall:()=>{for(const release of stallGates.splice(0))release()},fireTimeout:()=>{for(const fire of requestTimers.splice(0))fire()},maxWalks:()=>maxWalks,reconcileSlot:sandbox.exports.reconcileSlot,reconciles,clientEvents,requests,repo,events,stop,state,timers,maxInflight:()=>maxInflight,window,diagnostics:()=>sandbox.exports.datasetDiagnostics(repo.scopeName),subscribe:listener=>sandbox.exports.subscribeOfflinePreparation(listener)};
+ return {exports:sandbox.exports,navigator,document,device:device.exports,hide:()=>visibility('hidden'),show:()=>visibility('visible'),poll:()=>{const pending=pollTimer;pollTimer=null;if(pending){clearTimeout(pending.handle);pending.callback()}},advance:ms=>{offset+=ms},releaseStall:()=>{for(const release of stallGates.splice(0))release()},fireTimeout:()=>{for(const {callback} of requestTimers.splice(0))callback()},pendingTimeouts:()=>requestTimers.length,maxWalks:()=>maxWalks,reconcileSlot:sandbox.exports.reconcileSlot,reconciles,clientEvents,requests,repo,events,stop,state,timers,maxInflight:()=>maxInflight,window,diagnostics:()=>sandbox.exports.datasetDiagnostics(repo.scopeName),subscribe:listener=>sandbox.exports.subscribeOfflinePreparation(listener)};
 }
 const settled=async h=>{await until(()=>h.state().state==='ready'&&!h.state().domainsPending&&h.state().lastChecked!==null)};
 
@@ -985,4 +989,55 @@ test('R195 after a Full sync a flagged area that stays stale ends the flagged pa
   assert.deepEqual(h.reconciles.slice(6).map(entry=>entry.domain+':'+entry.result),['records:match','collection:match','management:match']);
   assert.deepEqual(flagged(h),['cash'],'the flag stays: the mismatch was not checked again');assert.equal(h.repo.rows.get('meta:reconciled-at'),bangkok(18,18,30),'the slot is not saved as completed');
  }finally{h.stop()}
+});
+
+// R196: the 25 s request timer ends with the parsed answer; hashing, applying and saving a large inline chunk on a slow
+// phone is not a timeout. The work after the answer is held open by a gate (the revision read that follows the body).
+test('R196 work on the device after the answer may take longer than 25 s: no timeout, no suspension, the data is stored',async()=>{
+ const stall={domain:'collection',active:true},h=harness({walks:{collection:1},stall});try{
+  await until(()=>asked(h,'collection').length===1&&h.state().activity==='collection');
+  let entered,release;const inside=new Promise(resolve=>{entered=resolve}),gate=new Promise(resolve=>{release=resolve}),read=h.repo.readRevision;
+  h.repo.readRevision=async()=>{h.repo.readRevision=read;entered();await gate;return read()};
+  assert.equal(h.pendingTimeouts(),1,'the request timer is armed while the answer is awaited');
+  stall.active=false;h.releaseStall();await inside;
+  assert.equal(h.pendingTimeouts(),0,'cleared once the answer is parsed');
+  // 30 s pass on the device; a timer still armed would abort the check here.
+  h.advance(30000);h.fireTimeout();release();await settled(h);
+  assert.equal(retryEvents(h).length,0,'neither a timeout nor a suspension: '+retryEvents(h).map(event=>event.message).join(', '));assert.equal(failedEvents(h).length,0);
+  assert.equal(h.repo.rows.get('dataset:collection').data.items[0].id,'collection-0');assert.equal(h.diagnostics().domains.collection.failures,0);assert.equal(h.diagnostics().domains.collection.interruptions,0);
+ }finally{h.stop()}
+});
+test('R196 the request timer is armed again around a need request and cleared again after its answer',async()=>{
+ // tamperInline makes the inline value unusable, so the row delta needs one need round trip; that request is held.
+ const stall={domain:'collection',active:true,need:true},patches=[{key:'charges',mode:'replaceWhere',field:'borrowerId',values:['B'],value:[{id:'c3',borrowerId:'B',loanId:'L2'}],sort:'id'}];
+ const h=harness({walks:{collection:1},stored:{collection:rowBundle()},rowDelta:{domain:'collection',patches,scope:{borrowers:['B'],loans:[]}},tamperInline:true,stall});
+ try{
+  let entered,release;const inside=new Promise(resolve=>{entered=resolve}),gate=new Promise(resolve=>{release=resolve}),save=h.repo.saveDataset;
+  h.repo.saveDataset=async(domain,...rest)=>{if(domain==='collection'){entered();await gate}return save(domain,...rest)};
+  await until(()=>h.requests.some(request=>request.domain==='collection'&&request.need>0)&&h.state().activity==='collection');
+  assert.equal(h.pendingTimeouts(),1,'armed around the need request');
+  stall.active=false;h.releaseStall();await inside;assert.equal(h.pendingTimeouts(),0,'cleared after the need answer');
+  h.advance(30000);h.fireTimeout();release();await settled(h);
+  assert.equal(retryEvents(h).length,0);assert.equal(failedEvents(h).length,0);assert.deepEqual(h.requests.filter(request=>request.domain==='collection').map(request=>request.need),[0,1]);
+ }finally{h.stop()}
+});
+// R196: a reconciliation the server could not finish inside its budget is continued at once, at most twice per domain and pass.
+test('R196 a resumable `unavailable` reconciliation answer is asked again at once and completes the pass',async()=>{
+ const busyReconcile={domain:'cash',times:2,resumable:true},h=harness({reconciledAt:bangkok(19,6,30),clockOffset:bangkok(19,18,1)-Date.now(),busyReconcile});try{
+  await settled(h);await until(()=>h.repo.log.some(entry=>entry[0]==='reconciled'));
+  assert.deepEqual(h.reconciles.map(entry=>entry.domain+':'+entry.result),['records:match','collection:match','cash:unavailable','cash:unavailable','cash:match','management:match']);
+  assert.equal(h.repo.rows.has('meta:reconcile-tried-at'),false,'no failed attempt, no back-off');
+ }finally{h.stop()}
+});
+test('R196 at most 2 continuations: a third resumable answer fails the pass as before; an R195 server (no resumable) is not asked again',async()=>{
+ const busyReconcile={domain:'cash',times:Infinity,resumable:true},h=harness({reconciledAt:bangkok(19,6,30),clockOffset:bangkok(19,18,1)-Date.now(),busyReconcile});try{
+  await settled(h);await until(()=>h.repo.rows.has('meta:reconcile-tried-at'));
+  assert.deepEqual(h.reconciles.map(entry=>entry.domain+':'+entry.result),['records:match','collection:match','cash:unavailable','cash:unavailable','cash:unavailable'],'one request and two continuations');
+  const tried=h.repo.rows.get('meta:reconcile-tried-at');assert.deepEqual(JSON.parse(JSON.stringify(tried.done)),['records','collection']);assert.ok(tried.at>0,'the 30-minute back-off of a failed pass');
+  assert.equal(h.repo.rows.get('meta:reconciled-at'),bangkok(19,6,30));
+ }finally{h.stop()}
+ const old={domain:'cash',times:Infinity,resumable:false},g=harness({reconciledAt:bangkok(19,6,30),clockOffset:bangkok(19,18,1)-Date.now(),busyReconcile:old});try{
+  await settled(g);await until(()=>g.repo.rows.has('meta:reconcile-tried-at'));
+  assert.deepEqual(g.reconciles.map(entry=>entry.domain+':'+entry.result),['records:match','collection:match','cash:unavailable']);
+ }finally{g.stop()}
 });

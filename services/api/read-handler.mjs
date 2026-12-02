@@ -1,4 +1,4 @@
-import { beginRequest } from '../lib/http-boundary.mjs';
+import { beginRequest, endJson } from '../lib/http-boundary.mjs';
 import { buildInfo } from '../lib/build-info.mjs';
 const resultCodes = new Set(['origin_denied', 'method_not_allowed', 'invalid_request', 'sign_in_required', 'session_invalid', 'session_check_unavailable', 'access_denied', 'not_found', 'read_unavailable', 'source_unavailable', 'business_date_changed']);
 function operationFor(rawUrl) {
@@ -29,7 +29,7 @@ export function createReadHandler({ config, verifyPrincipal, store, completionLo
     // preflight and ignores its value, since reads start no post-commit wake (the command service bounds its wakes with it).
     const boundary = beginRequest(req, res, { origins: config.origins, methods: ['GET'], headers: ['Authorization', 'X-MW-Wake-Deadline'], logger: completionLogger,
       record: ({ requestId, status }) => ({ event: 'read_request', requestId, operation, method: ['GET', 'OPTIONS'].includes(req.method) ? req.method : 'OTHER', status, code: completionCode, ...diagnostic, durationMs: boundary.durationMs() }) });
-    const send = (status, value) => { completionCode = status < 400 ? 'ok' : resultCodes.has(value?.code) ? value.code : 'unknown_error'; res.statusCode = status; res.end(JSON.stringify(value)); };
+    const send = (status, value) => { completionCode = status < 400 ? 'ok' : resultCodes.has(value?.code) ? value.code : 'unknown_error'; res.statusCode = status; endJson(req, res, JSON.stringify(value)); };
     if (boundary.originDenied) return send(403, { ok: false, code: 'origin_denied' });
     if (req.method === 'OPTIONS') return boundary.preflight() ? send(204, undefined) : send(403, { ok: false, code: 'origin_denied' });
     if (req.method !== 'GET') return send(405, { ok: false, code: 'method_not_allowed' });
