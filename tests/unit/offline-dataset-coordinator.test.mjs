@@ -44,7 +44,7 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
  // a phone (backgroundSync false), so their hidden behaviour is unchanged.
  const navigator={onLine:true,...(userAgent!==undefined?{userAgent,maxTouchPoints:maxTouchPoints??0}:{})};
  const device={exports:{}};runInNewContext(deviceSource,{exports:device.exports,navigator});
- const requests=[],flights=new Map(),timers=[],reconciles=[],clientEvents=[],requestTimers=[];let inflight=0,maxInflight=0,walksInflight=0,maxWalks=0;
+ const requests=[],flights=new Map(),timers=[],reconciles=[],clientEvents=[],requestTimers=[],stallGates=[];let inflight=0,maxInflight=0,walksInflight=0,maxWalks=0;
  const window=new EventTarget(),document=Object.assign(new EventTarget(),{visibilityState:'visible'});
  const repo=repository(Object.fromEntries(all.map(domain=>[domain,corrupt.includes(domain)?{...complete(domain),data:{items:[{id:'old',corrupted:true}]}}:cursors&&domain==='records'?{...complete(domain),changes:{seq:'10',xmin:'500',businessDate:stamp.businessDate},data:{items:[{id:'old'},{id:'gone'}],paymentMonths:[{borrowerId:'b1',month:'2026-10'},{borrowerId:'b2',month:'2026-10'}]}}:patched.includes(domain)?{...complete(domain),localPending:['own-request'],data:{items:[{id:'local',localPending:{requestId:'own-request',at:1}}]}}:stored[domain]??complete(domain)])));
  const reply=(status,json)=>({status,ok:status>=200&&status<300,json:async()=>structuredClone(json),blob:async()=>null,clone:()=>reply(status,json)});
@@ -58,8 +58,9 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
   if(walkLane){walksInflight++;maxWalks=Math.max(maxWalks,walksInflight)}
   try{
    await tick();
-   // R195: a request that gets no answer until its flight is aborted (the app went to the background).
-   if(stall?.active&&stall.domain===domain&&!body.reconcile&&(stall.step===undefined||stall.step===(body.cursor?Number(body.cursor):0)))await new Promise((_,reject)=>{const stop=()=>reject(Error('aborted'));if(init.signal.aborted)stop();else init.signal.addEventListener('abort',stop)});
+   // R195: a request that gets no answer until its flight is aborted (the app went to the background) or the test
+   // lets it go on (releaseStall: a gate that orders events without relying on time).
+   if(stall?.active&&stall.domain===domain&&!body.reconcile&&(stall.step===undefined||stall.step===(body.cursor?Number(body.cursor):0)))await new Promise((resolve,reject)=>{const stop=()=>reject(Error('aborted'));stallGates.push(resolve);if(init.signal.aborted)stop();else init.signal.addEventListener('abort',stop)});
    // R195: an ok answer whose body cannot be read (cut off while it was read), once, after badBody.gate.
    if(badBody?.active&&badBody.domain===domain&&!body.reconcile){await badBody.gate;badBody.active=false;return {status:200,ok:true,json:async()=>{throw SyntaxError('Unexpected end of JSON input')},blob:async()=>null,clone(){return this}}}
    if(body.reconcile&&dropReconcile.has(domain)){reconciles.push({domain,result:'dropped'});navigator.onLine=false;throw TypeError('Failed to fetch')}
@@ -115,7 +116,7 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
  if(attempt!==undefined)repo.rows.set('meta:reconcile-tried-at',attempt);
  if(flags!==undefined)repo.rows.set('meta:reconcile-flags',flags);
  const visibility=value=>{document.visibilityState=value;document.dispatchEvent(new Event('visibilitychange'))};
- return {exports:sandbox.exports,navigator,document,device:device.exports,hide:()=>visibility('hidden'),show:()=>visibility('visible'),poll:()=>{const pending=pollTimer;pollTimer=null;if(pending){clearTimeout(pending.handle);pending.callback()}},advance:ms=>{offset+=ms},fireTimeout:()=>{for(const fire of requestTimers.splice(0))fire()},maxWalks:()=>maxWalks,reconcileSlot:sandbox.exports.reconcileSlot,reconciles,clientEvents,requests,repo,events,stop,state,timers,maxInflight:()=>maxInflight,window,diagnostics:()=>sandbox.exports.datasetDiagnostics(repo.scopeName),subscribe:listener=>sandbox.exports.subscribeOfflinePreparation(listener)};
+ return {exports:sandbox.exports,navigator,document,device:device.exports,hide:()=>visibility('hidden'),show:()=>visibility('visible'),poll:()=>{const pending=pollTimer;pollTimer=null;if(pending){clearTimeout(pending.handle);pending.callback()}},advance:ms=>{offset+=ms},releaseStall:()=>{for(const release of stallGates.splice(0))release()},fireTimeout:()=>{for(const fire of requestTimers.splice(0))fire()},maxWalks:()=>maxWalks,reconcileSlot:sandbox.exports.reconcileSlot,reconciles,clientEvents,requests,repo,events,stop,state,timers,maxInflight:()=>maxInflight,window,diagnostics:()=>sandbox.exports.datasetDiagnostics(repo.scopeName),subscribe:listener=>sandbox.exports.subscribeOfflinePreparation(listener)};
 }
 const settled=async h=>{await until(()=>h.state().state==='ready'&&!h.state().domainsPending&&h.state().lastChecked!==null)};
 
@@ -886,16 +887,21 @@ test('R195 a full sync walks one domain at a time, each walk to its end; light c
  }finally{h.stop()}
  const light=harness({rejectVersions:true});try{await settled(light);assert.equal(light.maxInflight(),2);assert.equal(light.maxWalks(),0)}finally{light.stop()}
 });
+// The records chunk is held open by the stall gate until cash has been requested beside it: the harness answers a chunk in
+// about a millisecond, far less than the 200 ms settle timer that starts a waited-for domain, so without the gate the
+// overlap depended on where that timer fell (in PROD a chunk takes 2-16 s and the timer always falls inside it).
 test('R195 UX-R195-02 a walking section a screen waits for starts beside the walk in flight (the second flight), without becoming the owner',async()=>{
- const h=harness({walks:{records:14,cash:3,collection:2}});try{
-  await until(()=>asked(h,'cash').length===1&&asked(h,'records').some(request=>request.cursor==='2'));
+ const stall={domain:'records',step:3,active:true},h=harness({walks:{records:14,cash:3,collection:2},stall});try{
+  // Records is held in its fourth chunk; cash's check found its walk (first chunk kept) and queued behind records.
+  await until(()=>asked(h,'records').some(request=>request.cursor==='3')&&asked(h,'cash').length===1&&h.state().activity==='records');
   assert.equal(h.maxWalks(),1,'no waiting screen: one walk at a time');
-  const from=h.requests.length;h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{domain:'cash',foreground:true}}));
-  await until(()=>h.events.includes('cash:true'));
-  const after=h.requests.slice(from).filter(request=>!request.need&&request.cursor);
-  assert.deepEqual(after.filter(request=>request.domain==='cash').map(request=>request.cursor),['1','2']);
-  assert.equal(h.maxWalks(),2,'cash walked beside records, not behind its chunks');assert.equal(h.maxInflight(),2,'still two data flights at most');
-  assert.ok(asked(h,'records').length<14,'cash finished while records still walks');
+  h.window.dispatchEvent(new CustomEvent('mw-offline-prepare',{detail:{domain:'cash',foreground:true}}));
+  await until(()=>asked(h,'cash').some(request=>request.cursor==='1'));
+  assert.equal(asked(h,'records').filter(request=>request.cursor).at(-1).cursor,'3','the records chunk is still the one in flight');
+  assert.equal(h.maxWalks(),2,'cash walked beside records, not behind its chunk');
+  stall.active=false;h.releaseStall();await until(()=>h.events.includes('cash:true'));
+  assert.deepEqual(asked(h,'cash').filter(request=>request.cursor).map(request=>request.cursor),['1','2']);
+  assert.equal(h.maxInflight(),2,'still two data flights at most');assert.ok(asked(h,'records').length<14,'cash finished while records still walks');
   // Records stayed the owner: it continues before collection's walk (queued behind it) does, and those two never overlap.
   await settled(h);const rest=h.requests.filter(request=>!request.need&&request.cursor&&request.domain!=='cash').map(request=>request.domain).filter((domain,index,list)=>domain!==list[index-1]);
   assert.deepEqual(rest,['records','collection']);assert.equal(h.repo.rows.get('dataset:records').data.items.length,14);
