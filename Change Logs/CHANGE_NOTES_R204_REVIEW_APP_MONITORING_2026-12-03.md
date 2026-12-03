@@ -1,0 +1,41 @@
+# Change notes — Review app monitoring in Grafana (R204), 3 December 2026
+
+## Purpose
+The owner approved on 3 December 2026 ("go ahead and push to prod") parts A and B of the proposal to monitor the Review app: how fast app answers are picked up, whether the projection is current, and how the 5 s watcher behaves. Part C changes nothing in Now and Cost; part D was skipped. Design: Archie, contract section 9 (summarized below).
+
+Team: Archie (design), Byte (implementation), Chase and Echo (reviewing), Forge (promotion: collector file and Grafana apply), Dewey (records). Models and effort: as R202 and R203 (Archie Fable 5.2 high, Byte Fable 5.2 medium, others default).
+
+## Changes
+Status: implemented on the branch (code commit `1d594d10`, diff against `8d4c2ca8`), not deployed. No migration, no PWA change, no Cloud Run change.
+
+- Agent (Byte): `integration-agent/src/mw_integration_agent/review_app.py`, `review_cycle.py`, `cli.py`: a `review_app` effect block (`accepted`, `refused`, `pickups`) in the receipt cycle's job record; `state/review-app-status.json` (after a completed projection pass) and `state/review-app-watch.json` (after each watcher pull, checks and wakes per hour, 25 buckets). Counts and seconds only; a write failure never fails the cycle or the watcher. Catalogue revision 49 to 50, services unchanged (`service-catalogue.json`, `SERVICE_CATALOGUE.md`); `deploy-runtime.py` accepts live 49 to candidate 50.
+- Collector (Byte): `project/scripts/monitoring/debian-health.py` exports `worker_timing{component=review_app}` (eleven fields) and health states `review_app` and `review_app_watch`; a missing file reads Unknown and never pages. Neither health component is in `debian-alert.jq`.
+- Dashboards (Byte): `project/scripts/monitoring/dashboards/agent.cjs` and `lib.cjs`: `mw-agent` row 36 "Review app · answers from the Review page" (tiles 37 to 41) and a "Review watch" lane in the workers timeline; `DASHBOARD_RELEASE` `R204`; all five dashboards under `infrastructure/grafana/dashboards/` regenerated.
+- Review deltas (Byte, after review): with answers off, `waiting` and `oldest_wait_seconds` export Paused (-1), so the answer-waiting alert cannot page for an answer stranded by switching answers off; both are exported only when the status file is readable (Unknown never pages); the status file is skipped only when the pull or push transport failed, so one bad item no longer pages projection stale. Display names: row "Review app · answers from the Review page", tile 37 "Last update", tile 38 "Answers not applied yet", tile 39 order Accepted, Refused (neutral), On Instagram, tile 40 orange above 60 s. Wire metric names and the two rules are unchanged.
+- Alerts (Byte): `infrastructure/grafana/owned-services.tf.json`: `mw-review-app-answer-waiting` (oldest wait above 180 s for 2 minutes) and `mw-review-app-projection-stale` (last push age above 600 s for 4 minutes), severity page, contact point MW Performance IRM. Exact thresholds and field meanings live in one place, the [operating reference](../project/Documents/Resource_Monitoring.md#review-app-r204); Chase's or Echo's changes to names or thresholds are recorded there.
+- Records (Dewey): [Service catalogue](../integration-agent/SERVICE_CATALOGUE.md), [agent README](../integration-agent/README.md), [agent Operations](../integration-agent/docs/OPERATIONS.md#review-app-monitoring-r204-revision-50) (including what each alert means and what to check first), [Partner review](../integration-agent/docs/PARTNER_REVIEW.md), [Resource monitoring](../project/Documents/Resource_Monitoring.md#review-app-r204), the [Dashboard guide](../project/Documents/Resource_Monitoring_Dashboard_Guide.md), the [monitoring README](../project/scripts/monitoring/README.md), [Development changes](../project/Documents/Development_Changes.md) and the [Release tracker](../project/Documents/Release_Tracker.md). The [integration agent change note](../integration-agent/Change%20Logs/CHANGE_NOTES_R204_REVIEW_APP_MONITORING_2026-12-03.md) covers the agent part.
+
+## Checks
+| Who | Command | Result | Commit |
+| --- | --- | --- | --- |
+| Byte | Agent suite, `python3 -B project/scripts/monitoring/test_debian_health.py`, `npm run test:monitoring`, `ruff check`, `npm run check:docs` | To be filled from Byte's report (not given to Dewey) | `1d594d10` |
+| Chase | Independent verification | Three low or medium-low alert-safety findings, all fixed with tests; not checked (covered at promotion): the collector SQL against a real agent database, the rules against live GCP responses, the rendering in Grafana, the Terraform plan | |
+| Echo | Review of row 36 against the layout model | No Must, six Should and four Could, all applied | |
+| CI | `Development checks`, `Agent tests` | Pending the pull request run | |
+| Dewey | `npm run check:docs` | See the closing message of this task | working tree on `1d594d10` |
+
+## Not run
+- Any DEV or PROD action until Forge's promotion.
+- After the apply, one real app answer in PROD should move Answers 24 h and Pickup within about 4 minutes (not automated).
+
+## Recovery
+Git baseline R203 `2a76db66` (tag `R203`). Agent: `deploy-runtime.py rollback` to the previous commit; collector: the previous `/opt/mw-resource-monitoring/debian-health.py`; Grafana: pause the two rules and re-apply the previous dashboards. No SQL, service or Hosting rollback.
+
+## Promotion record
+To be filled by Forge at promotion (agent package, collector file, Grafana apply, in that order; evidence, times, run ids and the read-only checks).
+
+## Open questions
+None.
+
+## Remaining work
+Chase and Echo reviews, CI, Forge's promotion, the tag and closure records.

@@ -124,6 +124,20 @@ Backlog: the oldest unserved group (`oldest_wait_seconds`, tile 27), in seconds,
 
 Rows by component (R166 adds): Group chat summary (25: panels 26 to 33).
 
+**Review app (R204, row 36 "Review app · answers from the Review page")** shows how the PWA Review page's answers are picked up by the integration agent. It reads the collector's `worker_timing{component="review_app"}` and `health{review_app}` series (Debian-backed; counts and durations only, no ids). Exact values and thresholds: the [operating reference](Resource_Monitoring.md#review-app-r204).
+
+| ID | Panel | Shows | Notes |
+| --- | --- | --- | --- |
+| 36 | Review app · answers from the Review page (row) | Plain header | Rows below it |
+| 37 | Last update | State, time since the last completed projection pass, items open | State as `health{review_app}`; Last update red from 10 minutes; Unknown never pages |
+| 38 | Answers not applied yet | "Not applied" and how long the oldest has waited | Oldest wait orange above 1 minute, red above 2; the alert pages after 3; None (green) when nothing waits or Paused; No report without a fresh snapshot |
+| 39 | Review app · answers 24 h | Accepted in app, Refused in app, On Instagram | Refused neutral; None · 24 h when none |
+| 40 | Review app · pickup time 24 h | Median and longest wait from the tap to the agent's decision | Orange above 60 s; None · 24 h when no app answer |
+| 41 | Review app · watcher 24 h | Checks and wakes of the 5-second watcher | Neutral; None · 24 h when none |
+| 9 | Agent workers and timers (lane "Review watch", added) | The watcher's timer and service state | Description: "Review watch: Paused unless all three Review switches are on; this lane does not page."; no alert component of its own |
+
+Rows by component (R204 adds): Review app (36: panels 37 to 41). Agent & Receipts moves the Workers and Connectivity rows down. `DASHBOARD_RELEASE` is `R204` and all five dashboards carry the tag `release:R204`; Now and Cost change in nothing else.
+
 The bridge tiles of the previous row 5 (121 to 127) are not carried over; the Grafana-to-Dots bridge is being decommissioned and has no panel.
 
 ### Infrastructure (`mw-infra`)
@@ -198,6 +212,8 @@ The nine remaining Performance 2m rules keep their names, labels and conditions 
 | Cloud SQL disk high | 8 | Infrastructure 3 |
 | Cloud SQL backup overdue | 19 | Infrastructure 5 |
 | Debian snapshot overdue | 19 | Infrastructure 5 |
+| Review app answer waiting (R204; oldest app answer above 180 s, pending 2 minutes) | none | Agent & Receipts 38, 40, 41 |
+| Review app projection stale (R204; no completed projection pass for above 600 s, pending 4 minutes) | none | Agent & Receipts 37 |
 | Group chat summary backlog (R166; oldest unserved group over 1,200 s, pending 5 minutes; a permanently failing group is cleared by hand, see the [operations note](../../integration-agent/docs/OPERATIONS.md#clearing-a-permanently-failing-group-summary-r166)) | none | Agent & Receipts 27 (waiting), 28 (failures), 26 |
 
 ## Retired dashboards
