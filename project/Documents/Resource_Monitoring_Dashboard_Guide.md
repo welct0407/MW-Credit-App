@@ -129,11 +129,11 @@ Rows by component (R166 adds): Group chat summary (25: panels 26 to 33).
 | ID | Panel | Shows | Notes |
 | --- | --- | --- | --- |
 | 36 | Review app · answers from the Review page (row) | Plain header | Rows below it |
-| 37 | Last update | State, time since the last completed projection pass, items open | State as `health{review_app}`; Last update red from 10 minutes; Unknown never pages |
-| 38 | Answers not applied yet | "Not applied" and how long the oldest has waited | Oldest wait orange above 1 minute, red above 2; the alert pages after 3; None (green) when nothing waits or Paused; No report without a fresh snapshot |
-| 39 | Review app · answers 24 h | Accepted in app, Refused in app, On Instagram | Refused neutral; None · 24 h when none |
-| 40 | Review app · pickup time 24 h | Median and longest wait from the tap to the agent's decision | Orange above 60 s; None · 24 h when no app answer |
-| 41 | Review app · watcher 24 h | Checks and wakes of the 5-second watcher | Neutral; None · 24 h when none |
+| 37 | Review app · last update | State, Last update, Items open | State as `health{review_app}`; Last update red from 10 minutes, -1 reads "Paused" in blue; Unknown never pages |
+| 38 | Review app · not applied yet | Not applied and Oldest wait | Oldest wait orange above 1 minute, red above 2; the alert pages after 3; None (green) when nothing waits or Paused; No report without a fresh snapshot |
+| 39 | Review app · answers 24 h | Accepted in app, Refused in app, On Instagram | all three neutral; None · 24 h when none |
+| 40 | Review app · pickup time 24 h | Median and Longest wait from the tap to the agent's decision | Orange from 60 s; None · 24 h when no app answer |
+| 41 | Review app · watcher 24 h | Checks and Wakes of the 5-second watcher | Neutral; None · 24 h when none |
 | 9 | Agent workers and timers (lane "Review watch", added) | The watcher's timer and service state | Description: "Review watch: Paused unless all three Review switches are on; this lane does not page."; no alert component of its own |
 
 Rows by component (R204 adds): Review app (36: panels 37 to 41). Agent & Receipts moves the Workers and Connectivity rows down. `DASHBOARD_RELEASE` is `R204` and all five dashboards carry the tag `release:R204`; Now and Cost change in nothing else.
