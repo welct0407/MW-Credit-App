@@ -18,7 +18,7 @@ The agent starts the receipt cycle as soon as an app answer is waiting, instead 
 | Fix round: agent suite, `ruff check`, three new tests (Byte, on `700f9ef` plus the fix) | 1239 run, 84 skipped, 1 error (`test_receipt_qr`, `zxingcpp`); ruff clean |
 
 ## Not run
-Any deployment or live run: not yet. DEV has no integration agent.
+A real watcher wake in PROD (no answerable item was open at the deploy). DEV has no integration agent. Deployed to PROD on 3 December 2026 (catalogue 49, watcher on); see the [PROD promotion record](../../Change%20Logs/CHANGE_NOTES_R203_REVIEW_ANSWER_PICKUP_2026-12-03.md#prod-promotion-record-forge-3-december-2026-utc).
 
 ## Recovery
 `config-only-change.py restore` of the watcher switch, stop and disable the timer; `deploy-runtime.py rollback` for the code.
@@ -27,4 +27,4 @@ Any deployment or live run: not yet. DEV has no integration agent.
 None.
 
 ## Remaining work
-Promotion by Forge; the first real wake observed in PROD.
+The first real wake observed in PROD.
