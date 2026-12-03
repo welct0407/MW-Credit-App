@@ -35,6 +35,7 @@ import { canonicalCommand, canonicalAllocationPlan, canonicalMaterializePlan, ca
 import { PROJECT_ID, OWNER_EMAIL } from '../lib/identity.mjs';
 import { UUID_V4_ANY_CASE as uuid } from '../lib/ids.mjs';
 import { statementTimeoutSql, lockTimeoutSql } from '../lib/budget.mjs';
+import { REVIEW_ITEM_ID, REVIEW_CODE } from '../agent-receipts/contract.mjs';
 const issuer = `https://securetoken.google.com/${PROJECT_ID}`;
 const failure = (status, code) => ({ ok: false, status, code });
 const borrowerOptionLimit = 1000;
@@ -152,9 +153,9 @@ export const commandBusy = error => ['55P03','40P01','57014'].includes(error?.co
 
 /** DISPOSABLE candidate only. No ambient connection/config, service launcher or live permission. */
 /**
- * @param {{pool:any,guardConnection:any,resolveReceipt?:any,fixture?:any,receiptAdapter?:any,sourceReceiptReader?:any,afterCommit?:any,ownerTesting?:boolean,draftMode?:string,principalAllowed?:(principal:any)=>boolean,resolveActor?:any,actorIssuer?:string,recognizer?:any,now?:()=>number}} options
+ * @param {{pool:any,guardConnection:any,resolveReceipt?:any,fixture?:any,receiptAdapter?:any,sourceReceiptReader?:any,afterCommit?:any,ownerTesting?:boolean,reviewApp?:boolean,draftMode?:string,principalAllowed?:(principal:any)=>boolean,resolveActor?:any,actorIssuer?:string,recognizer?:any,now?:()=>number}} options
  */
-function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAdapter, sourceReceiptReader, afterCommit, ownerTesting=false, draftMode='dev-owner-testing', principalAllowed=principal=>principal?.ok&&principal.email===OWNER_EMAIL&&typeof principal.subject==='string'&&!!principal.subject, resolveActor, actorIssuer=issuer, recognizer=null, now=Date.now }) {
+function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAdapter, sourceReceiptReader, afterCommit, ownerTesting=false, reviewApp=false, draftMode='dev-owner-testing', principalAllowed=principal=>principal?.ok&&principal.email===OWNER_EMAIL&&typeof principal.subject==='string'&&!!principal.subject, resolveActor, actorIssuer=issuer, recognizer=null, now=Date.now }) {
   /** @type {Map<string,{actorKey:string,expires:number,provider:string,model:string,result:any}>} */
   const recognitionCache = new Map();
   async function run(principal, operation, readonly = false, capability, wake = true) {
@@ -326,6 +327,84 @@ function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAda
         return {ok:true,value};
       },true,'receipt.read');
       return second;
+    },
+    /** R202 (V158): the Review page's items for a Reviewer (pwa_review_items_v1): the open ones and those closed in the
+     *  last seven days, or one by id. Capability read; SQL refuses a non-reviewer (42501). 404 while the switch is off. */
+    async reviewItems(principal,id=null){
+      if(!reviewApp)return failure(404,'not_found');
+      if(id!==null&&(typeof id!=='string'||!REVIEW_ITEM_ID.test(id)))return failure(400,'invalid_request');
+      return run(principal,async(client,actor)=>{
+        try{
+          const value=(await client.query('SELECT public.pwa_review_items_v1($1::jsonb,$2::text) AS value',[JSON.stringify(actor),id])).rows[0]?.value;
+          if(id===null?!Array.isArray(value?.items):!value?.item||typeof value.item!=='object')throw Error('Unexpected review items result');
+          return {ok:true,value:id===null?{items:value.items}:{item:value.item}};
+        }catch(error){
+          if(error?.code==='P0002')return failure(404,'not_found');
+          if(error?.code==='22023')return failure(400,'invalid_request');
+          throw error;
+        }
+      },true,'read');
+    },
+    /** R202: the slip image of a review item, in the three phases of paymentImage: the locator and the row's digest in a
+     *  short transaction, the download outside any transaction, then the same actor and the same digest again. The
+     *  locator never reaches the PWA. */
+    async reviewImage(principal,id){
+      if(!reviewApp)return failure(404,'not_found');
+      if(typeof id!=='string'||!REVIEW_ITEM_ID.test(id))return failure(400,'invalid_request');
+      const read=async(client,actor)=>{
+        try{await client.query('SELECT public.pwa_review_items_v1($1::jsonb,$2::text) AS value',[JSON.stringify(actor),id]);}
+        catch(error){if(error?.code==='P0002')return null;throw error;}
+        return (await client.query(`SELECT payload->'image' AS image,payload_sha256 AS sha FROM public.pwa_review_items WHERE id=$1`,[id])).rows[0]??null;
+      };
+      const first=await run(principal,async(client,actor)=>{
+        const row=await read(client,actor),image=row?.image;
+        if(!image||typeof image!=='object'||typeof image.objectKey!=='string'||typeof image.receiptId!=='string'||!Number.isFinite(Number(image.capturedAt)))return failure(404,'not_found');
+        if(typeof sourceReceiptReader!=='function')return failure(503,'receipt_unavailable');
+        return {ok:true,value:{image,sha:row.sha,actor}};
+      },true,'receipt.read');
+      if(!first.ok)return first;
+      const {image,sha,actor}=first;
+      let value;
+      try{
+        const captured=new Date(Number(image.capturedAt)*1000);
+        if(!Number.isFinite(captured.getTime()))throw Error('receipt_unavailable');
+        value=await sourceReceiptReader('//'+image.objectKey,'agent',{agentReceiptId:image.receiptId,agentReceivedAt:captured.toISOString().slice(0,19).replace('T',' ')});
+        // The reader of either environment caps the object; the item's own image is never larger than 5 MB to the PWA.
+        if(!Buffer.isBuffer(value?.bytes)||value.bytes.length>5242880||typeof value.mimeType!=='string')throw Error('receipt_unavailable');
+      }catch(error){return failure(error?.message==='receipt_reference_unsupported'?422:503,error?.message==='receipt_reference_unsupported'?'receipt_reference_unsupported':'receipt_unavailable')}
+      return run(principal,async(client,freshActor)=>{
+        const current=await read(client,freshActor);
+        if(JSON.stringify(freshActor)!==JSON.stringify(actor)||!current||current.sha!==sha)return failure(403,'access_denied');
+        return {ok:true,value:{bytes:value.bytes,mimeType:value.mimeType}};
+      },true,'receipt.read');
+    },
+    /** R202: a Reviewer's answer from the app (pwa_request_review_decision_v1). The body is exactly {requestId, code} plus
+     *  borrowerId with code designate; the Partner is the server-resolved actor. The integration agent applies the answer
+     *  and reports the outcome; a repeat of the same requestId is a replay. No notification wake. */
+    async requestReviewDecision(principal,id,input){
+      if(!reviewApp)return failure(404,'not_found');
+      const designate=input?.code==='designate';
+      if(typeof id!=='string'||!REVIEW_ITEM_ID.test(id)||!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).sort().join(',')!==(designate?'borrowerId,code,requestId':'code,requestId')
+        ||typeof input.requestId!=='string'||!uuid.test(input.requestId)||typeof input.code!=='string'||input.code.length>16||!REVIEW_CODE.test(input.code)||(designate&&!validBorrowerId(input.borrowerId)))return failure(400,'invalid_request');
+      const command=JSON.stringify({command:{schemaVersion:1,itemId:id,requestId:input.requestId.toLowerCase(),code:input.code,...(designate?{borrowerId:input.borrowerId}:{})}});
+      return run(principal,async(client,actor)=>{
+        try{
+          const value=(await client.query('SELECT public.pwa_request_review_decision_v1($1::jsonb,$2) AS value',[JSON.stringify(actor),command])).rows[0]?.value;
+          let item=null;
+          try{item=(await client.query('SELECT public.pwa_review_items_v1($1::jsonb,$2::text) AS value',[JSON.stringify(actor),id])).rows[0]?.value?.item??null;}
+          catch(error){if(error?.code!=='P0002')throw error;}
+          if(['waiting','accepted','refused'].includes(value?.status)&&typeof value.requestId==='string')
+            return {ok:true,value:{decision:value.status,requestId:value.requestId,...(typeof value.outcome==='string'?{outcome:value.outcome}:{}),item}};
+          if(value?.status==='already_decided')return {...failure(409,'already_decided'),decidedBy:value.decidedBy??null,channel:value.channel??null,item};
+          if(['expired','answers_off'].includes(value?.status))return {...failure(409,value.status),item};
+          if(value?.status==='rejected'&&['code_not_offered','designation_closed','borrower_not_eligible'].includes(value.code))return {...failure(422,value.code),item};
+          throw Error('Unexpected review decision result');
+        }catch(error){
+          if(error?.code==='P0002')return failure(404,'not_found');
+          if(error?.code==='22023')return failure(400,'invalid_request');
+          throw error;
+        }
+      },false,'command',false);
     },
     /** R165: ask for the borrower's group chat summary to be refreshed now (V150, pwa_request_group_chat_refresh_v1). The
      *  Partner is the server-resolved actor only; the body is exactly {}. Capability read, as the seen mark: a display hint,
@@ -663,9 +742,9 @@ export function createApplicationRoleCommandStore({pool,targetAttestation,resolv
 }
 
 /** Internal composition seam: callers must supply verified identity and transaction membership policies. */
-/** @param {{pool:any,guardConnection:any,principalAllowed:(principal:any)=>boolean,resolveActor:any,actorIssuer:string,receiptAdapter?:any,sourceReceiptReader?:any,afterCommit?:any,recognizer?:any,now?:()=>number}} options */
-export function createEnvironmentCommandStore({pool,guardConnection,principalAllowed,resolveActor,actorIssuer,receiptAdapter,sourceReceiptReader,afterCommit,recognizer=null,now}) {
+/** @param {{pool:any,guardConnection:any,principalAllowed:(principal:any)=>boolean,resolveActor:any,actorIssuer:string,receiptAdapter?:any,sourceReceiptReader?:any,afterCommit?:any,recognizer?:any,reviewApp?:boolean,now?:()=>number}} options */
+export function createEnvironmentCommandStore({pool,guardConnection,principalAllowed,resolveActor,actorIssuer,receiptAdapter,sourceReceiptReader,afterCommit,recognizer=null,reviewApp=false,now}) {
  if(!pool||[guardConnection,principalAllowed,resolveActor].some(value=>typeof value!=='function')||typeof actorIssuer!=='string')throw Error('Explicit application policies required');
  if(recognizer!==null&&typeof recognizer?.recognize!=='function')throw Error('Receipt recognizer must expose recognize()');
- return buildStore({pool,afterCommit,guardConnection,principalAllowed,resolveActor,actorIssuer,ownerTesting:true,draftMode:'production-business',receiptAdapter,sourceReceiptReader,recognizer,...(now?{now}:{}),resolveReceipt:receiptAdapter?input=>receiptAdapter.resolveReceipt(input):undefined});
+ return buildStore({pool,afterCommit,guardConnection,principalAllowed,resolveActor,actorIssuer,ownerTesting:true,reviewApp:reviewApp===true,draftMode:'production-business',receiptAdapter,sourceReceiptReader,recognizer,...(now?{now}:{}),resolveReceipt:receiptAdapter?input=>receiptAdapter.resolveReceipt(input):undefined});
 }

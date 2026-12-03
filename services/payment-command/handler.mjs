@@ -7,6 +7,8 @@ import { buildInfo } from '../lib/build-info.mjs';
 const codes = new Set(['ok','origin_denied','method_not_allowed','invalid_request','body_too_large','sign_in_required','session_invalid','access_denied','not_found','command_conflict','command_rejected','receipt_unsupported','receipt_unavailable','receipt_conflict','selection_changed','plan_changed','selection_limit_exceeded','business_date_changed','payment_requires_reconciliation','source_changed','metadata_conflict','borrower_name_exists','borrower_name_required','operation_outcome_unknown','record_conflict','invalid_reference','record_requires_reconciliation','record_outcome_unknown','metadata_outcome_unknown','command_outcome_unknown','command_busy','command_unavailable','session_check_unavailable','body_timeout']);
 const MAX_BODY = 524288;
 codes.add('dataset_changed');
+// R202: the Review page's answers (late, expired, answers off, refused code) and its slip image.
+for(const code of ['already_decided','expired','answers_off','code_not_offered','designation_closed','borrower_not_eligible','receipt_reference_unsupported'])codes.add(code);
 /** R115: a Bangkok calendar date and a 10-minute time (HH:M0) for the Daily cash withdrawal as-of read. @param {string} date @param {string} time */
 const cashWithdrawalQuery=(date,time)=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date&&/^([01][0-9]|2[0-3]):[0-5]0$/.test(time);
 /** @param {string} raw @returns {any} */
@@ -26,6 +28,8 @@ function route(raw) {
     if(url.pathname==='/api/cash-statements'){if([...url.searchParams.keys()].some(key=>!['accountId','date','limit','cursor'].includes(key)||url.searchParams.getAll(key).length!==1))return {invalid:true,operation:'unknown'};return {operation:'cash_statement',options:{accountId:url.searchParams.get('accountId'),date:url.searchParams.get('date'),limit:url.searchParams.has('limit')?Number(url.searchParams.get('limit')):25,cursor:url.searchParams.get('cursor')}};}
     // R149: the signed-in user's own "group chat summary seen" value (V147). No query string; the body carries the time.
     const chatSeen=/^\/api\/collection\/([^/]+)\/chat-seen$/.exec(url.pathname);if(chatSeen){if(url.search)return {invalid:true,operation:'unknown'};return {operation:'chat_seen',borrowerId:decodeURIComponent(chatSeen[1])};}
+    // R202: the Review page (V158): the list, one item, its slip image and a Reviewer's answer. No query string.
+    const reviewItem=/^\/api\/review-items(?:\/([^/]+)(?:\/(receipt|decision))?)?$/.exec(url.pathname);if(reviewItem){if(url.search)return {invalid:true,operation:'unknown'};return {operation:!reviewItem[1]?'review_list':reviewItem[2]==='receipt'?'review_image':reviewItem[2]==='decision'?'review_decision':'review_item',itemId:reviewItem[1]?decodeURIComponent(reviewItem[1]):null};}
     // R165: ask for the borrower's group chat summary to be refreshed now (V150). No query string; the body is exactly {}.
     const chatRefresh=/^\/api\/collection\/([^/]+)\/chat-refresh$/.exec(url.pathname);if(chatRefresh){if(url.search)return {invalid:true,operation:'unknown'};return {operation:'chat_refresh',borrowerId:decodeURIComponent(chatRefresh[1])};}
     const collectionReceipts=/^\/api\/borrowers\/([^/]+)\/collection-receipts$/.exec(url.pathname);if(collectionReceipts){if([...url.searchParams.keys()].some(key=>!['businessDate','chargeIds','limit','cursor'].includes(key)||url.searchParams.getAll(key).length!==1))return {invalid:true,operation:'unknown'};return {operation:'collection_receipts',borrowerId:decodeURIComponent(collectionReceipts[1]),options:{businessDate:url.searchParams.get('businessDate'),chargeIds:JSON.parse(url.searchParams.get('chargeIds')??'null'),limit:url.searchParams.has('limit')?Number(url.searchParams.get('limit')):25,cursor:url.searchParams.get('cursor')}};}
@@ -101,19 +105,19 @@ function route(raw) {
  * revocation round trip. Exact (operation, method) pairs only; every write, every invalid or
  * unknown route and every method mismatch keeps verifyIdToken(token,true).
  */
-const READ_GET=new Set(['offline_dataset','management','record_list','cash_statement','collection_receipts','upcoming','payment_image','loan_related','payment_record','borrower_options','dashboard','preferences','cash_overview','expense_options','expense_list','expense_record','referrer_list','referrer_record','referrer_offset_preview','rebate_settlement_record','loan_options','operation_status','loan_close_preview','loan_rollover_preview','charge_record','loan_record','borrower_record','payment_history','command_result','payment_draft','receipt','command_status']);
+const READ_GET=new Set(['offline_dataset','management','record_list','cash_statement','collection_receipts','upcoming','payment_image','loan_related','payment_record','borrower_options','dashboard','preferences','cash_overview','expense_options','expense_list','expense_record','referrer_list','referrer_record','referrer_offset_preview','rebate_settlement_record','loan_options','operation_status','loan_close_preview','loan_rollover_preview','charge_record','loan_record','borrower_record','payment_history','command_result','payment_draft','receipt','command_status','review_list','review_item','review_image']);
 /** @param {any} target @param {string|undefined} method */
 export function isReadRoute(target,method){
   if(!target||target.invalid)return false;
   if(target.operation==='offline_dataset')return method===(target.options?.protocol===3?'POST':'GET');
   return method==='GET'&&READ_GET.has(target.operation);
 }
-function body(req,raw=false,timeoutMs=5000) {
+function body(req,raw=false,timeoutMs=5000,limit=raw?5242880:MAX_BODY) {
   return new Promise((resolve, reject) => {
     const chunks = []; let size = 0, settled = false;
     const cleanup = () => { clearTimeout(timer); req.off('data', data);req.off('end', end);req.off('aborted', abort);req.off('error', abort); };
     const finish = (error, value) => { if(settled)return;settled=true;cleanup();error?reject(error):resolve(value); };
-    const data = chunk => { const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=bytes.length;if(size>(raw?5242880:MAX_BODY)){finish(Object.assign(new Error(),{bodyCode:'body_too_large'}));req.resume();return}chunks.push(bytes); };
+    const data = chunk => { const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=bytes.length;if(size>limit){finish(Object.assign(new Error(),{bodyCode:'body_too_large'}));req.resume();return}chunks.push(bytes); };
     const end = () => { try { finish(null,raw?Buffer.concat(chunks):JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))); } catch { finish(new Error()); } };
     const abort = () => finish(new Error());
     // A slow uplink is retryable: the client keeps the saved request queued on 503 body_timeout.
@@ -134,7 +138,7 @@ function recognitionWarning(recognition){
 function buildHandler({ origins, verifyPrincipal, store, completionLogger = () => {}, bodyTimeoutMs = {json:5000,raw:12000} }) {
  const build=buildInfo();
   const allowedOrigins = Object.freeze([...origins]);
-  const readBody=(req,raw=false)=>body(req,raw,bodyTimeoutMs[raw?'raw':'json']);
+  const readBody=(req,raw=false,limit=undefined)=>body(req,raw,bodyTimeoutMs[raw?'raw':'json'],limit);
   return async (req, res) => {
     const clientDeadline=req.headers['x-mw-wake-deadline'];
     const wakeDeadline = typeof clientDeadline==='string'&&/^\d{13}$/.test(clientDeadline)?Math.min(Date.now()+14000,Number(clientDeadline)-1000):Date.now(), wakeAbort = new AbortController();
@@ -161,7 +165,7 @@ function buildHandler({ origins, verifyPrincipal, store, completionLogger = () =
     if (target.operation === 'unknown') return reject(404, 'not_found');
     if ((target.operation === 'command_submit' && req.method !== 'POST') || (['command_status','command_result','payment_draft','payment_history'].includes(target.operation) && req.method !== 'GET')) return reject(405, 'method_not_allowed');
     if((['payment_review','payment_auto_assign','payment_select_all','payment_plan'].includes(target.operation)&&req.method!=='POST')||(target.operation==='command_metadata'&&req.method!=='PATCH')||(target.operation==='receipt'&&!['GET','POST'].includes(req.method))||(target.operation==='receipt_recognition'&&req.method!=='POST'))return reject(405,'method_not_allowed');
-    if(['borrower_create','operation_submit','chat_seen','chat_refresh'].includes(target.operation)&&req.method!=='POST'||['management','record_list','collection_receipts','upcoming','payment_image','dashboard','loan_related','preferences','cash_overview','cash_statement','borrower_options','loan_options','loan_record','charge_record','payment_record','expense_record','expense_options','expense_list','referrer_list','referrer_record','referrer_offset_preview','rebate_settlement_record','loan_close_preview','loan_rollover_preview','operation_status'].includes(target.operation)&&req.method!=='GET'||target.operation==='borrower_record'&&!['GET','PATCH','DELETE'].includes(req.method))return reject(405,'method_not_allowed');
+    if(['borrower_create','operation_submit','chat_seen','chat_refresh','review_decision'].includes(target.operation)&&req.method!=='POST'||['review_list','review_item','review_image','management','record_list','collection_receipts','upcoming','payment_image','dashboard','loan_related','preferences','cash_overview','cash_statement','borrower_options','loan_options','loan_record','charge_record','payment_record','expense_record','expense_options','expense_list','referrer_list','referrer_record','referrer_offset_preview','rebate_settlement_record','loan_close_preview','loan_rollover_preview','operation_status'].includes(target.operation)&&req.method!=='GET'||target.operation==='borrower_record'&&!['GET','PATCH','DELETE'].includes(req.method))return reject(405,'method_not_allowed');
     let result;
     try {
       if(target.operation==='offline_dataset'){
@@ -186,6 +190,14 @@ function buildHandler({ origins, verifyPrincipal, store, completionLogger = () =
         if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||(req.headers['content-encoding']&&req.headers['content-encoding']!=='identity'))return reject(415,'invalid_request');
         let input;try{input=await readBody(req)}catch(error){return rejectBody(error)}
         if(req.aborted||res.destroyed)return;result=await store.requestChatRefresh(principal,target.borrowerId,input);
+      }else if(target.operation==='review_list'||target.operation==='review_item')result=await store.reviewItems(principal,target.itemId);
+      else if(target.operation==='review_image'){result=await store.reviewImage(principal,target.itemId);if(result.ok&&Buffer.isBuffer(result.bytes)){code='ok';res.statusCode=200;res.setHeader('Content-Type',result.mimeType);res.setHeader('Content-Disposition','inline');return res.end(result.bytes);}}
+      else if(target.operation==='review_decision'){
+        // R202: body {requestId, code[, borrowerId]}, at most 1,024 bytes. The 200 body's `status` is the answer's state.
+        if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||(req.headers['content-encoding']&&req.headers['content-encoding']!=='identity'))return reject(415,'invalid_request');
+        let input;try{input=await readBody(req,false,1024)}catch(error){return rejectBody(error)}
+        if(req.aborted||res.destroyed)return;result=await store.requestReviewDecision(principal,target.itemId,input);
+        if(result.ok){const {status,decision,...value}=result;return send(status,{...value,status:decision});}
       }else if(target.operation==='loan_options')result=await store.loanOptions(principal);
       else if(target.operation==='loan_close_preview')result=await store.loanClosePreview(principal,target.loanId);
       else if(target.operation==='loan_rollover_preview')result=await store.loanRolloverPreview(principal,target.loanId,{day:target.day,penalty:target.penalty});

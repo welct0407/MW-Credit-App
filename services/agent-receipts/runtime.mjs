@@ -1,5 +1,5 @@
 import {OAuth2Client} from 'google-auth-library';
-import {agentCloseIdentity,agentIdentity,canonicalAgentClose,canonicalAgentCommand,canonicalGroupChatRefresh,canonicalGroupChatSummary} from './contract.mjs';
+import {agentCloseIdentity,agentIdentity,canonicalAgentClose,canonicalAgentCommand,canonicalGroupChatRefresh,canonicalGroupChatSummary,canonicalReviewItems,canonicalReviewOutcome} from './contract.mjs';
 import {readLoanCloseQuote} from '../payment-command/store.mjs';
 import {validBorrowerId} from '../business/borrowers.mjs';
 import {PROJECT_ID as project,runUrl} from '../lib/identity.mjs';
@@ -16,6 +16,9 @@ const refreshRoute='/internal/agent/group-chat-refreshes';
 // Open requests the agent serves: younger than 10 minutes (an older one is replaced by the next tap), oldest first, 20 at most.
 export const groupChatRefreshesSql=`SELECT r.borrower_id AS "borrowerId",r.request_id::text AS "requestId",to_char(r.requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "requestedAt"
  FROM public.pwa_group_chat_refresh_requests r WHERE r.completed_at IS NULL AND r.requested_at>clock_timestamp()-interval '10 minutes' ORDER BY r.requested_at,r.borrower_id COLLATE "C" LIMIT 20`;
+// R202: the Review page (V158). POST the agent's open review items; GET the Reviewers' waiting app answers and the stored
+// items' digests; POST one answer's outcome. No actor Partner. All three answer 404 while REVIEW_APP_ENABLED is off.
+const reviewItemsRoute='/internal/agent/review-items',reviewDecisionsRoute='/internal/agent/review-decisions';
 const fail=()=>{throw Error('invalid_agent_receipt_configuration');};
 export function loadAgentReceiptPolicy(env,environment){
  if(env.AGENT_RECEIPT_API_ENABLED===undefined||env.AGENT_RECEIPT_API_ENABLED==='false')return null;
@@ -31,11 +34,13 @@ export function loadAgentReceiptPolicy(env,environment){
  return Object.freeze(p);
 }
 
-/** The route a machine request names: {kind: receipt|close|quote|summary|refreshes|refresh, id} or null (unknown path or method). */
+/** The route a machine request names: {kind: receipt|close|quote|summary|refreshes|refresh|review_items|review_decisions|review_outcome, id} or null (unknown path or method). */
 function route(req){
  const url=req.url??'',receipt=receiptRoute.exec(url),quote=quoteRoute.exec(url),close=closeRoute.exec(url);
  if(url===summaryRoute)return req.method==='POST'?{kind:'summary',id:null}:null;
  if(url===refreshRoute)return req.method==='GET'?{kind:'refreshes',id:null}:req.method==='POST'?{kind:'refresh',id:null}:null;
+ if(url===reviewItemsRoute)return req.method==='POST'?{kind:'review_items',id:null}:null;
+ if(url===reviewDecisionsRoute)return req.method==='GET'?{kind:'review_decisions',id:null}:req.method==='POST'?{kind:'review_outcome',id:null}:null;
  if(receipt)return req.method===(receipt[1]?'GET':'POST')?{kind:'receipt',id:receipt[1]??null}:null;
  if(quote){if(req.method!=='GET')return null;let loanId;try{loanId=decodeURIComponent(quote[1]);}catch{return null;}return validBorrowerId(loanId)?{kind:'quote',id:loanId}:null;}
  if(close)return req.method===(close[1]?'GET':'POST')?{kind:'close',id:close[1]??null}:null;
@@ -43,14 +48,14 @@ function route(req){
 }
 
 /** Exact machine-only routes are evaluated before human Origin/Firebase middleware. */
-export function createAgentReceiptHandler({next,policy,pool,guardConnection,afterCommit,verifyOidc,now=Date.now}){
+export function createAgentReceiptHandler({next,policy,pool,guardConnection,afterCommit,verifyOidc,reviewApp=false,now=Date.now}){
  const oidc=verifyOidc?null:new OAuth2Client();
  const verify=verifyOidc??(async(token,audience)=>(await oidc.verifyIdToken({idToken:token,audience})).getPayload());
  const send=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body));};
  return async(req,res)=>{
   if(!req.url?.startsWith('/internal/agent/'))return next(req,res);
   const target=route(req);
-  if(!policy||!target)return send(res,404,{error:'not_found'});
+  if(!policy||!target||(target.kind.startsWith('review_')&&reviewApp!==true))return send(res,404,{error:'not_found'});
   const received=now();let claims;
   try{
    const token=/^Bearer ([^\s]+)$/.exec(req.headers.authorization??'');if(!token)throw Error();
@@ -89,6 +94,47 @@ export function createAgentReceiptHandler({next,policy,pool,guardConnection,afte
     return send(res,503,{error:commitStarted?'refresh_outcome_unknown':'refresh_unavailable'});
    }finally{try{client?.release(quarantine);}catch{}}
    return send(res,200,{kind});
+  }
+  if(target.kind==='review_decisions'){
+   // R202: the waiting app answers and the stored items' digests, read only.
+   let client,value;
+   try{
+    client=await pool.connect();await client.query('BEGIN READ ONLY');await guardConnection(client);
+    await client.query(statementTimeoutSql('command'));await client.query(lockTimeoutSql);
+    value=(await client.query('SELECT public.pwa_waiting_review_decisions_v1() value')).rows[0].value;
+    if(!Array.isArray(value?.decisions)||!Array.isArray(value.known))throw Error('invalid_review_result');
+    await client.query('COMMIT');
+   }catch{try{await client?.query('ROLLBACK');}catch{}return send(res,503,{error:'review_unavailable'});}
+   finally{try{client?.release();}catch{}}
+   return send(res,200,{environment:policy.environment,decisions:value.decisions,known:value.known});
+  }
+  if(target.kind==='review_items'||target.kind==='review_outcome'){
+   // R202: body exactly {command} for this policy's environment: at most 262,144 bytes of items, 4,096 of an outcome.
+   // The SQL command carries no environment. 22023 is a refused command (400).
+   const items=target.kind==='review_items';let canonical;
+   try{const chunks=[];let length=0;for await(const chunk of req){const bytes=Buffer.from(chunk);length+=bytes.length;if(length>(items?262144:4096))throw Error();chunks.push(bytes);}
+    const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='command')throw Error();
+    canonical=items?canonicalReviewItems(body.command):canonicalReviewOutcome(body.command);if(canonical.environment!==policy.environment)throw Error();
+   }catch{return send(res,400,{error:'invalid_request'});}
+   let client,value,commitStarted=false,quarantine=false;
+   const count=number=>Number.isSafeInteger(number)&&number>=0;
+   try{
+    client=await pool.connect();await client.query('BEGIN');await guardConnection(client);
+    await client.query(statementTimeoutSql('command'));await client.query(lockTimeoutSql);
+    value=(await client.query(`SELECT public.${items?'pwa_put_review_items_v1':'pwa_complete_review_decision_v1'}($1) value`,[JSON.stringify({command:canonical.command})])).rows[0].value;
+    if(items?!['stored','unchanged','ignored','closed','notified'].every(key=>count(value?.[key])):!(value?.status==='unknown'||value?.status==='completed'&&typeof value.outcome==='string'))throw Error('invalid_review_result');
+    commitStarted=true;await client.query('COMMIT');
+   }catch(error){quarantine=commitStarted;try{await client?.query('ROLLBACK');}catch{quarantine=true;}
+    if(!commitStarted&&error?.code==='22023')return send(res,400,{error:'invalid_request'});
+    return send(res,503,{error:commitStarted?'review_outcome_unknown':'review_unavailable'});
+   }finally{try{client?.release(quarantine);}catch{}}
+   if(!items)return send(res,200,value.status==='completed'?{status:'completed',outcome:value.outcome,...(value.replayed===true?{replayed:true}:{})}:{status:'unknown'});
+   if(value.notified>0){
+    // A new item's push: the same bounded wake as a posted receipt payment.
+    const raw=req.headers['x-mw-wake-deadline'];const deadline=typeof raw==='string'&&/^\d{13}$/.test(raw)?Math.min(received+14000,Number(raw)-1000):received;
+    try{await afterCommit?.({deadline});}catch{ /* Commit is already acknowledged. */ }
+   }
+   return send(res,200,{stored:value.stored,unchanged:value.unchanged,ignored:value.ignored,closed:value.closed,notified:value.notified});
   }
   if(target.kind==='summary'){
    // R146: body exactly {command}, at most 16,384 bytes, for this policy's environment. pwa_put_group_chat_summary_v1 (V146)
