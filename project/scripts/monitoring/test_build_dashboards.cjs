@@ -420,12 +420,12 @@ assert.ok(modelled > 100, 'panels modelled: ' + modelled);
 // R166: the group chat summary row after the recognizer); each tile title names its component.
 const agent = built['mw-agent'].spec.panels;
 assert.deepEqual(agent.filter(p => p.type === 'row').map(p => p.title), ['Receipt pipeline · Instagram to recorded payment',
-  'Receipt recognizer · mw-receipt-recognition on Debian', 'Group chat summary · mw-group-chat-summary on Debian', 'Agent workers and timers · Debian units', 'Connectivity and providers']);
+  'Receipt recognizer · mw-receipt-recognition on Debian', 'Group chat summary · mw-group-chat-summary on Debian', 'Review app · answers from the Review page', 'Agent workers and timers · Debian units', 'Connectivity and providers']);
 const rowOf = id => { let current; for (const p of agent) { if (p.type === 'row') current = p.title; if (p.id === id) return current.split(' ·')[0]; } };
 assert.deepEqual([1, 2, 14, 6, 12, 7, 8, 9, 10, 11, 13].map(rowOf), ['Receipt pipeline', 'Receipt pipeline', 'Receipt pipeline', 'Receipt recognizer',
   'Receipt recognizer', 'Receipt recognizer', 'Receipt recognizer', 'Agent workers and timers', 'Connectivity and providers', 'Connectivity and providers', 'Connectivity and providers']);
 for (const id of [3, 4, 5, 15, 22]) assert.ok(!agent.some(p => p.id === id), 'mw-agent ' + id + ' retired with the Instagram conversation (R091)');
-for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Receipts|Recognizer|Group chat|Agent workers|Connectivity|Providers) /.test(p.title), 'mw-agent ' + p.id + ' title names its component: ' + p.title);
+for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Receipts|Recognizer|Group chat|Review app|Agent workers|Connectivity|Providers) /.test(p.title), 'mw-agent ' + p.id + ' title names its component: ' + p.title);
 // R166: the group chat summary row (25) and tiles 26-33, new ids after the former maximum (24); existing ids kept.
 {
   const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
@@ -435,7 +435,7 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   // R177: every row below the receipt pipeline moved down by 9 for the first-time-right chart and tile (34, 35).
   assert.deepEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 23, 9, 24].map(gp), [{x: 0, y: 37, w: 24, h: 1}, {x: 0, y: 38, w: 8, h: 7}, {x: 8, y: 38, w: 8, h: 7},
     {x: 16, y: 38, w: 8, h: 7}, {x: 0, y: 45, w: 8, h: 10}, {x: 8, y: 45, w: 8, h: 5}, {x: 8, y: 50, w: 8, h: 5}, {x: 16, y: 45, w: 8, h: 10},
-    {x: 0, y: 55, w: 24, h: 6}, {x: 0, y: 61, w: 24, h: 1}, {x: 0, y: 62, w: 24, h: 10}, {x: 0, y: 72, w: 24, h: 1}]);
+    {x: 0, y: 55, w: 24, h: 6}, {x: 0, y: 74, w: 24, h: 1}, {x: 0, y: 75, w: 24, h: 10}, {x: 0, y: 85, w: 24, h: 1}]);  // R204: the last three moved down by 13
   for (const id of [26, 27, 28, 29, 30, 31, 32, 33]) assert.ok(agent.find(p => p.id === id).title.length <= 31, 'mw-agent ' + id + ' title at most 31 characters');
   const fieldsOf = id => agent.find(p => p.id === id).targets.flatMap(t => t.columns.map(c => c.text)).filter(n => n !== 'Time');
   assert.deepEqual([26, 27, 28, 29, 30, 32].map(fieldsOf), [['State', 'Last run', 'Run took'], ['Waiting', 'Oldest wait'], ['In back-off', 'Last error'],
@@ -472,6 +472,74 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   assert.equal(agent.find(p => p.id === 31).type, 'stat');
   const lanes = agent.find(p => p.id === 9).targets.map(t => t.columns[1].text);
   assert.ok(lanes.includes('Group chat'), 'the workers timeline has the Group chat lane: ' + lanes);
+}
+// R204: the Review app row (36) and tiles 37-41 between the group chat row and the workers row; new ids after the former
+// maximum (35), every earlier id kept.
+{
+  const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
+  assert.equal(L.DASHBOARD_RELEASE, 'R204');
+  assert.deepEqual([36, 37, 38, 39, 40, 41].map(rowOf), Array(6).fill('Review app'));
+  for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
+  assert.equal(Math.max(...ids), 41);
+  assert.equal(new Set(ids).size, ids.length, 'mw-agent panel ids are unique');
+  const panel = id => agent.find(p => p.id === id);
+  assert.deepEqual([36, 37, 38, 39, 40, 41].map(id => panel(id).gridPos), [{x: 0, y: 61, w: 24, h: 1}, {x: 0, y: 62, w: 8, h: 7}, {x: 8, y: 62, w: 8, h: 7},
+    {x: 16, y: 62, w: 8, h: 7}, {x: 0, y: 69, w: 12, h: 5}, {x: 12, y: 69, w: 12, h: 5}]);
+  // The rows do not overlap: each row starts where the one before ends.
+  const order = [25, 36, 23, 24].map(id => panel(id).gridPos.y);
+  const bottom = rowId => Math.max(...agent.filter(p => p.type !== 'row' && rowOf(p.id) === rowOf(rowId)).map(p => p.gridPos.y + p.gridPos.h));
+  assert.deepEqual([bottom(25), bottom(36), bottom(23)], order.slice(1));
+  for (const id of [37, 38, 39, 40, 41]) {
+    assert.ok(panel(id).title.startsWith('Review app · '), 'mw-agent ' + id + ' title');  // the layout model checks that it fits
+    assert.ok(panel(id).targets.every(t => t.url.includes('review_app')), 'mw-agent ' + id + ' reads the review_app component');
+  }
+  const fieldsOf = id => panel(id).targets.flatMap(t => t.columns.map(c => c.text)).filter(n => n !== 'Time');
+  assert.deepEqual([37, 38, 39, 40, 41].map(fieldsOf), [['State', 'Last update', 'Items open'], ['Not applied', 'Oldest wait'],
+    ['Accepted in app', 'Refused in app', 'On Instagram'], ['Median', 'Longest'], ['Checks', 'Wakes']]);
+  assert.deepEqual([37, 38, 39, 40, 41].map(id => panel(id).title), ['Review app · last update', 'Review app · not applied yet', 'Review app · answers 24 h',
+    'Review app · pickup time 24 h', 'Review app · watcher 24 h']);
+  // The collector's eleven fields, each on exactly one tile.
+  const keys = [37, 38, 39, 40, 41].flatMap(id => [...new Set(panel(id).targets.flatMap(t => [...JSON.stringify(t.root_selector).matchAll(/key\\":\\"([a-z0-9_]+)/g)].map(m => m[1])))]);
+  assert.deepEqual(keys.sort(), ['accepted_24h', 'instagram_24h', 'items_open', 'last_push_age_seconds', 'oldest_wait_seconds', 'pickup_max_seconds',
+    'pickup_median_seconds', 'refused_24h', 'waiting', 'watch_checks_24h', 'watch_wakes_24h']);
+  const prop = (id, name, key) => (panel(id).fieldConfig.overrides.find(o => o.matcher.options === name) || {properties: []}).properties.find(x => x.id === key);
+  const none = (id, name) => { const m = prop(id, name, 'mappings').value; return [Object.keys(m[0].options)[0], Object.values(m[0].options)[0].text, Object.values(m[0].options)[0].color, m[1].options.result.text]; };
+  const stepsOf = (id, name) => prop(id, name, 'thresholds').value.steps.map(s => [s.value, s.color]);
+  // 37: the state words on State only; Last update orange from 2 minutes, red from 10; switched off (-1) reads Paused in
+  // the State field's blue.
+  assert.deepEqual(panel(37).fieldConfig.defaults.mappings, [L.nullMap('No report')]);
+  assert.deepEqual(prop(37, 'State', 'mappings').value, L.stateMappings(L.STATE_TEXT, 'No report'));
+  assert.ok(panel(37).targets[0].url.includes('health') && panel(37).targets[0].url.includes('review_app'));
+  assert.deepEqual(stepsOf(37, 'Last update'), [[null, L.COLOR.ok], [120, L.COLOR.degraded], [600, L.COLOR.down]]);
+  assert.deepEqual(none(37, 'Last update'), ['-1', 'Paused', L.COLOR.paused, 'No report']);
+  assert.equal(prop(37, 'State', 'mappings').value[0].options['3'].color, L.COLOR.paused);
+  assert.deepEqual(none(37, 'Items open'), ['0', 'None', L.COLOR.info, 'No report']);
+  // 38: orange above 1 minute, red above 2; nothing waiting is a green None.
+  assert.deepEqual(none(38, 'Not applied'), ['0', 'None', L.COLOR.ok, 'No report']);
+  assert.deepEqual(none(38, 'Oldest wait'), ['-1', 'None', L.COLOR.ok, 'No report']);
+  assert.deepEqual(stepsOf(38, 'Oldest wait'), [[null, L.COLOR.ok], [60, L.COLOR.degraded], [120, L.COLOR.down]]);
+  // 39: all three counts are neutral (a late tap after someone else answered is an expected refusal: no orange).
+  for (const name of ['Accepted in app', 'Refused in app', 'On Instagram']) {
+    assert.deepEqual(none(39, name), ['0', 'None · 24 h', L.COLOR.info, 'No report']);
+    assert.deepEqual(prop(39, name, 'color').value, L.NEUTRAL);
+    assert.equal(prop(39, name, 'thresholds'), undefined);
+  }
+  // 40: orange above 1 minute, as Oldest wait; no red. 41: neutral counts.
+  for (const name of ['Median', 'Longest']) {
+    assert.deepEqual(none(40, name), ['-1', 'None · 24 h', L.COLOR.info, 'No report']);
+    assert.deepEqual(stepsOf(40, name), [[null, L.COLOR.ok], [60, L.COLOR.degraded]]);
+  }
+  for (const name of ['Checks', 'Wakes']) {
+    assert.deepEqual(none(41, name), ['0', 'None · 24 h', L.COLOR.info, 'No report']);
+    assert.deepEqual(prop(41, name, 'color').value, L.NEUTRAL);
+  }
+  // The durations keep the collector's -1 (signed fields); the counts are unsigned.
+  for (const [id, signed] of [[37, 1], [38, 1], [39, 0], [40, 2], [41, 0]])
+    assert.equal(new Set(panel(id).targets.flatMap(t => String(t.root_selector).match(/"key":"[a-z0-9_]+","label":"[^"]+","signed":true/g) || [])).size, signed, 'mw-agent ' + id + ' signed fields');
+  const lanes = panel(9).targets.map(t => t.columns[1].text);
+  assert.deepEqual(lanes, ['Receipt cycle', 'IG polling', 'Group chat', 'Review watch', 'Daily jobs', 'Audit relay', 'Audit retention']);
+  assert.ok(panel(9).targets[3].url.includes('review_app_watch'));
+  assert.ok(panel(9).description.endsWith('Review watch: Paused unless all three Review switches are on; this lane does not page.'));
 }
 // R177 item D (Echo UX-R177-08..13): the receipt first-time-right chart (34) and its 30-day tile (35) in the Receipt pipeline
 // row, below the pipeline tiles; both read only monitoring.receipt_ftr_daily_v1() through mw-agent-receipts, the only
@@ -623,7 +691,7 @@ for (const uid of L.DASHBOARD_UIDS) for (const {panel: p} of allPanels(built[uid
   if (regex && regex.startsWith('/')) names = names.filter(n => new RegExp(regex.slice(1, -1)).test(n));
   for (const name of names) assert.deepEqual(classOf(p, name), ['state'], uid + ' ' + p.id + ' "' + name + '" shares a panel-default state map but is not a state field');
 }
-for (const [id, name, other] of [[26, 'State', 'Run took'], [6, 'Service', 'Running for']]) {
+for (const [id, name, other] of [[26, 'State', 'Run took'], [6, 'Service', 'Running for'], [37, 'State', 'Last update']]) {
   const p = built['mw-agent'].spec.panels.find(x => x.id === id);
   assert.deepEqual(p.fieldConfig.defaults.mappings, [L.nullMap('No report')], 'mw-agent ' + id + ' defaults hold only No report');
   const props = n => Object.fromEntries(p.fieldConfig.overrides.filter(o => o.matcher.options === n).flatMap(o => o.properties.map(x => [x.id, x.value])));

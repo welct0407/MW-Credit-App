@@ -40,6 +40,17 @@ class JobWrappingTests(unittest.TestCase):
                 self.assertEqual(cli.main(), code)
         self.assertEqual([(s, o['exit_code']) for s, o in seen], [('receipt-cycle', 2), ('audit-relay', 0)])
 
+    def test_receipt_cycle_marks_the_job_effect_only_when_it_reported_app_answers(self):
+        # R204: counts and pickup seconds for the Grafana tiles; a cycle without app answers materialises nothing.
+        block = {'accepted': 1, 'refused': 0, 'pickups': [4.2]}
+        for answered, effect, failures, code in ((None, None, [], 0), (block, {'review_app': block}, [], 0), (block, {'review_app': block}, [{'stage': 'x'}], 2)):
+            outcome = {}
+            with self.subTest(answered=answered, failures=failures), patch('sys.argv', ['mw-integration-agent', 'receipt-cycle', '--config', 'c', '--catalogue', 'k']), \
+                    patch('mw_integration_agent.receipt_wake.rerun', return_value={'failures': failures}), \
+                    patch('mw_integration_agent.review_app.effect', return_value=answered), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.execute(cli.build_parser().parse_args(), outcome), code)
+                self.assertEqual(outcome.get('effect'), effect)
+
     def test_relay_cycle_marks_the_job_effect_only_when_it_moved_something(self):
         args = cli.build_parser().parse_args(['audit-relay', '--config', 'c', '--catalogue', 'k'])
         # R091: the reviewer-DML reconciliation is gone; the relay result is the export count alone.

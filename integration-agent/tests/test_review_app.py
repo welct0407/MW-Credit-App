@@ -208,6 +208,81 @@ class AppCycleTests(unittest.TestCase):
             p=patch('mw_integration_agent.receipt_api.'+name,**kwargs);setattr(self,name,p.start());self.addCleanup(p.stop)
         self.api=Api();p=patch('mw_integration_agent.receipt_api.call',side_effect=self.api);p.start();self.addCleanup(p.stop)
         p=patch('mw_integration_agent.partner_notice.NoticeJournal.dispatch');self.dispatch=p.start();self.addCleanup(p.stop)
+        review_app.REPORTED.clear();self.addCleanup(review_app.REPORTED.clear)
+
+    def status_file(self,lab):
+        path=lab.root/review_app.STATUS_FILE
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def test_job_effect_counts_each_reported_answer_once_with_its_pickup_seconds(self):
+        self.assertIsNone(review_app.effect())
+        lab=Lab(self);lab.cycle();self.assertIsNone(review_app.effect(),'a run without app answers has no effect block')
+        asked=datetime.fromtimestamp(time.time()-7.26,BANGKOK).isoformat()
+        self.api.decision(lab.key,'yes');self.api.decisions[-1]['requestedAt']=asked;self.api.fail_report=True
+        lab.cycle();self.assertIsNone(review_app.effect(),'a failed report is not counted')
+        self.api.fail_report=False;lab.cycle()
+        first=review_app.effect();self.assertEqual((first['accepted'],first['refused'],len(first['pickups'])),(1,0,1))
+        self.assertTrue(7.2<=first['pickups'][0]<9 and first['pickups'][0]==round(first['pickups'][0],1),first)
+        # A further pass of the same process: the service lists the answer again (replayed, counted once); a second
+        # answer is refused, asked "in the future" by a skewed clock (clamped at 0); a third has no readable time.
+        self.api.decision(lab.key,'yes');self.api.decision(lab.key,'reject',request=OTHER);self.api.decisions[-1]['requestedAt']='2999-01-01T00:00:00.000Z'
+        third='33333333-3333-4333-8333-333333333333';self.api.decision(lab.key,'yes',request=third);self.api.decisions[-1]['requestedAt']='soon'
+        lab.cycle()
+        self.assertEqual(review_app.effect(),{'accepted':1,'refused':2,'pickups':[first['pickups'][0],0.0]})
+        self.assertEqual(len(self.api.reports),4);self.assertEqual(self.submit.call_count,1)
+        # Counts and seconds only.
+        self.assertNotIn(lab.key,json.dumps(review_app.effect()));self.assertNotIn(REQUEST,json.dumps(review_app.effect()))
+
+    def test_counting_never_fails_the_cycle(self):
+        lab=Lab(self);self.api.decision(lab.key,'yes')
+        with patch('mw_integration_agent.review_app.asked_at',side_effect=RuntimeError('broken')),patch('mw_integration_agent.review_app.write_json',side_effect=OSError('full')):
+            result=lab.cycle()
+        self.assertEqual(result['failures'],[]);self.assertEqual(self.api.reports,[(lab.key,REQUEST,'accepted')]);self.assertEqual(lab.review()['state'],'POSTED')
+        self.assertIsNone(self.status_file(lab))
+        with patch.object(review_app,'REPORTED',None):self.assertIsNone(review_app.effect())
+
+    def test_status_file_follows_a_completed_projection(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');before=time.time()
+        result=lab.cycle();status=self.status_file(lab)
+        self.assertEqual(set(status),{'at','open','waiting','oldest'})
+        self.assertEqual((status['open'],status['waiting'],status['oldest']),(2,0,None));self.assertTrue(before<=status['at']<=time.time())
+        self.assertEqual(list(lab.root.glob('*.tmp')),[])
+        # Nothing to send is still a completed pass.
+        puts=len(self.api.puts);os.utime(lab.root/review_app.STATUS_FILE,(1,1));lab.cycle()
+        self.assertEqual(len(self.api.puts),puts);self.assertGreaterEqual(self.status_file(lab)['at'],status['at'])
+        # An answer the cycle could not report is still waiting, with its time; a reported one is not.
+        self.api.decision(lab.key,'yes');self.api.decisions[-1]['requestedAt']='2026-12-03T04:06:00.000Z';self.api.fail_report=True
+        lab.cycle();status=self.status_file(lab)
+        self.assertEqual((status['waiting'],status['oldest'],status['open']),(1,1796270760.0,1))
+        self.api.fail_report=False;lab.cycle();status=self.status_file(lab)
+        self.assertEqual((status['waiting'],status['oldest'],status['open']),(0,None,1))
+        # One item that cannot be composed, or one the service refuses, is logged; the others are pushed and the file is
+        # still written (the projection is not stale).
+        os.utime(lab.root/review_app.STATUS_FILE,(1,1))
+        real=review_app.review_item
+        def broken(run,review,live,now):
+            if review['id']==lab.key:raise RuntimeError('cannot compose')
+            return real(run,review,live,now)
+        lab.j.db.execute("UPDATE receipt_jobs SET detail='ACCOUNT_UNKNOWN' WHERE id=?",(HOLD_JOB,));lab.j.db.commit();puts=len(self.api.puts)
+        with patch('mw_integration_agent.review_app.review_item',side_effect=broken):partial=lab.cycle()
+        self.assertIn({'stage':'review-app-compose','exception':'RuntimeError'},partial['failures'])
+        self.assertEqual([i['id'] for i in self.api.puts[-1]['items']],[lab.hold_key()]);self.assertEqual(len(self.api.puts),puts+1)
+        self.assertGreater(self.status_file(lab)['at'],1);self.assertEqual(self.status_file(lab)['open'],1)
+        os.utime(lab.root/review_app.STATUS_FILE,(1,1));self.api.refuse={lab.hold_key()}
+        del self.api.known[lab.hold_key()]  # the service does not have the item, so it is sent again
+        refused=lab.cycle();self.api.refuse=set()
+        self.assertIn({'stage':'review-app-push','exception':'ConfigurationError'},refused['failures']);self.assertGreater(self.status_file(lab)['at'],1)
+        lab.cycle()
+        # No file after a failed pull, a route that is off or a failed push; the last one stays as it was.
+        kept=(lab.root/review_app.STATUS_FILE).read_text()
+        self.api.served=False;lab.cycle();self.api.served=True
+        with patch('mw_integration_agent.review_app.pull',side_effect=ConfigurationError('RECEIPT_API_UNAVAILABLE')):lab.cycle()
+        lab.j.db.execute("UPDATE receipt_jobs SET detail='PAYER_UNKNOWN' WHERE id=?",(HOLD_JOB,));lab.j.db.commit()
+        with patch('mw_integration_agent.review_app.push',side_effect=ConfigurationError('RECEIPT_API_OUTCOME_UNCERTAIN')):failed=lab.cycle()
+        self.assertTrue(failed['failures']);self.assertEqual((lab.root/review_app.STATUS_FILE).read_text(),kept)
+        # A write failure leaves the cycle's result as it is.
+        with patch('mw_integration_agent.review_app.write_json',side_effect=OSError('full')):again=lab.cycle()
+        self.assertEqual(again['failures'],[]);self.assertEqual(result['failures'],[])
 
     def test_app_approval_is_applied_reported_and_posted_once(self):
         lab=Lab(self);self.api.decision(lab.key,'yes')
@@ -602,6 +677,37 @@ class WatchTests(unittest.TestCase):
         self.touched=False;self.assertIsNone(self.watch());self.assertFalse((self.root/review_app.WOKEN_FILE).exists())
         self.touched=True
         with patch('mw_integration_agent.review_app.Path.write_text',side_effect=OSError('full')):self.assertEqual(self.watch(5),1)
+
+    def watch_file(self):return json.loads((self.root/review_app.WATCH_FILE).read_text())
+
+    def test_watch_file_counts_checks_and_wakes_by_hour_and_keeps_the_waiting_snapshot(self):
+        hour=int(self.NOW//3600);self.answers['decisions'][0]['requestedAt']='2026-12-03T04:06:00.000Z'
+        self.assertEqual(self.watch(),1);self.assertIsNone(self.watch(5))
+        self.assertEqual(self.watch_file(),{'at':self.NOW+5,'waiting':1,'oldest':1796270760.0,'hours':{str(hour):[2,1]}})
+        self.answers={'decisions':[],'known':{}};self.assertIsNone(self.watch(10))
+        self.assertEqual(self.watch_file(),{'at':self.NOW+10,'waiting':0,'oldest':None,'hours':{str(hour):[3,1]}})
+        # No pull, no check: switches off, an old marker, a wake in the last 6 seconds, a failed or unserved pull.
+        kept=(self.root/review_app.WATCH_FILE).read_text()
+        with patch.dict(self.config,{'review_app_watch_enabled':False}):self.watch(15)
+        self.file('receipt-wake',-18);self.watch(20);(self.root/'receipt-wake').unlink()
+        for answers in (False,OSError('down')):
+            self.answers=answers;self.watch(25)
+        self.assertEqual((self.root/review_app.WATCH_FILE).read_text(),kept)
+        self.assertEqual(list(self.root.glob('*.tmp')),[])
+
+    def test_watch_file_keeps_25_hours_and_survives_a_bad_file_or_a_failed_write(self):
+        hour=int(self.NOW//3600);self.answers={'decisions':[],'known':{}}
+        (self.root/review_app.WATCH_FILE).write_text(json.dumps({'at':1,'waiting':9,'oldest':1,'hours':{str(hour-n):[n,1] for n in range(1,40)}}))
+        self.watch();hours=self.watch_file()['hours']
+        self.assertEqual(sorted(hours,key=int),[str(hour-n) for n in range(24,-1,-1)]);self.assertEqual((hours[str(hour)],hours[str(hour-24)]),([1,0],[24,1]))
+        for text in ('not json','[]','{"hours":[]}','{"hours":{"x":[1,2]}}','{"hours":{"1":"ab"}}'):
+            (self.root/review_app.WATCH_FILE).write_text(text);self.watch()
+            self.assertEqual(self.watch_file()['hours'],{str(hour):[1,0]},text)
+        # A failed write changes nothing: the wake and the remembered wake are as before (R203).
+        self.answers={'decisions':[{'itemId':'i','requestId':REQUEST}],'known':{}}
+        with patch('mw_integration_agent.review_app.write_json',side_effect=OSError('full')):self.assertEqual(self.watch(),1)
+        self.assertEqual(json.loads((self.root/review_app.WOKEN_FILE).read_text()),{REQUEST:self.NOW});self.assertEqual(len(self.touches),1)
+        self.assertEqual(self.watch_file()['hours'],{str(hour):[1,0]})
 
     def test_nothing_waiting_or_a_failure_touches_nothing(self):
         for answers in ({'decisions':[],'known':{}},False,ConfigurationError('REVIEW_APP_LIST_INVALID'),OSError('down')):

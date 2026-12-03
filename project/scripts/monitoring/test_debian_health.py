@@ -588,7 +588,8 @@ class AgentSnapshotTests(unittest.TestCase):
         out=health.agent_snapshot({},{},lambda config,since:self.rows())
         self.assertEqual(out['recognizer'],{'extractions_24h':11,'valid_24h':9,'timeouts_24h':1,'unreadable_24h':1})
         self.assertEqual(out['recognizer_call'][1],{'seconds':13})
-        self.assertEqual(set(out),{'recognizer','recognizer_call','group_chat','group_chat_call'})
+        self.assertEqual(set(out),{'recognizer','recognizer_call','group_chat','group_chat_call','review_app'})
+        self.assertEqual(out['review_app'],dict.fromkeys(health.REVIEW_APP_SECTIONS))
         self.assertEqual(out['group_chat'],dict.fromkeys(health.GROUP_CHAT_SECTIONS))  # not read here: no report
     def test_since_is_the_last_sent_point(self):
         reader=Mock(return_value=self.rows())
@@ -596,7 +597,8 @@ class AgentSnapshotTests(unittest.TestCase):
         self.assertEqual(reader.call_args.args[1]['recognizer_call'],dt.datetime(2026,10,22,3,tzinfo=dt.timezone.utc))
     def test_unreadable_agent_database_exports_nothing(self):
         self.assertEqual(health.agent_snapshot({},{},Mock(side_effect=RuntimeError())),health.empty_agent_snapshot())
-        self.assertEqual(health.empty_agent_snapshot(),{'recognizer':{},'recognizer_call':None,'group_chat':dict.fromkeys(health.GROUP_CHAT_SECTIONS),'group_chat_call':None})
+        self.assertEqual(health.empty_agent_snapshot(),{'recognizer':{},'recognizer_call':None,'group_chat':dict.fromkeys(health.GROUP_CHAT_SECTIONS),'group_chat_call':None,
+                                                      'review_app':dict.fromkeys(health.REVIEW_APP_SECTIONS)})
     def test_decommissioned_components_are_not_checked(self):
         # R091: no conversations health, no native-API probes (oltp/olap) and no conversation timing.
         import inspect
@@ -606,7 +608,8 @@ class AgentSnapshotTests(unittest.TestCase):
     def test_only_recognizer_and_group_chat_queries_remain(self):
         # R091: the Instagram conversation is decommissioned; no conversation table or event is read.
         # R166: the group chat summary reads counts and times only (never a conversation id, text or key).
-        self.assertEqual(set(health.AGENT_QUERIES),{'recognizer','recognizer_call','group_chat_heartbeat','group_chat_state','group_chat_runs','group_chat_error','group_chat_call'})
+        self.assertEqual(set(health.AGENT_QUERIES),{'recognizer','recognizer_call','group_chat_heartbeat','group_chat_state','group_chat_runs','group_chat_error','group_chat_call',
+                                                    'review_app_runs','review_app_instagram'})  # R204: counts and seconds only
         self.assertNotIn('conversation',' '.join(health.AGENT_QUERIES.values()))
 
 
@@ -645,7 +648,9 @@ class CollectR089Tests(unittest.TestCase):
             props=lambda name:units[name],origins_loader=lambda:ORIGINS,reader=lambda c,s:AgentSnapshotTests().rows())
         self.assertEqual(out['metabase'],{'metabase_platform':{'status':1}})
         self.assertEqual(out['health'],{'pwa_api_reader_prod':1,'pwa_api_command_prod':1,'pwa_api_reader_dev':0,'pwa_api_command_dev':0,'pwa_api_chat_prod':1,'pwa_api_chat_dev':0,'recognizer':1,
-                                        'group_chat_summary':3})  # R166: switch off in this config: Paused
+                                        'group_chat_summary':3,  # R166: switch off in this config: Paused
+                                        'review_app':3,'review_app_watch':3})  # R204: likewise
+        self.assertEqual(timing_of(out)['review_app'],{'last_push_age_seconds':-1,'oldest_wait_seconds':-1})  # no agent rows, no readable file
         timing={c:(f,t) for c,f,t in out['timing']}
         self.assertEqual(timing['cloud_sql_backup'][0],{'status':1,'age_seconds':25200,'type':1,'log_retention_days':7})
         self.assertEqual(timing['debian_snapshot'][0],{'age_seconds':72000})
@@ -663,10 +668,172 @@ class CollectR089Tests(unittest.TestCase):
             fetcher=Mock(side_effect=TimeoutError()),props=Mock(side_effect=RuntimeError()),origins_loader=lambda:None,reader=Mock(side_effect=RuntimeError()))
         self.assertEqual(out['metabase'],{})
         self.assertEqual(out['health'],{'pwa_api_reader_prod':4,'pwa_api_command_prod':4,'pwa_api_reader_dev':4,'pwa_api_command_dev':4,'pwa_api_chat_prod':4,'pwa_api_chat_dev':4,'recognizer':4,
-                                        'group_chat_summary':3})
+                                        'group_chat_summary':3,'review_app':3,'review_app_watch':3})
         timing={c:f for c,f,_ in out['timing']}
         self.assertEqual((timing['pwa_jobs'],timing['pwa_notify'],timing['cloud_sql_backup'],timing['debian_snapshot']),({'status':4},{},{},{'error':'TimeoutError'}))
         self.assertNotIn('conversation_turn',timing)
+
+def timing_of(out):return {c:f for c,f,_ in out['timing']}
+
+
+class ReviewAppTests(unittest.TestCase):
+    """R204: the Review app lanes and worker_timing{component=review_app}."""
+    ON={'review_app_enabled':True,'review_app_answers_enabled':True,'review_app_watch_enabled':True,'state_directory':'/state'}
+    HOUR=int(NOW//3600)
+
+    def files(self,status=...,watch=...):
+        return {'status':{'at':NOW-30,'open':3,'waiting':0,'oldest':None} if status is ... else status,
+                'watch':{'at':NOW-200,'waiting':0,'oldest':None,'hours':{str(self.HOUR):[40,2],str(self.HOUR-24):[5,1],str(self.HOUR-25):[900,90]}} if watch is ... else watch}
+
+    def sections(self,**change):
+        return {'review_app_runs':[(4,1,6,31)],'review_app_instagram':[(2,)],**change}
+
+    def at(self,config=None,sections=None,**files):
+        return health.review_app_fields(self.ON if config is None else config,self.sections() if sections is None else sections,self.files(**files),NOW)
+
+    def test_fields(self):
+        status,fields=self.at()
+        self.assertEqual(status,1)
+        self.assertEqual(fields,{'last_push_age_seconds':30,'items_open':3,'waiting':0,'oldest_wait_seconds':-1,'accepted_24h':4,'refused_24h':1,
+                                 'pickup_median_seconds':6,'pickup_max_seconds':31,'instagram_24h':2,'watch_checks_24h':45,'watch_wakes_24h':3})
+        self.assertEqual(len(fields),11)
+        # Nothing to report: counts 0, durations -1.
+        _,quiet=self.at(sections={'review_app_runs':[(0,0,None,None)],'review_app_instagram':[(0,)]},watch=None,status={'at':NOW-30,'open':0,'waiting':0,'oldest':None})
+        self.assertEqual(quiet,{'last_push_age_seconds':30,'items_open':0,'waiting':0,'oldest_wait_seconds':-1,'accepted_24h':0,'refused_24h':0,
+                                'pickup_median_seconds':-1,'pickup_max_seconds':-1,'instagram_24h':0,'watch_checks_24h':0,'watch_wakes_24h':0})
+        self.assertEqual(self.at(sections={'review_app_runs':[],'review_app_instagram':[]})[1]['instagram_24h'],0)
+
+    def test_health_states_in_order(self):
+        state=lambda **c:self.at(**c)[0]
+        waiting=lambda seconds,age=30:{'at':NOW-age,'open':1,'waiting':1,'oldest':NOW-seconds}
+        self.assertEqual(state(config={}),3);self.assertEqual(state(config=dict(self.ON,review_app_enabled='true')),3)
+        self.assertEqual(state(config={},status=None),3,'Paused comes before Unknown')
+        for missing in (None,False,{},{'at':'x','open':1},{'at':NOW,'open':-1},{'at':NOW,'open':True},{'open':1}):
+            with self.subTest(status=missing):self.assertEqual(state(status=missing),4,'a missing or malformed file reads Unknown and does not page')
+        self.assertEqual(state(status=waiting(5000,601)),0,'Down outranks the waiting answer')
+        self.assertEqual(state(status={'at':NOW-600,'open':0,'waiting':0,'oldest':None}),2)
+        self.assertEqual(state(status={'at':NOW-121,'open':0,'waiting':0,'oldest':None}),2)
+        self.assertEqual(state(status={'at':NOW-120,'open':0,'waiting':0,'oldest':None}),1)
+        self.assertEqual(state(status=waiting(61)),2);self.assertEqual(state(status=waiting(60)),1)
+        self.assertEqual(state(status={'at':NOW+5,'open':0,'waiting':0,'oldest':None}),1,'a clock a little ahead is age 0')
+
+    def test_paused_values(self):
+        status,fields=self.at(config={'state_directory':'/state'},status={'at':NOW-30,'open':2,'waiting':1,'oldest':NOW-500})
+        self.assertEqual((status,fields['last_push_age_seconds'],fields['oldest_wait_seconds'],fields['items_open']),(3,-1,-1,2))
+        self.assertEqual(health.review_app_fields({},{},{},NOW),(3,{'last_push_age_seconds':-1,'oldest_wait_seconds':-1,'watch_checks_24h':0,'watch_wakes_24h':0}))
+
+    def test_missing_file_exports_no_push_age_so_the_stale_rule_stays_quiet(self):
+        for status in (None,False):
+            code,fields=self.at(status=status)
+            self.assertEqual(code,4);self.assertNotIn('last_push_age_seconds',fields);self.assertNotIn('items_open',fields)
+            self.assertNotIn('waiting',fields);self.assertNotIn('oldest_wait_seconds',fields)  # the watcher's snapshot here is 200 s old
+            self.assertEqual((fields['accepted_24h'],fields['watch_checks_24h']),(4,45))
+
+    def test_the_newer_fresh_snapshot_gives_the_waiting_answers(self):
+        fields=lambda **c:self.at(**c)[1]
+        watch=lambda age,waiting,oldest:{'at':NOW-age,'waiting':waiting,'oldest':oldest,'hours':{}}
+        cycle=lambda age,waiting,oldest:{'at':NOW-age,'open':1,'waiting':waiting,'oldest':oldest}
+        pick=lambda f:(f.get('waiting'),f.get('oldest_wait_seconds'))
+        # The watcher saw an answer after the cycle's last pass: its snapshot keeps the number alive during a long cycle.
+        self.assertEqual(pick(fields(status=cycle(100,0,None),watch=watch(5,2,NOW-70.4))),(2,70))
+        # The cycle finished after the watcher's check: the answer it applied is not shown as waiting.
+        self.assertEqual(pick(fields(status=cycle(3,0,None),watch=watch(9,2,NOW-70))),(0,-1))
+        # Older than 120 s is not a snapshot; with neither fresh the two fields are not exported.
+        self.assertEqual(pick(fields(status=cycle(121,1,NOW-400),watch=watch(120,1,NOW-300))),(1,300))
+        self.assertEqual(pick(fields(status=cycle(121,1,NOW-400),watch=watch(121,1,NOW-300))),(None,None))
+        self.assertEqual(self.at(status=cycle(121,1,NOW-400),watch=watch(121,1,NOW-300))[0],2,'late projection; the waiting answer is unknown')
+        # Malformed snapshots are ignored one by one; waiting without a time reads -1; a time ahead of the clock reads 0.
+        for bad in ({'at':NOW,'waiting':'2','oldest':None},{'at':NOW,'waiting':-1,'oldest':None},{'at':NOW,'waiting':1,'oldest':'x'},{'waiting':1},[1],'x'):
+            with self.subTest(watch=bad):self.assertEqual(pick(fields(status=cycle(50,0,None),watch=bad)),(0,-1))
+        self.assertEqual(pick(fields(status=cycle(5,1,None))),(1,-1));self.assertEqual(pick(fields(status=cycle(5,1,NOW+3))),(1,0))
+
+    def test_answers_switched_off_reads_paused_and_cannot_page_for_a_stranded_answer(self):
+        stranded={'at':NOW-30,'open':1,'waiting':1,'oldest':NOW-400}
+        self.assertEqual(self.at(status=stranded)[1]['oldest_wait_seconds'],400)
+        for value in (False,None,'true'):
+            status,fields=self.at(config=dict(self.ON,review_app_answers_enabled=value),status=stranded)
+            self.assertEqual((status,fields['oldest_wait_seconds'],fields['waiting'],fields['last_push_age_seconds']),(1,-1,0,30),value)
+        # The watcher's newer snapshot is Paused too; a stale projection is still reported.
+        watch={'at':NOW-5,'waiting':2,'oldest':NOW-900,'hours':{}}
+        off=dict(self.ON,review_app_answers_enabled=False)
+        self.assertEqual(self.at(config=off,status=stranded,watch=watch)[1]['oldest_wait_seconds'],-1)
+        status,fields=self.at(config=off,status=dict(stranded,at=NOW-700))
+        self.assertEqual((status,fields['last_push_age_seconds'],fields['oldest_wait_seconds']),(0,700,-1))
+
+    def test_a_fresh_watch_file_alone_exports_no_waiting_fields(self):
+        watch={'at':NOW-5,'waiting':1,'oldest':NOW-200,'hours':{str(self.HOUR):[3,1]}}
+        for status in (None,False,{'at':'x','open':1}):
+            code,fields=self.at(status=status,watch=watch)
+            self.assertEqual(code,4)
+            for name in ('waiting','oldest_wait_seconds','last_push_age_seconds','items_open'):self.assertNotIn(name,fields,(status,name))
+            self.assertEqual(fields['watch_checks_24h'],3)
+            self.assertNotIn('oldest_wait_seconds',self.at(config=dict(self.ON,review_app_answers_enabled=False),status=status,watch=watch)[1])
+        # With the status file readable the same watch snapshot counts.
+        self.assertEqual(self.at(status={'at':NOW-100,'open':1,'waiting':0,'oldest':None},watch=watch)[1]['oldest_wait_seconds'],200)
+
+    def test_watch_buckets_cover_the_last_24_hours(self):
+        hours={str(self.HOUR+1):[7,7],str(self.HOUR):[1,1],str(self.HOUR-24):[2,0],str(self.HOUR-25):[4,4],'x':[9,9],str(self.HOUR-1):'ab',str(self.HOUR-2):[3]}
+        _,fields=self.at(watch={'at':NOW,'waiting':0,'oldest':None,'hours':hours})
+        self.assertEqual((fields['watch_checks_24h'],fields['watch_wakes_24h']),(3,1))
+        for bad in (False,{'at':NOW},{'hours':[]}):
+            _,fields=self.at(watch=bad);self.assertNotIn('watch_checks_24h',fields);self.assertNotIn('watch_wakes_24h',fields)
+
+    def test_an_unreadable_query_leaves_only_its_fields_out(self):
+        status,fields=self.at(sections={'review_app_runs':None,'review_app_instagram':[(2,)]})
+        self.assertEqual(status,1);self.assertEqual(fields['instagram_24h'],2)
+        for name in ('accepted_24h','refused_24h','pickup_median_seconds','pickup_max_seconds'):self.assertNotIn(name,fields)
+        status,fields=self.at(sections={'review_app_runs':[(4,1,6,31)],'review_app_instagram':None})
+        self.assertEqual((status,fields['accepted_24h']),(1,4));self.assertNotIn('instagram_24h',fields)
+        self.assertEqual(self.at(sections={})[0],1)
+
+    def test_files_missing_malformed_and_read(self):
+        import json
+        texts={'/state/review-app-status.json':json.dumps({'at':1,'open':0}),'/state/review-app-watch.json':'[1]'}
+        def read(path):
+            if str(path) not in texts:raise FileNotFoundError(path)
+            if texts[str(path)] is None:raise PermissionError(path)
+            return texts[str(path)]
+        self.assertEqual(health.review_app_files(self.ON,read),{'status':{'at':1,'open':0},'watch':False})
+        texts.update({'/state/review-app-status.json':'{half','/state/review-app-watch.json':None})
+        self.assertEqual(health.review_app_files(self.ON,read),{'status':False,'watch':False})
+        texts.clear();self.assertEqual(health.review_app_files(self.ON,read),{'status':None,'watch':None})
+        self.assertEqual(health.review_app_files({},read),{'status':False,'watch':False})
+
+    def test_watch_lane_is_paused_per_switch_else_the_timer(self):
+        job=Mock(return_value=1)
+        for key in ('review_app_enabled','review_app_answers_enabled','review_app_watch_enabled'):
+            for value in (False,None,'true'):
+                self.assertEqual(health.review_app_watch_health(dict(self.ON,**{key:value}),job),3)
+        job.assert_not_called()
+        for code in (0,1,2):
+            job.return_value=code;self.assertEqual(health.review_app_watch_health(self.ON,job),code)
+        job.assert_called_with('mw-review-app-watch',60,30)
+
+    def test_collect_exports_both_lanes_and_the_timing(self):
+        rows={'review_app_runs':[(4,1,6,31)],'review_app_instagram':[(2,)]}
+        run=lambda **extra:health.collect_r089(self.ON,'token',1000,NOW,{},{'last_completion':0},None,None,{},lambda:{},fetcher=Mock(side_effect=TimeoutError()),
+            props=Mock(side_effect=RuntimeError()),origins_loader=lambda:None,reader=lambda c,s:rows,**extra)
+        out=run(job=lambda name,idle,duration:2,files=lambda config:self.files())
+        self.assertEqual((out['health']['review_app'],out['health']['review_app_watch']),(1,2))
+        self.assertEqual(timing_of(out)['review_app']['accepted_24h'],4);self.assertEqual(len(timing_of(out)['review_app']),11)
+        # No job helper, a failing one or failing files: Unknown, never an exception.
+        out=run(files=Mock(side_effect=RuntimeError()))
+        self.assertEqual((out['health']['review_app'],out['health']['review_app_watch']),(4,4))
+        self.assertEqual(run(job=Mock(side_effect=RuntimeError()),files=lambda config:self.files())['health']['review_app_watch'],4)
+
+    def test_queries_and_the_alert_file(self):
+        runs,instagram=health.AGENT_QUERIES['review_app_runs'],health.AGENT_QUERIES['review_app_instagram']
+        self.assertIn("service_name='receipt-cycle'",runs);self.assertIn("summary#>'{effect,review_app}'",runs);self.assertIn("e#>'{pickups}'",runs)
+        self.assertIn("NOT LIKE 'app:%'",instagram);self.assertNotIn('%%',instagram);self.assertNotIn('%s',runs+instagram)
+        for name in ('review_app_runs','review_app_instagram'):self.assertNotIn(name,health.CURSOR_QUERIES)
+        # The Instagram outcomes are the agent's two accepted sets.
+        sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[3]/'integration-agent'/'src'))
+        from mw_integration_agent import hold_reply,partner_review
+        self.assertEqual(set(health.REVIEW_APP_OUTCOMES),set(partner_review.APP_ACCEPTED)|set(hold_reply.APP_ACCEPTED))
+        for outcome in health.REVIEW_APP_OUTCOMES:self.assertIn(repr(outcome),instagram)
+        alert=pathlib.Path(__file__).with_name('debian-alert.jq').read_text()
+        self.assertNotIn('review_app',alert)
+
 
 class GroupChatTests(unittest.TestCase):
     """R166: the group chat summary lane, its worker_timing fields and the slowest-call point."""

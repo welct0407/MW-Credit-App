@@ -281,6 +281,84 @@ class GroupChatSelectors(unittest.TestCase):
                 run(selector, data)
 
 
+class ReviewAppSelectors(unittest.TestCase):
+    """R204: the Review app tiles (the collector's -1 and 0 survive the selector) and the two alert rules."""
+    snapshot = GroupChatSelectors.snapshot
+    RULES = {'mw-review-app-answer-waiting': ('MW | Review app answer waiting', '2m', 'oldest_wait_seconds', 180),
+             'mw-review-app-projection-stale': ('MW | Review app projection stale', '4m', 'last_push_age_seconds', 600)}
+
+    def tile(self, panel_id, data):
+        panel = next(p for p in json.loads((DASHBOARDS / 'mw-agent.json').read_text())['spec']['panels'] if p['id'] == panel_id)
+        target = [t for t in panel['targets'] if 'worker_timing' in urllib.parse.unquote(t['url'])][0]
+        self.assertIn('metric.labels.component = "review_app"', urllib.parse.unquote(target['url']))
+        return run(target['root_selector'], data)[0]
+
+    def test_tiles_read_the_collector_fields(self):
+        self.assertEqual(self.tile(37, self.snapshot(0, last_push_age_seconds=35, items_open=3)), {'Last update': 35, 'Items open': 3})
+        self.assertEqual(self.tile(37, self.snapshot(0, last_push_age_seconds=-1, items_open=0)), {'Last update': -1, 'Items open': 0})  # Paused
+        self.assertEqual(self.tile(38, self.snapshot(0, waiting=2, oldest_wait_seconds=70)), {'Not applied': 2, 'Oldest wait': 70})
+        self.assertEqual(self.tile(38, self.snapshot(0, waiting=0, oldest_wait_seconds=-1)), {'Not applied': 0, 'Oldest wait': -1})
+        self.assertEqual(self.tile(39, self.snapshot(0, accepted_24h=4, instagram_24h=2, refused_24h=1)), {'Accepted in app': 4, 'Refused in app': 1, 'On Instagram': 2})
+        self.assertEqual(self.tile(40, self.snapshot(0, pickup_median_seconds=-1, pickup_max_seconds=31)), {'Median': -1, 'Longest': 31})
+        self.assertEqual(self.tile(41, self.snapshot(0, watch_checks_24h=17280, watch_wakes_24h=0)), {'Checks': 17280, 'Wakes': 0})
+
+    def test_a_missing_or_stale_field_reads_no_report(self):
+        # No fresh waiting snapshot: the collector leaves the two fields out; a missing status file leaves the push age out.
+        self.assertEqual(self.tile(38, self.snapshot(0, accepted_24h=1)), {'Not applied': None, 'Oldest wait': None})
+        self.assertEqual(self.tile(37, self.snapshot(0, accepted_24h=1)), {'Last update': None, 'Items open': None})
+        self.assertEqual(self.tile(40, self.snapshot(400, pickup_median_seconds=4, pickup_max_seconds=9)), {'Median': None, 'Longest': None})
+        for data in FAILURES:
+            with self.assertRaises(ValueError):
+                self.tile(39, data)
+
+    def test_watch_lane_reads_the_review_app_watch_health(self):
+        panel = next(p for p in json.loads((DASHBOARDS / 'mw-agent.json').read_text())['spec']['panels'] if p['id'] == 9)
+        lane = [t for t in panel['targets'] if t['columns'][1]['text'] == 'Review watch']
+        self.assertEqual(len(lane), 1)
+        self.assertIn('metric.labels.component = "review_app_watch"', urllib.parse.unquote(lane[0]['url']))
+
+    def rule(self, uid):
+        owned = json.loads((ROOT.parents[2] / 'infrastructure/grafana/owned-services.tf.json').read_text())['resource']['grafana_rule_group']
+        rules = [r for r in owned['performance']['rule'] if r['uid'] == uid]
+        self.assertEqual(len(rules), 1, uid)
+        return rules[0]
+
+    def test_rule_settings(self):
+        backlog = GroupChatSelectors.rule(self)
+        for uid, (name, wait, field, _) in self.RULES.items():
+            with self.subTest(uid=uid):
+                rule = self.rule(uid)
+                self.assertEqual((rule['name'], rule['for'], rule['no_data_state'], rule['exec_err_state'], rule['is_paused'], rule['condition']),
+                                 (name, wait, 'KeepLast', 'KeepLast', False, 'C'))
+                self.assertEqual(rule['notification_settings'], [{'contact_point': 'MW Performance IRM'}])
+                self.assertEqual(rule['labels'], backlog['labels'])
+                self.assertEqual(rule['labels'].get('severity'), 'page')
+                self.assertEqual(rule['annotations']['runbook_url'], 'https://monitor.mw-credit.com/d/mw-agent')
+                self.assertTrue(rule['annotations']['description'].endswith('Paused or no report does not page.'))
+                model = json.loads(rule['data'][0]['model'])
+                filter_ = urllib.parse.unquote(model['url'].split('filter=')[1].split('&')[0])
+                self.assertIn(f'metric.labels.component = "review_app" AND metric.labels.field = "{field}"', filter_)
+                self.assertEqual(model['parser'], json.loads(backlog['data'][0]['model'])['parser'])
+                # Reducer and threshold are the backlog rule's own.
+                self.assertEqual([json.loads(d['model']).get('type') for d in rule['data'][1:]], [json.loads(d['model']).get('type') for d in backlog['data'][1:]])
+                threshold = json.loads(rule['data'][2]['model'])
+                self.assertEqual((threshold['type'], threshold['conditions'][0]['evaluator']), ('threshold', {'params': [0], 'type': 'gt'}))
+
+    def test_rules_fire_only_over_the_limit_from_a_fresh_sample(self):
+        for uid, (_, _, field, limit) in self.RULES.items():
+            with self.subTest(uid=uid):
+                selector = json.loads(self.rule(uid)['data'][0]['model'])['root_selector']
+                value = lambda data: run(selector, data)[0]['value']
+                self.assertEqual(value(self.snapshot(0, **{field: limit + 1})), 1)
+                for seconds in (limit, 0, -1):  # -1: nothing waits, or Paused
+                    self.assertEqual(value(self.snapshot(0, **{field: seconds})), 0, seconds)
+                self.assertEqual(value(self.snapshot(400, **{field: limit * 10})), 0, 'stale: no page')
+                self.assertEqual(value({'timeSeries': []}), 0, 'no report (a missing status file exports nothing): no page')
+                for data in FAILURES:
+                    with self.assertRaises(ValueError):
+                        run(selector, data)
+
+
 class GcpStatus(unittest.TestCase):
     def incident(self, product='Cloud Run', locations=(), end=None):
         return {'external_desc': 'Elevated errors', 'end': end, 'affected_products': [{'title': product}],

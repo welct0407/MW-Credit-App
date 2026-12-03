@@ -7,6 +7,7 @@ only read (an answer is applied by partner_review.ReviewStore.decide_app and hol
 service's stored digests (`known`) are the comparison base, so only new or changed items are sent."""
 import hashlib
 import json
+import os
 import re
 import time
 from datetime import UTC, datetime
@@ -148,7 +149,92 @@ def apply(run,decisions):
             else:
                 outcome=run.reviews.decide_app(decision['itemId'],decision['requestId'],decision['code'],decision['actorPartnerId'],partners,reviewers)
                 accepted=partner_review.APP_ACCEPTED
-            report(run.config,decision,outcome_code(outcome,accepted))
+            decided=time.time();code=outcome_code(outcome,accepted)
+            report(run.config,decision,code)
+            count(run,decision,code,decided)
+
+
+# Statistics (R204) ---------------------------------------------------------------------------------
+# Numbers for the Grafana tiles only: nothing here decides anything, and no failure here reaches the cycle or the watcher.
+
+STATUS_FILE='review-app-status.json'
+WATCH_FILE='review-app-watch.json'
+WATCH_HOURS=25
+# {requestId: (accepted, pickup seconds)} of the answers this process reported; it spans the passes of receipt_wake.rerun,
+# and an answer the service lists again in a further pass is counted once.
+REPORTED={}
+
+
+def asked_at(decision):
+    """The epoch second the answer was given (requestedAt from the pull), or None."""
+    try:return datetime.fromisoformat(decision['requestedAt']).timestamp()
+    except (KeyError,TypeError,ValueError):return None
+
+
+def count(run,decision,code,decided):
+    """After a successful report: one answer for the job record, with its pickup time (the agent's clock after the
+    decision core returned, minus requestedAt; clamped at 0, one decimal)."""
+    try:
+        asked=asked_at(decision)
+        REPORTED.setdefault(decision['requestId'],(code=='accepted',None if asked is None else round(max(0.0,decided-asked),1)))
+        if not hasattr(run,'app_reported'):run.app_reported=set()
+        run.app_reported.add(decision['requestId'])
+    except Exception:  # statistics never fail the cycle
+        pass
+
+
+def effect():
+    """The receipt cycle's job-record block, or None when this process reported no app answer:
+    {'accepted': n, 'refused': n, 'pickups': [seconds, ...]}. Counts and seconds only, no ids."""
+    try:
+        if not REPORTED:return None
+        values=list(REPORTED.values())
+        return {'accepted':sum(1 for accepted,_ in values if accepted),'refused':sum(1 for accepted,_ in values if not accepted),
+                'pickups':[pickup for _,pickup in values if pickup is not None]}
+    except Exception:
+        return None
+
+
+def snapshot(decisions,now):
+    asked=[at for at in (asked_at(decision) for decision in decisions) if at is not None]
+    return {'at':now,'waiting':len(decisions),'oldest':min(asked) if asked else None}
+
+
+def write_json(path,value):
+    """Temporary file, then os.replace: a reader never sees half a file."""
+    temporary=path.with_name(path.name+'.tmp')
+    temporary.write_text(json.dumps(value,separators=(',',':')))
+    os.replace(temporary,path)
+
+
+def status(run,decisions,now=None):
+    """<state_directory>/review-app-status.json after a completed projection pass: when, how many items are open, and the
+    pulled answers this run did not report (with the oldest one's time). A failure here changes nothing."""
+    try:
+        reported=getattr(run,'app_reported',set())
+        waiting=[decision for decision in decisions if decision['requestId'] not in reported]
+        write_json(Path(run.config['state_directory'])/STATUS_FILE,
+                   {**snapshot(waiting,time.time() if now is None else now),'open':int(getattr(run,'app_open',0))})
+    except Exception:
+        return False
+    return True
+
+
+def watched(state,decisions,woke,now):
+    """<state_directory>/review-app-watch.json after a pull the watcher made: the waiting snapshot and the checks and
+    wakes of each hour, at most WATCH_HOURS buckets. A failure here changes nothing."""
+    try:
+        path=state/WATCH_FILE
+        try:
+            hours=json.loads(path.read_text())['hours']
+            hours={str(int(hour)):[int(pair[0]),int(pair[1])] for hour,pair in hours.items()}
+        except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):hours={}
+        bucket=hours.setdefault(str(int(now//3600)),[0,0]);bucket[0]+=1;bucket[1]+=1 if woke else 0
+        kept=sorted(hours,key=int)[-WATCH_HOURS:]
+        write_json(path,{**snapshot(decisions,now),'hours':{hour:hours[hour] for hour in kept}})
+    except Exception:
+        return False
+    return True
 
 
 # Composition (read only) --------------------------------------------------------------------------
@@ -402,6 +488,7 @@ def project(run,known,now=None):
         gone,closed=closed[:PUT_CLOSED],closed[PUT_CLOSED:]
         counts.extend(push_parts(run,batch,gone))
     mark(run.config,any(item['state']=='open' and item['payload']['answerable'] for item in items))
+    run.app_open=sum(1 for item in items if item['state']=='open')  # R204: for the status file
     return counts
 
 
@@ -454,18 +541,25 @@ def watch(config_path,catalogue_path,pull=None,touch=None,now=None):
             if now-receipt_wake.path(config).stat().st_mtime<WAKE_QUIET_SECONDS:return None
         except FileNotFoundError:pass
         answers=(pull or globals()['pull'])(config)
-        if not answers or not answers['decisions']:return None
-        # One wake per waiting answer per minute: an answer the cycle cannot apply or report stays listed, and must not
-        # start a cycle on every tick. <state_directory>/review-app-woken holds {requestId: time of its last wake}.
-        waiting=[decision['requestId'] for decision in answers['decisions']]
-        woken=woken_before(state/WOKEN_FILE)
-        if all(now-woken.get(request,0)<WOKEN_SECONDS for request in waiting):return None
-        if not (touch or receipt_wake.wake)(config):return None
-        try:(state/WOKEN_FILE).write_text(json.dumps({request:now for request in waiting}))
-        except OSError:pass
-        return len(waiting)
+        if not answers:return None
+        woke=wake_for(config,state,answers['decisions'],touch or receipt_wake.wake,now)
+        watched(state,answers['decisions'],woke is not None,now)  # R204: the check, the wake and the waiting snapshot
+        return woke
     except Exception:  # silent by design: never the exception text
         return None
+
+
+def wake_for(config,state,decisions,touch,now):
+    """One wake per waiting answer per minute: an answer the cycle cannot apply or report stays listed, and must not
+    start a cycle on every tick. <state_directory>/review-app-woken holds {requestId: time of its last wake}."""
+    if not decisions:return None
+    waiting=[decision['requestId'] for decision in decisions]
+    woken=woken_before(state/WOKEN_FILE)
+    if all(now-woken.get(request,0)<WOKEN_SECONDS for request in waiting):return None
+    if not touch(config):return None
+    try:(state/WOKEN_FILE).write_text(json.dumps({request:now for request in waiting}))
+    except OSError:pass
+    return len(waiting)
 
 
 def push_parts(run,batch,gone):

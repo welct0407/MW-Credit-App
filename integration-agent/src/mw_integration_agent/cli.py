@@ -185,6 +185,10 @@ def execute(args, outcome=None) -> int:
             from .receipt_run import run
             from .receipt_wake import rerun
             result=rerun(run,args.config,args.catalogue)
+            # R204: a cycle that reported app answers materialises its JOB record with their counts and pickup seconds.
+            from .review_app import effect as review_effect
+            answered=review_effect()
+            if answered and outcome is not None:outcome['effect']={'review_app':answered}
             print(json.dumps(result))
             return 2 if result.get('failures') else 0
         if args.command == "cash-statement":

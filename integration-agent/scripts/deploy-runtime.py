@@ -70,6 +70,9 @@ R203 (faster app answers): the one accepted change of a live revision 48 to the 
 the candidate's services are exactly the repository revision 48 template's (unchanged in 49), the live services match
 them and the live switches are kept. The review-app-watch command and its units (the engine installs the watcher's
 service; its timer is installed by hand before the first deploy that pauses it) run behind review_app_watch_enabled.
+R204 (Review app monitoring): the one accepted change of a live revision 49 to the candidate revision 50, the same R112
+shape (services unchanged since revision 48): the receipt cycle's job record carries the app answers' counts and pickup
+seconds, and the cycle and the watcher write their status files for the Grafana tiles. No unit or setting change.
 `deploy-shared-receipt-api.py` is the engine; this file supplies the preparation. The probe is the engine's
 read-only receipt-status GET (the native conversation probe left with the conversation)."""
 import copy
@@ -141,6 +144,9 @@ R202_SERVICES=frozenset({'review_app'})
 R203_REVISIONS=(48,49)
 # sha256 of the compact, key-sorted JSON of the repository revision 48 catalogue's services (unchanged in revision 49).
 R203_TEMPLATE_SHA256='c4ea672936ba17437d73493c83b821ecb288ff5ccb2865da212b485c08c4e7d1'
+R204_REVISIONS=(49,50)
+# The repository revision 49 catalogue's services, unchanged in revision 50 (the same template as R203's).
+R204_TEMPLATE_SHA256=R203_TEMPLATE_SHA256
 # R144: the release of the commit being deployed, from --release (main); None leaves the release unknown.
 RELEASE_PATTERN=re.compile('R[0-9]{3}')
 RELEASE={'value':None}
@@ -177,6 +183,7 @@ def prepare(config,catalogue,candidate,commit,origin,audience,cutoff,release=Non
     r175=(catalogue.get('revision'),candidate.get('revision'))==R175_REVISIONS
     r202=(catalogue.get('revision'),candidate.get('revision'))==R202_REVISIONS
     r203=(catalogue.get('revision'),candidate.get('revision'))==R203_REVISIONS
+    r204=(catalogue.get('revision'),candidate.get('revision'))==R204_REVISIONS
     if r146:
         base.require(wanted-live==R146_SERVICES and live<=wanted,'R146 catalogue must add exactly group_chat_summary')
         base.require(all(candidate['services'][k]=={'enabled':False,'implemented':True} for k in R146_SERVICES),'R146 group_chat_summary must arrive disabled')
@@ -244,6 +251,10 @@ def prepare(config,catalogue,candidate,commit,origin,audience,cutoff,release=Non
         # Repository revision 49 against repository revision 48: no service definition or default switch changed.
         base.require(services_sha256(candidate['services'])==R203_TEMPLATE_SHA256,'R203 candidate must keep the revision 48 services and switches')
         base.require(live==wanted,'R203 catalogue must keep every service')
+    elif r204:
+        # Repository revision 50 against repository revision 49: no service definition or default switch changed.
+        base.require(services_sha256(candidate['services'])==R204_TEMPLATE_SHA256,'R204 candidate must keep the revision 49 services and switches')
+        base.require(live==wanted,'R204 catalogue must keep every service')
     else:
         base.require(catalogue.get('revision')==candidate.get('revision'),'Catalogue revision drift')
         base.require(live==wanted,'Service drift')
@@ -299,6 +310,9 @@ def prepare(config,catalogue,candidate,commit,origin,audience,cutoff,release=Non
     if r203:
         cat['revision']=candidate['revision']
         base.require(cat['services']==catalogue['services'],'R203 must keep the live switches')
+    if r204:
+        cat['revision']=candidate['revision']
+        base.require(cat['services']==catalogue['services'],'R204 must keep the live switches')
     if r102:
         cat['revision']=candidate['revision']
         for name in R102_SERVICES:cat['services'][name]=dict(candidate['services'][name])

@@ -122,7 +122,12 @@ class Run:
     def project_items(self):
         from . import review_app
         state=self.app_state()
-        if state:review_app.project(self,state['known'])
+        if not state:return
+        review_app.project(self,state['known'])
+        # R204: the status file for the Grafana tiles, after every projection pass that ran to its end. A failed pull or
+        # a push the service did not answer ends the pass before this line; one item that could not be composed, a
+        # refused item or a failed closed entry is logged above and does not stop the file updating.
+        review_app.status(self,state['decisions'])
 
     def expire(self):
         with self.db:self.db.execute("UPDATE partner_reviews SET state='EXPIRED' WHERE state='PENDING' AND expires_at<?",(time.time(),))

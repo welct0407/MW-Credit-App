@@ -168,7 +168,7 @@ class RuntimeDeploymentTests(unittest.TestCase):
         self.assertEqual(package.retired_keys(cleaned), [])
         self.assertEqual((package.RETIRED_SERVICES, package.RETIRED_KEYS, package.RETIRED_PREFIXES),
                          (runtime.R091_SERVICES, runtime.R091_KEYS, runtime.R091_PREFIXES))
-        self.assertEqual(json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))['revision'], runtime.R203_REVISIONS[1])
+        self.assertEqual(json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))['revision'], runtime.R204_REVISIONS[1])
 
     def test_r102_adds_exactly_the_disabled_chat_relay(self):
         live = dict(self.catalogue, revision=32)
@@ -187,10 +187,16 @@ class RuntimeDeploymentTests(unittest.TestCase):
             with self.subTest(change=sorted(change['services'])), self.assertRaisesRegex(RuntimeError, pattern):
                 self.prepared(catalogue=live, candidate=change)
 
+    def before_r204(self):
+        """The repository catalogue as it was at revision 49: revision 50 (R204) changed no service."""
+        catalogue = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
+        self.assertEqual(catalogue['revision'], 50)
+        self.assertEqual(runtime.services_sha256(catalogue['services']), runtime.R204_TEMPLATE_SHA256)
+        return dict(catalogue, revision=49)
+
     def before_r203(self):
         """The repository catalogue as it was at revision 48: revision 49 (R203) changed no service."""
-        catalogue = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
-        self.assertEqual(catalogue['revision'], 49)
+        catalogue = self.before_r204()
         self.assertEqual(runtime.services_sha256(catalogue['services']), runtime.R203_TEMPLATE_SHA256)
         return dict(catalogue, revision=48)
 
@@ -778,7 +784,7 @@ class RuntimeDeploymentTests(unittest.TestCase):
     def r203(self):
         """R203: the repository revision 49 catalogue as candidate; a live revision 48 shaped like PROD's (the summary and
         the Review page on)."""
-        candidate = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
+        candidate = self.before_r204()
         self.assertEqual(candidate['revision'], runtime.R203_REVISIONS[1])
         live = self.before_r203()
         for name in ('shared_receipt_payment_api', 'receipt_recognition_api', 'chat_messages_relay', 'group_chat_summary', 'review_app'):
@@ -812,6 +818,46 @@ class RuntimeDeploymentTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Capability drift'):
             self.prepared(catalogue=drift, candidate=candidate)
         for old, new in ((47, 49), (49, 48)):
+            with self.subTest(live=old, candidate=new), self.assertRaisesRegex(RuntimeError, 'revision drift|Service drift'):
+                self.prepared(catalogue=dict(live, revision=old), candidate=dict(candidate, revision=new))
+
+    def r204(self):
+        """R204: the repository revision 50 catalogue as candidate; a live revision 49 shaped like PROD's (the summary and
+        the Review page on)."""
+        candidate = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
+        self.assertEqual(candidate['revision'], runtime.R204_REVISIONS[1])
+        live = self.before_r204()
+        for name in ('shared_receipt_payment_api', 'receipt_recognition_api', 'chat_messages_relay', 'group_chat_summary', 'review_app'):
+            live['services'][name]['enabled'] = True
+        return live, candidate
+
+    def test_r204_moves_the_revision_and_keeps_services_and_switches(self):
+        live, candidate = self.r204()
+        config = dict(self.config, review_app_enabled=True, review_app_answers_enabled=True, review_app_watch_enabled=False)
+        before = json.dumps([config, live, candidate], sort_keys=True)
+        cleaned, catalogue = self.prepared(config=config, catalogue=live, candidate=candidate)
+        self.assertEqual(catalogue, dict(live, revision=50))  # only the revision moves; the live switches stay
+        self.assertEqual(cleaned, dict(config, code_version=COMMIT))  # no setting is added or removed
+        self.assertEqual(json.dumps([config, live, candidate], sort_keys=True), before)
+        self.assertEqual(runtime.R204_TEMPLATE_SHA256, runtime.R203_TEMPLATE_SHA256)  # services unchanged since revision 48
+        host = dict(live, revision=50)
+        self.assertEqual(self.prepared(catalogue=host, candidate=candidate)[1], host)
+
+    def test_r204_refuses_other_drift(self):
+        live, candidate = self.r204()
+        switched = json.loads(json.dumps(candidate)); switched['services']['review_app']['enabled'] = True
+        added = json.loads(json.dumps(candidate)); added['services']['extra_service'] = {'enabled': False, 'implemented': True}
+        dropped = json.loads(json.dumps(candidate)); del dropped['services']['review_app']
+        for change in (switched, added, dropped):
+            with self.subTest(change=sorted(change['services'])), self.assertRaisesRegex(RuntimeError, 'R204 candidate must keep'):
+                self.prepared(catalogue=live, candidate=change)
+        short = json.loads(json.dumps(live)); del short['services']['review_app']
+        with self.assertRaisesRegex(RuntimeError, 'R204 catalogue must keep every service'):
+            self.prepared(catalogue=short, candidate=candidate)
+        drift = json.loads(json.dumps(live)); drift['services']['review_app']['implemented'] = False
+        with self.assertRaisesRegex(RuntimeError, 'Capability drift'):
+            self.prepared(catalogue=drift, candidate=candidate)
+        for old, new in ((48, 50), (50, 49)):
             with self.subTest(live=old, candidate=new), self.assertRaisesRegex(RuntimeError, 'revision drift|Service drift'):
                 self.prepared(catalogue=dict(live, revision=old), candidate=dict(candidate, revision=new))
 
