@@ -1,0 +1,341 @@
+"""R202: the Review page. The agent's open review requests and held slips, projected to the command service for the PWA,
+and the answers Reviewers give there, applied through the same decision cores as an Instagram Reply.
+
+Default off (review_app_enabled, review_app_answers_enabled). Nothing here sends to Instagram or changes what Instagram
+sends: every text is built by the functions that build the Instagram request, hold alert and result, and the journal is
+only read (an answer is applied by partner_review.ReviewStore.decide_app and hold_reply.decide_app). The command
+service's stored digests (`known`) are the comparison base, so only new or changed items are sent."""
+import hashlib
+import json
+import re
+import time
+from datetime import UTC, datetime
+
+from .config import ConfigurationError, cutoff_ts
+
+ITEM_ID=re.compile(r'(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})')
+REQUEST_ID=re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+CODE=re.compile(r'[a-z0-9]+(?: [1-9])?')
+REFUSAL=re.compile(r'[A-Z][A-Z0-9_]{1,63}')
+READ_LIMIT=262144    # the decisions read carries every stored digest
+PUT_ITEMS=20         # the command's limits (V158): items and closed entries per put, bytes per payload and per body
+PUT_CLOSED=50
+PAYLOAD_BYTES=31744
+BODY_BYTES=200000
+NOTICE_LIMIT=120
+DONE_SECONDS=6*86400  # a closed review is projected for six days: inside the service's seven-day Done window
+LANGUAGES=(('en','English',False),('th','ไทย',True))
+# Wording for two states the Instagram flow has no single sentence for (for Echo to confirm).
+RECORDING=('Approved. Recording now.','อนุมัติแล้ว กำลังบันทึกรายการ')
+REPLACED=('Replaced by an updated request. Nothing was recorded for this one.','ถูกแทนด้วยคำขอแก้ไขแล้ว ยังไม่ได้บันทึกรายการจากคำขอนี้')
+
+
+def stamp(value):
+    return datetime.fromtimestamp(int(value),UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def digest(payload):
+    """The change detector the command service stores: no floats and no relative times, so it is stable between cycles."""
+    return hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+
+
+def payload_bytes(payload):
+    """The payload's size as PostgreSQL's jsonb text form measures it (', ' and ': ' separators)."""
+    return len(json.dumps(payload,ensure_ascii=False,separators=(', ',': ')).encode())
+
+
+# The command service ------------------------------------------------------------------------------
+
+def pull(config):
+    """The waiting app answers and the stored items' digests: {'decisions': [...], 'known': {id: (sha16, open)}}, or False
+    when the command service does not serve the route (404: its switch is off). Any other shape is refused."""
+    from .receipt_api import call
+    result=call(config,'GET',route='review-decisions',answered=(404,),limit=READ_LIMIT)
+    if isinstance(result,dict) and set(result)=={'error'}:return False
+    try:
+        valid=(set(result)=={'environment','decisions','known'} and result['environment']==config['receipt_environment']
+               and isinstance(result['decisions'],list) and isinstance(result['known'],list)
+               and all(isinstance(d,dict) and set(d)=={'itemId','requestId','code','borrowerId','actorPartnerId','requestedAt'}
+                       and isinstance(d['itemId'],str) and ITEM_ID.fullmatch(d['itemId'])
+                       and isinstance(d['requestId'],str) and REQUEST_ID.fullmatch(d['requestId'])
+                       and isinstance(d['code'],str) and len(d['code'])<=16 and CODE.fullmatch(d['code'])
+                       and (d['borrowerId'] is None or (isinstance(d['borrowerId'],str) and 0<len(d['borrowerId'].encode())<=256))
+                       and isinstance(d['actorPartnerId'],str) and 0<len(d['actorPartnerId'].encode())<=256 for d in result['decisions'])
+               and all(isinstance(k,dict) and set(k)=={'id','sha','open'} and isinstance(k['id'],str) and ITEM_ID.fullmatch(k['id'])
+                       and isinstance(k['sha'],str) and isinstance(k['open'],bool) for k in result['known']))
+    except TypeError:
+        valid=False
+    if not valid:raise ConfigurationError('REVIEW_APP_LIST_INVALID')
+    return {'decisions':result['decisions'],'known':{k['id']:(k['sha'],k['open']) for k in result['known']}}
+
+
+def report(config,decision,outcome):
+    """POST one answer's outcome ('accepted' or 'refused:<CODE>'). Idempotent: a report that fails is made again by the
+    next cycle, where the reply row returns the same outcome. Returns the reply status (completed or unknown)."""
+    from .receipt_api import call
+    body={'command':{'schemaVersion':1,'environment':config['receipt_environment'],'itemId':decision['itemId'],
+                     'requestId':decision['requestId'],'outcome':outcome}}
+    result=call(config,'POST',body=body,route='review-decisions',answered=(400,))
+    status=result.get('status') if isinstance(result,dict) else None
+    if status not in ('completed','unknown'):raise ConfigurationError('REVIEW_APP_REPORT_REFUSED')
+    return status
+
+
+def push(config,items,closed):
+    """POST changed items and the closed list. Returns the counts; a refused or unexpected reply is an error."""
+    from .receipt_api import call
+    body={'command':{'schemaVersion':1,'environment':config['receipt_environment'],'items':items,'closed':closed}}
+    result=call(config,'POST',body=body,route='review-items',answered=(400,))
+    keys=('stored','unchanged','ignored','closed','notified')
+    if not isinstance(result,dict) or any(type(result.get(k)) is not int for k in keys):raise ConfigurationError('REVIEW_APP_PUSH_REFUSED')
+    return {k:result[k] for k in keys}
+
+
+# Answers ------------------------------------------------------------------------------------------
+
+def outcome_code(outcome,accepted):
+    if outcome in accepted:return 'accepted'
+    return 'refused:'+(outcome if isinstance(outcome,str) and REFUSAL.fullmatch(outcome) else 'REFUSED')
+
+
+def apply(run,decisions):
+    """Apply each waiting answer and report its outcome. The Partner is the one the command service resolved from the
+    signed-in user; it must still be a current, enabled Reviewer here. Approving only moves the review to APPROVED:
+    posting stays with execute_approved and its checks (an unknown posting outcome is reconciled, never sent again)."""
+    from . import hold_reply, partner_review, review_cycle
+    if not decisions:return
+    live=review_cycle.masters(run.config)
+    partners,reviewers=live['partners'],live.get('reviewer_ids',[])
+    for decision in decisions:
+        with review_cycle.isolated(run.failures,'review-app-answer'):
+            if decision['itemId'].startswith('receipt-held:'):
+                outcome=hold_reply.decide_app(run.db,run.config,decision['itemId'],decision['requestId'],decision['code'],
+                                              decision['actorPartnerId'],partners,reviewers,master=live,borrower_id=decision['borrowerId'])
+                accepted=hold_reply.APP_ACCEPTED
+            elif decision['borrowerId'] is not None:
+                outcome,accepted='NOT_CORRELATED',()
+            else:
+                outcome=run.reviews.decide_app(decision['itemId'],decision['requestId'],decision['code'],decision['actorPartnerId'],partners,reviewers)
+                accepted=partner_review.APP_ACCEPTED
+            report(run.config,decision,outcome_code(outcome,accepted))
+
+
+# Composition (read only) --------------------------------------------------------------------------
+
+def cut(text):
+    text=' '.join(str(text or '').split())
+    return text if len(text)<=NOTICE_LIMIT else text[:NOTICE_LIMIT-1].rstrip()+'…'
+
+
+def image_of(db,job_id):
+    """The archived slip's locator (the command service's archiveEvidence shape), or None."""
+    from decimal import Decimal
+    try:
+        asset=db.execute("SELECT * FROM receipt_assets WHERE job_id=? AND archive_state='ARCHIVED'",(job_id,)).fetchone()
+        if not asset:return None
+        capture=format(Decimal(str(json.loads(asset['source'])['captured_at'])),'f')
+        if '.' in capture:capture=capture.rstrip('0').rstrip('.')
+        return {'receiptId':asset['receipt_id'],'objectKey':asset['object_key'],'generation':str(asset['generation']),
+                'rawSha256':asset['raw_sha256'],'mimeType':asset['mime_type'],'sizeBytes':int(asset['byte_size']),'capturedAt':capture}
+    except Exception:
+        return None
+
+
+def names(borrower):
+    borrower=borrower if isinstance(borrower,dict) else {}
+    clean=lambda value:' '.join(str(value or '').split())[:100]
+    return {'en':clean(borrower.get('name_en') or borrower.get('id')),'th':clean(borrower.get('name_th') or borrower.get('name_en') or borrower.get('id'))}
+
+
+def review_kind(proposal):
+    from .review_proposal import review_posts_close,review_posts_overpayment
+    if review_posts_close(proposal):return 'close'
+    if proposal.get('action')=='Pay forward options':return 'options'
+    if proposal.get('action')=='Lump Sum' or review_posts_overpayment(proposal):return 'approve'
+    return 'manual'
+
+
+def request_words(proposal,thai,unidentified,named):
+    """One language of a request, from the text Instagram gets (partner_review.compose_request): the title, the facts
+    lines, the choices as (code, label) and the notes."""
+    from .partner_review import REJECT_LINE,approval_action,compose_request,offered_numbers,reply_block
+    _,body=compose_request(proposal,'ไทย' if thai else 'English',unidentified=unidentified,named=named)
+    lines=body.split('\n')
+    split=lines.index('') if '' in lines else len(lines)
+    head,rest=lines[:split],lines[split+1:]
+    if proposal.get('action')=='Pay forward options':
+        offered=offered_numbers(proposal['options'])
+        section=rest[1:rest.index('')] if '' in rest else rest[1:]
+        choices=[];notes=[]
+        for line in section:
+            code=next((c for c in offered if line.startswith(c+' = ')),None)
+            if code:choices.append((code,line[len(code)+3:]))
+            elif line==REJECT_LINE[thai]:choices.append(('reject',line.split(' = ',1)[1]))
+            else:notes.append(line)
+        return head[0],head[1:],choices,notes,None
+    action=approval_action(proposal,thai)
+    return head[0],head[1:],[('yes',action),('reject',reply_block(action,thai)[2].split(' = ',1)[1])],[],action
+
+
+def result_words(run,review,proposal,language,live,now):
+    """One language of a closed review's result: the text of the Instagram result notice (review_cycle.notify)."""
+    from .partner_notice import receipt_notice
+    from .partner_review import chosen_purpose_line,close_choice_rebates,close_notice,designated_by,named_by
+    from .review_cycle import SAME_OUTCOME,approved_purpose,result_text
+    from .review_proposal import OPTIONS,arrears_enabled,arrears_left,chosen_close,review_posts_close
+    thai=language=='ไทย';state=review['state'];detail=review['detail'] or ''
+    if state in ('APPROVED','POSTING'):return RECORDING[thai]
+    if state=='SUPERSEDED':return REPLACED[thai]
+    if state!='POSTED':return result_text(review,proposal,{'language':language},live,now)[1]
+    if review_posts_close(proposal):return close_notice(proposal,language,review['payment_id'],detail)[1]
+    options=proposal.get('action')==OPTIONS
+    purpose=chosen_purpose_line(proposal,detail,thai) if options else ''
+    closed=chosen_close(proposal.get('options'),approved_purpose(review)) if options else None
+    changed=detail.endswith(SAME_OUTCOME)
+    unpaid=arrears_left(proposal) if arrears_enabled(run.config) and not changed else None
+    named=named_by(designated_by(run.db,review['job_id']),live,thai)
+    body=receipt_notice(proposal['receipt'],proposal['borrower'],language,review['payment_id'],changed,purpose,unpaid=unpaid,named=named)[1]
+    return '\n'.join([body]+close_choice_rebates(closed,proposal.get('options') or {},thai)) if closed else body
+
+
+def decided(partner_id,channel,live):
+    from .review_cycle import reviewer_name
+    if not partner_id:return {'channel':channel} if channel=='app' else None
+    return {'partnerId':partner_id,'name':reviewer_name(partner_id,live,False),'channel':channel}
+
+
+def review_item(run,review,live,now):
+    from .partner_review import designated_by,named_by,unidentified_review
+    from .review_cycle import AUTO_POLICY
+    review=dict(review);proposal=json.loads(review['proposal']);receipt=proposal['receipt'];borrower=proposal['borrower']
+    is_open=review['state']=='PENDING';kind=review_kind(proposal)
+    job_id=review['job_id'].split(':superseded:')[0]
+    unidentified=unidentified_review(run.db,job_id);namer=designated_by(run.db,job_id)
+    words={key:request_words(proposal,thai,unidentified,named_by(namer,live,thai)) for key,_,thai in LANGUAGES}
+    codes=[code for code,_ in words['en'][2]] if is_open else []
+    job=run.db.execute('SELECT detail FROM receipt_jobs WHERE id=?',(job_id,)).fetchone()
+    payload={
+        'answerable':is_open and run.config.get('review_app_answers_enabled') is True,
+        'codes':codes,'designationOpen':False,
+        'notice':{key:cut(words[key][0]) for key,_,_ in LANGUAGES},
+        'image':image_of(run.db,job_id),
+        'decided':None,'result':None,
+        'facts':{'borrowerId':borrower['id'],'borrowerName':names(borrower),'amount':str(receipt['amount']),
+                 'transferAt':str(receipt['date'])+' '+str(receipt['time'])[:5],'account':str(receipt.get('account_label') or ''),
+                 'bankReference':str(receipt.get('reference') or ''),'lines':{key:words[key][1] for key,_,_ in LANGUAGES}},
+        'approvalAction':None if kind=='options' else {key:words[key][4] for key,_,_ in LANGUAGES},
+        'choices':[{'code':code,'label':{'en':label,'th':words['th'][2][i][1]}} for i,(code,label) in enumerate(words['en'][2])],
+        'notes':{key:words[key][3] for key,_,_ in LANGUAGES},
+        'flags':{'unidentified':bool(unidentified),'namedByReviewer':bool(namer),
+                 'updated':bool(job) and job['detail'] in ('OWNER_REQUESTED_RECONSIDERATION','REVIEWER_REQUESTED_RECHECK')}}
+    if not is_open:
+        automatic=(review['detail'] or '').startswith(AUTO_POLICY)
+        channel='automatic' if automatic else 'app' if (review['decision_message'] or '').startswith('app:') else 'instagram'
+        payload['decided']=decided(review['deciding_partner'],channel,live) if review['deciding_partner'] else None
+        result={'status':review['state']}
+        for key,language,_ in LANGUAGES:
+            try:result[key]=result_words(run,review,proposal,language,live,now)
+            except Exception:result[key]=''
+        payload['result']=result
+    return {'id':review['id'],'kind':kind,'state':'open' if is_open else 'closed','createdAt':stamp(review['created_at']),
+            'expiresAt':stamp(review['expires_at']),'closedAt':None if is_open else stamp(now),'payload':payload}
+
+
+def hold_item(run,job,live,now):
+    from .hold_reply import archived,designation_open,preferred_ids,saved
+    from .receipt_hold import event_key,held_layout
+    job=dict(job);result=saved(job);people={b['id']:b for b in live.get('borrowers',[])}
+    borrower=result.get('borrower') if isinstance(result.get('borrower'),dict) else people.get(result.get('designated_borrower_id'))
+    designation=designation_open(run.config,job)
+    words={}
+    for key,language,_ in LANGUAGES:
+        _,body=held_layout(job,borrower,language,live.get('accounts',[]),live.get('borrowers',()),None,0,designation,live,
+                           run.config.get('receipt_short_account_mask_enabled') is True)
+        lines=body.split('\n')
+        words[key]=(lines[0],lines[1:-1])  # the last line is the Instagram reply instruction
+    slip=result.get('receipt') or result.get('extraction') or {}
+    slip=slip if isinstance(slip,dict) else {}
+    answers=run.config.get('review_app_answers_enabled') is True and bool(run.config.get('receipt_hold_reply_cutoff'))
+    open_designation=designation and archived(run.config,run.db,job)
+    payload={
+        'answerable':answers,'codes':['reject']+(['designate'] if open_designation else []),'designationOpen':bool(open_designation),
+        'notice':{key:cut(words[key][0]) for key,_,_ in LANGUAGES},
+        'image':image_of(run.db,job['id']),'decided':None,'result':None,
+        'facts':{'borrowerId':(borrower or {}).get('id'),'borrowerName':names(borrower) if borrower else None,
+                 'amount':None if slip.get('amount') in (None,'') else str(slip['amount']),'reason':job['detail'],
+                 'candidateIds':[i for i in preferred_ids(result) if i in people and people[i]['enabled'] is True][:5],
+                 'lines':{key:words[key][1] for key,_,_ in LANGUAGES}},
+        'approvalAction':None,'choices':[],'notes':{'en':[],'th':[]},
+        'flags':{'unidentified':result.get('unidentified_sender') is True,'namedByReviewer':bool(result.get('designated_borrower_id')),'updated':False}}
+    return {'id':event_key(job),'kind':'hold','state':'open','createdAt':stamp(job['created_at']),'expiresAt':None,'closedAt':None,'payload':payload}
+
+
+def compose(run,now=None):
+    """(items, failed ids, masters): every pending review that has a request notice, the reviews closed in the last six days, and
+    every held receipt. Read only on the journal; an item that cannot be composed is reported as a failure and left out."""
+    from . import review_cycle
+    from .receipt_hold import event_key
+    now=time.time() if now is None else now
+    live=review_cycle.masters(run.config)
+    notify_from=cutoff_ts(run.config,'review_app_cutoff')
+    requested={row['event_key'][7:] for row in run.notices.db.execute("SELECT DISTINCT event_key FROM partner_notices WHERE event_key LIKE 'review:%'")}
+    items=[];failed=set()
+    def add(key,build,created):
+        if not ITEM_ID.fullmatch(key):return
+        done=False
+        try:
+            with review_cycle.isolated(run.failures,'review-app-compose'):
+                item=build()
+                if payload_bytes(item['payload'])>PAYLOAD_BYTES:raise ConfigurationError('REVIEW_APP_ITEM_TOO_LARGE')
+                item={**item,'sha':digest(item['payload']),'notify':item['state']=='open' and created>=notify_from}
+                items.append(item);done=True
+        finally:
+            if not done:failed.add(key)
+    for review in run.db.execute("SELECT * FROM partner_reviews WHERE state='PENDING' OR created_at>=? ORDER BY created_at,id",(now-DONE_SECONDS,)).fetchall():
+        if review['id'] in requested:add(review['id'],lambda review=review:review_item(run,review,live,now),review['created_at'])
+    for job in run.db.execute("SELECT * FROM receipt_jobs WHERE status='REVIEW' ORDER BY created_at,id").fetchall():
+        add(event_key(dict(job)),lambda job=job:hold_item(run,job,live,now),job['created_at'])
+    return items,failed,live
+
+
+def closed_entry(run,key,live):
+    """A stored open item the agent no longer composes: {'id','status','decided'}, or None while it is still held."""
+    from .hold_reply import DESIGNATED,cleared_by,saved
+    from .receipt_hold import event_key
+    if not key.startswith('receipt-held:'):return {'id':key,'status':'RESOLVED','decided':None}
+    job=run.db.execute('SELECT * FROM receipt_jobs WHERE id=?',(key.split(':')[1],)).fetchone()
+    if job and job['status']=='REVIEW' and event_key(dict(job))==key:return None
+    replies=run.db.execute('SELECT message_id,outcome FROM partner_review_replies WHERE review_id=? AND outcome IN (?,?)',(key,'HOLD_REJECTED',DESIGNATED)).fetchall()
+    reply=replies[-1] if replies else None
+    channel='app' if reply and reply['message_id'].startswith('app:') else 'instagram'
+    if reply and reply['outcome']==DESIGNATED:
+        return {'id':key,'status':'DESIGNATED','decided':decided(saved(job).get('designated_by') if job else None,channel,live)}
+    if job and job['status']=='REJECTED':
+        who=None if channel=='app' else cleared_by(run.db,run.notices,dict(job))
+        return {'id':key,'status':'CLEARED','decided':decided(who,channel,live) if reply else None}
+    return {'id':key,'status':'RESOLVED','decided':None}
+
+
+def project(run,known,now=None):
+    """Send the items whose digest or state differs from the stored one, and close the stored open items that are gone."""
+    from . import review_cycle
+    items,failed,live=compose(run,now)
+    composed={item['id'] for item in items}
+    changed=[item for item in items if item['id'] not in known or (known[item['id']][0]!=item['sha'][:16] and (known[item['id']][1] or item['state']=='closed'))
+             or (known[item['id']][1] and item['state']=='closed')]
+    closed=[]
+    for key,(_,is_open) in known.items():
+        if not is_open or key in composed or key in failed:continue
+        with review_cycle.isolated(run.failures,'review-app-closed'):
+            entry=closed_entry(run,key,live)
+            if entry:closed.append(entry)
+    counts=[]
+    while changed or closed:
+        batch=[];size=0
+        while changed and len(batch)<PUT_ITEMS:
+            weight=len(json.dumps(changed[0],ensure_ascii=False,separators=(',',':')).encode())
+            if batch and size+weight>BODY_BYTES:break
+            batch.append(changed.pop(0));size+=weight
+        gone,closed=closed[:PUT_CLOSED],closed[PUT_CLOSED:]
+        counts.append(push(run.config,batch,gone))
+    return counts

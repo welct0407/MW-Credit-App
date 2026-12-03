@@ -55,6 +55,20 @@ def authorize_reply(event,notice,partners,identity,reviewer_ids):
     return None
 
 
+def authorize_app(partner_id,partners,reviewer_ids):
+    """R202: the authorization of an answer given in the app. The command service resolved the signed-in Partner; here the
+    Partner must be exactly one current row, a current Reviewer and enabled. No Instagram identity, notice or language."""
+    partner=[p for p in partners if p['id']==partner_id]
+    if not isinstance(partner_id,str) or len(partner)!=1:return 'UNAUTHORIZED'
+    if partner_id not in reviewer_ids:return 'NOT_REVIEWER'
+    if partner[0]['enabled'] is not True:return 'UNAUTHORIZED'
+    return None
+
+
+# R202: the outcomes of the decision core that changed the review (reported to the app as accepted; any other is refused).
+APP_ACCEPTED=frozenset({'APPROVED','REJECTED',RECHECKED})
+
+
 def review_id(event_key):
     parts = event_key.split(':')
     # R112: review:<id>:options:<sha256 of the unclear reply> re-sends the options after an unclear reply.
@@ -112,6 +126,23 @@ class ReviewStore:
         key=review_id(notice['event_key'])
         if not key:return 'NOT_CORRELATED'
         p=next(p for p in partners if p['id']==notice['partner_id'])
+        return self._apply(key,p,event,now)
+
+    def decide_app(self,review_id,request_id,code,partner_id,partners,reviewer_ids,now=None):
+        """R202: a Reviewer's answer from the app, through the same decision core as an Instagram Reply. The reply row
+        'app:<request id>' is the idempotency key: a request already decided returns its recorded outcome."""
+        now=time.time() if now is None else now
+        message='app:'+str(request_id)
+        old=self.db.execute('SELECT outcome FROM partner_review_replies WHERE message_id=?',(message,)).fetchone()
+        if old:return old[0]
+        denied=authorize_app(partner_id,partners,reviewer_ids)
+        if denied:return denied
+        p=next(p for p in partners if p['id']==partner_id)
+        return self._apply(review_id,p,{'message_id':message,'text':code,'event_timestamp':now},now)
+
+    def _apply(self,key,p,event,now):
+        """The decision core shared by both channels (moved unchanged from decide, R202): replay, time, recheck, state and
+        the guarded update, in one transaction."""
         with self.db:
             old=self.db.execute('SELECT outcome FROM partner_review_replies WHERE message_id=?',(event['message_id'],)).fetchone()
             if old:return old[0]

@@ -10,7 +10,7 @@ import hashlib
 import json
 import time
 from datetime import datetime, timedelta
-from .partner_review import authorize_reply
+from .partner_review import authorize_app,authorize_reply
 from .receipt_hold import base_key,event_key
 
 REJECT={'reject','rejected','no','ignore','drop','ปฏิเสธ','ไม่อนุมัติ'}
@@ -111,12 +111,52 @@ def decide(db,config,event,notice,partners,identity,reviewer_ids,now=None,master
 
 
 def _decide(db,config,event,notice,now,master):
-    job=db.execute('SELECT * FROM receipt_jobs WHERE id=?',(notice['event_key'].split(':')[1],)).fetchone()
+    """The notice part of an Instagram Reply: the hold's job, its key and the Partner the notice was sent to."""
+    return _apply(db,config,notice['event_key'].split(':')[1],notice['event_key'],notice['partner_id'],event,now,master)
+
+
+# R202: the outcomes that changed the hold (reported to the app as accepted; any other is refused).
+APP_ACCEPTED=frozenset({'HOLD_REJECTED',DESIGNATED})
+
+
+def decide_app(db,config,key,request_id,code,partner_id,partners,reviewer_ids,now=None,master=None,borrower_id=None):
+    """R202: a Reviewer's answer to a hold from the app: code reject clears it, code designate names the borrower by id.
+    The same cutoff and decision core as an Instagram Reply; the reply row 'app:<request id>' is the idempotency key. No
+    acknowledgement is queued (the app shows the outcome)."""
+    now=time.time() if now is None else now
+    cutoff=config.get('receipt_hold_reply_cutoff')
+    if not cutoff:return 'HOLD_REPLIES_DISABLED'
+    if now<datetime.fromisoformat(cutoff).timestamp():return 'BEFORE_HOLD_REPLY_CUTOFF'
+    parts=key.split(':') if isinstance(key,str) else []
+    if len(parts)!=3 or parts[0]!='receipt-held':return 'NOT_CORRELATED'
+    event={'message_id':'app:'+str(request_id),'text':code,'event_timestamp':now}
+    notice={'event_key':key,'partner_id':partner_id}
+    with db:
+        old=db.execute('SELECT review_id,outcome FROM partner_review_replies WHERE message_id=?',(event['message_id'],)).fetchone()
+        if old:
+            if old['review_id']!=key:return 'NOT_CORRELATED'
+            outcome=old['outcome']
+        else:
+            denied=authorize_app(partner_id,partners,reviewer_ids)
+            if denied:return denied
+            # Only the two codes a hold offers; anything else is never looked up as a borrower name.
+            if code=='designate' and isinstance(borrower_id,str) and borrower_id:named=borrower_id
+            elif code=='reject' and borrower_id is None:named=None
+            else:return 'HOLD_REJECT_REQUIRED'
+            outcome=_apply(db,config,parts[1],key,partner_id,event,now,master,borrower_id=named)
+    if outcome==DESIGNATED:audit_designation(config,db,event,notice)
+    return outcome
+
+
+def _apply(db,config,job_id,key,actor,event,now,master,borrower_id=None):
+    """The decision core shared by both channels (moved unchanged from _decide, R202): every check and both guarded
+    updates, with the reply row, in the caller's transaction."""
+    job=db.execute('SELECT * FROM receipt_jobs WHERE id=?',(job_id,)).fetchone()
     if not job:return 'NOT_CORRELATED'
     if event['event_timestamp']<job['created_at'] or event['event_timestamp']>now:return 'INVALID_TIME'
     text=typed(event)
     # R135: a copy resent by the `review` command names the same hold as the original alert.
-    if job['status']!='REVIEW' or event_key(job)!=base_key(notice['event_key']):
+    if job['status']!='REVIEW' or event_key(job)!=base_key(key):
         outcome='HOLD_NOT_ACTIVE'
     elif str(event.get('text','')).strip().casefold() in REJECT:
         if db.execute(LIVE_REVIEW,(job['id'],)).fetchone():
@@ -136,21 +176,26 @@ def _decide(db,config,event,notice,now,master):
     elif not archived(config,db,job):
         outcome=NO_IMAGE
     else:
-        outcome=designate(db,job,event,notice,master,text)
+        outcome=designate(db,job,event,{'partner_id':actor},master,text,borrower_id)
     # Decision and terminal queue transition commit together. Keep receipt,
     # original hold reason, deduplication keys and signed ingress history.
-    db.execute('INSERT INTO partner_review_replies VALUES (?,?,?)',(event['message_id'],notice['event_key'],outcome))
+    db.execute('INSERT INTO partner_review_replies VALUES (?,?,?)',(event['message_id'],key,outcome))
     return outcome
 
 
-def designate(db,job,event,notice,master,text):
+def designate(db,job,event,notice,master,text,borrower_id=None):
     """R179: requeue the held job for the named borrower, guarded like the reject (R174): only from the hold that was read,
-    without a live review. The saved extraction stays (no new reading of a PAYER hold); the prior state is kept."""
+    without a live review. The saved extraction stays (no new reading of a PAYER hold); the prior state is kept.
+    R202: borrower_id (an answer from the app) names the borrower by id among the enabled borrowers instead of by name."""
     from .receipt_identity import named_borrower
     from .state import is_postgres
-    if not text or len(text)>NAME_LIMIT or '\n' in str(event.get('text') or '').strip():return UNCLEAR
     result=saved(job)
-    borrower,_=named_borrower(text,master,preferred_ids(result))
+    if borrower_id is not None:
+        found=[b for b in (master or {}).get('borrowers',[]) if b['id']==borrower_id and b['enabled'] is True]
+        borrower=found[0] if len(found)==1 else None
+    else:
+        if not text or len(text)>NAME_LIMIT or '\n' in str(event.get('text') or '').strip():return UNCLEAR
+        borrower,_=named_borrower(text,master,preferred_ids(result))
     if not borrower:return UNCLEAR
     value=dict(result,designated_borrower_id=borrower['id'],designated_by=notice['partner_id'],designated_message=event['message_id'])
     changed=db.execute("""UPDATE receipt_jobs SET status='PENDING',attempts=0,retry_after=0,detail=?,result=?

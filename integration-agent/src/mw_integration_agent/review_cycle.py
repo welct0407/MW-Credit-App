@@ -75,12 +75,18 @@ def cycle(config,journal,identity_reader,resolver=resolve_recipient,images=None)
     run=Run(config,journal,identity_reader,resolver)
     try:
         run.expire()
+        # R202: the Review page. Answers given in the app are applied first, through the same decision core as a Reply.
+        if config.get('review_app_enabled') is True and config.get('review_app_answers_enabled') is True:
+            with isolated(run.failures,'review-app-answers'):run.apply_app_answers()
         if images is None:
             run.propose_validated();run.decide_replies();run.execute_approved();run.notify()
         else:
             run.decide_replies();run.execute_approved();run.notify()
             images()
             run.propose_validated();run.execute_approved();run.notify()
+        # R202: the open and recently closed items go to the command service last, as this cycle left them.
+        if config.get('review_app_enabled') is True:
+            with isolated(run.failures,'review-app-items'):run.project_items()
         return run.result()
     finally:run.close()
 
@@ -93,7 +99,7 @@ class Run:
         self.root=Path(config['state_directory'])
         self.notices=NoticeJournal(self.root/'partner-notices.db', config=config)
         self.cutoff=cutoff_ts(config,'partner_review_cutoff')
-        self.failures=[];self.notification_failures=[];self.executed=set()
+        self.failures=[];self.notification_failures=[];self.executed=set();self.app=None
         self.states={r['id']:r['state'] for r in self.db.execute('SELECT id,state FROM partner_reviews')}
 
     def close(self):self.notices.close()
@@ -101,6 +107,22 @@ class Run:
     def result(self):
         return {'failures':self.failures,'notification_failures':self.notification_failures,
                 'reviews':[dict(r) for r in self.db.execute('SELECT state,count(*) count FROM partner_reviews GROUP BY state')]}
+
+    def app_state(self):
+        """R202: the command service's waiting answers and stored digests, read once per run (None: the route is off)."""
+        from . import review_app
+        if self.app is None:self.app=review_app.pull(self.config)
+        return self.app or None
+
+    def apply_app_answers(self):
+        from . import review_app
+        state=self.app_state()
+        if state:review_app.apply(self,state['decisions'])
+
+    def project_items(self):
+        from . import review_app
+        state=self.app_state()
+        if state:review_app.project(self,state['known'])
 
     def expire(self):
         with self.db:self.db.execute("UPDATE partner_reviews SET state='EXPIRED' WHERE state='PENDING' AND expires_at<?",(time.time(),))
@@ -317,13 +339,16 @@ class Run:
                     else:
                         matches=[p for p in reviewer_partners(live) if p['id']==review['deciding_partner'] and p['enabled'] is True]
                         if len(matches)!=1:raise ReceiptInvalid('APPROVING_PARTNER_CHANGED')
-                        sent=notices.db.execute("SELECT partner,message_id FROM partner_notices WHERE (event_key=? OR event_key LIKE ? OR event_key LIKE ?) AND partner_id=? AND ig_status='ACCEPTED'",('review:'+review['id'],'review:'+review['id']+':resend:%','review:'+review['id']+':options:%',review['deciding_partner'])).fetchall()
-                        if review['decision_message']:
+                        # R202: an answer given in the app ('app:<request id>') has no Instagram request to match; the
+                        # current-reviewer checks above stay for both channels.
+                        via_app=(review['decision_message'] or '').startswith('app:')
+                        sent=[] if via_app else notices.db.execute("SELECT partner,message_id FROM partner_notices WHERE (event_key=? OR event_key LIKE ? OR event_key LIKE ?) AND partner_id=? AND ig_status='ACCEPTED'",('review:'+review['id'],'review:'+review['id']+':resend:%','review:'+review['id']+':options:%',review['deciding_partner'])).fetchall()
+                        if review['decision_message'] and not via_app:
                             source=state_connect(root/'instagram-ingress.db',config,readonly=True)
                             try:decision=source.execute('SELECT reply_to FROM messages WHERE message_id=?',(review['decision_message'],)).fetchone()
                             finally:source.close()
                             sent=[n for n in sent if decision and n['message_id']==decision['reply_to']]
-                        if not any(json.loads(n[0])==matches[0] for n in sent):raise ReceiptInvalid('APPROVING_PARTNER_CHANGED')
+                        if not via_app and not any(json.loads(n[0])==matches[0] for n in sent):raise ReceiptInvalid('APPROVING_PARTNER_CHANGED')
                     b=receipt_borrower(config,job,journal,live,self.identity_reader)
                     if b['id']!=proposal['borrower']['id']:raise ReceiptInvalid('BORROWER_CHANGED')
                     day=today()

@@ -257,6 +257,20 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigurationError('loan_close_execution_enabled must be boolean')
     if config.get('loan_close_execution_enabled') and not (config.get('partner_review_execution_enabled') and config.get('receipt_payment_api_enabled')):
         raise ConfigurationError('loan close execution requires review execution and the receipt payment API')
+    # R202: the Review page (default off). The agent projects its open review items to the command service and, with the
+    # answers switch, applies the answers Reviewers give in the app. Strict booleans; the projection needs the partner
+    # review, the shared receipt payment API and its own activation cutoff, the answers need the projection.
+    for key in ('review_app_enabled','review_app_answers_enabled'):
+        if type(config.get(key,False)) is not bool:
+            raise ConfigurationError(key+' must be boolean')
+    if config.get('review_app_enabled'):
+        if not (config.get('partner_review_enabled') is True and config.get('receipt_payment_api_enabled') is True):
+            raise ConfigurationError('review_app_enabled requires partner_review_enabled and receipt_payment_api_enabled')
+        aware_cutoff(config, 'review_app_cutoff')
+    elif config.get('review_app_cutoff') is not None:
+        aware_cutoff(config, 'review_app_cutoff')
+    if config.get('review_app_answers_enabled') and config.get('review_app_enabled') is not True:
+        raise ConfigurationError('review_app_answers_enabled requires review_app_enabled')
     if type(config.get('conversation_poll_enabled',False)) is not bool:
         raise ConfigurationError('conversation_poll_enabled must be boolean')
     if config.get('conversation_poll_enabled'):
