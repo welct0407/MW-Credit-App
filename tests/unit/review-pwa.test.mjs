@@ -52,8 +52,8 @@ test('R202 lists: requests by time left, then held slips; Done is seven days by 
  assert.deepEqual(done.map(group=>[group.day,group.items.map(row=>row.id[0])]),[['2026-12-03',['c','b']],['2026-12-02',['a']]]);
 });
 
-test('R202 poll rule: every 5 s while the answer waits and the item is open; "Still waiting" after two minutes',()=>{
- assert.equal(review.POLL_MS,5000);assert.equal(review.STILL_WAITING_MS,120000);
+test('R202, R203 poll rule: every 2 s while the answer waits and the item is open; "Still waiting" after two minutes',()=>{
+ assert.equal(review.POLL_MS,2000);assert.equal(review.STILL_WAITING_MS,120000);
  assert.equal(review.shouldPoll(item()),false);assert.equal(review.shouldPoll(null),false);
  assert.equal(review.shouldPoll(item({decision:waiting()})),true);
  assert.equal(review.shouldPoll(item({decision:waiting({state:'refused'})})),false);

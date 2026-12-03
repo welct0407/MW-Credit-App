@@ -17,7 +17,8 @@ spec.loader.exec_module(helper)
 TIMERS = {'mw-audit-relay.timer', 'mw-audit-retention.timer', 'mw-cash-statement-email-retry.timer', 'mw-cash-statement.timer',
           'mw-conversation-poll.timer', 'mw-receipt-summary.timer', 'mw-resource-health.timer',
           'mw-group-chat-summary.timer',  # R146
-          'mw-group-chat-refresh-watch.timer'}  # R169
+          'mw-group-chat-refresh-watch.timer',  # R169
+          'mw-review-app-watch.timer'}  # R203
 WAKES = {'mw-receipt-wake.path', 'mw-group-chat-refresh-wake.path'}  # R169: the group chat refresh wake
 OLD = {'listen_host': '127.0.0.1', 'listen_port': 8000, 'receipt_recognition_enabled': True,
        'receipt_recognition_listen_host': '10.148.0.2', 'receipt_recognition_listen_port': 8790,
@@ -109,6 +110,7 @@ class ConfigOnlyChangeTests(unittest.TestCase):
         self.assertEqual(found['mw-receipt-wake.path'], 'mw-receipt-summary.service')
         self.assertEqual(found['mw-group-chat-refresh-wake.path'], 'mw-group-chat-summary.service')
         self.assertEqual(found['mw-group-chat-refresh-watch.timer'], 'mw-group-chat-refresh-watch.service')
+        self.assertEqual(found['mw-review-app-watch.timer'], 'mw-review-app-watch.service')
         self.assertEqual(found['mw-resource-health.timer'], 'mw-resource-health.service')
 
     def test_apply_backs_up_installs_checks_and_brings_everything_back(self):

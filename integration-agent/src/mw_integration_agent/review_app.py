@@ -10,6 +10,7 @@ import json
 import re
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 from .config import ConfigurationError, cutoff_ts
 
@@ -400,7 +401,52 @@ def project(run,known,now=None):
             batch.append(changed.pop(0));size+=weight
         gone,closed=closed[:PUT_CLOSED],closed[PUT_CLOSED:]
         counts.extend(push_parts(run,batch,gone))
+    mark(run.config,any(item['state']=='open' and item['payload']['answerable'] for item in items))
     return counts
+
+
+OPEN_MARKER='review-app-open'
+MARKER_SECONDS=900
+WAKE_QUIET_SECONDS=6
+
+
+def mark(config,answerable):
+    """R203: the open marker <state_directory>/review-app-open, written after a projection while an answerable item is open
+    (and the watch switch is on) and removed otherwise. The watcher reads only this file before it asks the command
+    service; a projection that does not happen leaves it to age out. A failure here never fails the cycle."""
+    try:
+        marker=Path(config['state_directory'])/OPEN_MARKER
+        if answerable and config.get('review_app_watch_enabled') is True:
+            with marker.open('w') as stream:stream.write(str(time.time()))
+        else:marker.unlink(missing_ok=True)
+    except (OSError,KeyError):return False
+    return True
+
+
+def watch(config_path,catalogue_path,pull=None,touch=None,now=None):
+    """R203 `review-app-watch` (every 5 seconds): the number of waiting app answers when it touched the receipt wake file,
+    else None. With the switches on, a fresh open marker and no wake in the last 6 seconds, one GET of the waiting
+    answers (no audit row, no database, no Instagram call, no lock); with any waiting answer it touches
+    <state_directory>/receipt-wake and mw-receipt-wake.path starts the receipt cycle, which applies the answers as usual.
+    Switches off, nothing open, any error or a failed touch: None (the cycle's own timer is the fallback)."""
+    from . import receipt_wake
+    from .config import load_controls
+    try:
+        config,catalogue=load_controls(config_path,catalogue_path)
+        services=catalogue.get('services',{})
+        if not (all(config.get(key) is True for key in ('review_app_enabled','review_app_answers_enabled','review_app_watch_enabled'))
+                and all(services.get(name,{}).get('enabled') is True for name in ('review_app','shared_receipt_payment_api'))):return None
+        now=time.time() if now is None else now
+        state=Path(config['state_directory'])
+        if now-(state/OPEN_MARKER).stat().st_mtime>=MARKER_SECONDS:return None
+        try:
+            if now-receipt_wake.path(config).stat().st_mtime<WAKE_QUIET_SECONDS:return None
+        except FileNotFoundError:pass
+        answers=(pull or globals()['pull'])(config)
+        if not answers or not answers['decisions']:return None
+        return len(answers['decisions']) if (touch or receipt_wake.wake)(config) else None
+    except Exception:  # silent by design: never the exception text
+        return None
 
 
 def push_parts(run,batch,gone):

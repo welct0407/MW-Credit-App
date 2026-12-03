@@ -66,6 +66,7 @@
   "receipt_hold_designation_learn_enabled": false,
   "review_app_enabled": false,
   "review_app_answers_enabled": false,
+  "review_app_watch_enabled": false,
   "review_app_cutoff": null,
   "receipt_payment_api_origin": null,
   "receipt_payment_api_audience": null,

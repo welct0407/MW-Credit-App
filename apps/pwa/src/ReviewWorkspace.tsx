@@ -88,7 +88,7 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
  useEffect(()=>{latestRefresh.current();const again=()=>{if(document.visibilityState==='visible')latestRefresh.current()},timer=setInterval(again,30000);window.addEventListener('focus',again);document.addEventListener('visibilitychange',again);return()=>{clearInterval(timer);window.removeEventListener('focus',again);document.removeEventListener('visibilitychange',again)}},[]);
  // biome-ignore lint/correctness/useExhaustiveDependencies: one detail read per opened item; loadItem is recreated every render
  useEffect(()=>{setDetail(null);setMissing(false);setViewer(false);setPicked(null);setBorrower(null);setAction(null);setUnsettled(false);setError('');setLate(null);setNotice('');setRetry(0);answer.current=null;if(selectedId)void loadItem(selectedId);return()=>{itemGeneration.current++}},[selectedId]);
- // The poll rule: every five seconds while the answer waits for its result; the list follows when the wait ends.
+ // The poll rule: every two seconds (R203; five in R202) while the answer waits for its result; the list follows when the wait ends.
  const polling=shouldPoll(item);
  // biome-ignore lint/correctness/useExhaustiveDependencies: the timer follows the poll rule and the opened item; the loaders are recreated every render
  useEffect(()=>{if(!polling||!selectedId)return;const timer=setInterval(()=>{setNow(Date.now());if(document.visibilityState==='visible'&&navigator.onLine)void loadItem(selectedId)},POLL_MS);return()=>{clearInterval(timer);void loadList()}},[polling,selectedId]);

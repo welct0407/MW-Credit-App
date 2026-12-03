@@ -131,6 +131,25 @@ class TriggerUnitTests(unittest.TestCase):
         # R169: the group chat refresh wake is the only other path unit.
         self.assertEqual(sorted(p.name for p in UNITS.glob('*.path')), ['mw-group-chat-refresh-wake.path', 'mw-receipt-wake.path'])
 
+    def test_review_app_watch_runs_every_5_seconds_and_uses_the_receipt_wake(self):
+        # R203: a 5-second watcher, outside the database and the job record; it touches the receipt wake file, so there
+        # is no new path unit (the *.path list above).
+        state = json.loads((UNITS.parent / 'config.example.json').read_text(encoding='utf-8'))['state_directory']
+        self.assertEqual(parse(UNITS / 'mw-receipt-wake.path')['Path'], {'PathChanged': [state + '/receipt-wake'], 'Unit': ['mw-receipt-summary.service']})
+        timer = parse(UNITS / 'mw-review-app-watch.timer')
+        self.assertEqual(timer['Timer'], {'OnBootSec': ['3min'], 'OnUnitInactiveSec': ['5s'], 'AccuracySec': ['1s'],
+                                          'Unit': ['mw-review-app-watch.service']})
+        self.assertEqual(timer['Install'], {'WantedBy': ['timers.target']})
+        watch = parse(UNITS / 'mw-review-app-watch.service')
+        refresh = parse(UNITS / 'mw-group-chat-refresh-watch.service')
+        self.assertEqual(watch['Service']['ExecStart'], ['/opt/mw-integration-agent/.venv/bin/mw-integration-agent review-app-watch '
+                                                         '--config /etc/mw-integration-agent/config.json --catalogue /etc/mw-integration-agent/service-catalogue.json'])
+        # Everything else is the refresh watcher's: oneshot, mwagent, 30 s, notice and above, the same hardening.
+        self.assertEqual({k: v for k, v in watch['Service'].items() if k != 'ExecStart'},
+                         {k: v for k, v in refresh['Service'].items() if k != 'ExecStart'})
+        self.assertEqual((watch['Service']['LogLevelMax'], watch['Service']['TimeoutStartSec']), (['notice'], ['30s']))
+        self.assertNotIn('Install', watch)
+
     def test_group_chat_refresh_watch_wakes_the_summary_from_the_state_directory(self):
         # R169: a 15-second watcher, outside the database and the job record, touches a wake file the path unit watches.
         state = json.loads((UNITS.parent / 'config.example.json').read_text(encoding='utf-8'))['state_directory']
