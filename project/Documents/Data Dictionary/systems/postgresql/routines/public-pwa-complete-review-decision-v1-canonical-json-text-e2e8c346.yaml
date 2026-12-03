@@ -8,7 +8,7 @@ identity:
 verification:
   status: documented
   source: database/migrations/V158__review_items.sql
-  coverage: R202 (V158, not yet applied to DEV or PROD) definition taken from the migration source and the regenerated database/current/public-functions.sql,
+  coverage: R202 (V158, applied to DEV and PROD on 3 December 2026) definition taken from the migration source and the regenerated database/current/public-functions.sql,
     reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion.
 content:
   definition:

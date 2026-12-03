@@ -1,6 +1,6 @@
 # Review page for the reviewer — design
 
-Owner request and approval: **3 December 2026 (Asia/Bangkok)**. Status: **implemented on the R202 branch, not deployed**. The migration V158, the command service, the integration agent and the PWA page are built and tested with every switch off (`REVIEW_APP_ENABLED`, `review_app_enabled`, `review_app_answers_enabled`); nothing is applied to DEV or PROD, and deployment needs the owner's instruction. Record: the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md).
+Owner request and approval: **3 December 2026 (Asia/Bangkok)**. Status: **implemented and released in R202 (PROD switched on 3 Dec 2026)**. The migration V158, the command service, the integration agent and the PWA page are deployed; PROD has the switches on, answers on; DEV's review routes stay off (no DEV integration agent). Record: the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md).
 
 ## What the owner asked for
 

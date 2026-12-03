@@ -1,6 +1,6 @@
 # Review page — technical design
 
-Part of the [Review page design](README.md), approved by the owner on 3 December 2026. Implemented on the R202 branch, not deployed (see the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md)). Facts come from a read-only study of the repository by Archie (architecture) and Forge (infrastructure); file references are as of that date. Nothing was read from a live system.
+Part of the [Review page design](README.md), approved by the owner on 3 December 2026. Implemented and released in R202 (PROD switched on 3 Dec 2026; see the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md)). Facts come from a read-only study of the repository by Archie (architecture) and Forge (infrastructure); file references are as of that date. Nothing was read from a live system.
 
 ## Summary
 

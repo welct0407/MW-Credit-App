@@ -1,7 +1,7 @@
 # Change notes — integration agent Review page projection and app answers (R202), 3 December 2026
 
 ## Purpose
-Owner approval of 3 December 2026 for the PWA Review page. The agent projects its open review requests and held slips to the command service and applies the answers Reviewers give in the app. Implemented and tested, not deployed; the main note is the [R202 change note](../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md).
+Owner approval of 3 December 2026 for the PWA Review page. The agent projects its open review requests and held slips to the command service and applies the answers Reviewers give in the app. Implemented, tested and released in R202 (PROD switched on 3 December 2026); the main note is the [R202 change note](../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md).
 
 ## Changes
 - Catalogue revision 47 to 48: service `review_app` (implemented, disabled) in `service-catalogue.json` and `SERVICE_CATALOGUE.md`; `validate_catalogue` accepts the name (`config.py`) and `tests/test_config.py` expects revision 48.
@@ -20,14 +20,14 @@ Owner approval of 3 December 2026 for the PWA Review page. The agent projects it
 | `PYTHONPATH=$PWD/src python -m unittest tests.test_service_catalogue tests.test_config_only_change tests.test_config` (Dewey) | 35 run, 1 error: `test_password_projector_still_connects_on_5432_with_iam_enabled` needs `psycopg`, which is not installed here and fails the same way before this change; the rest pass |
 
 ## Not run
-- Any deployment, switch change or live run: none authorized.
-- CI Agent tests: to come on the pull request.
+- A DEV deployment of the switches: DEV has no integration agent and no receipt policy.
+- A first real review item in PROD (none open at switch-on); see the main note.
 
 ## Recovery
-Revert the R202 commits; the switches default off, so an installed agent is unchanged until the owner enables them. Rollback after enabling: turn the agent switches off.
+Revert the R202 commits; the switches default off. In PROD, `config-only-change.py restore --tag r202-review-answers`, then `--tag r202-review-app`; agent `deploy-runtime.py rollback`, see the main note's PROD record.
 
 ## Open questions
-The owner's DEV and PROD deployment instruction, including this catalogue revision.
+none
 
 ## Remaining work
-Deployment and enablement; the order is in [Operations](../docs/OPERATIONS.md#review-page-switches-r202-revision-48-implemented-off).
+Observe the first real item, answer and notification in PROD; owner acceptance. The switch order is in [Operations](../docs/OPERATIONS.md#review-page-switches-r202-revision-48-live-in-prod).

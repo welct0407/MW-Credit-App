@@ -10,7 +10,7 @@
   "source": "outputs/r053-notifications-jobs/dictionary-production-closure.json"
   "coverage": "Actual affected PROD89 catalogue after maintained migration and authority restoration; no business rows. R090\
     \ batch 2: V105 widens event_type to add chat.reply and source_kind to add chat (definitions from the migration source\
-    \ and a disposable rebuild, not captured). R202 (V158, not yet applied to DEV or PROD): the two checks admit review.requested\
+    \ and a disposable rebuild, not captured). R202 (V158, applied to DEV and PROD on 3 December 2026): the two checks admit review.requested\
     \ and review, from the migration source, not captured."
 "content":
   "definition":

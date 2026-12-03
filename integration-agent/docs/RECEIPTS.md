@@ -74,7 +74,7 @@ The command accepts only POSTED-result notices whose review still proves a payme
 
 ## Review page answers (R202)
 
-With the Review page switches on, an answer given in the app reaches the same decision core as an Instagram Reply, with the reply id `app:<requestId>`; the execution step recognises that prefix, skips the Instagram request match and keeps the current-reviewer checks. Details and switches: [Partner review](PARTNER_REVIEW.md#review-page-projection-and-app-answers--revision-48-r202-implemented-off).
+With the Review page switches on, an answer given in the app reaches the same decision core as an Instagram Reply, with the reply id `app:<requestId>`; the execution step recognises that prefix, skips the Instagram request match and keeps the current-reviewer checks. Details and switches: [Partner review](PARTNER_REVIEW.md#review-page-projection-and-app-answers--revision-48-r202-live-in-prod).
 
 ## Closing loans from the options request (R181)
 
