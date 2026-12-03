@@ -69,7 +69,9 @@
 /* R199 (Echo LT-1 to LT-8, COL-LT-1): the recent payment lights, oldest first, display only. */
 .payment-lights-section { margin: 4px 0 12px; min-width: 0; }
 .payment-lights-level-4 .payment-lights-heading { font-size: 14px; color: #565656; font-weight: 400; margin: 0 0 6px; }
-.payment-lights-body { min-height: 62px; }
+.payment-lights-level-3 .payment-lights-heading { margin-bottom: 8px; }
+/* E-R199-1: the reserved height only while the record loads, so Unavailable and No due dates yet leave no blank space. */
+.payment-lights-section[aria-busy="true"] .payment-lights-body { min-height: 62px; }
 .payment-lights { display: grid; grid-template-columns: repeat(7, minmax(0, 48px)); justify-content: start; gap: 4px; list-style: none; padding: 0; margin: 0; }
 @media (max-width: 399px) { .payment-lights { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
 .payment-lights > li { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
@@ -81,8 +83,8 @@
 .payment-light-date { display: flex; flex-direction: column; align-items: center; font-size: 12px; color: #565656; line-height: 1.2; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .payment-lights-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: #565656; }
 .payment-lights-legend > span { display: inline-flex; align-items: center; gap: 4px; }
-.payment-lights-legend .payment-light { width: 12px; height: 12px; }
-.payment-lights-legend .payment-light .app-icon { width: 8px; height: 8px; }
+.payment-lights-legend .payment-light { width: 14px; height: 14px; }
+.payment-lights-legend .payment-light .app-icon { width: 10px; height: 10px; }
 .payment-lights-note { font-size: 14px; color: #565656; }
 .collection-charge { padding: 18px 0; border-bottom: 1px solid var(--border-tint); }
 .collection-charge h4 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
