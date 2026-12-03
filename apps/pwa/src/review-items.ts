@@ -4,10 +4,10 @@ export type Bilingual={en:string;th:string};
 export type ReviewKind='approve'|'options'|'close'|'manual'|'hold';
 export type ReviewActor={partnerId?:string;name?:string;channel?:'instagram'|'app'|'automatic'};
 export type ReviewDecision={state:'none'|'waiting'|'accepted'|'refused';code:string|null;outcome?:unknown;requestedAt:string|null;completedAt:string|null;by:{partnerId:string;name:string}|null;mine:boolean};
-export type ReviewFacts={borrowerId?:string|null;borrowerName?:Bilingual|null;amount?:string|null;transferAt?:string;account?:string;bankReference?:string;reason?:string;candidateIds?:string[];lines?:{en:string[];th:string[]}};
+export type ReviewFacts={borrowerId?:string|null;borrowerName?:Bilingual|null;amount?:string|null;remainder?:string|null;dueFirst?:Bilingual|null;transferAt?:string;account?:string;bankReference?:string;reason?:string;candidateIds?:string[];lines?:{en:string[];th:string[]}};
 export type ReviewItem={id:string;kind:ReviewKind;state:'open'|'closed';createdAt:string;expiresAt:string|null;closedAt:string|null;updatedAt?:string;hasImage:boolean;decision:ReviewDecision;
  answerable:boolean;codes:string[];designationOpen:boolean;notice:Bilingual;decided:ReviewActor|null;result:{status:string;en?:string;th?:string}|null;facts:ReviewFacts;
- approvalAction:Bilingual|null;choices:{code:string;label:Bilingual}[];notes:{en:string[];th:string[]};flags:{unidentified?:boolean;namedByReviewer?:boolean;updated?:boolean}};
+ approvalAction:Bilingual|null;choices:{code:string;label:Bilingual;short?:Bilingual}[];notes:{en:string[];th:string[]};flags:{unidentified?:boolean;namedByReviewer?:boolean;updated?:boolean}};
 
 export const REVIEW_PATH='/api/review-items';
 export const POLL_MS=5000,STILL_WAITING_MS=120000,URGENT_MS=6*3600000,DONE_DAYS=7;
@@ -27,7 +27,7 @@ export const todoCount=(items:readonly ReviewItem[])=>items.filter(item=>item.st
 /** Up to 9, then "9+"; nothing at zero. */
 export const countBadge=(count:number)=>count>9?'9+':count>0?String(count):'';
 /** RV-NAV-03: the button's accessible name. */
-export const navLabel=(count:number,thai:boolean)=>count>0?(thai?'ตรวจสลิป '+countBadge(count)+' รายการรอ':'Review, '+countBadge(count)+' to do'):thai?'ตรวจสลิป':'Review';
+export const navLabel=(count:number,thai:boolean)=>count>0?(thai?'ตรวจสลิป รอ '+countBadge(count)+' รายการ':'Review, '+countBadge(count)+' to do'):thai?'ตรวจสลิป':'Review';
 
 const time=(value:string|null|undefined)=>{const ms=value?Date.parse(value):Number.NaN;return Number.isFinite(ms)?ms:null};
 /** To do: requests by time left (soonest first), then the held slips, oldest first. */
@@ -92,7 +92,7 @@ export function answerOutcome(status:number,data:any):AnswerOutcome{
  return {kind:'unknown'};
 }
 
-export const PILL:Record<ReviewKind,Bilingual>={approve:{en:'Approve',th:'รออนุมัติ'},manual:{en:'Approve',th:'รออนุมัติ'},options:{en:'Choose',th:'รอเลือกวิธี'},close:{en:'Close loan',th:'รออนุมัติปิดสัญญา'},hold:{en:'Held',th:'พักไว้'}};
+export const PILL:Record<ReviewKind,Bilingual>={approve:{en:'Approve',th:'รออนุมัติ'},manual:{en:'Record in app',th:'บันทึกเองในแอป'},options:{en:'Choose',th:'รอเลือกวิธี'},close:{en:'Close loan',th:'รออนุมัติปิดสัญญา'},hold:{en:'Held',th:'พักไว้'}};
 export type ResultTone='good'|'bad'|'warn'|'muted';
 /** The Done word of a closed item, with an icon name and a tone (never colour alone). */
 export function resultWord(item:ReviewItem):Bilingual&{tone:ResultTone;icon:string;key:string}{
@@ -104,7 +104,7 @@ export function resultWord(item:ReviewItem):Bilingual&{tone:ResultTone;icon:stri
   case 'UNKNOWN':return {key:'unknown',en:'Not confirmed',th:'ไม่ยืนยันผล',tone:'warn',icon:'warning'};
   case 'STALE':case 'MANUAL_REQUIRED':return {key:'manual',en:'Record it yourself',th:'บันทึกเอง',tone:'warn',icon:'edit'};
   case 'APPROVED':case 'POSTING':return {key:'recording',en:'Recording now',th:'กำลังบันทึก',tone:'muted',icon:'clock'};
-  case 'SUPERSEDED':return {key:'replaced',en:'Replaced by an updated request',th:'แทนที่ด้วยคำขอใหม่',tone:'muted',icon:'refresh'};
+  case 'SUPERSEDED':return {key:'replaced',en:'Replaced by an updated request',th:'แทนที่ด้วยคำขอที่อัปเดต',tone:'muted',icon:'refresh'};
   case 'CLEARED':return {key:'cleared',en:'Cleared',th:'ล้างแล้ว',tone:'bad',icon:'cancel'};
   case 'DESIGNATED':return {key:'named',en:'Borrower named',th:'ระบุผู้กู้แล้ว',tone:'good',icon:'confirm'};
   case 'RESOLVED':return {key:'resolved',en:'Resolved',th:'จัดการแล้ว',tone:'good',icon:'confirm'};
@@ -152,7 +152,7 @@ export function lateBanner(outcome:Extract<AnswerOutcome,{kind:'late'}>,thai:boo
 export function waitingLine(item:ReviewItem,thai:boolean,at:string,now:number){
  if(stillWaiting(item,now))return thai?'ยังรออยู่ ยังไม่ได้บันทึกรายการ':'Still waiting; nothing recorded yet.';
  const who=decidedBy(item),slot=item.decision.state!=='none',mine=slot?item.decision.mine:who.mine,name=(slot?item.decision.by?.name:null)??who.name??'',verb=answerVerb(item,thai);
- const head=thai?(mine?'คุณ':name)+verb+' '+at:/[: ]/.test(verb)?(mine?'You':name)+' '+verb+' · '+at:verb.charAt(0).toUpperCase()+verb.slice(1)+' by '+(mine?'you':name)+' '+at;
+ const head=thai?(mine?'คุณ':name+' ')+verb+' '+at:/[: ]/.test(verb)?(mine?'You':name)+' '+verb+' · '+at:verb.charAt(0).toUpperCase()+verb.slice(1)+' by '+(mine?'you':name)+' '+at;
  const code=slot?item.decision.code:null,tail=code==='reject'?(thai?'กำลังดำเนินการ ผลจะแสดงที่นี่และใน Instagram':'Being applied; the result appears here and on Instagram.')
   :code==='designate'||code===RECHECK_CODE&&item.kind==='options'?(thai?'กำลังตรวจสลิปใหม่ ผลจะแสดงที่นี่และใน Instagram':'Checking the slip again; the result appears here and on Instagram.')
   :thai?'กำลังบันทึก ผลจะแสดงที่นี่และใน Instagram':'Recording now; the result appears here and on Instagram.';

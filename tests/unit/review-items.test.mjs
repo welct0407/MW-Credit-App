@@ -171,7 +171,7 @@ const VIEW={id:ID,kind:'approve',state:'open',createdAt:'2026-12-03T04:05:06Z',e
  decision:{state:'none',code:null,outcome:null,requestedAt:null,completedAt:null,by:null,mine:false}};
 const coded=(code,message='synthetic')=>()=>{throw Object.assign(Error(message),{code});};
 async function reviewer({reviewApp=true,read=()=>({rows:[{value:{item:VIEW}}]}),list=()=>({rows:[{value:{items:[VIEW]}}]}),decide=()=>({rows:[{value:{status:'waiting',requestId:REQUEST}}]}),
- row=()=>({rows:[{image:image(),sha:'f'.repeat(64)}]}),reader,actors,commit}={}){
+ row=()=>({rows:[{image:image(),sha:'f'.repeat(64)}]}),reader,actors,commit,principal}={}){
  const state={sql:[],params:[],wakes:0,capabilities:[],released:0,revocation:[],reads:[],resolved:0};
  const pool={connect:async()=>({release:()=>{state.released++;},query:async(sql,params)=>{state.sql.push(sql);
    if(sql.includes('pwa_request_review_decision_v1')){state.params.push(params);return decide();}
@@ -183,7 +183,7 @@ async function reviewer({reviewApp=true,read=()=>({rows:[{value:{item:VIEW}}]}),
   sourceReceiptReader:reader===null?undefined:async(...args)=>{state.reads.push(args);return (reader??(()=>({bytes:Buffer.from('synthetic-image'),mimeType:'image/jpeg'})))(state);},
   resolveActor:async(_client,_principal,capability)=>{state.capabilities.push(capability);return actors?actors[Math.min(state.resolved++,actors.length-1)]:ACTOR;}});
  const handler=createPaymentCommandHandler({origins:['http://127.0.0.1:9'],store,
-  verifyPrincipal:async(_header,options)=>{state.revocation.push(options?.checkRevoked!==false);return {ok:true,subject:ACTOR.subject,email:ACTOR.loginEmail};}});
+  verifyPrincipal:async(_header,options)=>{state.revocation.push(options?.checkRevoked!==false);if(principal)return principal();return {ok:true,subject:ACTOR.subject,email:ACTOR.loginEmail};}});
  const server=createServer((req,res)=>void handler(req,res));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+server.address().port;
  const call=async(method,path,body,{type='application/json',raw=false,binary=false}={})=>{
@@ -200,8 +200,16 @@ test('R202 reviewer routes: 404 on every route while the switch is off, before a
  try{
   for(const [method,path,body] of [['GET',BASE],['GET',ONE],['GET',ONE+'/receipt'],['POST',ONE+'/decision',ANSWER]])
    assert.deepEqual(await f.call(method,path,body),{status:404,body:{ok:false,code:'not_found'}},method+' '+path);
-  assert.deepEqual(f.state.sql,[]);
+  assert.deepEqual(f.state.sql,[]);assert.deepEqual(f.state.revocation,[],'the switch is checked before authentication');
  }finally{await f.close();}
+ // A caller with no sign-in gets the same 404 while the switch is off, and 401 only while it is on.
+ const anonymous=()=>({ok:false,status:401,code:'sign_in_required'}),routes=[['GET',BASE],['GET',ONE],['GET',ONE+'/receipt'],['POST',ONE+'/decision',ANSWER]];
+ const off=await reviewer({reviewApp:false,principal:anonymous});
+ try{for(const [method,path,body] of routes)assert.deepEqual(await off.call(method,path,body),{status:404,body:{ok:false,code:'not_found'}},'signed out, '+method+' '+path);assert.deepEqual(off.state.revocation,[]);}
+ finally{await off.close();}
+ const on=await reviewer({principal:anonymous});
+ try{for(const [method,path,body] of routes)assert.deepEqual(await on.call(method,path,body),{status:401,body:{ok:false,code:'sign_in_required'}},'signed out, switch on, '+method+' '+path);assert.deepEqual(on.state.sql,[]);}
+ finally{await on.close();}
 });
 
 test('R202 list and item: capability read without the revocation round trip, the Partner from the server actor',async()=>{
@@ -300,6 +308,7 @@ test('R202 receipt: non-reviewer, no item, no image, reader failures, over 5 MB,
   ['a storage error',{reader:()=>{throw Error('socket hang up');}},503,'receipt_unavailable',1],
   ['an object over 5 MB',{reader:()=>({bytes:Buffer.alloc(5242881),mimeType:'image/jpeg'})},503,'receipt_unavailable',1],
   ['the actor changed between the phases',{actors:[ACTOR,{...ACTOR,partnerId:'P-OTHER'}]},403,'access_denied',1],
+  ['the Reviewer flag removed between the phases (42501 on the last read)',{read:state=>{if(state.reads.length)throw Object.assign(Error('access_denied'),{code:'42501'});return {rows:[{value:{item:VIEW}}]};}},403,'access_denied',1],
   ['the item changed between the phases',{row:state=>({rows:[{image:image(),sha:(state.reads.length?'0':'f').repeat(64)}]})},403,'access_denied',1],
   ['the item closed out of the window between the phases',{read:state=>{if(state.reads.length)throw Object.assign(Error('not_found'),{code:'P0002'});return {rows:[{value:{item:VIEW}}]};}},403,'access_denied',1]];
  for(const [name,options,status,code,reads] of cases){

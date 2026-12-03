@@ -180,7 +180,10 @@ BEGIN
   -- Class 22 only: malformed JSON and the rules above. Any other error is a real one and propagates.
   RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
  END;
- -- Items in one order (by ID), so two puts never wait on each other's rows in a cycle.
+ -- One lock order for the whole put: every stored row either list names is locked first, by ID, so two overlapping puts
+ -- (one's items being the other's closed entries) wait in a line and never in a cycle. New rows are inserted in ID order.
+ PERFORM 1 FROM public.pwa_review_items t WHERE t.id IN (SELECT v->>'id' FROM jsonb_array_elements((c->'items')||(c->'closed')) x(v))
+  ORDER BY t.id COLLATE "C" FOR UPDATE;
  FOR entry IN SELECT v FROM jsonb_array_elements(c->'items') x(v) ORDER BY v->>'id' COLLATE "C" LOOP
   incoming_state:=entry->>'state'; incoming_closed:=(entry->>'closedAt')::timestamptz;
   INSERT INTO public.pwa_review_items(id,kind,state,created_at,expires_at,closed_at,payload,payload_sha256)
@@ -211,7 +214,9 @@ BEGIN
   IF FOUND THEN n_closed:=n_closed+1; ELSE n_ignored:=n_ignored+1; END IF;
  END LOOP;
  -- Retention: the agent journal is the record.
- DELETE FROM public.pwa_review_items t WHERE t.state='closed' AND t.closed_at<clock_timestamp()-interval '30 days';
+ -- A row another put holds is left for a later put (never waited for).
+ DELETE FROM public.pwa_review_items t WHERE t.id IN (SELECT o.id FROM public.pwa_review_items o
+  WHERE o.state='closed' AND o.closed_at<clock_timestamp()-interval '30 days' ORDER BY o.id COLLATE "C" FOR UPDATE SKIP LOCKED);
  RETURN jsonb_build_object('stored',n_stored,'unchanged',n_unchanged,'ignored',n_ignored,'closed',n_closed,'notified',n_notified);
 END $function$;
 COMMENT ON FUNCTION public.pwa_put_review_items_v1(text) IS 'R202: the integration agent''s put of review items, command {"command":{schemaVersion,items:[{id,kind,state,createdAt,expiresAt,closedAt,sha,notify,payload}] (at most 20),closed:[{id,status,decided}] (at most 50)}}. Inserts a new item; updates a stored one when its digest or state differs, never reopening a closed item and never changing created_at; closes open items named in closed; sends one review.requested event for a new open item with notify; deletes items closed more than 30 days ago. Returns {stored, unchanged, ignored, closed, notified}. Raises invalid_request (22023). Invoker rights.';

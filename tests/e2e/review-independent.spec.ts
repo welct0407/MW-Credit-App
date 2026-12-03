@@ -28,11 +28,11 @@ const APPROVE='a'.repeat(64),OPTIONS='b'.repeat(64),CLOSE='c'.repeat(64),MANUAL=
 const closed=(id:string,name:string,amount:string,closedAt:string,over:Row):Row=>item(id,{state:'closed',closedAt,codes:[],answerable:false,facts:{...item(id).facts,borrowerName:{en:name,th:name},amount},...over});
 const rows=():Row[]=>[
  item(APPROVE),
- item(OPTIONS,{kind:'options',expiresAt:'2026-12-04T01:10:00Z',codes:['1','2','3','reject'],approvalAction:null,notice:{en:'Slip ฿5,000 from Nok S.: needs a choice',th:'สลิป ฿5,000 จาก Nok S.: รอเลือกวิธี'},
-  facts:{...item(OPTIONS).facts,borrowerId:'B-2',borrowerName:{en:'Nok S.',th:'นก ส.'},amount:'5000',transferAt:'2026-12-03 08:10',lines:{en:['Due today ฿600 is paid first. Choose how to use the remaining ฿4,400.'],th:['ยอดครบกำหนดวันนี้ ฿600 ชำระก่อน เลือกวิธีใช้ยอดคงเหลือ ฿4,400']}},
-  choices:[{code:'1',label:{en:'Pay forward: covers 4 Dec to 10 Dec',th:'ชำระล่วงหน้า: ครอบคลุม 4 ธ.ค. ถึง 10 ธ.ค.'}},{code:'2',label:{en:'Reduce principal on ฿20,000 (1 Nov, 10%): new principal ฿15,600, daily interest ฿156',th:'ลดเงินต้นสัญญา ฿20,000 (1 พ.ย., 10%): เงินต้นใหม่ ฿15,600 ดอกเบี้ยรายวัน ฿156'}},{code:'3',label:{en:'Recheck',th:'ตรวจใหม่'}},{code:'reject',label:{en:'Reject',th:'ปฏิเสธ'}}],
+ item(OPTIONS,{kind:'options',expiresAt:'2026-12-04T01:10:00Z',codes:['1','2','3','reject'],approvalAction:null,notice:{en:'Slip ฿5,000 from Nok S.: choose how to use ฿4,400',th:'สลิป ฿5,000 จาก Nok S.: เลือกวิธีใช้ยอด ฿4,400'},
+  facts:{...item(OPTIONS).facts,borrowerId:'B-2',borrowerName:{en:'Nok S.',th:'นก ส.'},amount:'5000',remainder:'4400',dueFirst:{en:'Due today ฿600 is paid first.',th:'หักยอดครบกำหนดวันนี้ ฿600 ก่อน'},transferAt:'2026-12-03 08:10',lines:{en:['Loan: ฿20,000 (1 Nov, 10%)','Due today ฿600 is paid first.'],th:['สัญญา: ฿20,000 (1 พ.ย., 10%)','หักยอดครบกำหนดวันนี้ ฿600 ก่อน']}},
+  choices:[{code:'1',label:{en:'pay forward: 4–10 Dec',th:'ชำระล่วงหน้า: 4–10 ธ.ค.'},short:{en:'pay forward',th:'ชำระล่วงหน้า'}},{code:'2',label:{en:'pay principal ฿4,400 → new interest ฿156/day',th:'ชำระเงินต้น ฿4,400 → ดอกเบี้ยใหม่ ฿156/วัน'},short:{en:'reduce principal',th:'ลดเงินต้น'}},{code:'3',label:{en:'recheck',th:'ตรวจใหม่'}},{code:'reject',label:{en:'Reject',th:'ปฏิเสธ'}}],
   notes:{en:['Referral rebate applies when the loan closes.'],th:['ส่วนลดผู้แนะนำจะใช้เมื่อปิดสัญญา']}}),
- item(CLOSE,{kind:'close',expiresAt:'2026-12-04T00:20:00Z',notice:{en:'Slip ฿12,400 from Ploy T.: loan close approval',th:'สลิป ฿12,400 จาก Ploy T.: รออนุมัติปิดสัญญา'},approvalAction:{en:'close the loan ฿12,000 (20 Nov, 10%) now',th:'ปิดสัญญา ฿12,000 (20 พ.ย., 10%) ทันที'},
+ item(CLOSE,{kind:'close',expiresAt:'2026-12-04T00:20:00Z',notice:{en:'Slip ฿12,400 from Ploy T.: loan close approval',th:'สลิป ฿12,400 จาก Ploy T.: รออนุมัติปิดสัญญา'},approvalAction:{en:'close loan ฿12,000 (20 Nov, 10%) now',th:'ปิดสัญญา ฿12,000 (20 พ.ย., 10%) ทันที'},
   facts:{...item(CLOSE).facts,borrowerId:'B-3',borrowerName:{en:'Ploy T.',th:'พลอย ท.'},amount:'12400',transferAt:'2026-12-03 07:20',lines:{en:['Pays off the loan in full'],th:['ชำระปิดสัญญาครบถ้วน']}}}),
  item(MANUAL,{kind:'manual',expiresAt:'2026-12-04T00:40:00Z',codes:['reject'],approvalAction:null,notice:{en:'Slip ฿2,750 from Art W.: record it in the app',th:'สลิป ฿2,750 จาก Art W.: บันทึกในแอป'},
   facts:{...item(MANUAL).facts,borrowerId:'B-4',borrowerName:{en:'Art W.',th:'อาร์ต ว.'},amount:'2750',transferAt:'2026-12-03 07:40',lines:{en:['The remainder settles a loan: record in the app'],th:['ยอดคงเหลือปิดสัญญาได้: บันทึกในแอป']}}}),
@@ -85,6 +85,7 @@ test('reviewer at 360 px: five buttons with the count, the slip, approve through
  // To do: requests by time left (the urgent one first), then the held slip; the count on the tab.
  await expect(page.getByRole('tab',{name:/^To do/})).toHaveAttribute('aria-selected','true');await expect(page.locator('.review-tab-count')).toHaveText('5');
  await expect(page.locator('.review-row .review-row-main>strong')).toHaveText(['Somchai K.','Ploy T.','Art W.','Nok S.','Borrower not known']);
+ await expect(page.locator(`.review-row[data-review-id="${MANUAL}"] .review-pill`)).toHaveText('Record in app');
  await expect(page.locator('.review-row').first().locator('.review-urgent')).toHaveText('4 h 20 min left');await expect(page.locator('.review-row').first().locator('.review-pill')).toHaveText('Approve');
  await expect(page.getByRole('heading',{name:'Held: cannot be approved'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -93,12 +94,18 @@ test('reviewer at 360 px: five buttons with the count, the slip, approve through
  await expect(page.getByRole('heading',{name:'Slip ฿1,100 from Somchai K.: approval needed'})).toBeVisible();
  const slip=page.getByRole('button',{name:'Open the receipt full screen'});await expect(slip.locator('img')).toBeVisible();expect(await slip.locator('img').evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBe(300);
  await expect(page.locator('.review-amount')).toHaveText('฿1,100');await expect(page.locator('.review-approval')).toHaveText('If you approve: record the full ฿1,100 as Lump Sum');
- await expect(page.locator('.review-actions-note')).toHaveText('Nothing is recorded yet');
+ await expect(page.locator('.review-actions-note')).toHaveText('Nothing is recorded yet');await expect(page.locator('.review-line-warn')).toHaveText('฿500 more than what is due today (฿600)');await expect(page.locator('.review-lines svg')).toHaveCount(1);
+ // RV-IMPL-01: scrolled to the end, the sticky bar covers nothing: the approval line ends above it.
+ await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+ expect(await page.evaluate(()=>document.querySelector('.review-approval')!.getBoundingClientRect().bottom<=document.querySelector('.review-actions')!.getBoundingClientRect().top+0.5)).toBe(true);
+ expect(await page.evaluate(()=>document.querySelector('.review-actions')!.getBoundingClientRect().bottom<=document.querySelector('.live-bottom-nav')!.getBoundingClientRect().top+0.5)).toBe(true);
  // The viewer offers the same two actions; closing returns to the request.
  await slip.click();const viewer=page.getByRole('dialog',{name:'Receipt full screen'});await expect(viewer.getByRole('button',{name:'Approve ฿1,100'})).toBeVisible();await viewer.getByRole('button',{name:'Close'}).click();await expect(viewer).toHaveCount(0);
  // The review's own confirm step, then the answer: one POST with a v4 request id and the code.
  await page.locator('.review-actions').getByRole('button',{name:'Approve ฿1,100'}).click();
- await expect(page.getByRole('heading',{name:'Record ฿1,100 for Somchai K.?'})).toBeVisible();expect(mock.posts).toEqual([]);
+ await expect(page.getByRole('heading',{name:'Record ฿1,100 for Somchai K.?'})).toBeVisible();expect(mock.posts).toEqual([]);await expect(page.locator('.review-confirm .review-card')).toContainText('If you approve: record the full ฿1,100 as Lump Sum');
+ await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+ expect(await page.evaluate(()=>document.querySelector('.review-confirm .review-card')!.getBoundingClientRect().bottom<=document.querySelector('.review-actions')!.getBoundingClientRect().top+0.5)).toBe(true);
  await expect(page.getByRole('button',{name:'Back',exact:true})).toBeVisible();
  // The agent has not answered yet: the item is locked. Its second read later returns the result.
  mock.afterRead=(id,state)=>{if(id!==APPROVE||state.itemReads<2)return;const row=state.items.find(entry=>entry.id===APPROVE)!;Object.assign(row,{state:'closed',closedAt:'2026-12-03T07:00:20Z',codes:[],answerable:false,decided:{...ME,channel:'app'},decision:{...row.decision,state:'accepted',completedAt:'2026-12-03T07:00:20Z'},result:{status:'POSTED',en:'Payment recorded: ฿1,100 as Lump Sum.',th:'บันทึกการชำระแล้ว: ฿1,100 เป็น Lump Sum'}})};
@@ -123,9 +130,10 @@ test('a late tap gets the "already answered" banner; options start with nothing 
  await page.locator(`.review-row[data-review-id="${OPTIONS}"]`).click();
  const confirm=page.locator('.review-actions .review-primary');await expect(confirm).toBeDisabled();await expect(confirm).toHaveText('Choose an option');await expect(page.locator('.review-option input:checked')).toHaveCount(0);
  await expect(page.locator('.review-option')).toHaveCount(2);await expect(page.getByRole('button',{name:'Recheck'})).toBeVisible();
- await page.getByRole('radio',{name:/^Pay forward/}).check();await expect(confirm).toBeEnabled();await expect(confirm).toHaveText('Confirm: Pay forward: covers 4 Dec to 10 Dec');await expect(page.locator('.review-option.chosen')).toHaveCount(1);
+ await page.getByRole('radio',{name:/^pay forward/}).check();await expect(confirm).toBeEnabled();await expect(confirm).toHaveText('Confirm ฿4,400: pay forward');await expect(page.locator('.review-option.chosen')).toHaveCount(1);
  // The same tap, answered on Instagram a moment earlier: a banner, no error, no actions.
- await confirm.click();await page.locator('.review-confirm .review-primary').click();
+ await confirm.click();await expect(page.getByRole('heading',{name:'pay forward: 4–10 Dec'})).toBeVisible();await expect(page.locator('.review-confirm .review-card')).toContainText('Due today ฿600 is paid first.');await expect(page.locator('.review-confirm .review-card')).toContainText('Remaining ฿4,400: pay forward: 4–10 Dec');
+ await expect(page.locator('.review-confirm .review-primary')).toHaveText('Confirm ฿4,400: pay forward');await page.locator('.review-confirm .review-primary').click();
  await expect(page.locator('.review-banner-info').first()).toHaveText('Already answered on Instagram by Kai: approved 14:10');await expect(page.locator('[role=alert]')).toHaveCount(0);await expect(page.locator('.review-actions')).toHaveCount(0);
  expect(mock.posts).toMatchObject([{id:OPTIONS,code:'1'}]);
  await page.getByRole('button',{name:'Back to list'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
@@ -149,15 +157,17 @@ test('review screens for the UX review',async({page},info)=>{
  const directory=`${process.env.REVIEW_SCREENS}/${info.project.name}`;await mkdir(directory,{recursive:true});
  for(const thai of [false,true]){
   const tag=thai?'th':'en',shot=(name:string)=>page.screenshot({path:`${directory}/${name}-${tag}.png`,fullPage:true});
+  // The phone's own view scrolled to the end (RV-IMPL-01: the sticky bar covers nothing).
+  const bottom=async(name:string)=>{await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await page.screenshot({path:`${directory}/${name}-bottom-${tag}.png`})};
   const mock=await open(page,{language:thai?'ไทย':'English'});await expect(page.locator('html')).toHaveAttribute('lang',thai?'th':'en');
   await page.locator('.live-bottom-nav').screenshot({path:`${directory}/nav-${tag}.png`});
   await openReview(page,thai);await expect(page.locator('.review-thumb img').first()).toBeVisible();await shot('main');
   await page.getByRole('tab').nth(1).click();await shot('done');await page.getByRole('tab').first().click();
-  const detail=async(id:string,name:string,extra?:()=>Promise<void>)=>{await page.locator(`.review-row[data-review-id="${id}"]`).click();await expect(page.locator('.review-receipt-open img')).toBeVisible();await shot(name);await extra?.();await page.locator('.live-bottom-nav button').last().click();await expect(page.locator('.review-row').first()).toBeVisible()};
+  const detail=async(id:string,name:string,extra?:()=>Promise<void>)=>{await page.locator(`.review-row[data-review-id="${id}"]`).click();await expect(page.locator('.review-receipt-open img')).toBeVisible();await shot(name);await bottom(name);await extra?.();await page.locator('.live-bottom-nav button').last().click();await expect(page.locator('.review-row').first()).toBeVisible()};
   await detail(APPROVE,'approve',async()=>{await page.locator('.review-receipt-open').click();await expect(page.locator('.review-viewer')).toBeVisible();await page.screenshot({path:`${directory}/viewer-${tag}.png`});await page.locator('.review-viewer-bar button').first().click();
-   await page.locator('.review-actions .review-primary').click();await shot('confirm')});
-  await detail(OPTIONS,'options',async()=>{await page.locator('.review-option input').first().check();await shot('options-picked')});
-  await detail(CLOSE,'close');await detail(MANUAL,'manual');
+   await page.locator('.review-actions .review-primary').click();await shot('confirm');await bottom('confirm')});
+  await detail(OPTIONS,'options',async()=>{await page.locator('.review-option input').first().check();await shot('options-picked');await page.locator('.review-actions .review-primary').click();await shot('options-confirm');await bottom('options-confirm')});
+  await detail(CLOSE,'close',async()=>{await page.locator('.review-actions .review-primary').click();await shot('close-confirm');await bottom('close-confirm')});await detail(MANUAL,'manual');
   await detail(HOLD,'held',async()=>{await page.getByRole('combobox').fill('nok');await page.getByRole('option').first().click();await shot('held-borrower')});
   // States: locked after an answer, then (image unavailable) a closed item answered on Instagram.
   await page.locator(`.review-row[data-review-id="${CLOSE}"]`).click();await page.locator('.review-actions .review-primary').click();await page.locator('.review-confirm .review-primary').click();await expect(page.locator('.review-waiting')).toBeVisible();await shot('state-waiting');

@@ -27,7 +27,10 @@ DONE_SECONDS=6*86400  # a closed review is projected for six days: inside the se
 LANGUAGES=(('en','English',False),('th','ไทย',True))
 # Wording for two states the Instagram flow has no single sentence for (for Echo to confirm).
 RECORDING=('Approved. Recording now.','อนุมัติแล้ว กำลังบันทึกรายการ')
-REPLACED=('Replaced by an updated request. Nothing was recorded for this one.','ถูกแทนด้วยคำขอแก้ไขแล้ว ยังไม่ได้บันทึกรายการจากคำขอนี้')
+REPLACED=('Replaced by an updated request. Nothing was recorded for this one.','แทนที่ด้วยคำขอที่อัปเดตแล้ว ยังไม่ได้บันทึกรายการจากคำขอนี้')
+# The app's own words (never part of an Instagram text): the short name of an option and the due line's start.
+SHORT={'forward':{'en':'pay forward','th':'ชำระล่วงหน้า'},'principal':{'en':'reduce principal','th':'ลดเงินต้น'},'close':{'en':'close loan','th':'ปิดสัญญา'}}
+DUE_FIRST={'en':'Due today ','th':'หักยอดครบกำหนดวันนี้ '}
 
 
 def stamp(value):
@@ -79,6 +82,33 @@ def report(config,decision,outcome):
     status=result.get('status') if isinstance(result,dict) else None
     if status not in ('completed','unknown'):raise ConfigurationError('REVIEW_APP_REPORT_REFUSED')
     return status
+
+
+def check(item,environment):
+    """The command service's own rules for one item (contract.mjs canonicalReviewItems), applied before the push so one bad
+    item is left out here and never refuses the whole batch with a 400."""
+    payload=item['payload'];notice=payload.get('notice');codes=payload.get('codes')
+    ok=(isinstance(notice,dict) and set(notice)=={'en','th'} and all(isinstance(text,str) and text and len(text)<=NOTICE_LIMIT for text in notice.values())
+        and isinstance(codes,list) and len(codes)<=12 and all(isinstance(code,str) and len(code)<=16 and CODE.fullmatch(code) for code in codes)
+        and type(payload.get('answerable')) is bool and (payload.get('image') is None or image_ok(payload['image'],environment))
+        and payload_bytes(payload)<=PAYLOAD_BYTES)
+    if not ok:raise ConfigurationError('REVIEW_APP_ITEM_INVALID')
+
+
+def image_ok(image,environment):
+    """The archive locator as the service accepts it (contract.mjs archiveEvidence)."""
+    try:
+        if set(image)!={'receiptId','objectKey','generation','rawSha256','mimeType','sizeBytes','capturedAt'}:return False
+        extension={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}.get(image['mimeType'])
+        size=image['sizeBytes'];captured=image['capturedAt']
+        if (not extension or not all(isinstance(image[k],str) and re.fullmatch(r'[a-f0-9]{64}',image[k]) for k in ('receiptId','rawSha256'))
+                or not isinstance(image['generation'],str) or not re.fullmatch(r'[1-9][0-9]{0,24}',image['generation'])
+                or type(size) is not int or not 1<=size<=12000000
+                or not isinstance(captured,str) or not re.fullmatch(r'[1-9][0-9]{0,11}(?:\.[0-9]{0,8}[1-9])?',captured)):return False
+        day=datetime.fromtimestamp(float(captured),UTC).strftime('%Y/%m/%d')
+        return image['objectKey']==f"receipts/{environment}/{day}/{image['receiptId']}/{image['rawSha256']}.{extension}"
+    except Exception:
+        return False
 
 
 def push(config,items,closed):
@@ -204,9 +234,29 @@ def decided(partner_id,channel,live):
     return {'partnerId':partner_id,'name':reviewer_name(partner_id,live,False),'channel':channel}
 
 
+def close_action(proposal,thai,plain):
+    """What approving a close does, with the loan named for the app (start date and rate, as the result notice names it).
+    The Instagram request keeps its own wording (partner_review.approval_action)."""
+    from .partner_review import loan_label
+    key=(proposal.get('loan_keys') or [proposal.get('loan_id')])[0]
+    label=loan_label(key,thai) if isinstance(key,str) else None
+    if not label:return plain
+    return f'ปิดสัญญา {label} ทันที' if thai else f'close loan {label} now'
+
+
+def option_short(options,code):
+    """The short name of an offered option code for the app's confirm button, or None (Recheck, Reject)."""
+    from .partner_review import close_codes
+    if code=='1':return SHORT['forward']
+    if code=='2' or code.startswith('2 '):return SHORT['principal']
+    if code in close_codes(options):return SHORT['close']
+    return None
+
+
 def review_item(run,review,live,now):
     from .partner_review import designated_by,named_by,unidentified_review
     from .review_cycle import AUTO_POLICY
+    from .review_proposal import review_posts_close
     review=dict(review);proposal=json.loads(review['proposal']);receipt=proposal['receipt'];borrower=proposal['borrower']
     is_open=review['state']=='PENDING';kind=review_kind(proposal)
     job_id=review['job_id'].split(':superseded:')[0]
@@ -223,11 +273,18 @@ def review_item(run,review,live,now):
         'facts':{'borrowerId':borrower['id'],'borrowerName':names(borrower),'amount':str(receipt['amount']),
                  'transferAt':str(receipt['date'])+' '+str(receipt['time'])[:5],'account':str(receipt.get('account_label') or ''),
                  'bankReference':str(receipt.get('reference') or ''),'lines':{key:words[key][1] for key,_,_ in LANGUAGES}},
-        'approvalAction':None if kind=='options' else {key:words[key][4] for key,_,_ in LANGUAGES},
+        'approvalAction':None if kind=='options' else {key:close_action(proposal,thai,words[key][4]) if review_posts_close(proposal) else words[key][4] for key,_,thai in LANGUAGES},
         'choices':[{'code':code,'label':{'en':label,'th':words['th'][2][i][1]}} for i,(code,label) in enumerate(words['en'][2])],
         'notes':{key:words[key][3] for key,_,_ in LANGUAGES},
         'flags':{'unidentified':bool(unidentified),'namedByReviewer':bool(namer),
                  'updated':bool(job) and job['detail'] in ('OWNER_REQUESTED_RECONSIDERATION','REVIEWER_REQUESTED_RECHECK')}}
+    if kind=='options':
+        # For the app's confirm step: the amount the choice uses, the "due today is paid first" line and a short name per option.
+        options=proposal['options'];payload['facts']['remainder']=str(options['remainder'])
+        payload['facts']['dueFirst']={key:next((line for line in words[key][1] if line.startswith(DUE_FIRST[key])),'') for key,_,_ in LANGUAGES}
+        for choice in payload['choices']:
+            short=option_short(options,choice['code'])
+            if short:choice['short']=dict(short)
     if not is_open:
         automatic=(review['detail'] or '').startswith(AUTO_POLICY)
         channel='automatic' if automatic else 'app' if (review['decision_message'] or '').startswith('app:') else 'instagram'
@@ -255,7 +312,9 @@ def hold_item(run,job,live,now):
         words[key]=(lines[0],lines[1:-1])  # the last line is the Instagram reply instruction
     slip=result.get('receipt') or result.get('extraction') or {}
     slip=slip if isinstance(slip,dict) else {}
-    answers=run.config.get('review_app_answers_enabled') is True and bool(run.config.get('receipt_hold_reply_cutoff'))
+    # A hold takes answers only once the hold-reply cutoff has passed (hold_reply.decide_app refuses any earlier one).
+    answers=(run.config.get('review_app_answers_enabled') is True and bool(run.config.get('receipt_hold_reply_cutoff'))
+             and now>=cutoff_ts(run.config,'receipt_hold_reply_cutoff'))
     open_designation=designation and archived(run.config,run.db,job)
     payload={
         'answerable':answers,'codes':['reject']+(['designate'] if open_designation else []),'designationOpen':bool(open_designation),
@@ -287,6 +346,7 @@ def compose(run,now=None):
             with review_cycle.isolated(run.failures,'review-app-compose'):
                 item=build()
                 if payload_bytes(item['payload'])>PAYLOAD_BYTES:raise ConfigurationError('REVIEW_APP_ITEM_TOO_LARGE')
+                check(item,run.config['receipt_environment'])
                 item={**item,'sha':digest(item['payload']),'notify':item['state']=='open' and created>=notify_from}
                 items.append(item);done=True
         finally:
@@ -337,5 +397,23 @@ def project(run,known,now=None):
             if batch and size+weight>BODY_BYTES:break
             batch.append(changed.pop(0));size+=weight
         gone,closed=closed[:PUT_CLOSED],closed[PUT_CLOSED:]
-        counts.append(push(run.config,batch,gone))
+        counts.extend(push_parts(run,batch,gone))
+    return counts
+
+
+def push_parts(run,batch,gone):
+    """One put; when the service refuses it (400), each item and the closed list go alone, so one refused item is logged
+    and left out while the others are stored. Any other failure (an uncertain outcome, no token) still ends the projection."""
+    def refused(exc):return isinstance(exc,ConfigurationError) and str(exc)=='REVIEW_APP_PUSH_REFUSED'
+    try:return [push(run.config,batch,gone)]
+    except ConfigurationError as exc:
+        if not refused(exc):raise
+        if len(batch)+bool(gone)<2:
+            run.failures.append({'stage':'review-app-push','exception':'ConfigurationError'});return []
+    counts=[]
+    for part,closed in [([item],[]) for item in batch]+([([],gone)] if gone else []):
+        try:counts.append(push(run.config,part,closed))
+        except ConfigurationError as exc:
+            if not refused(exc):raise
+            run.failures.append({'stage':'review-app-push','exception':'ConfigurationError'})
     return counts

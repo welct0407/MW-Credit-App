@@ -38,7 +38,7 @@ test('R202 count: open requests plus held slips, "9+" above nine, hidden at zero
  const open=n=>Array.from({length:n},(_,i)=>item({id:String(i).padStart(64,'0'),kind:i%2?'hold':'approve'}));
  assert.equal(review.todoCount([...open(4),item({state:'closed',closedAt:'2026-12-03T03:00:00Z'})]),4);
  assert.deepEqual([0,1,9,10,23].map(review.countBadge),['','1','9','9+','9+']);
- assert.equal(review.navLabel(4,false),'Review, 4 to do');assert.equal(review.navLabel(4,true),'ตรวจสลิป 4 รายการรอ');
+ assert.equal(review.navLabel(4,false),'Review, 4 to do');assert.equal(review.navLabel(4,true),'ตรวจสลิป รอ 4 รายการ');
  assert.equal(review.navLabel(12,false),'Review, 9+ to do');assert.equal(review.navLabel(0,false),'Review');assert.equal(review.navLabel(0,true),'ตรวจสลิป');
 });
 
@@ -65,7 +65,11 @@ test('R202 poll rule: every 5 s while the answer waits and the item is open; "St
  assert.equal(review.stillWaiting(locked,NOW+119000),false);assert.equal(review.stillWaiting(locked,NOW+120000),true);
  assert.equal(review.waitingLine(locked,false,'14:05',NOW),'Approved by you 14:05. Recording now; the result appears here and on Instagram.');
  assert.equal(review.waitingLine(locked,false,'14:05',NOW+120000),'Still waiting; nothing recorded yet.');assert.equal(review.waitingLine(locked,true,'14:05',NOW+120000),'ยังรออยู่ ยังไม่ได้บันทึกรายการ');
- assert.equal(review.waitingLine(item({decision:waiting({mine:false,by:{partnerId:'P-2',name:'Kai'},code:'reject'})}),false,'14:05',NOW),'Rejected by Kai 14:05. Being applied; the result appears here and on Instagram.');
+ const kai=item({decision:waiting({mine:false,by:{partnerId:'P-2',name:'Kai'},code:'reject'})});
+ assert.equal(review.waitingLine(kai,false,'14:05',NOW),'Rejected by Kai 14:05. Being applied; the result appears here and on Instagram.');
+ // Thai: a space after a name, none after คุณ.
+ assert.equal(review.waitingLine(item({decision:waiting({mine:false,by:{partnerId:'P-2',name:'Kai'}})}),true,'14:05',NOW),'Kai อนุมัติ 14:05 กำลังบันทึก ผลจะแสดงที่นี่และใน Instagram');
+ assert.equal(review.waitingLine(locked,true,'14:05',NOW),'คุณอนุมัติ 14:05 กำลังบันทึก ผลจะแสดงที่นี่และใน Instagram');
 });
 
 test('R202 late answer: a 409 is a state of the item with a banner, never an error',()=>{
@@ -123,5 +127,6 @@ test('R202 options: Recheck and Reject are not cards, and only offered codes are
  const options=item({kind:'options',codes:['1','2','3','reject'],approvalAction:null,choices:[{code:'1',label:{en:'Pay forward',th:'ชำระล่วงหน้า'}},{code:'2',label:{en:'Reduce principal',th:'ลดเงินต้น'}},{code:'3',label:{en:'Recheck',th:'ตรวจใหม่'}},{code:'4',label:{en:'Close',th:'ปิด'}},{code:'reject',label:{en:'Reject',th:'ปฏิเสธ'}}]});
  assert.deepEqual(review.optionChoices(options).map(choice=>choice.code),['1','2']);
  assert.equal(review.offers(options,'3'),true);assert.equal(review.offers(options,'4'),false);assert.equal(review.offers({...options,answerable:false},'1'),false);
- assert.deepEqual(Object.keys(review.PILL).sort(),['approve','close','hold','manual','options']);
+ assert.deepEqual(Object.keys(review.PILL).sort(),['approve','close','hold','manual','options']);assert.deepEqual(review.PILL.manual,{en:'Record in app',th:'บันทึกเองในแอป'});
+ assert.equal(review.resultWord(item({state:'closed',result:{status:'SUPERSEDED'}})).th,'แทนที่ด้วยคำขอที่อัปเดต');
 });

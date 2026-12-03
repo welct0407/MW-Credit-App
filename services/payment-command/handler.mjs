@@ -157,6 +157,8 @@ function buildHandler({ origins, verifyPrincipal, store, completionLogger = () =
     if (req.method === 'OPTIONS') return boundary.preflight() ? send(204) : reject(403, 'origin_denied');
     if (!['GET','POST','PATCH','DELETE'].includes(req.method)) return reject(405, 'method_not_allowed');
     if(target.operation==='health')return req.method==='GET'?send(200,{ok:true,release:build.release,commit:build.commit}):reject(405,'method_not_allowed');
+    // R202: with the Review page switch off its routes do not exist: 404 for every caller, signed in or not.
+    if(['review_list','review_item','review_image','review_decision'].includes(target.operation)&&store.reviewAppEnabled!==true)return reject(404,'not_found');
     let principal;
     try { principal = isReadRoute(target,req.method)?await verifyPrincipal(req.headers.authorization,{checkRevoked:false}):await verifyPrincipal(req.headers.authorization); } catch { return reject(401, 'session_invalid'); }
     if (!principal?.ok) return reject(principal?.status === 403 ? 403 : principal?.status === 503 ? 503 : 401, ['sign_in_required','session_invalid','access_denied','session_check_unavailable'].includes(principal?.code) ? principal.code : 'session_invalid');

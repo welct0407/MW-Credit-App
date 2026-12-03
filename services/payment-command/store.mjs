@@ -328,6 +328,8 @@ function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAda
       },true,'receipt.read');
       return second;
     },
+    /** R202: the Review page switch. The handler answers 404 on every reviewer route while it is off, before authentication. */
+    reviewAppEnabled:reviewApp===true,
     /** R202 (V158): the Review page's items for a Reviewer (pwa_review_items_v1): the open ones and those closed in the
      *  last seven days, or one by id. Capability read; SQL refuses a non-reviewer (42501). 404 while the switch is off. */
     async reviewItems(principal,id=null){

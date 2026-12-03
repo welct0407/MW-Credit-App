@@ -125,7 +125,7 @@ class DecideAppTests(unittest.TestCase):
 class Api:
     """The command service's three review routes: the waiting answers, the stored digests and what was posted."""
     def __init__(self):
-        self.calls=[];self.decisions=[];self.known={};self.reports=[];self.puts=[];self.served=True;self.fail_report=False
+        self.calls=[];self.decisions=[];self.known={};self.reports=[];self.puts=[];self.served=True;self.fail_report=False;self.refuse=set()
     def decision(self,item,code,request=REQUEST,partner='p',borrower=None):
         self.decisions.append({'itemId':item,'requestId':request,'code':code,'borrowerId':borrower,'actorPartnerId':partner,'requestedAt':'2026-12-03T04:06:00.000Z'})
     def __call__(self,config,method,request=None,body=None,route='receipt-payments',answered=(422,),limit=32768):
@@ -142,6 +142,8 @@ class Api:
             return {'status':'completed','outcome':command['outcome']}
         if route=='review-items':
             self.puts.append(command);stored=0
+            # The service refuses a whole put (400) for one item it does not accept.
+            if any(item['id'] in self.refuse for item in command['items']):return {'ok':False,'code':'invalid_request'}
             for item in command['items']:
                 self.known[item['id']]=(item['sha'][:16],item['state']=='open');stored+=1
             for entry in command['closed']:self.known[entry['id']]=('0'*16,False)
@@ -341,6 +343,29 @@ class AppCycleTests(unittest.TestCase):
         for choice in payload['choices']:
             if choice['code']!='reject':self.assertIn(choice['code']+' = '+choice['label']['en'],body)
         self.assertEqual(len(payload['choices']),4)
+        # For the app's confirm step: the remainder, the due line as Instagram words it, and a short name per option.
+        options=self.proposal['options'];self.assertEqual(payload['facts']['remainder'],str(options['remainder']))
+        for key,language in (('en','English'),('th','ไทย')):
+            text=request_text(self.proposal,language)[1].split('\n');due=payload['facts']['dueFirst'][key]
+            self.assertTrue(due=='' or due in text);self.assertEqual(bool(due),any(line.startswith(review_app.DUE_FIRST[key]) for line in text))
+        self.assertEqual({c['code']:c.get('short') for c in payload['choices']},
+                         {'1':{'en':'pay forward','th':'ชำระล่วงหน้า'},'2':{'en':'reduce principal','th':'ลดเงินต้น'},'3':None,'reject':None})
+        self.assertEqual(review_app.option_short({'close':[{}]},'4'),{'en':'close loan','th':'ปิดสัญญา'});self.assertIsNone(review_app.option_short({'close':[{}]},'4 1'))
+        self.assertEqual(review_app.option_short({'close':[{},{}]},'4 2')['en'],'close loan');self.assertEqual(review_app.option_short({},'2 1')['en'],'reduce principal')
+
+    def test_close_item_names_the_loan_and_the_instagram_text_keeps_its_words(self):
+        import test_review_close as close_fixture
+        self.proposal={**json.loads(json.dumps(close_fixture.TextTests.proposal,default=str)),'borrower':self.b}
+        self.proposal['receipt']={**self.proposal['receipt'],'date':datetime.now(BANGKOK).date().isoformat()}
+        lab=Lab(self);before=lab.notices();lab.cycle();item=self.api.puts[0]['items'][0];payload=item['payload']
+        self.assertEqual(item['kind'],'close')
+        self.assertEqual(payload['approvalAction'],{'en':'close loan ฿1,000 (26 Oct, 1.5%) now','th':'ปิดสัญญา ฿1,000 (26 ต.ค., 1.5%) ทันที'})
+        # The Instagram request and its Yes line are untouched.
+        english=request_text(self.proposal,'English')[1];self.assertIn('Yes = close the loan now',english);self.assertEqual(payload['choices'][0]['label']['en'],'close the loan now')
+        self.assertEqual(lab.notices(),before)
+        # A key that does not parse keeps the plain words.
+        self.assertEqual(review_app.close_action({'loan_keys':['odd']},False,'close the loan now'),'close the loan now')
+        self.assertEqual(review_app.close_action({'loan_id':None},True,'ปิดสัญญาทันที'),'ปิดสัญญาทันที')
 
     def test_digest_is_stable_and_only_changes_are_sent(self):
         lab=Lab(self,hold='AMOUNT_UNREADABLE')
@@ -364,6 +389,41 @@ class AppCycleTests(unittest.TestCase):
         lab.j.db.execute("INSERT INTO receipt_jobs(id,message_id,sender_id,url,status,created_at,detail,result) VALUES ('short','m2','125','','REVIEW',?,'AMOUNT_UNREADABLE','{}')",(time.time(),))
         lab.j.db.execute('UPDATE partner_reviews SET created_at=?',(time.time()-3600,));lab.j.db.commit()
         lab.cycle();self.assertEqual([(i['id'],i['notify']) for i in self.api.puts[0]['items']],[(lab.key,False)])
+
+    def test_hold_is_answerable_only_after_the_hold_reply_cutoff(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');key=lab.hold_key();lab.config['receipt_hold_reply_cutoff']='2999-01-01T00:00:00+00:00'
+        held=lambda:next(i for i in self.api.puts[-1]['items'] if i['id']==key)['payload']['answerable']
+        lab.cycle();self.assertIs(held(),False,'before the cutoff the agent would refuse the answer, so the app offers none')
+        lab.config['receipt_hold_reply_cutoff']=CUTOFF;lab.cycle();self.assertIs(held(),True)
+
+    def test_an_item_the_service_would_refuse_is_left_out_before_the_put(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');key=lab.hold_key();real=review_app.review_item
+        def bad(*args):
+            item=real(*args);item['payload']['codes']=['Not A Code'];return item
+        with patch('mw_integration_agent.review_app.review_item',side_effect=bad):result=lab.cycle()
+        self.assertEqual([i['id'] for put in self.api.puts for i in put['items']],[key],'the held slip is stored; the invalid request never leaves the agent')
+        self.assertIn({'stage':'review-app-compose','exception':'ConfigurationError'},result['failures'])
+        item={'payload':real(Run(lab.config,lab.j,lambda *_:{'id':'456','username':'partner'}),lab.review(),self.live,time.time())['payload']}
+        review_app.check(item,'dev')
+        image=item['payload']['image']
+        for change in ({'notice':{'en':'','th':'x'}},{'notice':{'en':'x'*121,'th':'x'}},{'notice':{'en':'x'}},{'codes':['x']*13},{'codes':['a'*17]},{'codes':[1]},{'answerable':'yes'},
+                       {'image':{**image,'objectKey':image['objectKey'].replace('/dev/','/prod/')}},{'image':{**image,'sizeBytes':0}},{'image':{**image,'mimeType':'image/gif'}},{'image':{'receiptId':'d'*64}}):
+            with self.assertRaisesRegex(ConfigurationError,'REVIEW_APP_ITEM_INVALID',msg=str(change)[:40]):review_app.check({'payload':{**item['payload'],**change}},'dev')
+        with self.assertRaisesRegex(ConfigurationError,'REVIEW_APP_ITEM_INVALID'):review_app.check(item,'prod')
+        review_app.check({'payload':{**item['payload'],'image':None}},'prod')
+
+    def test_a_refused_put_is_split_so_one_item_does_not_block_the_others(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');key=lab.hold_key();self.api.refuse={lab.key}
+        result=lab.cycle()
+        self.assertEqual([[i['id'] for i in put['items']] for put in self.api.puts],[[lab.key,key],[lab.key],[key]])
+        self.assertEqual(set(self.api.known),{key});self.assertEqual(result['failures'],[{'stage':'review-app-push','exception':'ConfigurationError'}])
+        # Alone and refused, it is logged again and nothing else is held back; once accepted it is stored.
+        result=lab.cycle();self.assertEqual([[i['id'] for i in put['items']] for put in self.api.puts[3:]],[[lab.key]])
+        self.assertEqual(result['failures'],[{'stage':'review-app-push','exception':'ConfigurationError'}])
+        self.api.refuse=set();lab.cycle();self.assertEqual(set(self.api.known),{key,lab.key})
+        # Any other failure of the put is not a refusal and still ends the projection.
+        with patch('mw_integration_agent.review_app.push',side_effect=ConfigurationError('RECEIPT_API_OUTCOME_UNCERTAIN')):
+            with self.assertRaisesRegex(ConfigurationError,'OUTCOME_UNCERTAIN'):review_app.push_parts(Run(lab.config,lab.j,lambda *_:{}),[{'id':'x'}],[])
 
     def test_route_not_served_and_invalid_lists(self):
         lab=Lab(self);self.api.served=False;self.api.decision(lab.key,'yes')
@@ -427,6 +487,21 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ConfigurationError,'review_app_answers_enabled requires review_app_enabled'):validate_config(self.example(review_app_answers_enabled=True))
         with self.assertRaisesRegex(ConfigurationError,'review_app_cutoff must include timezone'):validate_config(self.example(review_app_cutoff='2026-12-03T00:00:00'))
         validate_config(self.example(review_app_cutoff=CUTOFF))
+
+    def test_catalogue_service_disabled_stops_an_enabled_projection(self):
+        from mw_integration_agent.receipt_run import controls
+        config=self.example(review_app_enabled=True,review_app_cutoff=CUTOFF,partner_review_enabled=True)
+        catalogue=json.loads((ROOT/'service-catalogue.json').read_text())
+        for service in catalogue['services'].values():service['enabled']=True
+        def outcome():
+            with patch('mw_integration_agent.receipt_run.load_controls',return_value=(config,catalogue)):
+                try:controls('config','catalogue')
+                except ConfigurationError as exc:return str(exc)
+        catalogue['services']['review_app']['enabled']=False;self.assertEqual(outcome(),'REVIEW_APP_SERVICE_DISABLED')
+        del catalogue['services']['review_app'];self.assertEqual(outcome(),'REVIEW_APP_SERVICE_DISABLED')
+        # Not this check: with the service enabled, or with the projection switched off.
+        catalogue['services']['review_app']={'enabled':True};self.assertNotEqual(outcome(),'REVIEW_APP_SERVICE_DISABLED')
+        catalogue['services']['review_app']={'enabled':False};config['review_app_enabled']=False;self.assertNotEqual(outcome(),'REVIEW_APP_SERVICE_DISABLED')
 
     def test_api_routes_and_read_limit(self):
         config={'receipt_payment_api_enabled':False}

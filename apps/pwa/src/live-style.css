@@ -1223,7 +1223,10 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-facts{margin:0;display:grid;gap:6px}.review-facts dt{font-size:14px;color:#565656}.review-facts dd{margin:0;font-size:16px;font-weight:600;color:#202124;overflow-wrap:anywhere}
 .review-facts dd.review-amount{font-size:24px;font-variant-numeric:tabular-nums}.review-facts dd.review-reference{font-weight:400;word-break:break-all}
 .review-unverified{color:#8a4b00;font-weight:700;font-size:14px}
-.review-lines{padding-left:28px}.review-lines li{margin:3px 0}
+.review-lines{padding-left:28px}.review-lines li{margin:3px 0}.review-lines li.review-line-warn{list-style:none;margin-left:-22px;display:flex;gap:6px;align-items:flex-start;color:#8a4b00;font-weight:600}.review-line-warn svg{flex:none;width:18px;height:18px;margin-top:2px}
+/* RV-IMPL-01: the action bar is a direct child of its section; on a phone the section must not be its own scroll container,
+   or the bar's bottom offset lifts it over the last lines (as EXP-NEW-18). */
+@media(max-width:1050px){.borrower-record:has(>.review-actions){overflow:visible}}
 .review-approval{background:#e6f4ea;border-color:#188038;color:#0d3d1e}
 .review-held-reason{background:#fce8e6;border-color:#c5221f}
 .review-detail .review-banner,.review-workspace .review-banner{display:flex;gap:8px;align-items:flex-start;margin:10px 0;padding:10px 12px;border:1px solid #9aa0a6;border-radius:8px;background:#f1f3f4;font-size:15px;overflow-wrap:anywhere}
@@ -1252,7 +1255,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-viewer[open]{display:flex;flex-direction:column}.review-viewer::backdrop{background:#000}
 .review-viewer-bar{display:flex;align-items:center;gap:4px;padding:calc(4px + env(safe-area-inset-top)) 6px 4px}
 .review-viewer-bar button{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:24px;background:transparent;color:#fff;font-size:24px}
-.review-viewer-bar button[aria-pressed=true]{background:#fff3}.review-viewer-title{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.review-viewer-bar button[aria-pressed=true]{background:#fff3}.review-viewer-bar button:focus-visible{outline:3px solid #fff;outline-offset:-5px}.review-viewer-title{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .review-viewer-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pan-x pan-y pinch-zoom}
 .review-viewer-image{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:0;border:0;background:none}
 .review-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;transition:transform .15s}
