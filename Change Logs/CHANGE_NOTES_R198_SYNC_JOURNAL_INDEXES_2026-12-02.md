@@ -40,7 +40,7 @@ Baseline `05dfb0b` (`main`, R197 closed, services R197 package `b6f8bffa`); pack
 | Dewey | `npm run check:docs`; `node scripts/promotion/component-versions.mjs render --check`; dictionary `validate` | 0 failures and 0 warnings; render --check ok (R198); dictionary validate without errors | closure working tree on `49f05acf` |
 
 ## Not run
-By Chase: concurrent writes between chunk requests (by reading only: each request is one REPEATABLE READ snapshot with its memo per request); WebKit; DEV and PROD. The fix `b208689d` was not re-run by Chase. Not done in DEV: a device or UI check. Not verified in PROD: the full-sync figure (no phone sync had occurred by 19:38:47Z; R197: 32.7 s) and whether PROD provenance gets the full gain (the PROD `EXPLAIN` sampled a different payment, so 6.3 to 5.8 ms is not like for like); no authenticated application read. A skipped check is not a pass.
+By Chase: concurrent writes between chunk requests (by reading only: each request is one REPEATABLE READ snapshot with its memo per request); WebKit; DEV and PROD. The fix `b208689d` was not re-run by Chase. Not done in DEV: a device or UI check. Not verified in PROD: whether PROD provenance gets the full gain (the PROD `EXPLAIN` sampled a different payment, so 6.3 to 5.8 ms is not like for like); no authenticated application read. A skipped check is not a pass.
 
 ## Recovery
 Git baseline `05dfb0b` (R197 closed, tag `R197`); reverting `813d6852` restores the single version read and the unchanged journal. The migration is additive; a later migration drops `pwa_payment_versions_v1` and the two indexes, and the service falls back to `pwa_payment_version_v2` by itself, so a service rollback does not need the database rolled back.  The PROD backup is `prod-promotion-b4f94bc547c34afdb89371a463b8af05` (V156, under `prod-backups/`); V157 is forward-only and stays on a service rollback. Services roll back by re-applying `dev.activation.before-r198` and `production.activation.before-r198` (image-only, back to `f4ca792b…` on DEV and `36591528…` on PROD). No Hosting change was made.
@@ -51,7 +51,7 @@ Git baseline `05dfb0b` (R197 closed, tag `R197`); reverting `813d6852` restores 
 - Owner acceptance of R195 to R198 in PROD, written into the next closure or product pull request.
 
 ## Remaining work
-The PROD full-sync figure on R198 when the owner runs a sync, and whether PROD provenance gets the full gain. Carried over, still open: the three forecast changes not attempted (now the largest remaining statement cost) and the draft per-loan lookups; the cause of the reconciliation mismatches (the heal-diff recorder is live since R197), the R195 to R197 known limitations, and owner acceptance of R195 to R197. Step 3 (a server-side prepared copy) waits for the mismatch cause.
+Whether PROD provenance gets the full gain (the PROD full-sync figure is recorded: 21.1 s). Carried over, still open: the three forecast changes not attempted (now the largest remaining statement cost) and the draft per-loan lookups; the cause of the reconciliation mismatches (the heal-diff recorder is live since R197), the R195 to R197 known limitations, and owner acceptance of R195 to R197. Step 3 (a server-side prepared copy) waits for the mismatch cause.
 
 ## DEV deployment record (Forge, 2 December 2026 UTC)
 Authority: the owner's "Go ahead with step 1, push all the way to prod" of 2 December 2026 (DEV first). Package: `main` `49f05acfa901125bac7faea84bce04c2591b2969` (merge of PR #414, head `c31d0d30`); baseline R197 `b6f8bffa`. Services and the database; no Hosting change.
@@ -95,7 +95,8 @@ Freeze (pinned here): package `main` `49f05acfa901125bac7faea84bce04c2591b2969` 
 | Terraform | Plan 0 add, 3 change, 0 destroy, image only (plan sha256 `0b4b862d…3708`, JSON `3e5567b6…37c7`); applied 19:37:24Z to 19:37:59Z; re-plan clean; activation generation `1796228952213377` to `1796240302781593` |
 | Revisions | read `00079-np8` to `00080-kp6`; command `00084-npf` to `00085-r5c`; chat `00063-fdb` to `00064-x5w`; notify `00034-vnr`, jobs `00034-cvs` and Hosting unchanged |
 | Verified, read-only | `/health` R198 `49f05acf`; since 19:33:45Z 0 ERROR, 5xx, `42501`, `57014` or `25P02`, and no `offline_payment_version_*` line. No Hosting deployment, financial write, forced notification, job run or authenticated application read |
-| Not verified | No PROD phone sync had occurred by 19:38:47Z, so the PROD full-sync figure is not measured (R197: 32.7 s) and PROD provenance's full gain is not shown; no device or UI check |
+| Not verified | PROD provenance's own gain is not separately measured (one `EXPLAIN` sample only); no device or UI check. The full-sync figure is measured, see the PROD measurement row |
+| PROD measurement | PROD full sync on 3 December 2026 (owner, 00:09:53.8Z to 00:10:14.9Z, command revision `00085-r5c`, phone on the R197 app bundle): 21.1 s by the request log (21.6 s as the app recorded; R197 32.7 s, R196 48 s), all requests 200, 0 need rounds, 0 interruptions, 0 failures; borrowers 13.9 s in 6 chunks (R197 24.6 s in 9), collection 4.0 s, cash 0.5 s, management 1.1 s; the twice-daily data check at 00:08:47Z to 00:09:03Z ran on R198 with all four `reconcile-match` and no heal or `reconcile-diff`. The estimate was 17 to 20 s, so 21.1 s is just above it, and borrowers is still the largest part |
 
 Rollback: re-apply `production.activation.before-r198` (image-only, back to `36591528…`); V157 stays (forward-only; restore from the V156 backup if needed).
 
