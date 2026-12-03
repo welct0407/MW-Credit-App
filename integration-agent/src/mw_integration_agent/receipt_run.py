@@ -28,6 +28,9 @@ def controls(config_path,catalogue_path):
         raise ConfigurationError('RECEIPT_EVIDENCE_SERVICE_DISABLED')
     if config.get('partner_review_enabled') and not catalogue['services'].get('partner_receipt_review',{}).get('enabled'):
         raise ConfigurationError('PARTNER_REVIEW_SERVICE_DISABLED')
+    # R202: the Review page projection runs only while its catalogue service is enabled.
+    if config.get('review_app_enabled') and not catalogue['services'].get('review_app',{}).get('enabled'):
+        raise ConfigurationError('REVIEW_APP_SERVICE_DISABLED')
     for service in ('receipt_summary','signed_webhook_ingress','database_connectivity',
                     'partner_authentication','instagram_delivery','email_fallback'):
         if not catalogue['services'].get(service,{}).get('enabled'):

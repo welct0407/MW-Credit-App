@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {renderNotification,genericNotification,graphemeLength,baht,TITLE_BUDGET,BODY_BUDGET} from '../../services/notifications/content.mjs';
+import {renderNotification,genericNotification,graphemeLength,baht,TITLE_BUDGET,BODY_BUDGET,REVIEW_TITLE_BUDGET} from '../../services/notifications/content.mjs';
 // R080: lock-screen wording per event and recipient language within the iPhone banner budgets.
 // Body is the borrower name only (owner decision: no actor); the title is activity plus amount.
 const facts=(over={})=>({found:true,eventType:'payment.posted',language:'en',borrowerName:'Somchai Jaidee',amount:'5000',...over});
@@ -86,6 +86,24 @@ test('R090 batch 2: chat replies say Reply ready or Reply failed with the thread
  assert.equal(r.title,'Reply ready');assert.equal(graphemeLength(r.body),BODY_BUDGET);assert.ok(r.body.endsWith('…'));
  assert.deepEqual(renderNotification({found:false,eventType:'chat.reply:ok',language:'en',borrowerName:null,amount:null}),{title:'Reply ready',body:'Details no longer available'});
  for(const title of ['Reply ready','ตอบแล้ว','Reply failed','ตอบไม่สำเร็จ'])assert.ok(graphemeLength(title)<=TITLE_BUDGET);
+});
+
+test('R202: a review push has the composed notice as its title, cut at 64 graphemes, and says where to answer',()=>{
+ const review=(language,borrowerName,found=true)=>renderNotification({found,eventType:'review.requested',language,borrowerName,amount:null});
+ const en='Answer in the app or on Instagram; the first answer counts.',th='ตอบในแอปหรือ Instagram คำตอบแรกจะถูกใช้';
+ for(const title of ['Slip ฿1,100 from Somchai K.: approval needed','Slip ฿2,500 from Malee S.: choose an option','Close loan for Somchai K.: approval needed','Held slip ฿900: borrower not identified'])
+  assert.deepEqual(review('en',title),{title,body:en});
+ for(const title of ['สลิป ฿1,100 จาก สมชาย: รออนุมัติ','สลิป ฿2,500 จาก มาลี: เลือกตัวเลือก','ปิดสินเชื่อ สมชาย: รออนุมัติ','สลิปพัก ฿900: ยังไม่ระบุผู้กู้'])
+  assert.deepEqual(review('th',title),{title,body:th});
+ assert.equal(review('en','n'.repeat(64)).title,'n'.repeat(64));
+ const long=review('en','n'.repeat(65)+'\nsecond line');
+ assert.equal(long.title,'n'.repeat(63)+'…');assert.equal(graphemeLength(long.title),REVIEW_TITLE_BUDGET);
+ const thai=review('th','ก้'.repeat(70));
+ assert.equal(graphemeLength(thai.title),REVIEW_TITLE_BUDGET);assert.ok(thai.title.endsWith('…'));
+ assert.deepEqual(review('en',null,false),{title:'Review needed',body:'Details no longer available'});
+ assert.deepEqual(review('th','สลิป',false),{title:'มีรายการรอตรวจสอบ',body:'ไม่มีรายละเอียดแล้ว'});
+ assert.deepEqual(review('en',' '),{title:'Review needed',body:en});
+ for(const body of [en,th])assert.ok(graphemeLength(body)<=BODY_BUDGET);
 });
 
 test('R111 NT-1: a closed loan with a payable rebate leads with the rebate line, then the borrower, within the body budget',()=>{

@@ -4958,6 +4958,48 @@ COMMENT ON FUNCTION public.pwa_complete_group_chat_refresh_v1(canonical_json tex
 
 
 --
+-- Name: pwa_complete_review_decision_v1(text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_complete_review_decision_v1(canonical_json text) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE root jsonb; c jsonb; wanted_item text; wanted_request uuid; reported text; r public.pwa_review_items%ROWTYPE;
+BEGIN
+ BEGIN
+  root:=canonical_json::jsonb;
+  IF (jsonb_typeof(root)='object' AND ARRAY(SELECT jsonb_object_keys(root))=ARRAY['command'] AND jsonb_typeof(root->'command')='object') IS NOT TRUE THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  c:=root->'command';
+  IF (ARRAY(SELECT k FROM jsonb_object_keys(c) k ORDER BY k COLLATE "C")=ARRAY['itemId','outcome','requestId','schemaVersion']
+    AND jsonb_typeof(c->'schemaVersion')='number' AND c->>'schemaVersion'='1'
+    AND jsonb_typeof(c->'itemId')='string' AND c->>'itemId' ~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$'
+    AND jsonb_typeof(c->'requestId')='string' AND c->>'requestId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    AND jsonb_typeof(c->'outcome')='string' AND c->>'outcome' ~ '^(?:accepted|refused:[A-Z][A-Z0-9_]{1,63})$') IS NOT TRUE THEN
+   RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  wanted_item:=c->>'itemId'; wanted_request:=(c->>'requestId')::uuid; reported:=c->>'outcome';
+ EXCEPTION WHEN data_exception THEN
+  RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
+ END;
+ SELECT * INTO r FROM public.pwa_review_items t WHERE t.id=wanted_item FOR UPDATE;
+ -- No item, an empty slot or a newer answer in it: nothing to complete.
+ IF NOT FOUND OR r.decision_request_id IS DISTINCT FROM wanted_request THEN RETURN jsonb_build_object('status','unknown'); END IF;
+ -- A replay (or a second report) leaves the first outcome as it is.
+ IF r.decision_completed_at IS NOT NULL THEN RETURN jsonb_build_object('status','completed','outcome',r.decision_outcome,'replayed',true); END IF;
+ -- The item's state is the put's to change, never this function's.
+ UPDATE public.pwa_review_items t SET decision_outcome=reported,decision_completed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE t.id=wanted_item;
+ RETURN jsonb_build_object('status','completed','outcome',reported);
+END $_$;
+
+
+--
+-- Name: FUNCTION pwa_complete_review_decision_v1(canonical_json text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_complete_review_decision_v1(canonical_json text) IS 'R202: the integration agent''s outcome for a waiting answer, command {"command":{schemaVersion,itemId,requestId,outcome}} (outcome accepted or refused:<CODE>). Returns {status: completed, outcome[, replayed: true]} or {status: unknown} (no item, or the slot holds no or another request; nothing changes). Never changes the item''s state. Raises invalid_request (22023). Invoker rights.';
+
+
+--
 -- Name: pwa_convert_legacy_rebate_v1(text); Type: FUNCTION
 --
 
@@ -5840,7 +5882,7 @@ BEGIN
   CASE WHEN e.event_type='chat.reply' THEN 'chat.reply:'||split_part(e.source_version,':',1) ELSE e.event_type END,
   CASE WHEN recipient."Language Preference"='ไทย' THEN 'th' ELSE 'en' END::text,
   -- Chat: the thread title. Thai: the Thai name. English: the English name only ("Description"); none when blank.
-  CASE WHEN e.source_kind='chat' THEN src.source_title WHEN recipient."Language Preference"='ไทย' THEN b."Borrower Name" ELSE nullif(btrim(b."Description",E' \t\r\n\f\v'),'') END,
+  CASE WHEN e.source_kind IN ('chat','review') THEN src.source_title WHEN recipient."Language Preference"='ไทย' THEN b."Borrower Name" ELSE nullif(btrim(b."Description",E' \t\r\n\f\v'),'') END,
   src.source_amount,
   rb.rebate_amount,
   CASE WHEN rb.rebate_amount IS NULL THEN NULL WHEN recipient."Language Preference"='ไทย' THEN pb."Borrower Name" ELSE coalesce(nullif(btrim(pb."Description",E' \t\r\n\f\v'),''),pb."Borrower Name") END,
@@ -5849,7 +5891,7 @@ BEGIN
   (SELECT x."Ref Related Loan" FROM public."Business Expenses" x WHERE e.source_kind='payment' AND x."Ref Offset Payment"=e.source_id ORDER BY x."Row ID" COLLATE "C" LIMIT 1),
   CASE WHEN e.source_kind='payment' THEN (SELECT coalesce(sum(y."Late Charge Paid"::numeric),0) FROM public."Repayments" y WHERE y."Ref Payment"=e.source_id) END,
   -- R129: every rebate (R119 order) with its state, pending amount and the payee's owed total; [] when none; NULL on chat.
-  CASE WHEN e.source_kind='chat' THEN NULL ELSE (
+  CASE WHEN e.source_kind IN ('chat','review') THEN NULL ELSE (
    SELECT coalesce(jsonb_agg(jsonb_build_object('amount',x."Amount"::numeric,
      'payee',CASE WHEN recipient."Language Preference"='ไทย' THEN xb."Borrower Name" ELSE coalesce(nullif(btrim(xb."Description",E' \t\r\n\f\v'),''),xb."Borrower Name") END,
      'payable',x."Amount"::numeric-coalesce(o."Amount Received"::numeric,0),
@@ -5869,6 +5911,8 @@ BEGIN
   SELECT true,l."Ref Borrowers",l."Principal Amount"::numeric,NULL::text,NULL::text FROM public."Loans" l WHERE e.source_kind='loan' AND l."Row ID"=e.source_id
   UNION ALL
   SELECT true,NULL::text,NULL::numeric,t.title,NULL::text FROM public.pwa_chat_threads t WHERE e.source_kind='chat' AND t.id::text=e.source_id AND t.partner_id=d.recipient_partner_id
+  UNION ALL
+  SELECT true,NULL::text,NULL::numeric,i.payload->'notice'->>CASE WHEN recipient."Language Preference"='ไทย' THEN 'th' ELSE 'en' END,NULL::text FROM public.pwa_review_items i WHERE e.source_kind='review' AND i.id=e.source_id
  ) source_row ON true
  CROSS JOIN LATERAL (SELECT coalesce(source_row.source_found,false) AS source_found,source_row.borrower_id,source_row.source_amount,source_row.source_title,source_row.payment_method) src
  LEFT JOIN public."Borrowers" b ON b."Row ID"=src.borrower_id
@@ -5901,10 +5945,13 @@ CREATE FUNCTION public.pwa_notify_eligible_v1(event uuid, subscription uuid) RET
     AS $$
  SELECT EXISTS(
   SELECT 1 FROM public.pwa_notification_events e JOIN public.pwa_push_subscriptions s ON s.subscription_id=subscription
-  WHERE e.event_id=event AND e.actor_partner_id IS NOT NULL AND CASE WHEN e.event_type='chat.reply' THEN s.partner_id=e.actor_partner_id ELSE s.partner_id<>e.actor_partner_id END
+  WHERE e.event_id=event AND CASE WHEN e.event_type='review.requested' THEN EXISTS(SELECT 1 FROM public."Partners" r WHERE r."Row ID"=s.partner_id AND r."AI Reviewer" IS TRUE AND r."IG Integration Enabled" IS TRUE)
+   AND EXISTS(SELECT 1 FROM public.pwa_review_items i WHERE i.id=e.source_id AND i.state='open' AND (i.expires_at IS NULL OR i.expires_at>statement_timestamp()))
+   AND e.occurred_at>statement_timestamp()-interval '24 hours'
+   ELSE e.actor_partner_id IS NOT NULL AND CASE WHEN e.event_type='chat.reply' THEN s.partner_id=e.actor_partner_id ELSE s.partner_id<>e.actor_partner_id END END
   AND s.enabled AND (s.expires_at IS NULL OR s.expires_at>statement_timestamp()) AND s.created_at<=e.occurred_at
-  AND (SELECT count(*) FROM public."Partners" p WHERE lower(btrim(p."Login Email"))=e.actor_login_email)=1
-  AND EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=e.actor_partner_id AND lower(btrim(p."Login Email"))=e.actor_login_email)
+  AND (e.event_type='review.requested' OR (SELECT count(*) FROM public."Partners" p WHERE lower(btrim(p."Login Email"))=e.actor_login_email)=1)
+  AND (e.event_type='review.requested' OR EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=e.actor_partner_id AND lower(btrim(p."Login Email"))=e.actor_login_email))
   AND EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=s.partner_id AND nullif(btrim(p."Login Email"),'') IS NOT NULL AND nullif(btrim(p."Email"),'') IS NOT NULL
    AND (SELECT count(*) FROM public."Partners" other WHERE lower(btrim(other."Login Email"))=lower(btrim(p."Login Email")))=1)
   AND NOT EXISTS(SELECT 1 FROM public.pwa_notification_preferences p WHERE p.partner_id=s.partner_id AND p.channel='web-push' AND (NOT p.enabled OR p.updated_at>e.occurred_at))
@@ -6000,7 +6047,7 @@ BEGIN
  RETURN QUERY SELECT e.event_id,src.source_found,
   CASE WHEN e.event_type='chat.reply' THEN 'chat.reply:'||split_part(e.source_version,':',1) ELSE e.event_type END,
   CASE WHEN recipient."Language Preference"='ไทย' THEN 'th' ELSE 'en' END::text,
-  CASE WHEN e.source_kind='chat' THEN src.source_title WHEN recipient."Language Preference"='ไทย' THEN b."Borrower Name" ELSE nullif(btrim(b."Description",E' \t\r\n\f\v'),'') END,
+  CASE WHEN e.source_kind IN ('chat','review') THEN src.source_title WHEN recipient."Language Preference"='ไทย' THEN b."Borrower Name" ELSE nullif(btrim(b."Description",E' \t\r\n\f\v'),'') END,
   src.source_amount,
   -- R118: the late-charge part of the payment.
   CASE WHEN e.source_kind='payment' THEN (SELECT coalesce(sum(y."Late Charge Paid"::numeric),0) FROM public."Repayments" y WHERE y."Ref Payment"=e.source_id) END
@@ -6012,6 +6059,8 @@ BEGIN
   SELECT true,l."Ref Borrowers",l."Principal Amount"::numeric,NULL::text FROM public."Loans" l WHERE e.source_kind='loan' AND l."Row ID"=e.source_id
   UNION ALL
   SELECT true,NULL::text,NULL::numeric,t.title FROM public.pwa_chat_threads t WHERE e.source_kind='chat' AND t.id::text=e.source_id AND t.partner_id=partner
+  UNION ALL
+  SELECT true,NULL::text,NULL::numeric,i.payload->'notice'->>CASE WHEN recipient."Language Preference"='ไทย' THEN 'th' ELSE 'en' END FROM public.pwa_review_items i WHERE e.source_kind='review' AND i.id=e.source_id
  ) source_row ON true
  CROSS JOIN LATERAL (SELECT coalesce(source_row.source_found,false) AS source_found,source_row.borrower_id,source_row.source_amount,source_row.source_title) src
  LEFT JOIN public."Borrowers" b ON b."Row ID"=src.borrower_id
@@ -6097,6 +6146,39 @@ END $$;
 --
 
 COMMENT ON FUNCTION public.pwa_notify_prepare_send_v1(delivery uuid, generation bigint) IS 'mw-access:governance fixed notification boundary; explicit capability only';
+
+
+--
+-- Name: pwa_notify_review_requested_v1(text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_notify_review_requested_v1(item_id text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE suffix text; inserted boolean;
+BEGIN
+ IF current_database() NOT IN ('loan_manager_dev','payment_rehearsal','loan_manager_prod') THEN RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+ suffix:=CASE current_database() WHEN 'loan_manager_prod' THEN 'prod' ELSE 'dev' END;
+ -- The caller check of pwa_notify_chat_reply_v1, for the application role.
+ IF current_user<>'mw_notify_owner_'||suffix OR NOT pg_has_role(session_user,'mw_app_'||suffix,'USAGE') OR pg_has_role(session_user,'mw_notify_owner_'||suffix,'MEMBER') THEN
+  RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+ IF item_id IS NULL OR item_id !~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$' THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.pwa_review_items i WHERE i.id=item_id AND i.state='open') THEN RETURN false; END IF;
+ INSERT INTO public.pwa_notification_events(dedupe_key,event_type,source_kind,source_id,source_version)
+ VALUES('review.requested:'||item_id,'review.requested','review',item_id,'1')
+ ON CONFLICT(dedupe_key) DO NOTHING;
+ inserted:=FOUND;
+ IF inserted THEN PERFORM pg_catalog.pg_notify('mw_pwa_notifications_v1',''); END IF;
+ RETURN inserted;
+END $_$;
+
+
+--
+-- Name: FUNCTION pwa_notify_review_requested_v1(item_id text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_notify_review_requested_v1(item_id text) IS 'mw-access:governance fixed notification boundary; explicit capability only';
 
 
 --
@@ -6798,6 +6880,110 @@ COMMENT ON FUNCTION public.pwa_put_group_chat_summary_v1(canonical_json text) IS
 
 
 --
+-- Name: pwa_put_review_items_v1(text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_put_review_items_v1(canonical_json text) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE root jsonb; c jsonb; entry jsonb; existing record; incoming_state text; incoming_closed timestamptz;
+ n_stored integer:=0; n_unchanged integer:=0; n_ignored integer:=0; n_closed integer:=0; n_notified integer:=0;
+ id_rule text:='^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$';
+ time_rule text:='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z$';
+BEGIN
+ -- Shape. Every rule is a positive condition that must be true (a NULL fails); a failure raises invalid_request (22023).
+ BEGIN
+  root:=canonical_json::jsonb;
+  IF (jsonb_typeof(root)='object' AND ARRAY(SELECT jsonb_object_keys(root))=ARRAY['command'] AND jsonb_typeof(root->'command')='object') IS NOT TRUE THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  c:=root->'command';
+  IF (ARRAY(SELECT k FROM jsonb_object_keys(c) k ORDER BY k COLLATE "C")=ARRAY['closed','items','schemaVersion']
+    AND jsonb_typeof(c->'schemaVersion')='number' AND c->>'schemaVersion'='1'
+    AND jsonb_typeof(c->'items')='array' AND jsonb_array_length(c->'items')<=20
+    AND jsonb_typeof(c->'closed')='array' AND jsonb_array_length(c->'closed')<=50) IS NOT TRUE THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  -- An item's payload leaves 1,024 bytes of the table's 32,768 for the result and decider the closed list may add.
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(c->'items') x(v) WHERE (jsonb_typeof(v)='object'
+     AND ARRAY(SELECT k FROM jsonb_object_keys(v) k ORDER BY k COLLATE "C")=ARRAY['closedAt','createdAt','expiresAt','id','kind','notify','payload','sha','state']
+     AND jsonb_typeof(v->'id')='string' AND v->>'id' ~ id_rule
+     AND jsonb_typeof(v->'kind')='string' AND v->>'kind' IN ('approve','options','close','manual','hold')
+     AND jsonb_typeof(v->'state')='string' AND v->>'state' IN ('open','closed')
+     AND jsonb_typeof(v->'createdAt')='string' AND v->>'createdAt' ~ time_rule
+     AND (jsonb_typeof(v->'expiresAt')='null' OR (jsonb_typeof(v->'expiresAt')='string' AND v->>'expiresAt' ~ time_rule))
+     AND (jsonb_typeof(v->'closedAt')='null' OR (jsonb_typeof(v->'closedAt')='string' AND v->>'closedAt' ~ time_rule))
+     AND (v->>'state'='closed')=(jsonb_typeof(v->'closedAt')='string')
+     AND jsonb_typeof(v->'sha')='string' AND v->>'sha' ~ '^[a-f0-9]{64}$'
+     AND jsonb_typeof(v->'notify')='boolean'
+     AND jsonb_typeof(v->'payload')='object' AND octet_length((v->'payload')::text)<=31744
+     AND jsonb_typeof(v->'payload'->'answerable')='boolean'
+     AND jsonb_typeof(v->'payload'->'codes')='array'
+     AND jsonb_typeof(v->'payload'->'notice')='object'
+     AND jsonb_typeof(v->'payload'->'notice'->'en')='string' AND length(v->'payload'->'notice'->>'en') BETWEEN 1 AND 120
+     AND jsonb_typeof(v->'payload'->'notice'->'th')='string' AND length(v->'payload'->'notice'->>'th') BETWEEN 1 AND 120) IS NOT TRUE)
+   OR (SELECT count(DISTINCT v->>'id') FROM jsonb_array_elements(c->'items') x(v))<>jsonb_array_length(c->'items') THEN
+   RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(c->'closed') x(v) WHERE (jsonb_typeof(v)='object'
+     AND ARRAY(SELECT k FROM jsonb_object_keys(v) k ORDER BY k COLLATE "C")=ARRAY['decided','id','status']
+     AND jsonb_typeof(v->'id')='string' AND v->>'id' ~ id_rule
+     AND jsonb_typeof(v->'status')='string' AND v->>'status' IN ('RESOLVED','CLEARED','DESIGNATED')
+     AND (jsonb_typeof(v->'decided')='null' OR (jsonb_typeof(v->'decided')='object' AND octet_length((v->'decided')::text)<=960
+       AND jsonb_typeof(v->'decided'->'channel')='string' AND v->'decided'->>'channel' IN ('instagram','app','automatic')))) IS NOT TRUE)
+   OR (SELECT count(DISTINCT v->>'id') FROM jsonb_array_elements(c->'closed') x(v))<>jsonb_array_length(c->'closed') THEN
+   RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  -- Every time is a real one (a 31 February fails here, class 22).
+  PERFORM (v->>'createdAt')::timestamptz,(v->>'expiresAt')::timestamptz,(v->>'closedAt')::timestamptz FROM jsonb_array_elements(c->'items') x(v);
+ EXCEPTION WHEN data_exception THEN
+  -- Class 22 only: malformed JSON and the rules above. Any other error is a real one and propagates.
+  RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
+ END;
+ -- One lock order for the whole put: every stored row either list names is locked first, by ID, so two overlapping puts
+ -- (one's items being the other's closed entries) wait in a line and never in a cycle. New rows are inserted in ID order.
+ PERFORM 1 FROM public.pwa_review_items t WHERE t.id IN (SELECT v->>'id' FROM jsonb_array_elements((c->'items')||(c->'closed')) x(v))
+  ORDER BY t.id COLLATE "C" FOR UPDATE;
+ FOR entry IN SELECT v FROM jsonb_array_elements(c->'items') x(v) ORDER BY v->>'id' COLLATE "C" LOOP
+  incoming_state:=entry->>'state'; incoming_closed:=(entry->>'closedAt')::timestamptz;
+  INSERT INTO public.pwa_review_items(id,kind,state,created_at,expires_at,closed_at,payload,payload_sha256)
+   VALUES(entry->>'id',entry->>'kind',incoming_state,(entry->>'createdAt')::timestamptz,(entry->>'expiresAt')::timestamptz,incoming_closed,entry->'payload',entry->>'sha')
+   ON CONFLICT (id) DO NOTHING;
+  IF FOUND THEN
+   n_stored:=n_stored+1;
+   -- One event the first time an open item appears, when the agent asks for it (its cutoff).
+   IF incoming_state='open' AND (entry->'notify')='true'::jsonb AND public.pwa_notify_review_requested_v1(entry->>'id') THEN n_notified:=n_notified+1; END IF;
+   CONTINUE;
+  END IF;
+  SELECT t.state,t.payload_sha256 INTO existing FROM public.pwa_review_items t WHERE t.id=entry->>'id' FOR UPDATE;
+  IF NOT FOUND THEN n_ignored:=n_ignored+1;
+  ELSIF existing.payload_sha256=entry->>'sha' AND existing.state=incoming_state THEN n_unchanged:=n_unchanged+1;
+  -- A closed item is never reopened.
+  ELSIF existing.state='closed' AND incoming_state='open' THEN n_ignored:=n_ignored+1;
+  ELSE
+   UPDATE public.pwa_review_items t SET kind=entry->>'kind',state=incoming_state,expires_at=(entry->>'expiresAt')::timestamptz,closed_at=coalesce(t.closed_at,incoming_closed),
+    payload=entry->'payload',payload_sha256=entry->>'sha',updated_at=clock_timestamp() WHERE t.id=entry->>'id';
+   n_stored:=n_stored+1;
+  END IF;
+ END LOOP;
+ -- Open items the agent no longer composes (a hold that left REVIEW): closed here with their status and decider.
+ FOR entry IN SELECT v FROM jsonb_array_elements(c->'closed') x(v) ORDER BY v->>'id' COLLATE "C" LOOP
+  UPDATE public.pwa_review_items t SET state='closed',closed_at=clock_timestamp(),
+   payload=t.payload||jsonb_build_object('result',jsonb_build_object('status',entry->>'status'),'decided',entry->'decided'),
+   payload_sha256=repeat('0',64),updated_at=clock_timestamp() WHERE t.id=entry->>'id' AND t.state='open';
+  IF FOUND THEN n_closed:=n_closed+1; ELSE n_ignored:=n_ignored+1; END IF;
+ END LOOP;
+ -- Retention: the agent journal is the record.
+ -- A row another put holds is left for a later put (never waited for).
+ DELETE FROM public.pwa_review_items t WHERE t.id IN (SELECT o.id FROM public.pwa_review_items o
+  WHERE o.state='closed' AND o.closed_at<clock_timestamp()-interval '30 days' ORDER BY o.id COLLATE "C" FOR UPDATE SKIP LOCKED);
+ RETURN jsonb_build_object('stored',n_stored,'unchanged',n_unchanged,'ignored',n_ignored,'closed',n_closed,'notified',n_notified);
+END $_$;
+
+
+--
+-- Name: FUNCTION pwa_put_review_items_v1(canonical_json text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_put_review_items_v1(canonical_json text) IS 'R202: the integration agent''s put of review items, command {"command":{schemaVersion,items:[{id,kind,state,createdAt,expiresAt,closedAt,sha,notify,payload}] (at most 20),closed:[{id,status,decided}] (at most 50)}}. Inserts a new item; updates a stored one when its digest or state differs, never reopening a closed item and never changing created_at; closes open items named in closed; sends one review.requested event for a new open item with notify; deletes items closed more than 30 days ago. Returns {stored, unchanged, ignored, closed, notified}. Raises invalid_request (22023). Invoker rights.';
+
+
+--
 -- Name: pwa_rebate_offset_plan_v1(text, numeric, date); Type: FUNCTION
 --
 
@@ -7005,6 +7191,154 @@ END $$;
 --
 
 COMMENT ON FUNCTION public.pwa_request_group_chat_refresh_v1(actor jsonb, p_borrower_id text) IS 'R165: records that the actor (its login email must map to exactly its Partner, 42501 otherwise) asks for the borrower''s group chat summary to be refreshed. Returns {kind: accepted (a new request) | pending (an open request younger than 10 minutes, same requestId) | recent (completed less than 60 seconds ago), requestId, requestedAt, completedAt, outcome}. Raises unknown_borrower (P0002) or invalid_request (22023). Invoker rights.';
+
+
+--
+-- Name: pwa_request_review_decision_v1(jsonb, text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_request_review_decision_v1(actor jsonb, canonical_json text) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE matches integer; partner text; root jsonb; c jsonb; wanted_item text; wanted_request uuid; wanted_code text; wanted_borrower text;
+ r public.pwa_review_items%ROWTYPE;
+BEGIN
+ -- The reviewer check of pwa_review_items_v1.
+ IF actor IS NULL OR jsonb_typeof(actor) IS DISTINCT FROM 'object'
+  OR (SELECT array_agg(key ORDER BY key COLLATE "C") FROM jsonb_object_keys(actor) key) IS DISTINCT FROM ARRAY['issuer','loginEmail','partnerId','subject']::text[]
+  OR EXISTS(SELECT 1 FROM jsonb_each(actor) e WHERE jsonb_typeof(e.value) IS DISTINCT FROM 'string')
+  OR coalesce(length(actor->>'issuer'),0) NOT BETWEEN 1 AND 1024 OR coalesce(length(actor->>'subject'),0) NOT BETWEEN 1 AND 128
+  OR coalesce(length(actor->>'partnerId'),0) NOT BETWEEN 1 AND 256 OR coalesce(length(actor->>'loginEmail'),0) NOT BETWEEN 1 AND 320
+  OR actor->>'loginEmail'<>lower(btrim(actor->>'loginEmail')) THEN
+  RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+ SELECT count(*),min("Row ID") INTO matches,partner FROM public."Partners" WHERE lower(btrim("Login Email"))=actor->>'loginEmail';
+ IF matches<>1 OR partner IS DISTINCT FROM actor->>'partnerId' THEN RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=partner AND p."AI Reviewer" IS TRUE AND p."IG Integration Enabled" IS TRUE) THEN
+  RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+ -- Shape: {"command":{schemaVersion,itemId,requestId,code[,borrowerId]}}.
+ BEGIN
+  root:=canonical_json::jsonb;
+  IF (jsonb_typeof(root)='object' AND ARRAY(SELECT jsonb_object_keys(root))=ARRAY['command'] AND jsonb_typeof(root->'command')='object') IS NOT TRUE THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  c:=root->'command';
+  IF (ARRAY(SELECT k FROM jsonb_object_keys(c) k WHERE k<>'borrowerId' ORDER BY k COLLATE "C")=ARRAY['code','itemId','requestId','schemaVersion']
+    AND jsonb_typeof(c->'schemaVersion')='number' AND c->>'schemaVersion'='1'
+    AND jsonb_typeof(c->'itemId')='string' AND c->>'itemId' ~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$'
+    AND jsonb_typeof(c->'requestId')='string' AND c->>'requestId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    AND jsonb_typeof(c->'code')='string' AND length(c->>'code') BETWEEN 1 AND 16 AND c->>'code' ~ '^[a-z0-9]+(?: [1-9])?$'
+    AND (NOT c ? 'borrowerId' OR (jsonb_typeof(c->'borrowerId')='string' AND length(c->>'borrowerId') BETWEEN 1 AND 256))) IS NOT TRUE THEN
+   RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  wanted_item:=c->>'itemId'; wanted_request:=(c->>'requestId')::uuid; wanted_code:=c->>'code'; wanted_borrower:=c->>'borrowerId';
+ EXCEPTION WHEN data_exception THEN
+  RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
+ END;
+ SELECT * INTO r FROM public.pwa_review_items t WHERE t.id=wanted_item FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'not_found' USING ERRCODE='P0002'; END IF;
+ -- (1) The same request again (a retry after an unknown outcome): the stored status, nothing changes.
+ IF r.decision_request_id=wanted_request THEN
+  -- (2) ... but never for another actor or another answer.
+  IF r.decision_actor IS DISTINCT FROM partner OR r.decision_code IS DISTINCT FROM wanted_code OR r.decision_borrower_id IS DISTINCT FROM wanted_borrower THEN
+   RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  RETURN jsonb_strip_nulls(jsonb_build_object('status',CASE WHEN r.decision_outcome IS NULL THEN 'waiting' WHEN r.decision_outcome='accepted' THEN 'accepted' ELSE 'refused' END,
+   'requestId',wanted_request::text,'outcome',r.decision_outcome));
+ END IF;
+ -- (2) A request ID belongs to one item.
+ IF EXISTS(SELECT 1 FROM public.pwa_review_items t WHERE t.decision_request_id=wanted_request) THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+ -- (3) Closed: who decided, as the agent projected it.
+ IF r.state='closed' THEN
+  RETURN jsonb_build_object('status','already_decided',
+   'decidedBy',CASE WHEN jsonb_typeof(r.payload->'decided')='object' THEN jsonb_build_object('partnerId',r.payload->'decided'->'partnerId','name',r.payload->'decided'->'name') END,
+   'channel',r.payload->'decided'->'channel');
+ END IF;
+ -- (4) Expired.
+ IF r.expires_at<=clock_timestamp() THEN RETURN jsonb_build_object('status','expired'); END IF;
+ -- (5) The slot is taken: an answer waits for the agent, or the agent accepted one and the put has not closed the item yet.
+ IF r.decision_request_id IS NOT NULL AND (r.decision_outcome IS NULL OR r.decision_outcome='accepted') THEN
+  RETURN jsonb_build_object('status','already_decided',
+   'decidedBy',jsonb_build_object('partnerId',r.decision_actor,'name',(SELECT p."Partner Name" FROM public."Partners" p WHERE p."Row ID"=r.decision_actor)),
+   'channel','app');
+ END IF;
+ -- (6) The agent does not take app answers yet.
+ IF (r.payload->'answerable') IS DISTINCT FROM 'true'::jsonb THEN RETURN jsonb_build_object('status','answers_off'); END IF;
+ -- (7) The answer must be one the item offers.
+ IF (jsonb_typeof(r.payload->'codes')='array' AND r.payload->'codes' ? wanted_code) IS NOT TRUE THEN
+  RETURN jsonb_build_object('status','rejected','code','code_not_offered'); END IF;
+ IF wanted_borrower IS NOT NULL AND wanted_code<>'designate' THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+ IF wanted_code='designate' THEN
+  IF r.kind<>'hold' OR (r.payload->'designationOpen') IS DISTINCT FROM 'true'::jsonb THEN RETURN jsonb_build_object('status','rejected','code','designation_closed'); END IF;
+  IF wanted_borrower IS NULL THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public."Borrowers" b WHERE b."Row ID"=wanted_borrower AND b."AI Collection Enabled" IS TRUE) THEN
+   RETURN jsonb_build_object('status','rejected','code','borrower_not_eligible'); END IF;
+ END IF;
+ -- (8) Take the slot (free, or freed by a refused answer).
+ BEGIN
+  UPDATE public.pwa_review_items t SET decision_request_id=wanted_request,decision_code=wanted_code,decision_borrower_id=wanted_borrower,decision_actor=partner,
+   decision_requested_at=clock_timestamp(),decision_outcome=NULL,decision_completed_at=NULL,updated_at=clock_timestamp() WHERE t.id=wanted_item;
+ EXCEPTION WHEN unique_violation THEN
+  -- The same request ID reached another item at the same moment.
+  RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
+ END;
+ RETURN jsonb_build_object('status','waiting','requestId',wanted_request::text);
+END $_$;
+
+
+--
+-- Name: FUNCTION pwa_request_review_decision_v1(actor jsonb, canonical_json text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_request_review_decision_v1(actor jsonb, canonical_json text) IS 'R202: a reviewer''s answer to a review item, command {"command":{schemaVersion,itemId,requestId,code[,borrowerId]}} (reviewer check as pwa_review_items_v1, 42501). Under the item''s row lock, in this order: the same requestId by the same actor returns the stored status {status: waiting|accepted|refused, requestId[, outcome]}; a closed item or a taken slot returns {status: already_decided, decidedBy, channel}; an expired item {status: expired}; payload.answerable not true {status: answers_off}; an answer the item does not offer {status: rejected, code: code_not_offered|designation_closed|borrower_not_eligible}; otherwise the slot is taken: {status: waiting, requestId}. Raises invalid_request (22023) or not_found (P0002). Invoker rights.';
+
+
+--
+-- Name: pwa_review_items_v1(jsonb, text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_review_items_v1(actor jsonb, item_id text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE matches integer; partner text; now_at timestamptz:=clock_timestamp(); found_items jsonb; iso text:='YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
+BEGIN
+ -- The actor: exactly {issuer, loginEmail, partnerId, subject}, the login email maps to exactly that Partner (V150), and
+ -- that Partner is a current reviewer (the predicate of the agent receipt route).
+ IF actor IS NULL OR jsonb_typeof(actor) IS DISTINCT FROM 'object'
+  OR (SELECT array_agg(key ORDER BY key COLLATE "C") FROM jsonb_object_keys(actor) key) IS DISTINCT FROM ARRAY['issuer','loginEmail','partnerId','subject']::text[]
+  OR EXISTS(SELECT 1 FROM jsonb_each(actor) e WHERE jsonb_typeof(e.value) IS DISTINCT FROM 'string')
+  OR coalesce(length(actor->>'issuer'),0) NOT BETWEEN 1 AND 1024 OR coalesce(length(actor->>'subject'),0) NOT BETWEEN 1 AND 128
+  OR coalesce(length(actor->>'partnerId'),0) NOT BETWEEN 1 AND 256 OR coalesce(length(actor->>'loginEmail'),0) NOT BETWEEN 1 AND 320
+  OR actor->>'loginEmail'<>lower(btrim(actor->>'loginEmail')) THEN
+  RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+ SELECT count(*),min("Row ID") INTO matches,partner FROM public."Partners" WHERE lower(btrim("Login Email"))=actor->>'loginEmail';
+ IF matches<>1 OR partner IS DISTINCT FROM actor->>'partnerId' THEN RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=partner AND p."AI Reviewer" IS TRUE AND p."IG Integration Enabled" IS TRUE) THEN
+  RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+ IF item_id IS NOT NULL AND item_id !~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$' THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+ -- Open items by creation, then items closed in the last 7 days, newest first. The image locator never leaves.
+ SELECT coalesce(jsonb_agg((x.payload-'image')||jsonb_build_object('id',x.id,'kind',x.kind,'state',x.state,
+   'createdAt',to_char(x.created_at AT TIME ZONE 'UTC',iso),'expiresAt',to_char(x.expires_at AT TIME ZONE 'UTC',iso),
+   'closedAt',to_char(x.closed_at AT TIME ZONE 'UTC',iso),'updatedAt',to_char(x.updated_at AT TIME ZONE 'UTC',iso),
+   'hasImage',coalesce(jsonb_typeof(x.payload->'image')='object',false),
+   'decision',jsonb_build_object(
+    'state',CASE WHEN x.decision_request_id IS NULL THEN 'none' WHEN x.decision_outcome IS NULL THEN 'waiting' WHEN x.decision_outcome='accepted' THEN 'accepted' ELSE 'refused' END,
+    'code',x.decision_code,'outcome',x.decision_outcome,
+    'requestedAt',to_char(x.decision_requested_at AT TIME ZONE 'UTC',iso),'completedAt',to_char(x.decision_completed_at AT TIME ZONE 'UTC',iso),
+    'by',CASE WHEN x.decision_actor IS NULL THEN NULL ELSE jsonb_build_object('partnerId',x.decision_actor,'name',(SELECT p."Partner Name" FROM public."Partners" p WHERE p."Row ID"=x.decision_actor)) END,
+    'mine',coalesce(x.decision_actor=partner,false))) ORDER BY x.position),'[]'::jsonb) INTO found_items
+ FROM (SELECT t.*,row_number() OVER (ORDER BY (t.state='closed'),CASE WHEN t.state='open' THEN t.created_at END,t.closed_at DESC,t.id COLLATE "C") AS position
+  FROM public.pwa_review_items t
+  WHERE (t.state='open' OR t.closed_at>now_at-interval '7 days') AND (item_id IS NULL OR t.id=item_id)
+  ORDER BY position LIMIT 200) x;
+ IF item_id IS NULL THEN RETURN jsonb_build_object('items',found_items); END IF;
+ IF jsonb_array_length(found_items)<>1 THEN RAISE EXCEPTION 'not_found' USING ERRCODE='P0002'; END IF;
+ RETURN jsonb_build_object('item',found_items->0);
+END $_$;
+
+
+--
+-- Name: FUNCTION pwa_review_items_v1(actor jsonb, item_id text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_review_items_v1(actor jsonb, item_id text) IS 'R202: the review items for a reviewer (the actor''s login email maps to exactly its Partner, and that Partner has "AI Reviewer" and "IG Integration Enabled"; 42501 otherwise). Without item_id: {items} = open items by creation, then items closed in the last 7 days, newest first, at most 200. With item_id: {item} or not_found (P0002). An item is the payload without image plus id, kind, state, createdAt, expiresAt, closedAt, updatedAt, hasImage and decision {state none|waiting|accepted|refused, code, outcome, requestedAt, completedAt, by {partnerId, name}, mine}. Invoker rights.';
 
 
 --
@@ -7877,6 +8211,34 @@ BEGIN
  IF new_key IS NOT NULL THEN INSERT INTO public.pwa_row_changes(table_name,row_key) VALUES(TG_TABLE_NAME,new_key); END IF;
  RETURN NULL;
 END $$;
+
+
+--
+-- Name: pwa_waiting_review_decisions_v1(); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_waiting_review_decisions_v1() RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE now_at timestamptz:=clock_timestamp(); iso text:='YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
+BEGIN
+ RETURN jsonb_build_object(
+  'decisions',(SELECT coalesce(jsonb_agg(jsonb_build_object('itemId',x.id,'requestId',x.decision_request_id::text,'code',x.decision_code,'borrowerId',x.decision_borrower_id,
+     'actorPartnerId',x.decision_actor,'requestedAt',to_char(x.decision_requested_at AT TIME ZONE 'UTC',iso)) ORDER BY x.decision_requested_at,x.id COLLATE "C"),'[]'::jsonb)
+   FROM (SELECT t.* FROM public.pwa_review_items t WHERE t.decision_request_id IS NOT NULL AND t.decision_completed_at IS NULL
+    ORDER BY t.decision_requested_at,t.id COLLATE "C" LIMIT 20) x),
+  'known',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'sha',left(x.payload_sha256,16),'open',x.state='open') ORDER BY x.position),'[]'::jsonb)
+   FROM (SELECT t.id,t.payload_sha256,t.state,row_number() OVER (ORDER BY (t.state='closed'),t.created_at,t.id COLLATE "C") AS position
+    FROM public.pwa_review_items t WHERE t.state='open' OR t.closed_at>now_at-interval '7 days' ORDER BY position LIMIT 500) x));
+END $$;
+
+
+--
+-- Name: FUNCTION pwa_waiting_review_decisions_v1(); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_waiting_review_decisions_v1() IS 'R202: for the integration agent: {decisions: [{itemId, requestId, code, borrowerId, actorPartnerId, requestedAt}]} = the answers waiting for an outcome, oldest first, at most 20; {known: [{id, sha, open}]} = open items and items closed in the last 7 days with the first 16 hex of their payload digest, at most 500. Invoker rights.';
 
 
 --

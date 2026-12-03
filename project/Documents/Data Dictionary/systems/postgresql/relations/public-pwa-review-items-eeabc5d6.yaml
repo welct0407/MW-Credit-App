@@ -1,0 +1,437 @@
+format: 1
+identity:
+  system: postgresql
+  component: loan_manager_prod
+  kind: relation
+  name: public.pwa_review_items
+  scope: production
+verification:
+  status: documented
+  source: database/migrations/V158__review_items.sql
+  coverage: R202 (V158, not yet applied to DEV or PROD) definition (constraint texts as PostgreSQL would show them) taken
+    from the migration source and the regenerated database/current/public-functions.sql, reviewed and tested on disposable
+    clusters, not captured; a PROD capture refreshes it after promotion.
+content:
+  definition:
+    schema: public
+    name: pwa_review_items
+    kind: r
+    owner: postgres
+    row_security: false
+    force_row_security: false
+    replica_identity: d
+    persistence: p
+    is_partition: false
+    options: null
+    acl: '{postgres=arwdDxtm/postgres,mw_app_prod=arwd/postgres,mw_notify_owner_prod=r/postgres}'
+    comment: 'R202: the integration agent''s projection of each open review request and held slip, with one answer slot per
+      item for the Review page. Written only by pwa_put_review_items_v1, pwa_request_review_decision_v1 and pwa_complete_review_decision_v1.
+      The agent journal is the record; nothing financial reads it; not in the offline dataset.'
+    view_definition: null
+    partition_key: null
+    partition_bound: null
+    parents: null
+    extension: null
+  columns:
+    id:
+      schema: public
+      relation: pwa_review_items
+      name: id
+      ordinal: 1
+      data_type: text
+      not_null: true
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the agent''s review ID (64 hex) or the hold key receipt-held:<64 hex>:<16 hex>.'
+    kind:
+      schema: public
+      relation: pwa_review_items
+      name: kind
+      ordinal: 2
+      data_type: text
+      not_null: true
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: approve, options, close, manual or hold (a held slip).'
+    state:
+      schema: public
+      relation: pwa_review_items
+      name: state
+      ordinal: 3
+      data_type: text
+      not_null: true
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: open or closed; set by the agent''s put only, and a closed item is never reopened.'
+    created_at:
+      schema: public
+      relation: pwa_review_items
+      name: created_at
+      ordinal: 4
+      data_type: timestamp with time zone
+      not_null: true
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the agent''s creation time of the request or hold; never updated.'
+    expires_at:
+      schema: public
+      relation: pwa_review_items
+      name: expires_at
+      ordinal: 5
+      data_type: timestamp with time zone
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: when the request expires (the agent''s 24 hours); null for a hold.'
+    closed_at:
+      schema: public
+      relation: pwa_review_items
+      name: closed_at
+      ordinal: 6
+      data_type: timestamp with time zone
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: when the item closed; set once, null while open. Reads show closed items for 7 days; the put deletes
+        them after 30.'
+    payload:
+      schema: public
+      relation: pwa_review_items
+      name: payload
+      ordinal: 7
+      data_type: jsonb
+      not_null: true
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the item as the agent composed it (display text in English and Thai, facts, choices, flags). Interpreted
+        keys: answerable, codes, designationOpen, image (the archived slip''s locator, never returned to the PWA), notice,
+        decided, result.'
+    payload_sha256:
+      schema: public
+      relation: pwa_review_items
+      name: payload_sha256
+      ordinal: 8
+      data_type: text
+      not_null: true
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the agent''s SHA-256 of the payload, a change detector only; 64 zeros after the put closed the item
+        from its closed list.'
+    updated_at:
+      schema: public
+      relation: pwa_review_items
+      name: updated_at
+      ordinal: 9
+      data_type: timestamp with time zone
+      not_null: true
+      identity: ''
+      generated: ''
+      default_expression: clock_timestamp()
+      collation: null
+      acl: null
+      comment: 'R202: when the row last changed (put, answer or outcome).'
+    decision_request_id:
+      schema: public
+      relation: pwa_review_items
+      name: decision_request_id
+      ordinal: 10
+      data_type: uuid
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the request ID of the answer in the slot (the PWA''s idempotency key); null while the slot is free.'
+    decision_code:
+      schema: public
+      relation: pwa_review_items
+      name: decision_code
+      ordinal: 11
+      data_type: text
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the answer code, one of payload.codes (for example yes, reject, 1, designate).'
+    decision_borrower_id:
+      schema: public
+      relation: pwa_review_items
+      name: decision_borrower_id
+      ordinal: 12
+      data_type: text
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the Borrower named with the code designate; null otherwise.'
+    decision_actor:
+      schema: public
+      relation: pwa_review_items
+      name: decision_actor
+      ordinal: 13
+      data_type: text
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the answering reviewer, Partners."Row ID".'
+    decision_requested_at:
+      schema: public
+      relation: pwa_review_items
+      name: decision_requested_at
+      ordinal: 14
+      data_type: timestamp with time zone
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: when the answer took the slot.'
+    decision_outcome:
+      schema: public
+      relation: pwa_review_items
+      name: decision_outcome
+      ordinal: 15
+      data_type: text
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: the agent''s outcome for the answer: accepted or refused:<CODE>; null while the answer waits. A refused
+        answer leaves the slot free for the next one while the item is open.'
+    decision_completed_at:
+      schema: public
+      relation: pwa_review_items
+      name: decision_completed_at
+      ordinal: 16
+      data_type: timestamp with time zone
+      not_null: false
+      identity: ''
+      generated: ''
+      default_expression: null
+      collation: null
+      acl: null
+      comment: 'R202: when the agent reported the outcome; null while the answer waits.'
+  constraints:
+    pwa_review_items_pkey:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_pkey
+      kind: p
+      definition: PRIMARY KEY (id)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_decision_request_id_key:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_decision_request_id_key
+      kind: u
+      definition: UNIQUE (decision_request_id)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_id_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_id_check
+      kind: c
+      definition: CHECK (id ~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$'::text)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_kind_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_kind_check
+      kind: c
+      definition: CHECK (kind = ANY (ARRAY['approve'::text, 'options'::text, 'close'::text, 'manual'::text, 'hold'::text]))
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_state_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_state_check
+      kind: c
+      definition: CHECK (state = ANY (ARRAY['open'::text, 'closed'::text]))
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_payload_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_payload_check
+      kind: c
+      definition: CHECK (jsonb_typeof(payload) = 'object'::text AND octet_length(payload::text) <= 32768)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_payload_sha256_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_payload_sha256_check
+      kind: c
+      definition: CHECK (payload_sha256 ~ '^[a-f0-9]{64}$'::text)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_decision_code_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_decision_code_check
+      kind: c
+      definition: CHECK (length(decision_code) >= 1 AND length(decision_code) <= 16)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_decision_borrower_id_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_decision_borrower_id_check
+      kind: c
+      definition: CHECK (length(decision_borrower_id) >= 1 AND length(decision_borrower_id) <= 256)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_decision_actor_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_decision_actor_check
+      kind: c
+      definition: CHECK (length(decision_actor) >= 1 AND length(decision_actor) <= 256)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_decision_outcome_check:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_decision_outcome_check
+      kind: c
+      definition: CHECK (decision_outcome ~ '^(?:accepted|refused:[A-Z][A-Z0-9_]{1,63})$'::text)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_closed:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_closed
+      kind: c
+      definition: CHECK ((state = 'closed'::text) = (closed_at IS NOT NULL))
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_slot:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_slot
+      kind: c
+      definition: CHECK (num_nonnulls(decision_request_id, decision_code, decision_actor, decision_requested_at) = ANY (ARRAY[0,
+        4]))
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_slot_borrower:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_slot_borrower
+      kind: c
+      definition: CHECK (decision_borrower_id IS NULL OR decision_request_id IS NOT NULL)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_completed:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_completed
+      kind: c
+      definition: CHECK ((decision_outcome IS NULL) = (decision_completed_at IS NULL))
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+    pwa_review_items_outcome_slot:
+      schema: public
+      relation: pwa_review_items
+      name: pwa_review_items_outcome_slot
+      kind: c
+      definition: CHECK (decision_outcome IS NULL OR decision_request_id IS NOT NULL)
+      deferrable: false
+      initially_deferred: false
+      validated: true
+      comment: null
+  indexes:
+    pwa_review_items_pkey:
+      schema: public
+      relation: pwa_review_items
+      unique: true
+      primary: true
+      valid: true
+      name: pwa_review_items_pkey
+      definition: CREATE UNIQUE INDEX pwa_review_items_pkey ON public.pwa_review_items USING btree (id)
+    pwa_review_items_decision_request_id_key:
+      schema: public
+      relation: pwa_review_items
+      unique: true
+      primary: false
+      valid: true
+      name: pwa_review_items_decision_request_id_key
+      definition: CREATE UNIQUE INDEX pwa_review_items_decision_request_id_key ON public.pwa_review_items USING btree (decision_request_id)
+  triggers: {}
+  policies: {}
+  dependencies: []
+  purpose: The integration agent's projection of each open review request and held slip for the Review page, with one answer
+    slot per item. The agent journal is the record; nothing financial reads it; it is not in the offline dataset and carries
+    no change-log trigger.
+  grants: SELECT, INSERT, UPDATE, DELETE for mw_app_<env> (the command service); SELECT for mw_notify_owner_<env> (eligibility,
+    content and the notify insert); PUBLIC, mw_integration_agent and every other grantee revoked. The agent reaches it only
+    through the command service routes.
+  release: R202 (V158, review items)

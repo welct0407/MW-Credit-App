@@ -72,6 +72,10 @@ A master-read failure before processing one image now records a five-minute back
 
 The command accepts only POSTED-result notices whose review still proves a payment ID, IG is UNAVAILABLE without an accepted message ID, and email is REJECTED after exactly three attempts. At most ten unique exact IDs; stale observations or changed state reject the whole transaction. Repeating the same reviewed acknowledgement is idempotent. Required review requests, UNKNOWN delivery/posting and successful notices are refused. Original notice fields, payment/review state and earlier failed audit operations remain unchanged. Acknowledgement is `ACKNOWLEDGED_UNDELIVERED`, never successful delivery, and schedules no resend. Since 22 October 2026 (owner decision) an acknowledged notice no longer counts in `failed_notifications`; the collector reads the `optional_notification_acknowledged` events read-only and keeps counting if it cannot read them. If commit acknowledgement is lost, inspect the deterministic acknowledgement operation/event before doing anything further.
 
+## Review page answers (R202)
+
+With the Review page switches on, an answer given in the app reaches the same decision core as an Instagram Reply, with the reply id `app:<requestId>`; the execution step recognises that prefix, skips the Instagram request match and keeps the current-reviewer checks. Details and switches: [Partner review](PARTNER_REVIEW.md#review-page-projection-and-app-answers--revision-48-r202-implemented-off).
+
 ## Closing loans from the options request (R181)
 
 With `loan_settle_options_enabled` the options request can offer closing one or several loans (including the combined payoff of several loans), on the Reviewer's approval, as one payment through the agent command schemaVersion 11. Rules are in [Partner review](PARTNER_REVIEW.md#closing-loans-from-the-options-request-r181-21-november-2026).

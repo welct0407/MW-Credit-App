@@ -1493,14 +1493,20 @@ async function plannedChatModels(m,L){
  const value=envByName(envList(rc?.change?.after))?.get('CHAT_MODELS_JSON')?.value;
  return parseJson(value);
 }
-export async function genericHostingPlan(m,{requireApplied=true,git=sourceGit}={}){
+export async function genericHostingPlan(m,options={}){
  requireValue(genericKindMatches(m)&&m.environment==='prod','wrong generic package kind');
+ return genericRuntimeHostingPlan(m,options);
+}
+// `infrastructure` (hand-written kinds on the generic derivation, R202 onwards): the exact infrastructure/production and
+// infrastructure/modules files the package carries; the plan stays image-only (no chat settings change).
+async function genericRuntimeHostingPlan(m,{requireApplied=true,git=sourceGit}={},{infrastructure=null}={}){
  const L=m.release,facts=deriveGenericRelease(m,git);
  validateGenericSource(m,git,L);
  requireValue(exact(m.target,{projectId:project,projectNumber:'737787224638',region:'asia-southeast1',site:prodSite,database:'loan_manager_prod',connectionName:project+':asia-southeast1:mw-credit-pg-20261017',canonicalOrigin:'https://lm.mw-credit.com'}),'wrong production target');
+ if(infrastructure)requireValue(m.scope==='runtime-workers-frontend'&&exact([...facts.infrastructure].sort(),[...infrastructure].sort()),L+' infrastructure changes must be exactly '+infrastructure.join(', ')+' (the source changes '+(facts.infrastructure.join(', ')||'none')+')');
  // R138: only a chat engine settings change (chat-service.tf and its test) may carry infrastructure files.
- requireValue(facts.infrastructure.every(file=>GENERIC_CHAT_SETTINGS_FILES.includes(file)),L+' generic kind cannot carry infrastructure changes: '+facts.infrastructure.filter(file=>!GENERIC_CHAT_SETTINGS_FILES.includes(file)).join(', '));
- const chatSettings=facts.infrastructure.length>0;
+ else requireValue(facts.infrastructure.every(file=>GENERIC_CHAT_SETTINGS_FILES.includes(file)),L+' generic kind cannot carry infrastructure changes: '+facts.infrastructure.filter(file=>!GENERIC_CHAT_SETTINGS_FILES.includes(file)).join(', '));
+ const chatSettings=!infrastructure&&facts.infrastructure.length>0;
  validateR074Ci(m.applicationCi,m,git,L,genericDeliveryAllowed);
  const recovery=m.rollback;recoveryHosting(recovery);
  if(m.scope==='frontend-only'){
@@ -1540,6 +1546,26 @@ export async function genericHostingPlan(m,{requireApplied=true,git=sourceGit}={
  }
  return validatedHostingArtifact(m,recovery,{release:L,chatOrigin:R090_CHAT_ORIGIN});
 }
+// R202 (the Review page, V158): the generic derivation (previous release tag, V158 pinned to the DEV release manifest, the
+// changed services from their entry points, SQL first, then the images) with exactly one infrastructure file,
+// infrastructure/production/runtime.tf, which adds the command service switch `review_app_enabled` (default false). The
+// promotion plan stays image-only: no env entry is added, removed or changed on any service, so REVIEW_APP_ENABLED stays
+// off; switching it on is a separate reviewed Terraform apply with the private tfvars after the promotion.
+export const R202_SCHEMA=40;
+export const R202_INFRASTRUCTURE=Object.freeze(['infrastructure/production/runtime.tf']);
+export function r202KindMatches(m){return m?.schemaVersion===R202_SCHEMA&&m.release==='R202'&&m.kindRule===undefined;}
+export async function r202HostingPlan(m,options={}){
+ requireValue(r202KindMatches(m)&&m.environment==='prod'&&m.scope==='runtime-workers-frontend','wrong R202 package kind');
+ const artifact=await genericRuntimeHostingPlan(m,options,{infrastructure:R202_INFRASTRUCTURE});
+ const json=await readPlanExport(m,'R202');
+ for(const rc of json.resource_changes){
+  if(exact(rc?.change?.actions,['no-op'])||exact(rc?.change?.actions,['read']))continue;
+  const env=envByName(envList(rc.change.after));
+  requireValue(env!==null&&!env.has('REVIEW_APP_ENABLED'),'R202 plan must keep REVIEW_APP_ENABLED off (unset): '+rc.address);
+ }
+ return artifact;
+}
+export async function verifyR202LivePackage(m,options={}){await verifyGenericLivePackage(m,options);}
 /** Live: the chat-era readback with the current chat check (R108 menu); a frontend-only package re-reads CI and the five pins. */
 export async function verifyGenericLivePackage(m,options={}){
  const L=m.release;
@@ -1572,6 +1598,7 @@ export async function verifyGenericLivePackage(m,options={}){
 // verifier (the R104 apply was refused because the old if-chain had no R104 live branch). R061 and R059 keep the default
 // operator audience (R059); a package no row matches is the legacy business package.
 export const HOSTING_KINDS=Object.freeze([
+ {kind:'R202',match:i=>r202KindMatches(i),plan:(i,o)=>r202HostingPlan(i,o),operatorRelease:()=>'R202',live:(i,o)=>verifyR202LivePackage(i,o)},
  {kind:'R108',match:i=>i.schemaVersion===39&&i.release==='R108',plan:(i,o)=>r108HostingPlan(i,o),operatorRelease:()=>'R108',live:(i,o)=>verifyR108LivePackage(i,o)},
  {kind:'R107',match:i=>i.schemaVersion===38&&i.release==='R107',plan:(i,o)=>r107HostingPlan(i,o),operatorRelease:()=>'R107',live:(i,o)=>verifyR107LivePackage(i,o)},
  {kind:'R106',match:i=>i.schemaVersion===37&&i.release==='R106',plan:(i,o)=>r106HostingPlan(i,o),operatorRelease:()=>'R106',live:(i,o)=>verifyR106LivePackage(i,o)},

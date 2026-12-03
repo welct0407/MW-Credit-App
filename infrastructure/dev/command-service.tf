@@ -8,6 +8,11 @@ variable "command_image" {
     error_message = "Pin an immutable digest in the existing DEV artifact repository."
   }
 }
+variable "review_app_enabled" {
+  description = "R202: the Review page routes on the DEV command service (V158). Off by default; the routes answer 404 while off."
+  type        = bool
+  default     = false
+}
 resource "google_cloud_run_v2_service" "command_api" {
   count                = var.command_image == null ? 0 : 1
   name                 = "mw-credit-app-command-dev"
@@ -16,6 +21,10 @@ resource "google_cloud_run_v2_service" "command_api" {
   ingress              = "INGRESS_TRAFFIC_ALL"
   invoker_iam_disabled = true
   lifecycle {
+    precondition {
+      condition     = !var.review_app_enabled || var.agent_receipt_api.enabled
+      error_message = "The Review page needs the machine receipt API that carries the agent's review routes."
+    }
     precondition {
       condition     = !var.agent_receipt_api.enabled || (var.agent_receipt_api.policy_infrastructure_enabled && var.agent_receipt_api.policy_version != null)
       error_message = "Machine receipt API requires its reviewed DEV policy container and numeric secret version."
@@ -84,6 +93,8 @@ resource "google_cloud_run_v2_service" "command_api" {
           } : {}, var.agent_receipt_api.enabled ? {
           AGENT_RECEIPT_API_ENABLED           = "true"
           AGENT_RECEIPT_POLICY_SECRET_VERSION = "projects/${local.project}/secrets/mw-credit-app-dev-agent-receipt-policy/versions/${var.agent_receipt_api.policy_version == null ? "UNBOUND" : var.agent_receipt_api.policy_version}"
+          } : {}, var.review_app_enabled ? {
+          REVIEW_APP_ENABLED = "true"
           } : {}, var.receipt_recognizer.enabled ? {
           DEV_RECEIPT_RECOGNITION     = var.receipt_recognizer.activation
           DEV_RECEIPT_RECOGNITION_URL = local.receipt_recognizer_url

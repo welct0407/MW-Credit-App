@@ -7846,6 +7846,145 @@
       ]
     },
     {
+      "file": "systems/postgresql/relations/public-pwa-review-items-eeabc5d6.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "relation",
+      "name": "public.pwa_review_items",
+      "scope": "production",
+      "status": "documented",
+      "lookup": [
+        {
+          "subject": "id",
+          "pointer": "/content/columns/id"
+        },
+        {
+          "subject": "kind",
+          "pointer": "/content/columns/kind"
+        },
+        {
+          "subject": "state",
+          "pointer": "/content/columns/state"
+        },
+        {
+          "subject": "created_at",
+          "pointer": "/content/columns/created_at"
+        },
+        {
+          "subject": "expires_at",
+          "pointer": "/content/columns/expires_at"
+        },
+        {
+          "subject": "closed_at",
+          "pointer": "/content/columns/closed_at"
+        },
+        {
+          "subject": "payload",
+          "pointer": "/content/columns/payload"
+        },
+        {
+          "subject": "payload_sha256",
+          "pointer": "/content/columns/payload_sha256"
+        },
+        {
+          "subject": "updated_at",
+          "pointer": "/content/columns/updated_at"
+        },
+        {
+          "subject": "decision_request_id",
+          "pointer": "/content/columns/decision_request_id"
+        },
+        {
+          "subject": "decision_code",
+          "pointer": "/content/columns/decision_code"
+        },
+        {
+          "subject": "decision_borrower_id",
+          "pointer": "/content/columns/decision_borrower_id"
+        },
+        {
+          "subject": "decision_actor",
+          "pointer": "/content/columns/decision_actor"
+        },
+        {
+          "subject": "decision_requested_at",
+          "pointer": "/content/columns/decision_requested_at"
+        },
+        {
+          "subject": "decision_outcome",
+          "pointer": "/content/columns/decision_outcome"
+        },
+        {
+          "subject": "decision_completed_at",
+          "pointer": "/content/columns/decision_completed_at"
+        },
+        {
+          "subject": "pwa_review_items_pkey",
+          "pointer": "/content/constraints/pwa_review_items_pkey"
+        },
+        {
+          "subject": "pwa_review_items_decision_request_id_key",
+          "pointer": "/content/constraints/pwa_review_items_decision_request_id_key"
+        },
+        {
+          "subject": "pwa_review_items_id_check",
+          "pointer": "/content/constraints/pwa_review_items_id_check"
+        },
+        {
+          "subject": "pwa_review_items_kind_check",
+          "pointer": "/content/constraints/pwa_review_items_kind_check"
+        },
+        {
+          "subject": "pwa_review_items_state_check",
+          "pointer": "/content/constraints/pwa_review_items_state_check"
+        },
+        {
+          "subject": "pwa_review_items_payload_check",
+          "pointer": "/content/constraints/pwa_review_items_payload_check"
+        },
+        {
+          "subject": "pwa_review_items_payload_sha256_check",
+          "pointer": "/content/constraints/pwa_review_items_payload_sha256_check"
+        },
+        {
+          "subject": "pwa_review_items_decision_code_check",
+          "pointer": "/content/constraints/pwa_review_items_decision_code_check"
+        },
+        {
+          "subject": "pwa_review_items_decision_borrower_id_check",
+          "pointer": "/content/constraints/pwa_review_items_decision_borrower_id_check"
+        },
+        {
+          "subject": "pwa_review_items_decision_actor_check",
+          "pointer": "/content/constraints/pwa_review_items_decision_actor_check"
+        },
+        {
+          "subject": "pwa_review_items_decision_outcome_check",
+          "pointer": "/content/constraints/pwa_review_items_decision_outcome_check"
+        },
+        {
+          "subject": "pwa_review_items_closed",
+          "pointer": "/content/constraints/pwa_review_items_closed"
+        },
+        {
+          "subject": "pwa_review_items_slot",
+          "pointer": "/content/constraints/pwa_review_items_slot"
+        },
+        {
+          "subject": "pwa_review_items_slot_borrower",
+          "pointer": "/content/constraints/pwa_review_items_slot_borrower"
+        },
+        {
+          "subject": "pwa_review_items_completed",
+          "pointer": "/content/constraints/pwa_review_items_completed"
+        },
+        {
+          "subject": "pwa_review_items_outcome_slot",
+          "pointer": "/content/constraints/pwa_review_items_outcome_slot"
+        }
+      ]
+    },
+    {
       "file": "systems/postgresql/relations/public-r008-cash-account-cutover-fa0a2f3b.yaml",
       "system": "postgresql",
       "component": "loan_manager_prod",
@@ -12289,6 +12428,16 @@
       "lookup": []
     },
     {
+      "file": "systems/postgresql/routines/public-pwa-complete-review-decision-v1-canonical-json-text-e2e8c346.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_complete_review_decision_v1(canonical_json text)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
       "file": "systems/postgresql/routines/public-pwa-convert-legacy-rebate-v1-p-expense-id-text-c50365a2.yaml",
       "system": "postgresql",
       "component": "loan_manager_prod",
@@ -12529,6 +12678,16 @@
       "lookup": []
     },
     {
+      "file": "systems/postgresql/routines/public-pwa-notify-history-content-v2-actor-jsonb-events-uuid-d636d695.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_notify_history_content_v2(actor jsonb, events uuid[])",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
       "file": "systems/postgresql/routines/public-pwa-notify-history-v1-actor-jsonb-before-at-timestamp-with-time-zone-before-id-uuid-bf7c0177.yaml",
       "system": "postgresql",
       "component": "loan_manager_prod",
@@ -12554,6 +12713,16 @@
       "component": "loan_manager_prod",
       "kind": "routine",
       "name": "public.pwa_notify_prepare_send_v1(delivery uuid, generation bigint)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
+      "file": "systems/postgresql/routines/public-pwa-notify-review-requested-v1-item-id-text-c626cfa6.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_notify_review_requested_v1(item_id text)",
       "scope": "production",
       "status": "documented",
       "lookup": []
@@ -12699,6 +12868,16 @@
       "lookup": []
     },
     {
+      "file": "systems/postgresql/routines/public-pwa-put-review-items-v1-canonical-json-text-69ff2950.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_put_review_items_v1(canonical_json text)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
       "file": "systems/postgresql/routines/public-pwa-rebate-offset-plan-v1-p-referrer-text-p-amount-numeric-p-day-date-8d455371.yaml",
       "system": "postgresql",
       "component": "loan_manager_prod",
@@ -12759,6 +12938,26 @@
       "lookup": []
     },
     {
+      "file": "systems/postgresql/routines/public-pwa-request-review-decision-v1-actor-jsonb-canonical-json-text-e2a208ef.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_request_review_decision_v1(actor jsonb, canonical_json text)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
+      "file": "systems/postgresql/routines/public-pwa-review-items-v1-actor-jsonb-item-id-text-default-null-text-3e983dad.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_review_items_v1(actor jsonb, item_id text DEFAULT NULL::text)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
       "file": "systems/postgresql/routines/public-pwa-submit-agent-receipt-v1-canonical-json-text-48231378.yaml",
       "system": "postgresql",
       "component": "loan_manager_prod",
@@ -12784,6 +12983,16 @@
       "component": "loan_manager_prod",
       "kind": "routine",
       "name": "public.pwa_submit_selected_charges_v1(canonical_json text)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
+      "file": "systems/postgresql/routines/public-pwa-waiting-review-decisions-v1-ddcc9c6d.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_waiting_review_decisions_v1()",
       "scope": "production",
       "status": "documented",
       "lookup": []

@@ -1,0 +1,525 @@
+"""R202: the Review page in the agent. Answers given in the app go through the same decision cores as an Instagram Reply
+(authorization, idempotency, first answer wins, expiry), an approval posts through execute_approved with the current
+reviewer checks, an unknown posting outcome is never sent again, the projection sends only changed items, and with the
+switches off the agent makes no new call and reserves the same Instagram notices. Synthetic names and identities only."""
+import hashlib
+import json
+import sqlite3
+import tempfile
+import time
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+from mw_integration_agent import hold_reply, receipt_api, review_app
+from mw_integration_agent.config import ConfigurationError, load_json, validate_config
+from mw_integration_agent.journal import IngressJournal
+from mw_integration_agent.partner_notice import NoticeJournal
+from mw_integration_agent.partner_review import APP_ACCEPTED, RECHECKED, ReviewStore, authorize_app, request_text
+from mw_integration_agent.receipt_archive import Archive
+from mw_integration_agent.receipt_hold import event_key, held_text
+from mw_integration_agent.receipt_journal import ReceiptJournal
+from mw_integration_agent.receipt_rules import BANGKOK
+from mw_integration_agent.review_cycle import Run, cycle
+from test_config import ROOT
+import test_partner_review_options as options_fixture
+
+REQUEST='0c970c97-0c97-4c97-8c97-0c970c970c97'
+OTHER='1c970c97-0c97-4c97-8c97-0c970c970c97'
+P={'id':'p','username':'partner','enabled':True,'language':'English','email':'test@example.invalid'}
+Q={'id':'q','username':'second','enabled':True,'language':'ไทย','email':'second@example.invalid'}
+CUTOFF='2026-01-01T00:00:00+00:00'
+HOLD_JOB='c'*64
+
+
+class AuthorizeAppTests(unittest.TestCase):
+    def test_exactly_one_enabled_current_reviewer(self):
+        self.assertIsNone(authorize_app('p',[P,Q],['p']))
+        self.assertEqual(authorize_app('x',[P,Q],['p','x']),'UNAUTHORIZED')
+        self.assertEqual(authorize_app('p',[P,dict(P)],['p']),'UNAUTHORIZED')
+        self.assertEqual(authorize_app('q',[P,Q],['p']),'NOT_REVIEWER')
+        self.assertEqual(authorize_app('p',[dict(P,enabled=False)],['p']),'UNAUTHORIZED')
+        self.assertEqual(authorize_app(None,[P],['p']),'UNAUTHORIZED')
+        # No Instagram identity, notice or language is needed: a Reviewer without a language still answers in the app.
+        self.assertIsNone(authorize_app('p',[dict(P,language=None,username=None)],['p']))
+
+
+class DecideAppTests(unittest.TestCase):
+    """The review decision core, reached from the app (in-memory journal, as the options reply tests)."""
+    def setUp(self):
+        self.db=sqlite3.connect(':memory:');self.db.row_factory=sqlite3.Row;self.addCleanup(self.db.close)
+        self.store=ReviewStore(self.db)
+        self.db.executescript('''CREATE TABLE receipt_jobs(id TEXT PRIMARY KEY,status TEXT,detail TEXT,result TEXT,attempts INTEGER,retry_after REAL);
+          CREATE TABLE receipt_reconsiderations(id INTEGER PRIMARY KEY,job_id TEXT NOT NULL,created_at REAL NOT NULL,previous TEXT NOT NULL);
+          INSERT INTO receipt_jobs VALUES ('job','REVIEW_REQUESTED','RECEIPT_PROCESSING_STARTED','{}',1,0);''')
+        self.plain={'action':'Lump Sum','borrower':{'id':'b','name_en':'Test'},'receipt':{'amount':'100.00','date':'2026-12-03','time':'12:10','reference':'T','account_id':'a','account_label':'Test'},'facts':{},'loan_id':None}
+
+    def reserve(self,proposal):
+        self.db.execute('DELETE FROM partner_reviews');self.db.execute('DELETE FROM partner_review_replies')
+        self.db.execute("UPDATE receipt_jobs SET status='REVIEW_REQUESTED'")
+        self.key=self.store.reserve('job',proposal,100);return self.key
+    def app(self,code,request=REQUEST,partner='p',partners=(P,Q),reviewers=('p','q'),now=120):
+        return self.store.decide_app(self.key,request,code,partner,list(partners),list(reviewers),now)
+    def row(self):return self.db.execute('SELECT * FROM partner_reviews WHERE id=?',(self.key,)).fetchone()
+
+    def test_every_code_of_a_plain_request(self):
+        for code,outcome,state in (('yes','APPROVED','APPROVED'),('reject','REJECTED','REJECTED'),('1','OPTIONS_REQUIRED','PENDING'),('designate','OPTIONS_REQUIRED','PENDING')):
+            self.reserve(self.plain)
+            self.assertEqual(self.app(code),outcome,code);row=self.row()
+            self.assertEqual(row['state'],state)
+            if state!='PENDING':self.assertEqual((row['deciding_partner'],row['decision_message']),('p','app:'+REQUEST))
+            self.assertEqual(outcome in APP_ACCEPTED,state!='PENDING')
+
+    def test_every_code_of_an_options_request(self):
+        proposal=options_fixture.PROPOSAL
+        for code,outcome,state in (('1','APPROVED','APPROVED'),('2','APPROVED','APPROVED'),('reject','REJECTED','REJECTED'),('3',RECHECKED,'SUPERSEDED'),
+                                   ('4','OPTIONS_REQUIRED','PENDING'),('2 2','OPTIONS_REQUIRED','PENDING'),('yes','OPTIONS_REQUIRED','PENDING')):
+            self.reserve(proposal)
+            self.assertEqual(self.app(code),outcome,code);self.assertEqual(self.row()['state'],state,code)
+        self.reserve(proposal);self.app('1')
+        self.assertEqual(json.loads(self.row()['detail'])['purpose']['forward'],True)
+        self.assertIn(RECHECKED,APP_ACCEPTED)
+
+    def test_same_request_twice_is_one_decision(self):
+        self.reserve(self.plain)
+        self.assertEqual(self.app('yes'),'APPROVED')
+        # The replay returns the recorded outcome whatever it carries now, even after the Reviewer was removed.
+        self.assertEqual(self.app('reject'),'APPROVED');self.assertEqual(self.app('yes',reviewers=()),'APPROVED')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM partner_review_replies').fetchone()[0],1)
+        self.assertEqual(self.row()['state'],'APPROVED')
+
+    def test_first_answer_wins_across_the_channels(self):
+        notice={'ig_status':'ACCEPTED','event_key':'','message_id':'out','recipient_id':'123','partner_id':'p','partner':json.dumps(P)}
+        event={'reply_to':'out','sender_id':'123','message_id':'in','event_timestamp':110,'text':'yes'}
+        identity={'id':'123','username':'partner'}
+        # Instagram first, then the app.
+        self.reserve(self.plain);notice['event_key']='review:'+self.key
+        self.assertEqual(self.store.decide(event,notice,[P,Q],identity,120,reviewer_ids=['p','q']),'APPROVED')
+        self.assertEqual(self.app('reject',partner='q'),'ALREADY_DECIDED')
+        self.assertEqual((self.row()['state'],self.row()['deciding_partner'],self.row()['decision_message']),('APPROVED','p','in'))
+        # The app first, then Instagram.
+        self.reserve(self.plain);notice['event_key']='review:'+self.key
+        self.assertEqual(self.app('reject',partner='q'),'REJECTED')
+        self.assertEqual(self.store.decide(dict(event,message_id='in2'),notice,[P,Q],identity,120,reviewer_ids=['p','q']),'ALREADY_DECIDED')
+        self.assertEqual((self.row()['state'],self.row()['deciding_partner'],self.row()['decision_message']),('REJECTED','q','app:'+REQUEST))
+        # Two app answers from two Reviewers.
+        self.reserve(self.plain)
+        self.assertEqual(self.app('yes'),'APPROVED');self.assertEqual(self.app('yes',request=OTHER,partner='q'),'ALREADY_DECIDED')
+
+    def test_non_reviewer_disabled_expired_and_unknown_review(self):
+        self.reserve(self.plain)
+        self.assertEqual(self.app('yes',reviewers=('q',)),'NOT_REVIEWER')
+        self.assertEqual(self.app('yes',partners=(dict(P,enabled=False),)),'UNAUTHORIZED')
+        self.assertEqual(self.app('yes',partner='x'),'UNAUTHORIZED')
+        self.assertEqual(self.row()['state'],'PENDING');self.assertEqual(self.db.execute('SELECT count(*) FROM partner_review_replies').fetchone()[0],0)
+        self.assertEqual(self.app('yes',now=100+86401),'EXPIRED');self.assertEqual(self.row()['state'],'EXPIRED')
+        self.assertEqual(self.app('yes',request=OTHER),'ALREADY_DECIDED')
+        self.assertEqual(self.store.decide_app('f'*64,OTHER.replace('1c','2c'),'yes','p',[P],['p'],120),'NOT_CORRELATED')
+        for outcome in ('NOT_REVIEWER','UNAUTHORIZED','EXPIRED','ALREADY_DECIDED','NOT_CORRELATED','OPTIONS_REQUIRED'):
+            self.assertEqual(review_app.outcome_code(outcome,APP_ACCEPTED),'refused:'+outcome)
+        self.assertEqual(review_app.outcome_code('APPROVED',APP_ACCEPTED),'accepted')
+        self.assertEqual(review_app.outcome_code('not a code',APP_ACCEPTED),'refused:REFUSED')
+
+
+class Api:
+    """The command service's three review routes: the waiting answers, the stored digests and what was posted."""
+    def __init__(self):
+        self.calls=[];self.decisions=[];self.known={};self.reports=[];self.puts=[];self.served=True;self.fail_report=False;self.refuse=set()
+    def decision(self,item,code,request=REQUEST,partner='p',borrower=None):
+        self.decisions.append({'itemId':item,'requestId':request,'code':code,'borrowerId':borrower,'actorPartnerId':partner,'requestedAt':'2026-12-03T04:06:00.000Z'})
+    def __call__(self,config,method,request=None,body=None,route='receipt-payments',answered=(422,),limit=32768):
+        self.calls.append((method,route,limit))
+        if route=='review-decisions' and method=='GET':
+            if not self.served:return {'error':'not_found'}
+            return {'environment':'dev','decisions':[dict(d) for d in self.decisions],
+                    'known':[{'id':k,'sha':v[0],'open':v[1]} for k,v in self.known.items()]}
+        command=body['command']
+        if route=='review-decisions':
+            if self.fail_report:raise ConfigurationError('RECEIPT_API_OUTCOME_UNCERTAIN')
+            self.reports.append((command['itemId'],command['requestId'],command['outcome']))
+            self.decisions=[d for d in self.decisions if d['requestId']!=command['requestId']]
+            return {'status':'completed','outcome':command['outcome']}
+        if route=='review-items':
+            self.puts.append(command);stored=0
+            # The service refuses a whole put (400) for one item it does not accept.
+            if any(item['id'] in self.refuse for item in command['items']):return {'ok':False,'code':'invalid_request'}
+            for item in command['items']:
+                self.known[item['id']]=(item['sha'][:16],item['state']=='open');stored+=1
+            for entry in command['closed']:self.known[entry['id']]=('0'*16,False)
+            return {'stored':stored,'unchanged':0,'ignored':0,'closed':len(command['closed']),'notified':0}
+        raise AssertionError('unexpected route '+route)
+    def review_calls(self):return [c for c in self.calls if c[1] in ('review-items','review-decisions')]
+
+
+class Lab:
+    """One state directory: a requested review (PENDING), its request notice, and optionally a held receipt."""
+    def __init__(self,test,app=True,answers=True,hold=None,created=None):
+        tmp=tempfile.TemporaryDirectory();test.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name);self.j=ReceiptJournal(self.root/'receipt-processing.db');test.addCleanup(self.j.close)
+        IngressJournal(self.root/'instagram-ingress.db').close()
+        self.config={'state_directory':str(self.root),'partner_review_cutoff':CUTOFF,'partner_review_execution_enabled':True,
+                     'receipt_payment_api_enabled':True,'receipt_environment':'dev','receipt_hold_reply_cutoff':CUTOFF,
+                     'receipt_archive_enabled':True,'receipt_archive_cutoff':CUTOFF,
+                     **({'review_app_enabled':True,'review_app_answers_enabled':answers,'review_app_cutoff':CUTOFF} if app else {})}
+        self.store=ReviewStore(self.j.db);self.key=self.store.reserve('job',test.proposal)
+        created=time.time()-60 if created is None else created
+        self.j.db.execute("INSERT INTO receipt_jobs(id,message_id,sender_id,url,status,created_at) VALUES ('job','message','123','','REVIEW_REQUESTED',?)",(created,))
+        Archive(self.config,self.j,storage=object())
+        self.asset('job','d'*64)
+        if hold:
+            result={'extraction':{'amount':'900.00','date':datetime.now(BANGKOK).date().isoformat(),'time':'09:14','reference':'SYNHOLD','payer_name':'นาย ทดสอบ','account_label':'Test'},
+                    'payer_candidates':['b']}
+            self.j.db.execute("INSERT INTO receipt_jobs(id,message_id,sender_id,url,status,created_at,detail,result) VALUES (?,?,?,?,?,?,?,?)",
+                              (HOLD_JOB,'held-message','124','','REVIEW',created,hold,json.dumps(result)))
+            self.asset(HOLD_JOB,'e'*64)
+        self.j.db.commit()
+        notices=NoticeJournal(self.root/'partner-notices.db')
+        for p in (P,Q):notices.reserve('review:'+self.key,p,*request_text(test.proposal,p['language']))
+        notices.db.execute("UPDATE partner_notices SET ig_status='ACCEPTED',message_id='sent-'||partner_id,recipient_id='456'");notices.db.commit();notices.close()
+    def asset(self,job,receipt):
+        self.j.db.execute("INSERT INTO receipt_assets(receipt_id,job_id,source,archive_state,object_key,raw_sha256,mime_type,byte_size,generation) VALUES (?,?,?,?,?,?,?,?,?)",
+                          (receipt,job,json.dumps({'captured_at':1796270706}),'ARCHIVED',f'receipts/dev/2026/12/03/{receipt}/{"f"*64}.jpg','f'*64,'image/jpeg',123,'17'))
+    def hold_key(self):return event_key(dict(self.j.db.execute('SELECT * FROM receipt_jobs WHERE id=?',(HOLD_JOB,)).fetchone()))
+    def review(self):return self.j.db.execute('SELECT * FROM partner_reviews WHERE id=?',(self.key,)).fetchone()
+    def job(self,job=HOLD_JOB):return self.j.db.execute('SELECT * FROM receipt_jobs WHERE id=?',(job,)).fetchone()
+    def cycle(self):return cycle(self.config,self.j,lambda *_:{'id':'456','username':'partner'})
+    def notices(self):
+        notices=NoticeJournal(self.root/'partner-notices.db')
+        try:return [tuple(r) for r in notices.db.execute('SELECT event_key,partner_id,subject,body,ig_status FROM partner_notices ORDER BY event_key,partner_id')]
+        finally:notices.close()
+
+
+class AppCycleTests(unittest.TestCase):
+    def setUp(self):
+        self.b={'id':'b','username':'borrower','enabled':True,'name_en':'Test','name_th':'ทดสอบ'}
+        self.proposal={'action':'Lump Sum','borrower':self.b,'receipt':{'amount':'100.00','date':datetime.now(BANGKOK).date().isoformat(),'time':'12:10','reference':'TESTREF','account_id':'a','account_label':'Test'},'facts':{},'loan_id':None}
+        self.live={'partners':[P,Q],'reviewer_ids':['p','q'],'borrowers':[self.b,{'id':'off','username':'off','enabled':False,'name_en':'Off'}],
+                   'accounts':[{'id':'a','active':True,'label':'Test'}],'partner_names':{'p':'Owner','q':'Second'}}
+        for target,kwargs in [('masters',{'side_effect':lambda config:self.live}),('check',{}),('facts',{'return_value':{}}),('plan',{'return_value':self.proposal}),
+                              ('read_query',{'return_value':['actor@example.invalid']}),('readback',{'return_value':True}),('receipt_borrower',{'return_value':self.b})]:
+            p=patch('mw_integration_agent.review_cycle.'+target,**kwargs);setattr(self,target,p.start());self.addCleanup(p.stop)
+        def payload(config,review,proposal,asset,automatic):
+            return {'actorPartnerId':review['deciding_partner'],'command':{'requestId':receipt_api.request_id('dev',review['id']),'reviewId':review['id'],'amountReceived':proposal['receipt']['amount'],'mode':'automatic' if automatic else 'reviewed'}}
+        def submitted(config,body):
+            return {'kind':'recorded','reviewId':body['command']['reviewId'],'financialMatch':True,'originalOutcome':{'status':'posted','paymentId':'pwa:'+body['command']['requestId']}}
+        for name,kwargs in (('payload',{'side_effect':payload}),('submit',{'side_effect':submitted}),('status',{'return_value':{'kind':'unresolved'}})):
+            p=patch('mw_integration_agent.receipt_api.'+name,**kwargs);setattr(self,name,p.start());self.addCleanup(p.stop)
+        self.api=Api();p=patch('mw_integration_agent.receipt_api.call',side_effect=self.api);p.start();self.addCleanup(p.stop)
+        p=patch('mw_integration_agent.partner_notice.NoticeJournal.dispatch');self.dispatch=p.start();self.addCleanup(p.stop)
+
+    def test_app_approval_is_applied_reported_and_posted_once(self):
+        lab=Lab(self);self.api.decision(lab.key,'yes')
+        result=lab.cycle();self.assertEqual(result['failures'],[])
+        self.assertEqual(self.api.reports,[(lab.key,REQUEST,'accepted')])
+        review=lab.review();self.assertEqual((review['state'],review['deciding_partner'],review['decision_message']),('POSTED','p','app:'+REQUEST))
+        self.assertEqual(self.submit.call_count,1)
+        self.assertEqual(self.submit.call_args.args[1]['actorPartnerId'],'p')
+        # The result goes out on Instagram as today, and the item is projected closed with who decided and where.
+        self.assertTrue(any(n[0]=='review-result:'+lab.key+':POSTED' for n in lab.notices()))
+        item=self.api.puts[-1]['items'][0]
+        self.assertEqual((item['id'],item['state'],item['payload']['decided'],item['payload']['result']['status']),(lab.key,'closed',{'partnerId':'p','name':'Owner','channel':'app'},'POSTED'))
+        self.assertEqual(item['payload']['codes'],[]);self.assertIs(item['payload']['answerable'],False);self.assertIs(item['notify'],False)
+        self.assertTrue(item['payload']['result']['en']);self.assertTrue(item['payload']['result']['th'])
+        lab.cycle();self.assertEqual(self.submit.call_count,1);self.assertEqual(len(self.api.reports),1)
+
+    def test_reject_and_refused_answers_are_reported(self):
+        lab=Lab(self);self.api.decision(lab.key,'reject',partner='q')
+        lab.cycle();self.assertEqual(self.api.reports,[(lab.key,REQUEST,'accepted')]);self.assertEqual(lab.review()['state'],'REJECTED')
+        self.submit.assert_not_called()
+        self.api.decision(lab.key,'yes',request=OTHER)
+        lab.cycle();self.assertEqual(self.api.reports[-1],(lab.key,OTHER,'refused:ALREADY_DECIDED'))
+        lab=Lab(self);self.api.reports.clear();self.api.known.clear();self.live['reviewer_ids']=['q'];self.api.decision(lab.key,'yes')
+        lab.cycle();self.assertEqual(self.api.reports,[(lab.key,REQUEST,'refused:NOT_REVIEWER')]);self.assertEqual(lab.review()['state'],'PENDING')
+        # A hold code on a review, or a borrower with a review code, decides nothing.
+        self.api.decision(lab.key,'yes',request=OTHER,partner='q',borrower='b')
+        lab.cycle();self.assertEqual(self.api.reports[-1],(lab.key,OTHER,'refused:NOT_CORRELATED'));self.assertEqual(lab.review()['state'],'PENDING')
+
+    def test_a_failed_report_is_made_again_with_the_same_outcome(self):
+        lab=Lab(self);self.api.decision(lab.key,'yes');self.api.fail_report=True
+        result=lab.cycle()
+        self.assertIn({'stage':'review-app-answer','exception':'ConfigurationError'},result['failures'])
+        self.assertEqual(lab.review()['state'],'POSTED');self.assertEqual(self.submit.call_count,1)
+        self.api.fail_report=False;lab.cycle()
+        self.assertEqual(self.api.reports,[(lab.key,REQUEST,'accepted')]);self.assertEqual(self.submit.call_count,1)
+        self.assertEqual(lab.j.db.execute('SELECT count(*) FROM partner_review_replies').fetchone()[0],1)
+
+    def test_reviewer_removed_or_changed_before_execution_does_not_post(self):
+        for change,detail in ((lambda:self.live.update(reviewer_ids=['q']),'APPROVING_REVIEWER_REMOVED'),
+                              (lambda:self.live.update(partners=[dict(P,enabled=False),Q]),'APPROVING_PARTNER_CHANGED')):
+            self.live.update(partners=[P,Q],reviewer_ids=['p','q'])
+            lab=Lab(self);lab.config['review_app_answers_enabled']=False
+            lab.j.db.execute("UPDATE partner_reviews SET state='APPROVED',deciding_partner='p',decision_message=?",('app:'+REQUEST,));lab.j.db.commit()
+            change();lab.cycle()
+            self.assertEqual((lab.review()['state'],lab.review()['detail']),('STALE',detail))
+        self.submit.assert_not_called()
+
+    def test_app_approval_needs_no_instagram_request_but_an_instagram_one_still_does(self):
+        # No accepted request notice for the approver: an app approval posts, an Instagram approval is refused as before.
+        for message,state in (('app:'+REQUEST,'POSTED'),('instagram-reply','STALE')):
+            lab=Lab(self)
+            notices=NoticeJournal(lab.root/'partner-notices.db');notices.db.execute("UPDATE partner_notices SET ig_status='UNAVAILABLE'");notices.db.commit();notices.close()
+            lab.j.db.execute("UPDATE partner_reviews SET state='APPROVED',deciding_partner='p',decision_message=?",(message,));lab.j.db.commit()
+            lab.cycle();self.assertEqual(lab.review()['state'],state,message)
+
+    def test_unknown_posting_outcome_is_never_sent_again(self):
+        lab=Lab(self);self.api.decision(lab.key,'yes')
+        self.submit.side_effect=TimeoutError('synthetic');self.readback.return_value=False
+        lab.cycle();self.assertEqual(lab.review()['state'],'UNKNOWN');self.assertEqual(self.submit.call_count,1)
+        self.assertEqual(self.api.reports,[(lab.key,REQUEST,'accepted')])
+        self.assertEqual(self.api.puts[-1]['items'][0]['payload']['result']['status'],'UNKNOWN')
+        # The same answer pulled again (its report was lost) replays the outcome; nothing is posted a second time.
+        self.api.decision(lab.key,'yes')
+        for _ in range(2):lab.cycle()
+        self.assertEqual(self.submit.call_count,1);self.assertEqual(lab.review()['state'],'UNKNOWN')
+        self.assertEqual(self.api.reports[-1],(lab.key,REQUEST,'accepted'))
+
+    def test_hold_cleared_from_the_app(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');key=lab.hold_key()
+        lab.cycle();held=next(i for i in self.api.puts[0]['items'] if i['id']==key)
+        self.assertEqual((held['kind'],held['state'],held['payload']['codes'],held['payload']['designationOpen'],held['notify']),('hold','open',['reject'],False,True))
+        self.api.decision(key,'yes');self.api.decision(key,'designate',request=OTHER,borrower='b')
+        lab.cycle();self.assertEqual(self.api.reports,[(key,REQUEST,'refused:HOLD_REJECT_REQUIRED'),(key,OTHER,'refused:HOLD_REJECT_REQUIRED')])
+        self.assertEqual(lab.job()['status'],'REVIEW')
+        third=OTHER.replace('1c','2c');self.api.decision(key,'reject',request=third,partner='q')
+        before=lab.notices();lab.cycle()
+        self.assertEqual(self.api.reports[-1],(key,third,'accepted'));self.assertEqual(lab.job()['status'],'REJECTED')
+        self.assertEqual(self.api.puts[-1]['closed'],[{'id':key,'status':'CLEARED','decided':{'channel':'app'}}])
+        self.assertEqual([n for n in lab.notices() if n[0].startswith('hold-reply-result:')],[],'no acknowledgement is queued for an app answer')
+        self.assertEqual(len(lab.notices()),len(before))
+        # A later answer finds the hold gone; the same request replays.
+        self.api.decision(key,'reject',request=third,partner='q');self.api.decision(key,'reject',request=REQUEST.replace('0c97-4','1c97-4'))
+        lab.cycle();self.assertEqual(self.api.reports[-2:],[(key,third,'accepted'),(key,REQUEST.replace('0c97-4','1c97-4'),'refused:HOLD_NOT_ACTIVE')])
+
+    def test_hold_designated_by_borrower_id(self):
+        lab=Lab(self,hold='PAYER_UNRESOLVED');lab.config['receipt_hold_designation_enabled']=True;key=lab.hold_key()
+        lab.cycle();held=next(i for i in self.api.puts[0]['items'] if i['id']==key)
+        self.assertEqual((held['payload']['codes'],held['payload']['designationOpen'],held['payload']['facts']['candidateIds']),(['reject','designate'],True,['b']))
+        self.assertEqual(held['payload']['image']['objectKey'],f'receipts/dev/2026/12/03/{"e"*64}/{"f"*64}.jpg')
+        for request,borrower in ((REQUEST,'missing'),(OTHER,'off')):
+            self.api.decision(key,'designate',request=request,borrower=borrower)
+        lab.cycle();self.assertEqual([r[2] for r in self.api.reports],['refused:HOLD_BORROWER_UNCLEAR']*2);self.assertEqual(lab.job()['status'],'REVIEW')
+        third=OTHER.replace('1c','2c');self.api.decision(key,'designate',request=third,partner='q',borrower='b')
+        self.receipt_borrower.side_effect=AssertionError('the projection never resolves a borrower')
+        with patch('mw_integration_agent.review_cycle.Run.propose_validated'):lab.cycle()
+        self.assertEqual(self.api.reports[-1],(key,third,'accepted'))
+        job=lab.job();saved=json.loads(job['result'])
+        self.assertEqual((job['status'],job['detail']),('PENDING','REVIEWER_DESIGNATED_BORROWER'))
+        self.assertEqual((saved['designated_borrower_id'],saved['designated_by'],saved['designated_message']),('b','q','app:'+third))
+        self.assertEqual(self.api.puts[-1]['closed'],[{'id':key,'status':'DESIGNATED','decided':{'partnerId':'q','name':'Second','channel':'app'}}])
+
+    def test_hold_answers_need_the_hold_reply_cutoff(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');lab.config['receipt_hold_reply_cutoff']=None;key=lab.hold_key()
+        self.api.decision(key,'reject');lab.cycle()
+        self.assertEqual(self.api.reports,[(key,REQUEST,'refused:HOLD_REPLIES_DISABLED')]);self.assertEqual(lab.job()['status'],'REVIEW')
+        self.assertIs(next(i for i in self.api.puts[0]['items'] if i['id']==key)['payload']['answerable'],False)
+        self.assertEqual(hold_reply.decide_app(lab.j.db,lab.config|{'receipt_hold_reply_cutoff':'2999-01-01T00:00:00+00:00'},key,OTHER,'reject','p',[P],['p']),'BEFORE_HOLD_REPLY_CUTOFF')
+        self.assertEqual(hold_reply.decide_app(lab.j.db,lab.config|{'receipt_hold_reply_cutoff':CUTOFF},'review:x',OTHER,'reject','p',[P],['p']),'NOT_CORRELATED')
+
+    def test_items_carry_the_instagram_text_in_both_languages(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');lab.cycle()
+        items={i['id']:i for i in self.api.puts[0]['items']};review=items[lab.key];payload=review['payload']
+        english=request_text(self.proposal,'English')[1].split('\n');thai=request_text(self.proposal,'ไทย')[1].split('\n')
+        self.assertEqual(payload['notice'],{'en':english[0],'th':thai[0]})
+        self.assertEqual(payload['facts']['lines'],{'en':english[1:english.index('')],'th':thai[1:thai.index('')]})
+        self.assertEqual(payload['facts']['warnLines'],{'en':[],'th':[]})
+        self.assertEqual((review['kind'],review['state'],payload['codes'],payload['answerable'],review['notify'],review['closedAt']),('approve','open',['yes','reject'],True,True,None))
+        self.assertEqual([c['code'] for c in payload['choices']],['yes','reject'])
+        self.assertEqual(payload['approvalAction'],{'en':'record this payment','th':'บันทึกการชำระเงินนี้'})
+        self.assertIn('Yes = '+payload['choices'][0]['label']['en'],english);self.assertIn('อนุมัติ = '+payload['choices'][0]['label']['th'],thai)
+        self.assertEqual(payload['facts']['borrowerName'],{'en':'Test','th':'ทดสอบ'});self.assertEqual(payload['facts']['amount'],'100.00')
+        self.assertEqual(payload['image']['receiptId'],'d'*64);self.assertEqual(payload['image']['capturedAt'],'1796270706')
+        self.assertEqual(review['sha'],hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest())
+        held=items[lab.hold_key()]['payload'];job=dict(lab.job())
+        for key,language in (('en','English'),('th','ไทย')):
+            lines=held_text(job,None,language,self.live['accounts'],self.live['borrowers'],live=self.live)[1].split('\n')
+            self.assertEqual(held['notice'][key],lines[0]);self.assertEqual(held['facts']['lines'][key],lines[1:-1])
+        self.assertEqual(held['facts']['reason'],'AMOUNT_UNREADABLE')
+
+    def test_the_sender_note_is_flagged_for_the_warning_icon_and_the_text_keeps_its_words(self):
+        from mw_integration_agent.partner_review import SENDER_NOTE
+        with patch('mw_integration_agent.partner_review.unidentified_review',return_value=True):
+            lab=Lab(self,hold='AMOUNT_UNREADABLE');lab.cycle()
+        facts={i['id']:i for i in self.api.puts[0]['items']}[lab.key]['payload']['facts']
+        self.assertEqual(facts['warnLines'],{'en':[SENDER_NOTE[False]],'th':[SENDER_NOTE[True]]})
+        for key,language in (('en','English'),('th','ไทย')):
+            text=request_text(self.proposal,language,unidentified=True)[1].split('\n')
+            self.assertEqual(facts['lines'][key],text[1:text.index('')]);self.assertIn(facts['warnLines'][key][0],facts['lines'][key])
+
+    def test_options_item_offers_exactly_the_request_codes(self):
+        self.proposal=json.loads(json.dumps(options_fixture.PROPOSAL));self.proposal['receipt']['date']=datetime.now(BANGKOK).date().isoformat()
+        lab=Lab(self);lab.cycle();item=self.api.puts[0]['items'][0];payload=item['payload']
+        self.assertEqual((item['kind'],payload['codes'],payload['approvalAction']),('options',['1','2','3','reject'],None))
+        body=request_text(self.proposal,'English')[1]
+        for choice in payload['choices']:
+            if choice['code']!='reject':self.assertIn(choice['code']+' = '+choice['label']['en'],body)
+        self.assertEqual(len(payload['choices']),4)
+        # For the app's confirm step: the remainder, the due line as Instagram words it, and a short name per option.
+        options=self.proposal['options'];self.assertEqual(payload['facts']['remainder'],str(options['remainder']))
+        for key,language in (('en','English'),('th','ไทย')):
+            text=request_text(self.proposal,language)[1].split('\n');due=payload['facts']['dueFirst'][key]
+            self.assertTrue(due=='' or due in text);self.assertEqual(bool(due),any(line.startswith(review_app.DUE_FIRST[key]) for line in text))
+        self.assertEqual({c['code']:c.get('short') for c in payload['choices']},
+                         {'1':{'en':'pay forward','th':'ชำระล่วงหน้า'},'2':{'en':'reduce principal','th':'ลดเงินต้น'},'3':None,'reject':None})
+        self.assertEqual(review_app.option_short({'close':[{}]},'4'),{'en':'close loan','th':'ปิดสัญญา'});self.assertIsNone(review_app.option_short({'close':[{}]},'4 1'))
+        self.assertEqual(review_app.option_short({'close':[{},{}]},'4 2')['en'],'close loan');self.assertEqual(review_app.option_short({},'2 1')['en'],'reduce principal')
+
+    def test_close_item_names_the_loan_and_the_instagram_text_keeps_its_words(self):
+        import test_review_close as close_fixture
+        self.proposal={**json.loads(json.dumps(close_fixture.TextTests.proposal,default=str)),'borrower':self.b}
+        self.proposal['receipt']={**self.proposal['receipt'],'date':datetime.now(BANGKOK).date().isoformat()}
+        lab=Lab(self);before=lab.notices();lab.cycle();item=self.api.puts[0]['items'][0];payload=item['payload']
+        self.assertEqual(item['kind'],'close')
+        self.assertEqual(payload['approvalAction'],{'en':'close loan ฿1,000 (26 Oct, 1.5%) now','th':'ปิดสัญญา ฿1,000 (26 ต.ค., 1.5%) ทันที'})
+        # The Instagram request and its Yes line are untouched.
+        english=request_text(self.proposal,'English')[1];self.assertIn('Yes = close the loan now',english);self.assertEqual(payload['choices'][0]['label']['en'],'close the loan now')
+        self.assertEqual(lab.notices(),before)
+        # A key that does not parse keeps the plain words.
+        self.assertEqual(review_app.close_action({'loan_keys':['odd']},False,'close the loan now'),'close the loan now')
+        self.assertEqual(review_app.close_action({'loan_id':None},True,'ปิดสัญญาทันที'),'ปิดสัญญาทันที')
+
+    def test_digest_is_stable_and_only_changes_are_sent(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE')
+        lab.cycle();self.assertEqual(len(self.api.puts),1);self.assertEqual(len(self.api.puts[0]['items']),2)
+        first=dict(self.api.known)
+        lab.cycle();lab.cycle()
+        self.assertEqual(len(self.api.puts),1,'nothing changed: no put');self.assertEqual(self.api.known,first)
+        run=Run(lab.config,lab.j,lambda *_:{});self.addCleanup(run.close)
+        a=review_app.compose(run,now=time.time())[0];b=review_app.compose(run,now=time.time()+3600)[0]
+        self.assertEqual([i['sha'] for i in a],[i['sha'] for i in b])
+        # One item changes (the answers switch is turned off): both are sent again, because both carry `answerable`.
+        lab.config['review_app_answers_enabled']=False;lab.cycle()
+        self.assertEqual(len(self.api.puts),2);self.assertTrue(all(i['payload']['answerable'] is False for i in self.api.puts[1]['items']))
+        # The command service lost an item: it is sent again; an unknown open item it still holds is closed.
+        del self.api.known[lab.key];self.api.known['9'*64]=('1'*16,True)
+        lab.cycle();self.assertEqual([i['id'] for i in self.api.puts[2]['items']],[lab.key])
+        self.assertEqual(self.api.puts[2]['closed'],[{'id':'9'*64,'status':'RESOLVED','decided':None}])
+
+    def test_notify_follows_the_cutoff_and_ids_the_service_refuses_are_left_out(self):
+        lab=Lab(self,created=time.time()-3600);lab.config['review_app_cutoff']=datetime.fromtimestamp(time.time()-600,BANGKOK).isoformat()
+        lab.j.db.execute("INSERT INTO receipt_jobs(id,message_id,sender_id,url,status,created_at,detail,result) VALUES ('short','m2','125','','REVIEW',?,'AMOUNT_UNREADABLE','{}')",(time.time(),))
+        lab.j.db.execute('UPDATE partner_reviews SET created_at=?',(time.time()-3600,));lab.j.db.commit()
+        lab.cycle();self.assertEqual([(i['id'],i['notify']) for i in self.api.puts[0]['items']],[(lab.key,False)])
+
+    def test_hold_is_answerable_only_after_the_hold_reply_cutoff(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');key=lab.hold_key();lab.config['receipt_hold_reply_cutoff']='2999-01-01T00:00:00+00:00'
+        held=lambda:next(i for i in self.api.puts[-1]['items'] if i['id']==key)['payload']['answerable']
+        lab.cycle();self.assertIs(held(),False,'before the cutoff the agent would refuse the answer, so the app offers none')
+        lab.config['receipt_hold_reply_cutoff']=CUTOFF;lab.cycle();self.assertIs(held(),True)
+
+    def test_an_item_the_service_would_refuse_is_left_out_before_the_put(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');key=lab.hold_key();real=review_app.review_item
+        def bad(*args):
+            item=real(*args);item['payload']['codes']=['Not A Code'];return item
+        with patch('mw_integration_agent.review_app.review_item',side_effect=bad):result=lab.cycle()
+        self.assertEqual([i['id'] for put in self.api.puts for i in put['items']],[key],'the held slip is stored; the invalid request never leaves the agent')
+        self.assertIn({'stage':'review-app-compose','exception':'ConfigurationError'},result['failures'])
+        item={'payload':real(Run(lab.config,lab.j,lambda *_:{'id':'456','username':'partner'}),lab.review(),self.live,time.time())['payload']}
+        review_app.check(item,'dev')
+        image=item['payload']['image']
+        for change in ({'notice':{'en':'','th':'x'}},{'notice':{'en':'x'*121,'th':'x'}},{'notice':{'en':'x'}},{'codes':['x']*13},{'codes':['a'*17]},{'codes':[1]},{'answerable':'yes'},
+                       {'image':{**image,'objectKey':image['objectKey'].replace('/dev/','/prod/')}},{'image':{**image,'sizeBytes':0}},{'image':{**image,'mimeType':'image/gif'}},{'image':{'receiptId':'d'*64}}):
+            with self.assertRaisesRegex(ConfigurationError,'REVIEW_APP_ITEM_INVALID',msg=str(change)[:40]):review_app.check({'payload':{**item['payload'],**change}},'dev')
+        with self.assertRaisesRegex(ConfigurationError,'REVIEW_APP_ITEM_INVALID'):review_app.check(item,'prod')
+        review_app.check({'payload':{**item['payload'],'image':None}},'prod')
+
+    def test_a_refused_put_is_split_so_one_item_does_not_block_the_others(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');key=lab.hold_key();self.api.refuse={lab.key}
+        result=lab.cycle()
+        self.assertEqual([[i['id'] for i in put['items']] for put in self.api.puts],[[lab.key,key],[lab.key],[key]])
+        self.assertEqual(set(self.api.known),{key});self.assertEqual(result['failures'],[{'stage':'review-app-push','exception':'ConfigurationError'}])
+        # Alone and refused, it is logged again and nothing else is held back; once accepted it is stored.
+        result=lab.cycle();self.assertEqual([[i['id'] for i in put['items']] for put in self.api.puts[3:]],[[lab.key]])
+        self.assertEqual(result['failures'],[{'stage':'review-app-push','exception':'ConfigurationError'}])
+        self.api.refuse=set();lab.cycle();self.assertEqual(set(self.api.known),{key,lab.key})
+        # Any other failure of the put is not a refusal and still ends the projection.
+        with patch('mw_integration_agent.review_app.push',side_effect=ConfigurationError('RECEIPT_API_OUTCOME_UNCERTAIN')):
+            with self.assertRaisesRegex(ConfigurationError,'OUTCOME_UNCERTAIN'):review_app.push_parts(Run(lab.config,lab.j,lambda *_:{}),[{'id':'x'}],[])
+
+    def test_route_not_served_and_invalid_lists(self):
+        lab=Lab(self);self.api.served=False;self.api.decision(lab.key,'yes')
+        result=lab.cycle();self.assertEqual(result['failures'],[])
+        self.assertEqual(self.api.review_calls(),[('GET','review-decisions',262144)],'one read, nothing applied or put')
+        self.assertEqual(lab.review()['state'],'PENDING')
+        for bad in ({'environment':'prod','decisions':[],'known':[]},{'environment':'dev','decisions':[{'itemId':'x'}],'known':[]},
+                    {'environment':'dev','decisions':[],'known':[{'id':lab.key,'sha':1,'open':True}]},{'environment':'dev','decisions':[]},[]):
+            with patch('mw_integration_agent.receipt_api.call',return_value=bad):
+                with self.assertRaisesRegex(ConfigurationError,'REVIEW_APP_LIST_INVALID'):review_app.pull(lab.config)
+        with patch('mw_integration_agent.receipt_api.call',return_value={'error':'invalid_request'}):
+            with self.assertRaisesRegex(ConfigurationError,'REVIEW_APP_PUSH_REFUSED'):review_app.push(lab.config,[],[])
+            with self.assertRaisesRegex(ConfigurationError,'REVIEW_APP_REPORT_REFUSED'):review_app.report(lab.config,{'itemId':lab.key,'requestId':REQUEST},'accepted')
+
+    def test_answers_switch_off_projects_but_applies_nothing(self):
+        lab=Lab(self,answers=False);self.api.decision(lab.key,'yes')
+        lab.cycle();self.assertEqual(self.api.reports,[]);self.assertEqual(lab.review()['state'],'PENDING')
+        self.assertIs(self.api.puts[0]['items'][0]['payload']['answerable'],False)
+
+    def script(self,lab):
+        """A pending request, a hold alert, an Instagram approval that posts and its result, over three cycles."""
+        lab.config['receipt_hold_notice_cutoff']=CUTOFF
+        lab.cycle()
+        ingress=IngressJournal(lab.root/'instagram-ingress.db')
+        ingress.db.execute("INSERT INTO messages(message_id,sender_id,event_timestamp,text,captured_at,status,reply_to) VALUES ('approval','456',?,'yes',?,'CAPTURED_NO_PROCESSING','sent-p')",(time.time(),time.time()))
+        ingress.db.commit();ingress.close()
+        lab.cycle();lab.cycle()
+        return lab.review()['state'],lab.notices()
+
+    def test_switch_off_makes_no_call_and_instagram_notices_are_identical(self):
+        created=time.time()-60
+        off=Lab(self,app=False,hold='AMOUNT_UNREADABLE',created=created)
+        state_off,notices_off=self.script(off)
+        self.assertEqual(self.api.review_calls(),[],'no review-app call with the switch off')
+        for flags in ({'review_app_enabled':False,'review_app_answers_enabled':True},{'review_app_answers_enabled':True}):
+            lab=Lab(self,app=False,created=created);lab.config.update(flags);lab.cycle()
+        self.assertEqual(self.api.review_calls(),[],'the answers switch alone does nothing')
+        self.submit.reset_mock()
+        on=Lab(self,app=True,hold='AMOUNT_UNREADABLE',created=created)
+        state_on,notices_on=self.script(on)
+        self.assertTrue(self.api.review_calls())
+        self.assertEqual((state_off,state_on),('POSTED','POSTED'))
+        self.assertTrue(notices_off);self.assertEqual(notices_on,notices_off)
+        self.assertEqual({n[0].split(':')[0] for n in notices_off},{'review','review-result','receipt-held'})
+
+
+class ConfigTests(unittest.TestCase):
+    def example(self,**changes):
+        config=load_json(ROOT/'config.example.json');config.update(changes);return config
+
+    def test_example_has_the_three_keys_off(self):
+        config=self.example()
+        self.assertEqual((config['review_app_enabled'],config['review_app_answers_enabled'],config['review_app_cutoff']),(False,False,None))
+        validate_config(config)
+
+    def test_switch_rules(self):
+        for key in ('review_app_enabled','review_app_answers_enabled'):
+            for value in ('true',1,None):
+                with self.assertRaisesRegex(ConfigurationError,key+' must be boolean'):validate_config(self.example(**{key:value}))
+        with self.assertRaisesRegex(ConfigurationError,'review_app_enabled requires'):validate_config(self.example(review_app_enabled=True,review_app_cutoff=CUTOFF))
+        with self.assertRaisesRegex(ConfigurationError,'review_app_answers_enabled requires review_app_enabled'):validate_config(self.example(review_app_answers_enabled=True))
+        with self.assertRaisesRegex(ConfigurationError,'review_app_cutoff must include timezone'):validate_config(self.example(review_app_cutoff='2026-12-03T00:00:00'))
+        validate_config(self.example(review_app_cutoff=CUTOFF))
+
+    def test_catalogue_service_disabled_stops_an_enabled_projection(self):
+        from mw_integration_agent.receipt_run import controls
+        config=self.example(review_app_enabled=True,review_app_cutoff=CUTOFF,partner_review_enabled=True)
+        catalogue=json.loads((ROOT/'service-catalogue.json').read_text())
+        for service in catalogue['services'].values():service['enabled']=True
+        def outcome():
+            with patch('mw_integration_agent.receipt_run.load_controls',return_value=(config,catalogue)):
+                try:controls('config','catalogue')
+                except ConfigurationError as exc:return str(exc)
+        catalogue['services']['review_app']['enabled']=False;self.assertEqual(outcome(),'REVIEW_APP_SERVICE_DISABLED')
+        del catalogue['services']['review_app'];self.assertEqual(outcome(),'REVIEW_APP_SERVICE_DISABLED')
+        # Not this check: with the service enabled, or with the projection switched off.
+        catalogue['services']['review_app']={'enabled':True};self.assertNotEqual(outcome(),'REVIEW_APP_SERVICE_DISABLED')
+        catalogue['services']['review_app']={'enabled':False};config['review_app_enabled']=False;self.assertNotEqual(outcome(),'REVIEW_APP_SERVICE_DISABLED')
+
+    def test_api_routes_and_read_limit(self):
+        config={'receipt_payment_api_enabled':False}
+        for route in ('review-items','review-decisions'):
+            with self.assertRaisesRegex(ConfigurationError,'RECEIPT_PAYMENT_API_DISABLED'):receipt_api.call(config,'GET',route=route)
+        self.assertEqual(review_app.READ_LIMIT,262144)
+
+
+if __name__=='__main__':
+    unittest.main()

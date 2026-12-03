@@ -168,7 +168,7 @@ class RuntimeDeploymentTests(unittest.TestCase):
         self.assertEqual(package.retired_keys(cleaned), [])
         self.assertEqual((package.RETIRED_SERVICES, package.RETIRED_KEYS, package.RETIRED_PREFIXES),
                          (runtime.R091_SERVICES, runtime.R091_KEYS, runtime.R091_PREFIXES))
-        self.assertEqual(json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))['revision'], runtime.R175_REVISIONS[1])
+        self.assertEqual(json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))['revision'], runtime.R202_REVISIONS[1])
 
     def test_r102_adds_exactly_the_disabled_chat_relay(self):
         live = dict(self.catalogue, revision=32)
@@ -187,17 +187,23 @@ class RuntimeDeploymentTests(unittest.TestCase):
             with self.subTest(change=sorted(change['services'])), self.assertRaisesRegex(RuntimeError, pattern):
                 self.prepared(catalogue=live, candidate=change)
 
+    def before_r202(self):
+        """The repository catalogue as it was at revision 47: revision 48 (R202) only added review_app, disabled."""
+        catalogue = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
+        self.assertEqual(catalogue['revision'], 48)
+        self.assertEqual(catalogue['services'].pop('review_app'), {'enabled': False, 'implemented': True})
+        return dict(catalogue, revision=47)
+
     def before_r146(self):
         """The repository catalogue as it was at revision 37: revision 38 (R146) only added group_chat_summary, disabled."""
-        catalogue = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
+        catalogue = self.before_r202()
         self.assertEqual(catalogue['services'].pop('group_chat_summary'), {'enabled': False, 'implemented': True})
         return dict(catalogue, revision=37)
 
     def r146(self):
-        """R146: the repository revision 38 catalogue as candidate (its services are revision 47's, R165, R166, R168 to R171 and R173 to R175
+        """R146: the repository revision 38 catalogue as candidate (its services are revision 47's, before R202 added review_app; R165, R166, R168 to R171 and R173 to R175
         change none); a live revision 37 shaped like PROD's."""
-        candidate = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
-        self.assertEqual(candidate['revision'], 47)
+        candidate = self.before_r202()
         candidate['revision'] = 38
         live = self.before_r146()
         for name in ('shared_receipt_payment_api', 'receipt_recognition_api', 'chat_messages_relay'):
@@ -392,8 +398,7 @@ class RuntimeDeploymentTests(unittest.TestCase):
     def r165(self):
         """R165: the repository revision 39 catalogue as candidate (revision 47's services); a live revision 38 shaped like
         PROD's (the summary on)."""
-        candidate = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
-        self.assertEqual(candidate['revision'], 47)
+        candidate = self.before_r202()
         candidate['revision'] = 39
         live = json.loads(json.dumps(candidate)); live['revision'] = 38
         for name in ('shared_receipt_payment_api', 'receipt_recognition_api', 'chat_messages_relay', 'group_chat_summary'):
@@ -690,7 +695,6 @@ class RuntimeDeploymentTests(unittest.TestCase):
 
     def test_r175_moves_the_revision_and_keeps_services_and_switches(self):
         live, candidate = self.r175()
-        self.assertEqual(json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))['revision'], runtime.R175_REVISIONS[1])
         config = dict(self.config, group_chat_summary_enabled=True, group_chat_summary_model='claude-opus-5-5')
         before = json.dumps([config, live, candidate], sort_keys=True)
         cleaned, catalogue = self.prepared(config=config, catalogue=live, candidate=candidate)
@@ -717,6 +721,51 @@ class RuntimeDeploymentTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Capability drift'):
             self.prepared(catalogue=drift, candidate=candidate)
         for old, new in ((45, 47), (47, 46)):
+            with self.subTest(live=old, candidate=new), self.assertRaisesRegex(RuntimeError, 'revision drift|Service drift'):
+                self.prepared(catalogue=dict(live, revision=old), candidate=dict(candidate, revision=new))
+
+    def r202(self):
+        """R202: the repository revision 48 catalogue as candidate; a live revision 47 shaped like PROD's (the summary on)."""
+        candidate = json.loads((SCRIPTS.parent / 'service-catalogue.json').read_text(encoding='utf-8'))
+        self.assertEqual(candidate['revision'], runtime.R202_REVISIONS[1])
+        live = self.r175()[1]
+        self.assertEqual(live, self.before_r202())  # the R175 candidate is the catalogue R202 starts from
+        for name in ('shared_receipt_payment_api', 'receipt_recognition_api', 'chat_messages_relay', 'group_chat_summary'):
+            live['services'][name]['enabled'] = True
+        return live, candidate
+
+    def test_r202_adds_exactly_the_disabled_review_app_and_keeps_the_live_switches(self):
+        live, candidate = self.r202()
+        config = dict(self.config, group_chat_summary_enabled=True, group_chat_summary_model='claude-opus-5-5')
+        before = json.dumps([config, live, candidate], sort_keys=True)
+        cleaned, catalogue = self.prepared(config=config, catalogue=live, candidate=candidate)
+        expected = json.loads(json.dumps(live)); expected['revision'] = 48
+        expected['services']['review_app'] = {'enabled': False, 'implemented': True}
+        self.assertEqual(catalogue, expected)  # the new service arrives disabled; every live switch stays
+        self.assertEqual(cleaned, dict(config, code_version=COMMIT))  # no setting is added or removed
+        self.assertEqual(json.dumps([config, live, candidate], sort_keys=True), before)
+        # The services before review_app are still revision 38's.
+        self.assertEqual(runtime.services_sha256(self.before_r202()['services']), runtime.R175_TEMPLATE_SHA256)
+        # Once the host is at revision 48 an ordinary deploy keeps the live switch, enabled or not.
+        for enabled in (False, True):
+            host = json.loads(json.dumps(expected)); host['services']['review_app']['enabled'] = enabled
+            self.assertEqual(self.prepared(catalogue=host, candidate=candidate)[1], host)
+
+    def test_r202_refuses_other_drift(self):
+        live, candidate = self.r202()
+        enabled = json.loads(json.dumps(candidate)); enabled['services']['review_app']['enabled'] = True
+        other = json.loads(json.dumps(candidate)); other['services']['extra_service'] = {'enabled': False, 'implemented': True}
+        dropped = json.loads(json.dumps(candidate)); del dropped['services']['chat_messages_relay']
+        for change, pattern in ((enabled, 'arrive disabled'), (other, 'add exactly'), (dropped, 'add exactly')):
+            with self.subTest(change=sorted(change['services'])), self.assertRaisesRegex(RuntimeError, pattern):
+                self.prepared(catalogue=live, candidate=change)
+        unimplemented = json.loads(json.dumps(candidate)); unimplemented['services']['review_app']['implemented'] = False
+        with self.assertRaisesRegex(RuntimeError, 'arrive disabled'):
+            self.prepared(catalogue=live, candidate=unimplemented)
+        drift = json.loads(json.dumps(live)); drift['services']['group_chat_summary']['implemented'] = False
+        with self.assertRaisesRegex(RuntimeError, 'Capability drift'):
+            self.prepared(catalogue=drift, candidate=candidate)
+        for old, new in ((46, 48), (48, 47)):
             with self.subTest(live=old, candidate=new), self.assertRaisesRegex(RuntimeError, 'revision drift|Service drift'):
                 self.prepared(catalogue=dict(live, revision=old), candidate=dict(candidate, revision=new))
 

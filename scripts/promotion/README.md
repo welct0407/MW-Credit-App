@@ -33,7 +33,7 @@ From R105 a release needs no runner edit when it fits this kind. The package is 
 - a frontend-only package may change no runtime input and no migration;
 - the live readback: the chat-era checks with the current chat rule (R102's, with the chat menu exactly Claude Opus 5.5 since R108; the R102 four-model list is refused), command and chat `cpuIdle` exactly `true` (request-based CPU since R107; an absent or `false` value is refused), and unchanged services on their pins. A later generic release therefore requires `cpu_idle = true` on command and chat: if PROD is ever rolled back to `cpu_idle = false`, the generic live readback fails by design, and that rollback needs a hand-written kind. The operator audience is `https://lm.mw-credit.com/promotion/rnnn`.
 
-**Still needs a hand-written kind (a code edit):** a new service or role; a Terraform action other than an image or the chat settings change above (environment, scaling, IAM, VPC, a new resource) or any other change under `infrastructure/production` or `infrastructure/modules` (R106 is the example: four infrastructure files and an added chat env entry); a change to the receipt recognizer wiring; images before SQL (as R091); a new scope; a change to the chat rule; and growing the delivery allow-list.
+**Still needs a hand-written kind (a code edit; R202 is the latest example):** a new service or role; a Terraform action other than an image or the chat settings change above (environment, scaling, IAM, VPC, a new resource) or any other change under `infrastructure/production` or `infrastructure/modules` (R106 is the example: four infrastructure files and an added chat env entry); a change to the receipt recognizer wiring; images before SQL (as R091); a new scope; a change to the chat rule; and growing the delivery allow-list.
 
 ## Component versions (R144 onwards)
 
@@ -64,6 +64,15 @@ node scripts/promotion/deploy-business-hosting.mjs --apply --inputs ABSOLUTE_PRI
 ```
 
 The private root is `MW_PRIVATE_ROOT/MW-Credit-App` (default `~/.mw-private`); each receipt write is also copied to `gs://mw-credit-operator-private-737787224638/promotion-receipts/`. Keep packages there too, since the session disk is discarded.
+
+## R202 Review page promotion with V158 and the command switch file
+
+`schemaVersion: 40`, `release: R202`, `scope: runtime-workers-frontend`, `status: prepared|applied`, no `kindRule`. R202 (the Review page) needs a hand-written kind only because it carries `infrastructure/production/runtime.tf`, which adds the command service variable `review_app_enabled` (default false); the generic kind refuses any infrastructure file other than the chat settings files. It is the generic kind's derivation and checks (`r202HostingPlan` calls the shared generic code path) with two differences:
+
+- **Infrastructure.** The changes under `infrastructure/production` and `infrastructure/modules` between the R201 tag and the source must be exactly `infrastructure/production/runtime.tf` (`R202_INFRASTRUCTURE`); a missing or extra file is refused. There is no chat settings change.
+- **Plan.** Image-only, as the generic kind: no env entry is added, removed or changed, and no planned service may carry `REVIEW_APP_ENABLED` (a switch already on out of band is refused). The baseline, V158 pin, changed services, SQL-first order, recovery pins and live readback are the generic ones.
+- **Switch-on.** Not part of the package: after the promotion, a separate reviewed Terraform apply with the private tfvars (`review_app_enabled = true`) adds `REVIEW_APP_ENABLED=true` to the command service only, in the design's rollout order.
+- **Generic kind.** An R202 package with `kindRule: generic-v1` is refused: a release with a hand-written row never matches the generic kind.
 
 ## R108 chat and frontend promotion with the Claude-only chat menu
 

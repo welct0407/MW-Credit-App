@@ -62,10 +62,10 @@ export async function createProductionBusinessRuntime(env,dependencies) {
       const {receiptAdapter,sourceReceiptReader}=await receiptAdapters(config,dependencies);
       const afterCommit=createPostCommitWake(loadDispatchConfig(env,config.environment),{log:completionLogger});
       const recognizer=config.receiptRecognition&&receiptAdapter?createRecognizerClient({url:config.receiptRecognition.url,...(dependencies.fetch?{fetch:dependencies.fetch}:{})}):null;
-      const store=createEnvironmentCommandStore({afterCommit,receiptAdapter,sourceReceiptReader,recognizer,pool,guardConnection,principalAllowed:membership.principalAllowed,resolveActor:membership.resolveActor,actorIssuer:config.issuer});
+      const store=createEnvironmentCommandStore({afterCommit,receiptAdapter,sourceReceiptReader,recognizer,pool,guardConnection,principalAllowed:membership.principalAllowed,resolveActor:membership.resolveActor,actorIssuer:config.issuer,reviewApp:config.reviewAppEnabled});
       handler=createEnvironmentCommandHandler({config,verifyPrincipal,store,completionLogger});
       if(config.notificationsEnabled)handler=notificationHandler({next:handler,enabled:true,offlineDataset:true,verifyPrincipal,origins:config.origins,publicKey:config.pushPublicKey,completionLogger,store:createNotificationStore({pool,guardConnection,resolveActor:membership.resolveActor,issuer:config.issuer})});
-      handler=createAgentReceiptHandler({next:handler,policy:loadAgentReceiptPolicy(env,config.environment),pool,guardConnection,afterCommit,verifyOidc:dependencies.verifyOidc});
+      handler=createAgentReceiptHandler({next:handler,policy:loadAgentReceiptPolicy(env,config.environment),pool,guardConnection,afterCommit,verifyOidc:dependencies.verifyOidc,reviewApp:config.reviewAppEnabled});
     }
     return {enabled:true,handler,close:()=>pool.end()};
   } catch(error) {await pool.end();throw error;}

@@ -16,6 +16,11 @@ const TEXT={
  th:{gone:'ไม่มีรายละเอียดแล้ว',activity:'มีรายการใหม่'}
 };
 const APP='MW Credit';
+export const REVIEW_TITLE_BUDGET=64;
+const REVIEW={
+ en:{title:'Review needed',body:'Answer in the app or on Instagram; the first answer counts.'},
+ th:{title:'มีรายการรอตรวจสอบ',body:'ตอบในแอปหรือ Instagram คำตอบแรกจะถูกใช้'}
+};
 const segmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 const graphemes=text=>Array.from(segmenter.segment(text),part=>part.segment);
 export const graphemeLength=text=>graphemes(text).length;
@@ -117,6 +122,13 @@ function latePart(language,facts){
  */
 export function renderNotification(facts){
  const language=facts?.language==='th'?'th':'en';
+ // R202 (V158): a review item's push. The title is the notice the agent composed, already in the recipient's language
+ // (the borrower-name slot), cut at 64 graphemes; the body says where to answer. No figures of its own.
+ if(facts?.eventType==='review.requested'){
+  const review=REVIEW[language],notice=clean(facts.borrowerName);
+  if(facts.found!==true)return{title:review.title,body:TEXT[language].gone};
+  return{title:!notice?review.title:graphemeLength(notice)>REVIEW_TITLE_BUDGET?cut(notice,REVIEW_TITLE_BUDGET-1):notice,body:review.body};
+ }
  const activity=Object.hasOwn(ACTIVITY,facts?.eventType??'')?ACTIVITY[facts.eventType][language]:undefined;
  if(!facts||!activity)return genericNotification(language);
  const words=TEXT[language];

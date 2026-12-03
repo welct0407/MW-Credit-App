@@ -117,7 +117,7 @@ def payer_lines(receipt):
     return {'before': before, 'after': after}
 
 
-def call(config, method, request=None, body=None, route='receipt-payments', answered=(422,)):
+def call(config, method, request=None, body=None, route='receipt-payments', answered=(422,), limit=32768):
     # Disabled configuration cannot silently fall back for a persisted pwa key.
     validate(config)
     if not config.get('receipt_payment_api_enabled'):
@@ -127,7 +127,9 @@ def call(config, method, request=None, body=None, route='receipt-payments', answ
         raise ConfigurationError('INVALID_RECEIPT_REQUEST_ID')
     # R146: group-chat-summaries is the agent's display-only summary route (POST {command}).
     # R165: group-chat-refreshes, the PWA's refresh requests (GET the open ones, POST one outcome {command}).
-    if route not in ('receipt-payments', 'loan-closes', 'group-chat-summaries', 'group-chat-refreshes') and not route.startswith('loan-closes/quote/'):
+    # R202: review-items (POST the open review items) and review-decisions (GET the waiting app answers and the stored
+    # digests, read with a larger `limit`; POST one outcome).
+    if route not in ('receipt-payments', 'loan-closes', 'group-chat-summaries', 'group-chat-refreshes', 'review-items', 'review-decisions') and not route.startswith('loan-closes/quote/'):
         raise ConfigurationError('INVALID_RECEIPT_API_ROUTE')
     opener = http_opener()
     until = time.monotonic() + 20
@@ -151,8 +153,8 @@ def call(config, method, request=None, body=None, route='receipt-payments', answ
             raise ConfigurationError('RECEIPT_API_OUTCOME_UNCERTAIN') from None
         response = error
     with response:
-        raw = response.read(32769)
-    if len(raw) > 32768:
+        raw = response.read(limit + 1)
+    if len(raw) > limit:
         raise ConfigurationError('INVALID_RECEIPT_API_RESPONSE')
     return json.loads(raw)
 

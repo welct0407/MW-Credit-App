@@ -1,0 +1,127 @@
+format: 1
+identity:
+  system: postgresql
+  component: loan_manager_prod
+  kind: routine
+  name: public.pwa_request_review_decision_v1(actor jsonb, canonical_json text)
+  scope: production
+verification:
+  status: documented
+  source: database/migrations/V158__review_items.sql
+  coverage: R202 (V158, not yet applied to DEV or PROD) definition taken from the migration source and the regenerated database/current/public-functions.sql,
+    reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion.
+content:
+  definition:
+    schema: public
+    name: pwa_request_review_decision_v1
+    arguments: actor jsonb, canonical_json text
+    kind: f
+    arguments_with_defaults: actor jsonb, canonical_json text
+    result: jsonb
+    definition: |-
+      CREATE OR REPLACE FUNCTION public.pwa_request_review_decision_v1(actor jsonb, canonical_json text)
+       RETURNS jsonb
+       LANGUAGE plpgsql
+       SET search_path TO 'pg_catalog', 'public'
+      AS $function$
+      DECLARE matches integer; partner text; root jsonb; c jsonb; wanted_item text; wanted_request uuid; wanted_code text; wanted_borrower text;
+       r public.pwa_review_items%ROWTYPE;
+      BEGIN
+       -- The reviewer check of pwa_review_items_v1.
+       IF actor IS NULL OR jsonb_typeof(actor) IS DISTINCT FROM 'object'
+        OR (SELECT array_agg(key ORDER BY key COLLATE "C") FROM jsonb_object_keys(actor) key) IS DISTINCT FROM ARRAY['issuer','loginEmail','partnerId','subject']::text[]
+        OR EXISTS(SELECT 1 FROM jsonb_each(actor) e WHERE jsonb_typeof(e.value) IS DISTINCT FROM 'string')
+        OR coalesce(length(actor->>'issuer'),0) NOT BETWEEN 1 AND 1024 OR coalesce(length(actor->>'subject'),0) NOT BETWEEN 1 AND 128
+        OR coalesce(length(actor->>'partnerId'),0) NOT BETWEEN 1 AND 256 OR coalesce(length(actor->>'loginEmail'),0) NOT BETWEEN 1 AND 320
+        OR actor->>'loginEmail'<>lower(btrim(actor->>'loginEmail')) THEN
+        RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+       SELECT count(*),min("Row ID") INTO matches,partner FROM public."Partners" WHERE lower(btrim("Login Email"))=actor->>'loginEmail';
+       IF matches<>1 OR partner IS DISTINCT FROM actor->>'partnerId' THEN RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+       IF NOT EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=partner AND p."AI Reviewer" IS TRUE AND p."IG Integration Enabled" IS TRUE) THEN
+        RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+       -- Shape: {"command":{schemaVersion,itemId,requestId,code[,borrowerId]}}.
+       BEGIN
+        root:=canonical_json::jsonb;
+        IF (jsonb_typeof(root)='object' AND ARRAY(SELECT jsonb_object_keys(root))=ARRAY['command'] AND jsonb_typeof(root->'command')='object') IS NOT TRUE THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        c:=root->'command';
+        IF (ARRAY(SELECT k FROM jsonb_object_keys(c) k WHERE k<>'borrowerId' ORDER BY k COLLATE "C")=ARRAY['code','itemId','requestId','schemaVersion']
+          AND jsonb_typeof(c->'schemaVersion')='number' AND c->>'schemaVersion'='1'
+          AND jsonb_typeof(c->'itemId')='string' AND c->>'itemId' ~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$'
+          AND jsonb_typeof(c->'requestId')='string' AND c->>'requestId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          AND jsonb_typeof(c->'code')='string' AND length(c->>'code') BETWEEN 1 AND 16 AND c->>'code' ~ '^[a-z0-9]+(?: [1-9])?$'
+          AND (NOT c ? 'borrowerId' OR (jsonb_typeof(c->'borrowerId')='string' AND length(c->>'borrowerId') BETWEEN 1 AND 256))) IS NOT TRUE THEN
+         RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        wanted_item:=c->>'itemId'; wanted_request:=(c->>'requestId')::uuid; wanted_code:=c->>'code'; wanted_borrower:=c->>'borrowerId';
+       EXCEPTION WHEN data_exception THEN
+        RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
+       END;
+       SELECT * INTO r FROM public.pwa_review_items t WHERE t.id=wanted_item FOR UPDATE;
+       IF NOT FOUND THEN RAISE EXCEPTION 'not_found' USING ERRCODE='P0002'; END IF;
+       -- (1) The same request again (a retry after an unknown outcome): the stored status, nothing changes.
+       IF r.decision_request_id=wanted_request THEN
+        -- (2) ... but never for another actor or another answer.
+        IF r.decision_actor IS DISTINCT FROM partner OR r.decision_code IS DISTINCT FROM wanted_code OR r.decision_borrower_id IS DISTINCT FROM wanted_borrower THEN
+         RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        RETURN jsonb_strip_nulls(jsonb_build_object('status',CASE WHEN r.decision_outcome IS NULL THEN 'waiting' WHEN r.decision_outcome='accepted' THEN 'accepted' ELSE 'refused' END,
+         'requestId',wanted_request::text,'outcome',r.decision_outcome));
+       END IF;
+       -- (2) A request ID belongs to one item.
+       IF EXISTS(SELECT 1 FROM public.pwa_review_items t WHERE t.decision_request_id=wanted_request) THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+       -- (3) Closed: who decided, as the agent projected it.
+       IF r.state='closed' THEN
+        RETURN jsonb_build_object('status','already_decided',
+         'decidedBy',CASE WHEN jsonb_typeof(r.payload->'decided')='object' THEN jsonb_build_object('partnerId',r.payload->'decided'->'partnerId','name',r.payload->'decided'->'name') END,
+         'channel',r.payload->'decided'->'channel');
+       END IF;
+       -- (4) Expired.
+       IF r.expires_at<=clock_timestamp() THEN RETURN jsonb_build_object('status','expired'); END IF;
+       -- (5) The slot is taken: an answer waits for the agent, or the agent accepted one and the put has not closed the item yet.
+       IF r.decision_request_id IS NOT NULL AND (r.decision_outcome IS NULL OR r.decision_outcome='accepted') THEN
+        RETURN jsonb_build_object('status','already_decided',
+         'decidedBy',jsonb_build_object('partnerId',r.decision_actor,'name',(SELECT p."Partner Name" FROM public."Partners" p WHERE p."Row ID"=r.decision_actor)),
+         'channel','app');
+       END IF;
+       -- (6) The agent does not take app answers yet.
+       IF (r.payload->'answerable') IS DISTINCT FROM 'true'::jsonb THEN RETURN jsonb_build_object('status','answers_off'); END IF;
+       -- (7) The answer must be one the item offers.
+       IF (jsonb_typeof(r.payload->'codes')='array' AND r.payload->'codes' ? wanted_code) IS NOT TRUE THEN
+        RETURN jsonb_build_object('status','rejected','code','code_not_offered'); END IF;
+       IF wanted_borrower IS NOT NULL AND wanted_code<>'designate' THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+       IF wanted_code='designate' THEN
+        IF r.kind<>'hold' OR (r.payload->'designationOpen') IS DISTINCT FROM 'true'::jsonb THEN RETURN jsonb_build_object('status','rejected','code','designation_closed'); END IF;
+        IF wanted_borrower IS NULL THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        IF NOT EXISTS(SELECT 1 FROM public."Borrowers" b WHERE b."Row ID"=wanted_borrower AND b."AI Collection Enabled" IS TRUE) THEN
+         RETURN jsonb_build_object('status','rejected','code','borrower_not_eligible'); END IF;
+       END IF;
+       -- (8) Take the slot (free, or freed by a refused answer).
+       BEGIN
+        UPDATE public.pwa_review_items t SET decision_request_id=wanted_request,decision_code=wanted_code,decision_borrower_id=wanted_borrower,decision_actor=partner,
+         decision_requested_at=clock_timestamp(),decision_outcome=NULL,decision_completed_at=NULL,updated_at=clock_timestamp() WHERE t.id=wanted_item;
+       EXCEPTION WHEN unique_violation THEN
+        -- The same request ID reached another item at the same moment.
+        RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
+       END;
+       RETURN jsonb_build_object('status','waiting','requestId',wanted_request::text);
+      END $function$;
+    owner: postgres
+    language: plpgsql
+    volatility: v
+    strict: false
+    security_definer: false
+    leakproof: false
+    parallel: u
+    cost: 100.0
+    rows: 0.0
+    settings:
+    - search_path=pg_catalog, public
+    acl: '{postgres=X/postgres,mw_app_prod=X/postgres}'
+    comment: 'R202: a reviewer''s answer to a review item, command {"command":{schemaVersion,itemId,requestId,code[,borrowerId]}}
+      (reviewer check as pwa_review_items_v1, 42501). Under the item''s row lock, in this order: the same requestId by the
+      same actor returns the stored status {status: waiting|accepted|refused, requestId[, outcome]}; a closed item or a taken
+      slot returns {status: already_decided, decidedBy, channel}; an expired item {status: expired}; payload.answerable not
+      true {status: answers_off}; an answer the item does not offer {status: rejected, code: code_not_offered|designation_closed|borrower_not_eligible};
+      otherwise the slot is taken: {status: waiting, requestId}. Raises invalid_request (22023) or not_found (P0002). Invoker
+      rights.'
+    extension: null
+  release: R202 (V158, review items)
+  "purpose": "A requestId sent again after its answer was refused is not replayed as that refusal: it reports the item's current decision, which may be another reviewer's, or enters as a new waiting answer; nothing is written to the journal either way."

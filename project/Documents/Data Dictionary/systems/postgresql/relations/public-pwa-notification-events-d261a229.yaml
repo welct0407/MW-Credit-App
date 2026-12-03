@@ -10,7 +10,8 @@
   "source": "outputs/r053-notifications-jobs/dictionary-production-closure.json"
   "coverage": "Actual affected PROD89 catalogue after maintained migration and authority restoration; no business rows. R090\
     \ batch 2: V105 widens event_type to add chat.reply and source_kind to add chat (definitions from the migration source\
-    \ and a disposable rebuild, not captured)."
+    \ and a disposable rebuild, not captured). R202 (V158, not yet applied to DEV or PROD): the two checks admit review.requested\
+    \ and review, from the migration source, not captured."
 "content":
   "definition":
     "schema": "public"
@@ -301,7 +302,7 @@
       "relation": "pwa_notification_events"
       "name": "pwa_notification_events_event_type_check"
       "kind": "c"
-      "definition": "CHECK ((event_type = ANY (ARRAY['loan.created'::text, 'loan.closed'::text, 'payment.posted'::text, 'chat.reply'::text])))"
+      "definition": "CHECK ((event_type = ANY (ARRAY['loan.created'::text, 'loan.closed'::text, 'payment.posted'::text, 'chat.reply'::text, 'review.requested'::text])))"
       "deferrable": false
       "initially_deferred": false
       "validated": true
@@ -403,7 +404,7 @@
       "relation": "pwa_notification_events"
       "name": "pwa_notification_events_source_kind_check"
       "kind": "c"
-      "definition": "CHECK ((source_kind = ANY (ARRAY['loan'::text, 'payment'::text, 'chat'::text])))"
+      "definition": "CHECK ((source_kind = ANY (ARRAY['loan'::text, 'payment'::text, 'chat'::text, 'review'::text])))"
       "deferrable": false
       "initially_deferred": false
       "validated": true

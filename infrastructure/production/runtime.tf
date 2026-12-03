@@ -29,6 +29,11 @@ variable "runtime_image_overrides" {
     error_message = "Only read/command/chat immutable production image overrides are allowed."
   }
 }
+variable "review_app_enabled" {
+  description = "R202: the Review page routes on the PROD command service (V158). Off by default; enabled only through the private tfvars at promotion."
+  type        = bool
+  default     = false
+}
 locals {
   runtime_roles = var.runtime_authorized ? { read = "reader", command = "command" } : {}
 }
@@ -69,6 +74,10 @@ resource "google_cloud_run_v2_service" "foundation" {
     precondition {
       condition     = !var.workers.command_dispatch_enabled || (var.workers.command_notification_enabled && var.workers.image != null)
       error_message = "Direct dispatch requires the bound worker and enrollment."
+    }
+    precondition {
+      condition     = !var.review_app_enabled || (var.business_runtime_authorized && var.agent_receipt_api.enabled)
+      error_message = "The Review page requires business runtime and the machine receipt API that carries the agent's review routes."
     }
     precondition {
       condition     = !var.agent_receipt_api.enabled || (var.business_runtime_authorized && var.agent_receipt_api.policy_infrastructure_enabled && var.agent_receipt_api.policy_version != null)
@@ -171,6 +180,8 @@ resource "google_cloud_run_v2_service" "foundation" {
           } : {}, each.key == "command" && var.agent_receipt_api.enabled ? {
           AGENT_RECEIPT_API_ENABLED           = "true"
           AGENT_RECEIPT_POLICY_SECRET_VERSION = "projects/${var.application_project_id}/secrets/mw-credit-app-prod-agent-receipt-policy/versions/${var.agent_receipt_api.policy_version == null ? "UNBOUND" : var.agent_receipt_api.policy_version}"
+          } : {}, each.key == "command" && var.review_app_enabled ? {
+          REVIEW_APP_ENABLED = "true"
           } : {}, each.key == "command" && var.receipt_recognizer.enabled ? {
           PROD_RECEIPT_RECOGNITION     = var.receipt_recognizer.activation
           PROD_RECEIPT_RECOGNITION_URL = local.receipt_recognizer_url
