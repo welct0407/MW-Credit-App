@@ -19,10 +19,10 @@ Status: implemented on the branch (code commit `ee11c31a`, diff against `8d4c2ca
 | Who | Command | Result | Commit |
 | --- | --- | --- | --- |
 | Byte | Agent suite, `python3 -B project/scripts/monitoring/test_debian_health.py`, `npm run test:monitoring`, `ruff check`, `npm run check:docs` | Agent suite 1247 run, 84 skipped, one known `zxingcpp` import error (environment, not this change), ruff clean; after the fix round `test_debian_health.py` 103 pass, agent review tests 257 pass, `npm run test:monitoring` exit 0, `npm run check` and lint exit 0 | `ee11c31a` |
-| Chase | Independent verification | Reviewed; three low or medium-low alert-safety findings, all fixed with tests (Chase is rechecking the three fixes); not checked (covered at promotion): the collector SQL against a real agent database, the rules against live GCP responses, the rendering in Grafana, the Terraform plan | |
+| Chase | Independent verification | Reviewed; three low or medium-low alert-safety findings, all fixed with tests; recheck on `ee11c31a` done, all three fixes confirmed (a push transport failing every cycle still pages `mw-review-app-projection-stale`, reproduced: health Down, push age 700 s); not checked (covered at promotion): the collector SQL against a real agent database, the rules against live GCP responses, the rendering in Grafana, the Terraform plan | |
 | Echo | Review of row 36 against the layout model | Reviewed; no Must, six Should and four Could, all applied | |
 | CI | `Development checks`, `Agent tests` | Pending the pull request run | |
-| Dewey | `npm run check:docs` | See the closing message of this task | working tree on `ee11c31a` |
+| Dewey | `npm run check:docs`, dictionary `validate` | 0 failures, 0 warnings; validate clean | working tree on `ee11c31a` |
 
 ## Not run
 - Any DEV or PROD action until Forge's promotion.
@@ -36,6 +36,8 @@ To be filled by Forge at promotion (agent package, collector file, Grafana apply
 
 ## Open questions
 None.
+
+Known limitation and follow-up (not in R204): if the command service refuses every item, or no item can be composed, the status file keeps updating, so the Review app row reads OK while nothing reaches the PWA. By Chase's reading of the code each such cycle exits with code 2, which the existing receipt-cycle health alert pages on; that alert path was not run. Possible later improvement: write pushed and refused counts into the status file and show the row Degraded when everything was refused.
 
 ## Remaining work
 Chase and Echo reviews, CI, Forge's promotion, the tag and closure records.
