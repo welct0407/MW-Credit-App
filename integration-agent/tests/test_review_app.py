@@ -224,6 +224,30 @@ class AppCycleTests(unittest.TestCase):
         self.assertTrue(item['payload']['result']['en']);self.assertTrue(item['payload']['result']['th'])
         lab.cycle();self.assertEqual(self.submit.call_count,1);self.assertEqual(len(self.api.reports),1)
 
+    def test_a_watcher_wake_during_a_running_cycle_is_one_more_pass_that_only_replays_the_outcome(self):
+        from mw_integration_agent import receipt_wake
+        lab=Lab(self);lab.config['review_app_watch_enabled']=True
+        lab.cycle();self.assertTrue((lab.root/review_app.OPEN_MARKER).exists())
+        self.api.decision(lab.key,'yes');catalogue={'services':{'review_app':{'enabled':True},'shared_receipt_payment_api':{'enabled':True}}}
+        passes=[]
+        def run(config_path,catalogue_path):
+            passes.append(len(self.api.reports))
+            if len(passes)==1:
+                # The watcher ticks while this pass runs: the answer is still listed, so it touches the wake file.
+                with patch('mw_integration_agent.config.load_controls',return_value=(lab.config,catalogue)):
+                    self.assertEqual(review_app.watch(config_path,catalogue_path),1)
+            result=lab.cycle()
+            # The service still lists the answer when the further pass reads it (its report is replayed, not re-decided).
+            if len(passes)==1:self.api.decision(lab.key,'yes')
+            return result
+        with patch('mw_integration_agent.config.load_json',return_value=lab.config):
+            result=receipt_wake.rerun(run,'c','k')
+        self.assertEqual(result['failures'],[]);self.assertEqual(passes,[0,1],'one further pass for the watcher wake')
+        self.assertEqual(self.api.reports,[(lab.key,REQUEST,'accepted')]*2)
+        self.assertEqual(self.submit.call_count,1);self.assertEqual(lab.review()['state'],'POSTED')
+        self.assertEqual(lab.j.db.execute('SELECT count(*) FROM partner_review_replies').fetchone()[0],1)
+        self.assertEqual(len([n for n in lab.notices() if n[0]=='review-result:'+lab.key+':POSTED']),2)  # one per Partner, once
+
     def test_reject_and_refused_answers_are_reported(self):
         lab=Lab(self);self.api.decision(lab.key,'reject',partner='q')
         lab.cycle();self.assertEqual(self.api.reports,[(lab.key,REQUEST,'accepted')]);self.assertEqual(lab.review()['state'],'REJECTED')
@@ -493,6 +517,11 @@ class AppCycleTests(unittest.TestCase):
         self.assertTrue(self.api.review_calls())
         self.assertEqual((state_off,state_on),('POSTED','POSTED'))
         self.assertTrue(notices_off);self.assertEqual(notices_on,notices_off)
+        # R203: the watch switch changes nothing on Instagram either (the watcher sends nothing; the cycle only writes the marker).
+        self.submit.reset_mock()
+        watched=Lab(self,app=True,hold='AMOUNT_UNREADABLE',created=created);watched.config['review_app_watch_enabled']=True
+        state_watched,notices_watched=self.script(watched)
+        self.assertEqual((state_watched,notices_watched),('POSTED',notices_off))
         self.assertEqual({n[0].split(':')[0] for n in notices_off},{'review','review-result','receipt-held'})
 
 
@@ -505,7 +534,7 @@ class WatchTests(unittest.TestCase):
         self.config={'state_directory':str(self.root),'review_app_enabled':True,'review_app_answers_enabled':True,'review_app_watch_enabled':True}
         self.catalogue={'services':{'review_app':{'enabled':True},'shared_receipt_payment_api':{'enabled':True}}}
         p=patch('mw_integration_agent.config.load_controls',side_effect=lambda *_:(self.config,self.catalogue));p.start();self.addCleanup(p.stop)
-        self.pulls=[];self.touches=[];self.answers={'decisions':[{'itemId':'i'}],'known':{}};self.touched=True
+        self.pulls=[];self.touches=[];self.answers={'decisions':[{'itemId':'i','requestId':REQUEST}],'known':{}};self.touched=True
         self.file(review_app.OPEN_MARKER,60)
 
     def file(self,name,age):
@@ -519,11 +548,11 @@ class WatchTests(unittest.TestCase):
     def touch(self,config):
         self.touches.append(config);return self.touched
 
-    def watch(self):return review_app.watch('c','k',pull=self.pull,touch=self.touch,now=self.NOW)
+    def watch(self,later=0):return review_app.watch('c','k',pull=self.pull,touch=self.touch,now=self.NOW+later)
 
     def test_one_waiting_answer_is_one_touch(self):
         self.assertEqual(self.watch(),1);self.assertEqual((len(self.pulls),len(self.touches)),(1,1))
-        self.answers['decisions'].append({'itemId':'j'});self.assertEqual(self.watch(),2)
+        self.answers['decisions'].append({'itemId':'j','requestId':OTHER});self.assertEqual(self.watch(),2)
 
     def test_the_real_touch_writes_the_receipt_wake_file_and_the_next_run_within_6_seconds_does_not_ask(self):
         from mw_integration_agent import receipt_wake
@@ -556,6 +585,23 @@ class WatchTests(unittest.TestCase):
     def test_a_wake_in_the_last_6_seconds_asks_nothing(self):
         self.file('receipt-wake',5.9);self.assertIsNone(self.watch());self.assertEqual(self.pulls,[])
         self.file('receipt-wake',6);self.assertEqual(self.watch(),1)
+
+    def test_a_stuck_answer_wakes_once_a_minute_not_every_tick(self):
+        # The cycle cannot apply or report the answer, so it stays listed and the projection keeps the marker fresh.
+        woken=[later for later in range(0,185,5) if self.watch(later)]
+        self.assertEqual(woken,[0,60,120,180]);self.assertEqual((len(self.pulls),len(self.touches)),(37,4))
+        # A new answer beside the stuck one wakes at once; then both wait their minute.
+        self.answers['decisions'].append({'itemId':'j','requestId':OTHER})
+        self.assertEqual(self.watch(185),2);self.assertIsNone(self.watch(190));self.assertIsNone(self.watch(240));self.assertEqual(self.watch(245),2)
+        # Only the answers still waiting are remembered; an unreadable state file wakes (the 6 s rule still limits it).
+        self.assertEqual(json.loads((self.root/review_app.WOKEN_FILE).read_text()),{REQUEST:self.NOW+245,OTHER:self.NOW+245})
+        for text in ('not json','[]','{"x":"y"}'):
+            (self.root/review_app.WOKEN_FILE).write_text(text);self.assertEqual(self.watch(250),2)
+
+    def test_a_failed_touch_is_not_remembered_and_a_failed_state_write_still_wakes(self):
+        self.touched=False;self.assertIsNone(self.watch());self.assertFalse((self.root/review_app.WOKEN_FILE).exists())
+        self.touched=True
+        with patch('mw_integration_agent.review_app.Path.write_text',side_effect=OSError('full')):self.assertEqual(self.watch(5),1)
 
     def test_nothing_waiting_or_a_failure_touches_nothing(self):
         for answers in ({'decisions':[],'known':{}},False,ConfigurationError('REVIEW_APP_LIST_INVALID'),OSError('down')):

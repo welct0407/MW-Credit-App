@@ -408,6 +408,8 @@ def project(run,known,now=None):
 OPEN_MARKER='review-app-open'
 MARKER_SECONDS=900
 WAKE_QUIET_SECONDS=6
+WOKEN_FILE='review-app-woken'
+WOKEN_SECONDS=60
 
 
 def mark(config,answerable):
@@ -423,12 +425,21 @@ def mark(config,answerable):
     return True
 
 
+def woken_before(path):
+    """{requestId: time}: the answers the watcher last woke the cycle for; {} when the file is missing or unreadable."""
+    try:
+        woken=json.loads(path.read_text())
+        return woken if isinstance(woken,dict) and all(type(at) in (int,float) for at in woken.values()) else {}
+    except (OSError,ValueError):return {}
+
+
 def watch(config_path,catalogue_path,pull=None,touch=None,now=None):
     """R203 `review-app-watch` (every 5 seconds): the number of waiting app answers when it touched the receipt wake file,
     else None. With the switches on, a fresh open marker and no wake in the last 6 seconds, one GET of the waiting
     answers (no audit row, no database, no Instagram call, no lock); with any waiting answer it touches
     <state_directory>/receipt-wake and mw-receipt-wake.path starts the receipt cycle, which applies the answers as usual.
-    Switches off, nothing open, any error or a failed touch: None (the cycle's own timer is the fallback)."""
+    Switches off, nothing open, every waiting answer already woken for in the last minute, any error or a failed touch:
+    None (the cycle's own timer is the fallback)."""
     from . import receipt_wake
     from .config import load_controls
     try:
@@ -444,7 +455,15 @@ def watch(config_path,catalogue_path,pull=None,touch=None,now=None):
         except FileNotFoundError:pass
         answers=(pull or globals()['pull'])(config)
         if not answers or not answers['decisions']:return None
-        return len(answers['decisions']) if (touch or receipt_wake.wake)(config) else None
+        # One wake per waiting answer per minute: an answer the cycle cannot apply or report stays listed, and must not
+        # start a cycle on every tick. <state_directory>/review-app-woken holds {requestId: time of its last wake}.
+        waiting=[decision['requestId'] for decision in answers['decisions']]
+        woken=woken_before(state/WOKEN_FILE)
+        if all(now-woken.get(request,0)<WOKEN_SECONDS for request in waiting):return None
+        if not (touch or receipt_wake.wake)(config):return None
+        try:(state/WOKEN_FILE).write_text(json.dumps({request:now for request in waiting}))
+        except OSError:pass
+        return len(waiting)
     except Exception:  # silent by design: never the exception text
         return None
 
