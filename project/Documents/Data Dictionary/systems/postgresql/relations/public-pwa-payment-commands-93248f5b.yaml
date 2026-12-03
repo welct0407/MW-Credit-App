@@ -7,10 +7,10 @@
   "scope": "production"
 "verification":
   "status": "documented"
-  "source": "outputs/dictionary-r184-20261124/production-postgresql-observations.json"
+  "source": "outputs/dictionary-r198-20261202/production-postgresql-observations.json"
   "coverage": "catalog metadata"
   "previous_record":
-    "commit": "0e7ad584efe30ad67017d13933492caa583cf7a1"
+    "commit": "49f05acfa901125bac7faea84bce04c2591b2969"
     "path": "Documents/Data Dictionary/systems/postgresql/relations/public-pwa-payment-commands-93248f5b.yaml"
     "identity":
       "system": "postgresql"
@@ -720,6 +720,47 @@
       "options": null
       "access_method": "btree"
       "comment": null
+    "pwa_operation_payment_v1":
+      "schema": "public"
+      "relation": "pwa_payment_commands"
+      "name": "pwa_operation_payment_v1"
+      "definition": "CREATE INDEX pwa_operation_payment_v1 ON public.pwa_payment_commands USING btree (((result_json ->> 'paymentId'::text)))\
+        \ WHERE ((contract_version = 2) AND (outcome = 'applied'::text))"
+      "unique": false
+      "primary": false
+      "valid": true
+      "ready": true
+      "replica_identity": false
+      "key_attribute_count": 1
+      "total_attribute_count": 1
+      "predicate": "((contract_version = 2) AND (outcome = 'applied'::text))"
+      "expressions": "(result_json ->> 'paymentId'::text)"
+      "options": null
+      "access_method": "btree"
+      "comment": "R198: the applied contract 2 journal row(s) that name a payment in result_json.paymentId, whatever the operation\
+        \ (the receipt lookup of pwa_effective_payment_plan_v2 and of the payment record's original outcome, which name more\
+        \ operations than pwa_operation_receipt_v2 lists). Not unique: uniqueness stays with pwa_operation_receipt_v2."
+    "pwa_operation_rebate_offset_receipt_v1":
+      "schema": "public"
+      "relation": "pwa_payment_commands"
+      "name": "pwa_operation_rebate_offset_receipt_v1"
+      "definition": "CREATE INDEX pwa_operation_rebate_offset_receipt_v1 ON public.pwa_payment_commands USING btree (((result_json\
+        \ #>> '{rebate,offsetPaymentId}'::text[]))) WHERE ((contract_version = 2) AND (outcome = 'applied'::text) AND (((canonical_json)::jsonb\
+        \ #>> '{command,operation}'::text[]) = 'loan.close'::text))"
+      "unique": false
+      "primary": false
+      "valid": true
+      "ready": true
+      "replica_identity": false
+      "key_attribute_count": 1
+      "total_attribute_count": 1
+      "predicate": "((contract_version = 2) AND (outcome = 'applied'::text) AND (((canonical_json)::jsonb #>> '{command,operation}'::text[])\
+        \ = 'loan.close'::text))"
+      "expressions": "(result_json #>> '{rebate,offsetPaymentId}'::text[])"
+      "options": null
+      "access_method": "btree"
+      "comment": "R198: the applied loan.close journal row whose referral rebate was offset by a payment (result_json.rebate.offsetPaymentId),\
+        \ for the rebate-offset arm of pwa_effective_payment_plan_v2. Not unique."
     "pwa_operation_receipt_v2":
       "schema": "public"
       "relation": "pwa_payment_commands"

@@ -1,0 +1,78 @@
+{
+  "status": "in progress",
+  "targets": {
+    "postgresql-production": {
+      "identity": {
+        "instance": "mw-credit-pg-20261017",
+        "database": "loan_manager_prod",
+        "route": "cloud-sql-auth-proxy",
+        "host": "127.0.0.1",
+        "port": 15432
+      },
+      "version_or_hash": "851b2ebb01a8514ea22f39ca972fc713ced7692db2689bf5915e9e521076174f",
+      "counts": {
+        "schemas": 4,
+        "relations": 104,
+        "columns": 1592,
+        "constraints": 534,
+        "indexes": 109,
+        "routines": 246,
+        "triggers": 494,
+        "sequences": 2,
+        "types": 0,
+        "policies": 0,
+        "extensions": 2,
+        "default_privileges": 1,
+        "database": 1,
+        "database_role_settings": 7,
+        "role_dependencies": 40,
+        "relevant_roles": 52,
+        "role_memberships": 51,
+        "publications": 0,
+        "subscriptions": 0,
+        "event_triggers": 0,
+        "rules": 0,
+        "flyway": 157,
+        "foreign_tables": 0,
+        "aggregates": 0,
+        "view_dependencies": 1330,
+        "jobs": 0
+      },
+      "captured_utc": "2026-12-02T19:40:07.091633+00:00"
+    }
+  },
+  "objects": [
+    {
+      "target": "postgresql-production",
+      "source_identity": "postgresql-production",
+      "source_version_or_capture": "851b2ebb01a8514ea22f39ca972fc713ced7692db2689bf5915e9e521076174f",
+      "object_kind": "relation",
+      "object_name": "public.pwa_payment_commands",
+      "dictionary_path": "Documents/Data Dictionary/systems/postgresql/relations/public-pwa-payment-commands-93248f5b.yaml",
+      "status": "updated",
+      "expected_properties": 782,
+      "verified_properties": 0,
+      "unknown_properties": [],
+      "evidence": [
+        "outputs/dictionary-r198-20261202/production-postgresql-observations.json"
+      ],
+      "last_checked_utc": null
+    },
+    {
+      "target": "postgresql-production",
+      "source_identity": "postgresql-production",
+      "source_version_or_capture": "851b2ebb01a8514ea22f39ca972fc713ced7692db2689bf5915e9e521076174f",
+      "object_kind": "routine",
+      "object_name": "public.pwa_payment_versions_v1(ids text[])",
+      "dictionary_path": "Documents/Data Dictionary/systems/postgresql/routines/public-pwa-payment-versions-v1-ids-text-c6d2330c.yaml",
+      "status": "updated",
+      "expected_properties": 20,
+      "verified_properties": 0,
+      "unknown_properties": [],
+      "evidence": [
+        "outputs/dictionary-r198-20261202/production-postgresql-observations.json"
+      ],
+      "last_checked_utc": null
+    }
+  ]
+}
