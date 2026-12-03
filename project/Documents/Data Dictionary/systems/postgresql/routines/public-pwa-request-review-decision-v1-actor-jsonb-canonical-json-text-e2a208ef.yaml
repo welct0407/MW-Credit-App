@@ -124,3 +124,4 @@ content:
       rights.'
     extension: null
   release: R202 (V158, review items)
+  "purpose": "A requestId sent again after its answer was refused is not replayed as that refusal: it reports the item's current decision, which may be another reviewer's, or enters as a new waiting answer; nothing is written to the journal either way."
