@@ -169,7 +169,7 @@ The agent applies the answer on its next cycle, typically 5 to 40 seconds later.
 - Body: "Answer in the app or on Instagram; the first answer counts. / ตอบในแอปหรือ Instagram คำตอบแรกจะถูกใช้".
 - A tap opens that item's detail. If it is already answered it opens with the "already answered" banner (RV-NOT-02).
 - The row also appears in the Notifications page history and opens the same detail.
-- No home screen icon badge in the first version (RV-NOT-03).
+- No home screen icon badge in the first version (RV-NOT-03, accepted by the owner).
 
 ## Sizes and accessibility
 

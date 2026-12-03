@@ -13,7 +13,7 @@ Part of the [Review page design](README.md), approved by the owner on 3 December
 | Slip image | The existing command service receipt reader, from the receipt evidence archive. |
 | Notification | The existing web push service, one new event type. |
 | New infrastructure | None: no Terraform, IAM, secret or network change. |
-| New schema | One business table, its functions and grants, one widened check constraint. No integration agent migration. |
+| New schema | One business table, its functions and grants, one widened check constraint; authorized by the owner on 3 December 2026. No integration agent migration. |
 
 This follows the pattern already used for group chat refresh requests (R165, [V150](../../../../database/migrations/V150__group_chat_refresh_requests.sql)): the command service owns a table in the business database, and the agent reads and reports through `/internal/agent/*` routes with its Google identity token.
 
@@ -145,7 +145,7 @@ Instagram behaviour must stay byte-identical with the switch off and on.
 | Offline | Cached list is read-only. Answers are never queued. |
 | Unknown posting outcome | Shown as "Not confirmed", no action. The agent reconciles by reading back and never posts again. |
 | Agent stopped | Items stay visible; an answer waits with "Still waiting; nothing recorded yet". Instagram works as before once the agent runs. |
-| Instagram request not delivered | The app answer still works (owner acceptance needed, see the [overview](README.md#authority-still-needed-before-implementation)). |
+| Instagram request not delivered | The app answer still works (allowed by the owner, see the [overview](README.md#owner-authorizations-3-december-2026)). |
 
 ## Test plan
 

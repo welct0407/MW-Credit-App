@@ -1,6 +1,6 @@
 # Review page for the reviewer — design
 
-Owner request and approval: **3 December 2026 (Asia/Bangkok)**. Status: **design approved, not implemented**. Nothing in the app, services, database or integration agent has changed. Implementation is a separate session and takes the open release at that time.
+Owner request and approval: **3 December 2026 (Asia/Bangkok)**. Status: **design approved and schema authorized, not implemented**. Nothing in the app, services, database or integration agent has changed. Implementation is a separate session and takes the open release at that time.
 
 ## What the owner asked for
 
@@ -34,24 +34,26 @@ The mockups also exist as a design canvas, private to the owner's Claude account
 
 The integration agent keeps deciding and recording, as today. After each receipt cycle it also sends a copy of every open request and held slip to the command service, which stores it in one new business table. The Review page reads that table, shows the slip image through the existing receipt image reader, and stores the reviewer's answer in the same table. The agent picks the answer up on its next cycle (about every 20 seconds), applies it through the same decision code as an Instagram reply, and reports the result back. The first valid answer on either channel wins. A web push through the existing notification service tells reviewers about a new item. No new infrastructure is needed.
 
-## Authority still needed before implementation
+## Owner authorizations (3 December 2026)
 
-These are not covered by the design approval. [AGENTS.md](../../../../AGENTS.md#hard-rules) requires scoped owner authorization for new tables and columns and for production deployment.
+The owner accepted the recommendations below on 3 December 2026 ("Accept your recommendations"). They cover this feature only.
 
-| Item | Recommendation |
+| Item | Owner decision |
 | --- | --- |
-| One new business table (`pwa_review_items`) with its functions and grants, in one migration | Approve |
-| Widening the notification event type check to add `review.requested` (same migration) | Approve |
-| An app sign-in alone can answer a request, without an Instagram reply. The same Partner flags decide who is a reviewer. | Accept |
-| An answer in the app is allowed even when the Instagram message for that request was not delivered | Allow |
-| DEV and PROD deployment, including an integration agent catalogue revision | Owner instruction at promotion time |
+| One new business table (`pwa_review_items`) with its functions and grants, in one migration | Authorized |
+| Widening the notification event type check to add `review.requested` (same migration) | Authorized |
+| An app sign-in alone can answer a request, without an Instagram reply. The same Partner flags decide who is a reviewer. | Accepted |
+| An answer in the app is allowed even when the Instagram message for that request was not delivered | Allowed |
+| Thai wording for "close loan" on this page is **ปิดสัญญา**, the Instagram wording (other app pages keep ปิดสินเชื่อ) | Accepted |
+| No home screen icon badge in the first version; the bottom bar count only | Accepted |
+| No Instagram note to other reviewers when a hold is cleared in the app, in the first version | Accepted |
+
+Still needed later: the owner's instruction for DEV and PROD deployment, including the integration agent catalogue revision ([AGENTS.md](../../../../AGENTS.md#hard-rules), [Release workflow](../../Rules/Release_Workflow.md)). Any further table, column or scope beyond this design needs its own authorization.
 
 ## Open points for the implementation session
 
-- Thai wording for "close loan": this page uses **ปิดสัญญา**, the Instagram wording. Other app pages say ปิดสินเชื่อ. Keep ปิดสัญญา here unless the owner says otherwise.
-- Whether a home screen icon badge is wanted. The app has none today; the design uses the bottom bar count only.
-- Whether other reviewers get an Instagram note when a hold is cleared in the app. The design sends none in the first version.
 - Items marked **unverified** in the [technical design](Technical_Design.md#unverified-facts-to-check-first) must be checked before coding.
+- The five-button bottom bar must be checked on a real 360 px screen in English and Thai.
 
 ## Who contributed
 
