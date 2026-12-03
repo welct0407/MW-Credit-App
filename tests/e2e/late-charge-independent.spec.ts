@@ -363,3 +363,26 @@ test('Collection shortcut: the long list keeps its place when a tap applies',asy
  expect(Math.abs((await chargeRow(page,'Filler loan 29').boundingBox())!.y-before)).toBeLessThan(40);
  await expect(confirm(page)).toHaveCount(0);
 });
+// R201 (owner report, CT-TAP-3/5): the full-width late-charge line took taps on its blank part. Real taps at points of the row:
+// the blank left of the stepper opens the charge; the stepper (its buttons and the gap between them) keeps every tap, also while
+// a button is disabled at the paid floor or while a step saves, so those taps open nothing and send nothing more.
+test('Collection row: a tap on the blank part of the late charge line opens the charge; stepper taps never fall through, disabled or saving',async({page})=>{
+ const s=await setup(page),detail=page.getByRole('button',{name:'Back to charges'});
+ // Taps at a point of the row once it stops moving (the reads around it may still shift the list).
+ const tap=async(row:ReturnType<Page['locator']>,target:'blank'|'decrease'|'increase'|'gap')=>{await row.scrollIntoViewIfNeeded();
+  await expect.poll(async()=>{const a=await row.boundingBox();await page.waitForTimeout(150);const b=await row.boundingBox();return !!a&&!!b&&a.x===b.x&&a.y===b.y&&a.height===b.height}).toBe(true);
+  const point=await row.evaluate((el,target)=>{const box=el.getBoundingClientRect(),line=el.querySelector('.charge-late-line')!.getBoundingClientRect(),q=(s:string)=>el.querySelector('.charge-late-line '+s)!.getBoundingClientRect(),inc=q('[aria-label^="Increase"]'),dec=el.querySelector('.charge-late-line [aria-label^="Decrease"]')?.getBoundingClientRect();
+   const [x,y]=target==='blank'?[line.left+4,line.top+line.height/2]:target==='increase'?[inc.left+inc.width/2,inc.top+inc.height/2]:target==='decrease'?[dec!.left+dec!.width/2,dec!.top+dec!.height/2]:[(inc.right+dec!.left)/2,inc.top+inc.height/2];
+   return {x:Math.round(x-box.left),y:Math.round(y-box.top)}},target);
+  await row.click({position:point});};
+ const nothingOpened=async(row:ReturnType<Page['locator']>)=>{await page.waitForTimeout(300);await expect(detail).toHaveCount(0);await expect(row).toBeVisible()};
+ // Disabled at the paid floor, and the gap between the two stepper buttons.
+ const c=chargeRow(page,'Late loan C');await expect(decrease(c)).toBeDisabled();
+ await tap(c,'decrease');await nothingOpened(c);await tap(c,'gap');await nothingOpened(c);expect(s.operations).toHaveLength(0);
+ // While a step saves, both buttons are disabled; a tap on either opens nothing and sends nothing more.
+ const b=chargeRow(page,'Late loan B');holdWrites(s);await increase(b).click();await expect.poll(()=>s.operations.length).toBe(1);await expect(increase(b)).toBeDisabled();
+ await tap(b,'increase');await nothingOpened(b);await tap(b,'decrease');await nothingOpened(b);expect(s.operations).toHaveLength(1);
+ s.release!();await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿100');await expect(increase(b)).toBeEnabled();
+ // The blank part of the late charge line opens the charge.
+ await tap(b,'blank');await expect(page.locator('dd.late-charge-value')).toBeVisible();await expect(detail).toBeVisible();expect(s.operations).toHaveLength(1);
+});
