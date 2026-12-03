@@ -137,7 +137,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
     return r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,item:{language:null},items:[],accounts:[],dates:[]})}).catch(()=>{});
    });
   };
-  return {server,install};
+  return {server,install,charge};
  }
  async function openBorrower(page:import('@playwright/test').Page){
   await page.setViewportSize({width:1440,height:900});await page.goto(ownerBase);await page.getByRole('button',{name:'Continue with Google'}).click();
@@ -148,6 +148,30 @@ test.describe('R163 Collection receipts and the business date',()=>{
  const errorHeading=(page:import('@playwright/test').Page)=>page.getByRole('heading',{name:/^(Collection is unavailable|The business date has changed)$/});
  const bangkokDays=(urls:URL[])=>urls.map(url=>url.searchParams.get('businessDate'));
 
+ // R201 (owner report): a tap on the left of a charge tile opened nothing. The full-width late-charge line and the loan link's
+ // box covered it. Real taps at points of the tile: the date, 2px above and below the wrapped loan name's box, the blank left of the late-charge
+ // button and the amounts open the charge; only the loan name (its box, at least 44px tall) opens the loan; the late-charge button keeps its own tap.
+ test('R201 a tap anywhere on a charge tile opens the charge; only the loan name opens the loan; the late-charge button keeps its tap',async({page},info)=>{
+  const {install,charge}=serve();charge.loanDisplayKey='ผู้กู้ตัวอย่างชื่อยาว - Long synthetic borrower English name with a second long synthetic family name-฿12,000-07/10-2%';await install(page);
+  if(info.project.name.startsWith('desktop'))await page.setViewportSize({width:1440,height:900});
+  await page.goto(ownerBase);await page.getByRole('button',{name:'Continue with Google'}).click();await page.getByRole('button',{name:'Collection',exact:true}).filter({visible:true}).first().click();await page.locator('.collection-tile-main').first().click();
+  const tile=page.locator('.collection-charge-row').first(),late=tile.locator('.charge-late-line').getByRole('button',{name:/^Increase late charge by 50/});await expect(late).toBeVisible();
+  // Points of the tile once it stops moving (the reads around it may still shift the list).
+  const points=async()=>{await tile.scrollIntoViewIfNeeded();await expect.poll(async()=>{const a=await tile.boundingBox();await page.waitForTimeout(150);const b=await tile.boundingBox();return !!a&&!!b&&a.x===b.x&&a.y===b.y&&a.height===b.height}).toBe(true);return tile.evaluate(el=>{const at=(r:DOMRect,x:number,y:number)=>({x:Math.round(x-r.left),y:Math.round(y-r.top)}),box=el.getBoundingClientRect(),q=(s:string)=>el.querySelector(s)!.getBoundingClientRect();
+   const range=document.createRange();range.selectNodeContents(el.querySelector('.charge-loan-text')!);const lines=[...range.getClientRects()].filter(r=>r.width>0),link=q('.charge-loan-link'),left=q('.charge-row-left'),button=q('.charge-late-line button'),dateBox=q('.charge-row-left>strong'),right=q('.charge-row-right');
+   return {date:at(box,dateBox.left+dateBox.width/2,dateBox.top+dateBox.height/2),lateBlank:at(box,left.left+4,button.top+button.height/2),amounts:at(box,right.left+right.width/2,right.top+right.height/2),name:at(box,lines[0].left+Math.min(20,lines[0].width/2),lines[0].top+lines[0].height/2),late:at(box,button.left+button.width/2,button.top+button.height/2),aboveName:at(box,link.left+10,link.top-2),belowName:at(box,link.left+10,link.bottom+2),lineCount:new Set(lines.map(r=>Math.round(r.bottom))).size,linkHeight:link.height,nameBox:q('.charge-loan-text')}})};
+  // The name wraps on every layout; 2px above and below its box opens the charge (the target never reaches past the box).
+  let p=await points();expect(p.lineCount).toBeGreaterThan(1);expect(p.linkHeight).toBeGreaterThanOrEqual(44);expect(Math.abs(p.nameBox.height-p.linkHeight)).toBeLessThan(1);
+  for(const name of ['date','aboveName','belowName','lateBlank','amounts'] as const){
+   await tile.click({position:p[name]});await expect(page.getByRole('button',{name:'Back to charges'}),name).toBeVisible();
+   await page.getByRole('button',{name:'Back to charges'}).click();await expect(tile).toBeVisible();p=await points();
+  }
+  // The late-charge button is what the point at its centre hits (no tap sent: it would apply a late charge).
+  expect(await tile.evaluate((el,pt)=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.left+pt.x,r.top+pt.y)?.closest('button')?.getAttribute('aria-label')},p.late)).toMatch(/^Increase late charge by 50/);
+  // The loan link keeps its name, its keyboard stop and a tap target at least 44px tall; a tap on the name opens the loan.
+  const link=tile.getByRole('button',{name:charge.loanDisplayKey,exact:true});expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);await link.focus();await expect(link).toBeFocused();
+  await tile.click({position:p.name});await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
+ });
  test('a saved answer of yesterday with a live answer of today: receipts ask for today, no upcoming read for yesterday, no error',async({page})=>{
   const {server,install}=serve();await page.clock.install({time:noon});await install(page);
   // First visit: the server is still on yesterday (as an old saved answer would be); wait until the charges answer is saved.
