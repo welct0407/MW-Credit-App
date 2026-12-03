@@ -399,7 +399,7 @@ def validate_catalogue(catalogue: dict[str, Any]) -> None:
                         "instagram_delivery", "email_fallback", "daily_briefing", "pattaya_weather", "daily_cash_statement",
                         "receipt_summary", "conversation_poll", "partner_receipt_review", "receipt_evidence",
                         "shared_receipt_payment_api", "audit_relay", "receipt_recognition_api",
-                        "chat_messages_relay", "group_chat_summary"}:
+                        "chat_messages_relay", "group_chat_summary", "review_app"}:
             raise ConfigurationError(f"unknown service: {name}")
         if not isinstance(service, dict):
             raise ConfigurationError(f"invalid service entry: {name}")
