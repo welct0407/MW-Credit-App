@@ -25,6 +25,7 @@
   - "PUT /api/notifications/preference"
   - "GET /api/notifications/offline-dataset (DEV and PROD)"
   - "POST /api/notifications/offline-dataset?protocol=3 (DEV/PROD read-only)"
+  "review_requested": "R202 (V158, in development; not deployed). Event type review.requested with source kind review (dedupe key review.requested:<item id>, no actor), inserted by pwa_notify_review_requested_v1 from the agent's review put when an open item arrives with notify true. Eligibility: every current reviewer's subscriptions while the item is open, not expired and the event is under 24 hours old. Push content (services/notifications/content.mjs): the title is the notice the agent composed in the recipient's language, cut at 64 graphemes, and the body says to answer in the app or on Instagram (English 'Answer in the app or on Instagram; the first answer counts.', Thai 'ตอบในแอปหรือ Instagram คำตอบแรกจะถูกใช้'); with no notice the title is 'Review needed' or 'มีรายการรอตรวจสอบ', and a missing item shows the generic gone text. The history page shows the same content. Posted only after commit by the review-items route when notified is above 0; the notify worker itself is unchanged."
   "dispatch": "Command service performs authenticated post-commit wake to /internal/dispatch, awaited in the request for up to\
     \ 2 s and then left running (never aborted). Wake failure defers to recovery without changing the committed payment result."
   "schedules":
