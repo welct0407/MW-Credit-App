@@ -64,3 +64,19 @@ test('Chase-1: a borrower edit skips the lights on its locked read; the record i
  const conflict=await mutateBorrowerRecord(client,'edit','B-1',{expectedVersion:'b'.repeat(64),fields},()=>{});
  assert.equal(conflict.code,'record_conflict');assert.equal('paymentLights' in conflict.item.details,false);
 });
+
+test('Chase-1 follow-up: a create replay answers the same body as the original create, lights included',async()=>{
+ // The idempotency contract (tests/integration/borrower-domain.test.mjs): a replayed create answers with its locked read,
+ // so that read keeps the lights; only an edit or a delete, which discard the locked read, skip them.
+ const id='0f8e2c1a-5b3d-4e6f-8a9b-1c2d3e4f5a6b',version='c'.repeat(64),fields={name:'Synthetic borrower',description:null,communicationName:null,instagramUsername:null,city:null,workingLocation:null,address:null,hidden:false,referrerId:null,preferredReceivingAccountId:null,note:null};
+ let exists=false;const client={query:async(sql,params)=>{
+  if(/^INSERT INTO public\."Borrowers"/.test(sql)){exists=true;return {rows:[],rowCount:1}}
+  if(/to_jsonb\(b\)\?'Referral Rebate Rate'/.test(sql))return {rows:exists?[{id,...fields,version,termsPresent:false,lightsReady:true}]:[]};
+  if(/"Total Amount Loaned"/.test(sql))return {rows:[{outstandingPrincipal:'0.00',referrerUnpaidAmount:'0.00'}]};
+  if(/WITH daily AS/.test(sql)){assert.deepEqual(params,[id]);return {rows:[]}}
+  return {rows:[],rowCount:0}}};
+ const first=await mutateBorrowerRecord(client,'create',id,{fields},()=>{});
+ assert.equal(first.ok,true,JSON.stringify(first));assert.deepEqual(first.value.item.details.paymentLights,[]);
+ const replay=await mutateBorrowerRecord(client,'create',id,{fields},()=>{});
+ assert.equal(replay.ok,true,JSON.stringify(replay));assert.deepEqual(replay.value,first.value);
+});
