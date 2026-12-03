@@ -219,5 +219,7 @@ END $$;
 \ir Test-PaymentVersions.sql
 -- R095: the DEV test Partner script (it reconnects, so it runs after the session-scoped suites).
 \ir Test-DevTestPartner.sql
+-- V158 (R202): the review items under the DEV command login (put, reviewer read, answer slot, waiting list, outcome, refusals, the notification event, checks), rolled back.
+\ir Test-ReviewItems.sql
 -- Last: the migration-owned grant matrix (DB-CI-05 / DB-ACCESS-02).
 \ir Test-AccessMatrix.sql

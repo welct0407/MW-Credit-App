@@ -52,6 +52,10 @@ INSERT INTO am_expected_tables VALUES
   ('mw_app_dev','public.pwa_group_chat_seen','DELETE,INSERT,SELECT,UPDATE'),
   -- V150 (R165): the application role reads and writes the refresh requests (both functions run with its rights).
   ('mw_app_dev','public.pwa_group_chat_refresh_requests','DELETE,INSERT,SELECT,UPDATE'),
+  -- V158 (R202): the application role reads and writes the review items (the five functions run with its rights); the
+  -- notify owner reads them (eligibility, content and the event insert).
+  ('mw_app_dev','public.pwa_review_items','DELETE,INSERT,SELECT,UPDATE'),
+  ('mw_notify_owner_dev','public.pwa_review_items','SELECT'),
   ('mw_business_audit_owner','agent_audit.exports','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
   ('mw_business_audit_owner','agent_audit.row_changes','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
   ('mw_jobs_owner_dev','public.pwa_job_runs','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
@@ -111,6 +115,13 @@ INSERT INTO am_expected_routines VALUES
   -- V150 (R165): the group chat summary refresh request and its completion.
   ('mw_app_dev','pwa_request_group_chat_refresh_v1(jsonb,text)'),
   ('mw_app_dev','pwa_complete_group_chat_refresh_v1(text)'),
+  -- V158 (R202): the review items put, read, answer, waiting list and outcome, and the put's notification event.
+  ('mw_app_dev','pwa_put_review_items_v1(text)'),
+  ('mw_app_dev','pwa_review_items_v1(jsonb,text)'),
+  ('mw_app_dev','pwa_request_review_decision_v1(jsonb,text)'),
+  ('mw_app_dev','pwa_waiting_review_decisions_v1()'),
+  ('mw_app_dev','pwa_complete_review_decision_v1(text)'),
+  ('mw_app_dev','pwa_notify_review_requested_v1(text)'),
   -- V137 (R129): the rebate state reads and the settlement version.
   ('mw_app_dev','pwa_rebate_pending_v1(text)'),
   ('mw_app_dev','pwa_rebates_owed_v1(text)'),
@@ -240,6 +251,7 @@ INSERT INTO am_expected_routines VALUES
   ('mw_notify_owner_dev','pwa_notify_preference_v1(jsonb,boolean)'),
   ('mw_notify_owner_dev','pwa_notify_prepare_send_v1(uuid,bigint)'),
   ('mw_notify_owner_dev','pwa_notify_revoke_v1(jsonb,uuid)'),
+  ('mw_notify_owner_dev','pwa_notify_review_requested_v1(text)'),
   ('mw_notify_owner_dev','pwa_notify_start_send_v1(uuid,bigint,bigint)'),
   ('mw_notify_owner_dev','pwa_notify_status_v1(jsonb,text)'),
   ('mw_notify_owner_dev','pwa_notify_subscribe_v1(jsonb,jsonb)'),
@@ -530,6 +542,42 @@ DO $$ DECLARE fn text; BEGIN
     OR EXISTS(SELECT 1 FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p WHERE has_table_privilege(r,'public.pwa_group_chat_refresh_requests',p))) THEN
   RAISE EXCEPTION 'V150: no migration-owned group chat refresh access outside the application role'; END IF;
  IF has_table_privilege('mw_app_dev','public.pwa_group_chat_refresh_requests','TRUNCATE') THEN RAISE EXCEPTION 'V150: the application role must not truncate the refresh requests'; END IF;
+END $$;
+-- V158 (R202): the five review functions run with the caller's rights (owner postgres, pinned search_path, no PUBLIC
+-- execution); the event insert is the notify owner's pinned definer for the application role only; only the application
+-- role (and the command login through it) writes the table and the notify owner reads it; the notify owner reads the two
+-- reviewer flags of Partners by column grant; the reader, the chat roles and the other closed owners hold nothing.
+DO $$ DECLARE fn text; fns text[]:=ARRAY['public.pwa_put_review_items_v1(text)','public.pwa_review_items_v1(jsonb,text)','public.pwa_request_review_decision_v1(jsonb,text)',
+  'public.pwa_waiting_review_decisions_v1()','public.pwa_complete_review_decision_v1(text)']; BEGIN
+ FOREACH fn IN ARRAY fns LOOP
+  IF NOT (SELECT NOT prosecdef AND pg_get_userbyid(proowner)='postgres' AND 'search_path=pg_catalog, public'=ANY(proconfig) FROM pg_proc WHERE oid=fn::regprocedure) THEN
+   RAISE EXCEPTION 'V158: % must be postgres''s invoker-rights function',fn; END IF;
+ END LOOP;
+ IF NOT (SELECT prosecdef AND pg_get_userbyid(proowner)='mw_notify_owner_dev' AND 'search_path=pg_catalog, public'=ANY(proconfig) FROM pg_proc WHERE oid='public.pwa_notify_review_requested_v1(text)'::regprocedure)
+  OR obj_description('public.pwa_notify_review_requested_v1(text)'::regprocedure,'pg_proc') NOT LIKE 'mw-access:governance%' THEN
+  RAISE EXCEPTION 'V158: the review event insert must be the notify owner''s pinned definer with the governance comment'; END IF;
+ FOREACH fn IN ARRAY fns||'public.pwa_notify_review_requested_v1(text)'::text LOOP
+  IF NOT has_function_privilege('mw-credit-app-command-dev@clever-oasis-508610-n7.iam',fn,'EXECUTE') THEN RAISE EXCEPTION 'V158: the command login runs % through mw_app_dev',fn; END IF;
+  IF EXISTS(SELECT 1 FROM unnest(ARRAY['mw-credit-app-read-dev@clever-oasis-508610-n7.iam','mw-credit-app-chat-dev@clever-oasis-508610-n7.iam','mw_chat_read_dev','mw_chat_api_dev','mw_reviewer_dml',
+     'mw_jobs_owner_dev','mw_ledger_owner_dev','mw_changes_owner_dev','mw_notify_api_dev','mw_notify_dispatch_dev']) r WHERE has_function_privilege(r,fn,'EXECUTE'))
+   OR (fn NOT LIKE '%pwa_notify_review_requested_v1%' AND has_function_privilege('mw_notify_owner_dev',fn,'EXECUTE')) THEN
+   RAISE EXCEPTION 'V158: no execution of % outside the application role',fn; END IF;
+ END LOOP;
+ IF (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='public.pwa_review_items'::regclass)<>'postgres'
+  OR NOT has_table_privilege('mw-credit-app-command-dev@clever-oasis-508610-n7.iam','public.pwa_review_items','INSERT') THEN RAISE EXCEPTION 'V158: postgres''s table, written by the command login through mw_app_dev'; END IF;
+ IF EXISTS(SELECT 1 FROM unnest(ARRAY['mw-credit-app-read-dev@clever-oasis-508610-n7.iam','mw-credit-app-chat-dev@clever-oasis-508610-n7.iam','mw_chat_read_dev','mw_chat_api_dev','mw_reviewer_dml',
+    'mw_jobs_owner_dev','mw_ledger_owner_dev','mw_changes_owner_dev','mw_notify_api_dev','mw_notify_dispatch_dev']) r
+   WHERE has_any_column_privilege(r,'public.pwa_review_items','SELECT')
+    OR EXISTS(SELECT 1 FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p WHERE has_table_privilege(r,'public.pwa_review_items',p))) THEN
+  RAISE EXCEPTION 'V158: no migration-owned review item access outside the application role and the notify owner'; END IF;
+ IF has_table_privilege('mw_app_dev','public.pwa_review_items','TRUNCATE') THEN RAISE EXCEPTION 'V158: the application role must not truncate the review items'; END IF;
+ IF NOT has_table_privilege('mw_notify_owner_dev','public.pwa_review_items','SELECT')
+  OR EXISTS(SELECT 1 FROM unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']) p WHERE has_table_privilege('mw_notify_owner_dev','public.pwa_review_items',p)) THEN
+  RAISE EXCEPTION 'V158: the notify owner reads the review items and writes nothing'; END IF;
+ IF NOT has_column_privilege('mw_notify_owner_dev','public."Partners"','AI Reviewer','SELECT') OR NOT has_column_privilege('mw_notify_owner_dev','public."Partners"','IG Integration Enabled','SELECT')
+  OR has_table_privilege('mw_notify_owner_dev','public."Partners"','SELECT') OR has_column_privilege('mw_notify_owner_dev','public."Partners"','Partner Name','SELECT') THEN
+  RAISE EXCEPTION 'V158: the notify owner reads the reviewer flags of Partners by column grant only'; END IF;
+ IF EXISTS(SELECT 1 FROM pg_trigger t WHERE t.tgrelid='public.pwa_review_items'::regclass AND NOT t.tgisinternal) THEN RAISE EXCEPTION 'V158: the review items are not in the change log'; END IF;
 END $$;
 -- V133 (R118): column-grant parity. A role that reads an interest column column by column also reads its late-charge
 -- sibling (V132 added the late columns; a column-level grant does not cover a new column, which broke the DEV jobs owner).
