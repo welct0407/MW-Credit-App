@@ -10,8 +10,8 @@ Team: Archie (contract), Byte (SQL, command service, agent, PWA), Chase (verific
 | Archie | Fable 5.2, high |
 | Byte | Fable 5.2, medium |
 | Forge | Default; not applicable this batch (no Terraform change now; switching `REVIEW_APP_ENABLED` on later needs one `env` line per environment, in `infrastructure/dev/command-service.tf` and `infrastructure/production/runtime.tf`, with no new resource) |
-| Chase | To come |
-| Echo | To come |
+| Chase | Independent verification (done) |
+| Echo | UX review, real WebKit at 360 px (done) |
 | Dewey | Default |
 
 ## Changes
@@ -61,20 +61,34 @@ Status: in development, not applied to DEV or PROD, not published. Design: [Revi
 | Byte | Fix round: `mw-db-ci -Group migrations` and `-Group phase8` | Exit 0 (C collation only, as before) | `3a743b0` |
 | Byte | Fix round: `test_review_app` | 30 pass | `3a743b0` |
 | Byte | Fix round: `tests/e2e/review-independent.spec.ts` on mobile-chromium | 3 pass, 1 skipped | `3a743b0` |
-| CI | `Development checks`, `Database migrations`, `Agent tests` on the pull request | To come | |
-| Dewey | `npm run check:docs`; dictionary `index` and `validate` | To come at completion | |
+| CI | Development checks, Database migrations, Agent tests | Pending the pull request run | |
+| Echo | Recheck on mobile-webkit at 360 px | RV-IMPL-01, 02 and 03 pass; 05, 07 and 08 to 11 pass. Two Should items were then done: the reopen sentence appears on the card only, and the agent sends `facts.warnLines`, which the PWA uses instead of matching text | `5a5f7d7` |
+| Byte | Round 3: `deploy-runtime.py` and its tests | `deploy-runtime.py` takes live catalogue revision 47 to candidate 48 by adding only `review_app` (disabled, implemented); the historical deploy tests now build revision 47 by removing `review_app` | `5a5f7d7` |
+| Byte | Round 3: full agent suite `python -m unittest discover` | 1222 run, 84 skipped, 1 error: `test_receipt_qr` cannot load here because `zxingcpp` is not installed locally; CI Agent tests cover it | `5a5f7d7` |
+| Byte | Round 3: `test_review_app`; `ruff check` | 31 pass; ruff clean | `5a5f7d7` |
+| Byte | Round 3: `node --test tests/unit/review-pwa.test.mjs`; e2e on mobile-chromium | 9 pass; 3 pass, 1 skipped | `5a5f7d7` |
+| Byte | Round 3: `npm run check`; `npm run lint` | Exit 0; exit 0 with one existing warning | `5a5f7d7` |
+| Dewey | `npm run check:docs`; dictionary `index` and `validate` | 0 failures and 0 warnings; validate ok | `5a5f7d7` working tree |
 
 ## Not run
 - Any run under the `en_US.UTF-8` collation: not installed in the session; CI is the first.
 - Any DEV or PROD action: V158 is not applied, and no deployment is authorized yet.
-- A 360 px WebKit check of the five-button bar in both languages and a real push on a reviewer's phone (a PROD test push needs owner scope).
+- A real push on a reviewer's phone (a PROD test push needs owner scope).
 
 ## Recovery
 Git baseline R201 `283cf277` (tag `R201`). Before deployment, revert the R202 commits. After V158 is applied, the command service switch `REVIEW_APP_ENABLED` and the agent switch `review_app_enabled` turn the feature off and the table can stay; prefer a forward fix, and restore from the verified V157 backup only if needed.
+
+## Deployment
+Not deployed: V158 is applied nowhere, and every switch is off. Rollout follows the five steps of the [Technical design](../project/Documents/Design/Review_Page/Technical_Design.md#rollout) under the owner's DEV and PROD instruction. Needed then:
+- Forge adds one `REVIEW_APP_ENABLED` env line per environment (`infrastructure/dev/command-service.tf`, `infrastructure/production/runtime.tf`).
+- The temporary `mw_notify_owner_<env>` authority for V158, and a verified backup before PROD.
+- The integration agent catalogue revision 48 through `deploy-runtime`, and the agent config keys `review_app_enabled`, `review_app_answers_enabled` and `review_app_cutoff`.
+- Caveat (Archie's finding 9): a reviewer missing from the secret policy `reviewerPartnerIds` can answer in the app, but the post is refused, exactly as on Instagram.
+- Caveat: the agent has no separate overpayment check line today; the Lump Sum effect shows in the approval line, so the warning flag (`facts.warnLines`) currently marks only the sender note.
 
 ## Open questions
 - The owner's authorization names the event type check; the migration also widens the `source_kind` check, adds a definer insert function, replaces the eligibility and two content functions and grants the notify owner reads. Archie reads the design's "functions and grants" as covering it; the owner is told here.
 - The owner's DEV and PROD deployment instruction, including the integration agent catalogue revision, is still needed.
 
 ## Remaining work
-Services, agent and PWA phases; Chase's verification; Echo's UX check; CI; the evolving documents listed by Dewey (agent docs, service catalogue, Development changes R202 row, Review page design status, Solution design, PWA data model, Environment inventory at deployment); the deployment record and owner acceptance.
+CI on the pull request; deployment under the owner's instruction; owner acceptance. The evolving documents are updated except the deployment-time ones (agent docs, service catalogue, Development changes R202 row, Review page design status, Solution design, PWA data model, Environment inventory at deployment); the deployment record and owner acceptance.
