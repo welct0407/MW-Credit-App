@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readBorrowerRecord} from '../../services/business/borrowers.mjs';
+import {readBorrowerRecord,mutateBorrowerRecord} from '../../services/business/borrowers.mjs';
 import {readPaymentLights} from '../../services/business/payment-lights.mjs';
 const {paymentLightsState,paymentLightClass,paymentLightIcon,paymentLightWords,paymentLightDateParts,PAYMENT_LIGHTS_MAX}=await import('../../apps/pwa/src/payment-lights.ts');
 
@@ -48,4 +48,19 @@ test('the batch read probes once, then reads all borrowers (or the listed ones) 
  const all=await readPaymentLights(answer(true));assert.deepEqual([...all],[['A',[light('2026-11-01','on_time'),light('2026-11-02','late')]],['B',[light('2026-11-02','overdue')]]]);
  assert.match(seen.at(-1).sql,/WHERE true AND h\.history_eligible/);assert.deepEqual(seen.at(-1).params,[]);
  await readPaymentLights(answer(true),['A','B']);assert.match(seen.at(-1).sql,/h\.borrower_id=ANY\(\$1::text\[\]\)/);assert.deepEqual(seen.at(-1).params,[['A','B']]);
+});
+test('Chase-1: a borrower edit skips the lights on its locked read; the record it returns after the write carries them',async()=>{
+ const version='a'.repeat(64),fields={name:'Synthetic borrower',description:null,communicationName:null,instagramUsername:null,city:null,workingLocation:null,address:null,hidden:false,referrerId:null,preferredReceivingAccountId:null,note:null};
+ const seen=[];const client={query:async(sql,params)=>{seen.push(sql);
+  if(/to_jsonb\(b\)\?'Referral Rebate Rate'/.test(sql))return {rows:[{id:'B-1',...fields,version,termsPresent:false,lightsReady:true}]};
+  if(/"Total Amount Loaned"/.test(sql))return {rows:[{outstandingPrincipal:'0.00',referrerUnpaidAmount:'0.00'}]};
+  if(/WITH daily AS/.test(sql)){assert.deepEqual(params,['B-1']);return {rows:[{borrowerId:'B-1',date:'2026-11-28',status:'on_time'}]}}
+  return {rows:[],rowCount:0}}};
+ const result=await mutateBorrowerRecord(client,'edit','B-1',{expectedVersion:version,fields},()=>{});
+ assert.equal(result.ok,true,JSON.stringify(result));assert.deepEqual(result.value.item.details.paymentLights,[light('2026-11-28','on_time')]);
+ const locked=seen.findIndex(sql=>/FOR UPDATE$/.test(sql)),written=seen.findIndex(sql=>/^UPDATE public\."Borrowers"/.test(sql)),lights=seen.map((sql,i)=>/WITH daily AS/.test(sql)?i:-1).filter(i=>i>=0);
+ assert.ok(locked>=0&&written>locked);assert.equal(lights.length,1,'one lights read, not two');assert.ok(lights[0]>written,'after the write, on the returned record');
+ // A version conflict answers the locked record, without lights.
+ const conflict=await mutateBorrowerRecord(client,'edit','B-1',{expectedVersion:'b'.repeat(64),fields},()=>{});
+ assert.equal(conflict.code,'record_conflict');assert.equal('paymentLights' in conflict.item.details,false);
 });
