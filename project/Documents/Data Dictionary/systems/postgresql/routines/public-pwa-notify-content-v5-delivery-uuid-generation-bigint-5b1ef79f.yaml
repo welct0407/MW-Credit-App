@@ -8,7 +8,7 @@
 "verification":
   "status": "documented"
   "source": "database/migrations/V158__review_items.sql"
-  "coverage": "R202 (V158, not yet applied to DEV or PROD): a review branch returns found = the item exists, the notice of the recipient language in the name slot, amount and rebate columns null (exact-count replace, owner, ACL and comment kept). The definition is the regenerated database/current/public-functions.sql text, reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion. Earlier basis: catalog metadata"
+  "coverage": "R202 (V158, applied to DEV and PROD on 3 December 2026): a review branch returns found = the item exists, the notice of the recipient language in the name slot, amount and rebate columns null (exact-count replace, owner, ACL and comment kept). The definition is the regenerated database/current/public-functions.sql text, reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion. Earlier basis: catalog metadata"
 "content":
   "definition":
     "schema": "public"

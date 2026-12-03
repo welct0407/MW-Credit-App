@@ -38,13 +38,13 @@
   - "Assessments"
   - "Analytics"
   - "Analytics validation"
-  - "Review (R202, in development, not deployed: the fifth phone bottom-bar button, shown only to a reviewer when GET /api/review-items answers reviewer:true; list, detail, slip image viewer and a confirm step; the flag is remembered in localStorage by user id; apps/pwa/src/ReviewWorkspace.tsx and review-items.ts)"
+  - "Review (R202, released 3 December 2026; PROD on, DEV off: the fifth phone bottom-bar button, shown only to a reviewer when GET /api/review-items answers reviewer:true; list, detail, slip image viewer and a confirm step; the flag is remembered in localStorage by user id; apps/pwa/src/ReviewWorkspace.tsx and review-items.ts)"
   "source_contracts":
   - "apps/pwa/src"
   - "services/api/read-access.mjs"
   - "services/production/business-principal.mjs"
   - "services/payment-command/handler.mjs"
-  "review_app_switch": "R202 (V158, in development; not deployed). The Review page's routes exist only when REVIEW_APP_ENABLED is exactly 'true' on the command service role: off (unset or 'false') every /api/review-items and /internal/agent/review-* route answers 404 not_found; any other value, or 'true' on the reader, chat, notify or jobs role, fails start-up (services/production/business-config.mjs). Its Terraform variable and env line per environment are Forge's, set at deployment. The agent twin is the key review_app_enabled, with review_app_answers_enabled projected as payload.answerable (SQL answers answers_off)."
+  "review_app_switch": "R202 (V158, released 3 December 2026; PROD on, DEV off). The Review page's routes exist only when REVIEW_APP_ENABLED is exactly 'true' on the command service role: off (unset or 'false') every /api/review-items and /internal/agent/review-* route answers 404 not_found; any other value, or 'true' on the reader, chat, notify or jobs role, fails start-up (services/production/business-config.mjs). Its env line comes from the private activation file (PROD on since 3 December 2026, DEV off). The agent twin is the key review_app_enabled, with review_app_answers_enabled projected as payload.answerable (SQL answers answers_off)."
   "data_ownership": "PostgreSQL owns financial calculations. Financial commands apply online through authenticated APIs. Unfinished\
     \ drafts never auto-submit; DEV and owner-authorized PROD saved/confirmed durable requests reconcile and synchronize on\
     \ startup/reconnect with their original identity."

@@ -8,7 +8,7 @@
 "verification":
   "status": "documented"
   "source": "database/migrations/V158__review_items.sql"
-  "coverage": "R202 (V158, not yet applied to DEV or PROD): a review.requested event has no actor and goes to every current reviewer while its item is open, not expired and the event is under 24 hours old; every other type keeps its expression (exact-count replace, owner, ACL and comment kept). The definition is the regenerated database/current/public-functions.sql text, reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion. Earlier basis: R090 batch 2 definition (V105 replaces the actor test in place: a chat reply goes to the asking Partner's own\
+  "coverage": "R202 (V158, applied to DEV and PROD on 3 December 2026): a review.requested event has no actor and goes to every current reviewer while its item is open, not expired and the event is under 24 hours old; every other type keeps its expression (exact-count replace, owner, ACL and comment kept). The definition is the regenerated database/current/public-functions.sql text, reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion. Earlier basis: R090 batch 2 definition (V105 replaces the actor test in place: a chat reply goes to the asking Partner's own\
     \ subscriptions, every other type to the other Partner; owner, ACL and comment kept; reviewed from the migration source,\
     \ not captured). Earlier basis: Actual affected PROD89 catalogue after maintained migration and authority restoration;\
     \ no business rows."

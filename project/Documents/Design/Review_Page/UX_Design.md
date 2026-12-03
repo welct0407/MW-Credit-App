@@ -1,6 +1,6 @@
 # Review page — UX design
 
-Part of the [Review page design](README.md), approved by the owner on 3 December 2026. Implemented on the R202 branch, not deployed. The mockups use the PROD pink theme, English text and invented borrowers and slips.
+Part of the [Review page design](README.md), approved by the owner on 3 December 2026. Implemented and released in R202 (PROD switched on 3 Dec 2026). The mockups use the PROD pink theme, English text and invented borrowers and slips.
 
 Codes such as `RV-OPT-01` are Echo's review recommendations. **Must** items are part of this design. **Should** items are expected unless implementation finds a reason not to.
 
