@@ -1,6 +1,6 @@
 # Review page for the reviewer — design
 
-Owner request and approval: **3 December 2026 (Asia/Bangkok)**. Status: **design approved and schema authorized, not implemented**. Nothing in the app, services, database or integration agent has changed. Implementation is a separate session and takes the open release at that time.
+Owner request and approval: **3 December 2026 (Asia/Bangkok)**. Status: **implemented on the R202 branch, not deployed**. The migration V158, the command service, the integration agent and the PWA page are built and tested with every switch off (`REVIEW_APP_ENABLED`, `review_app_enabled`, `review_app_answers_enabled`); nothing is applied to DEV or PROD, and deployment needs the owner's instruction. Record: the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md).
 
 ## What the owner asked for
 

@@ -1,8 +1,10 @@
 # Review page — UX design
 
-Part of the [Review page design](README.md), approved by the owner on 3 December 2026. Not implemented. The mockups use the PROD pink theme, English text and invented borrowers and slips.
+Part of the [Review page design](README.md), approved by the owner on 3 December 2026. Implemented on the R202 branch, not deployed. The mockups use the PROD pink theme, English text and invented borrowers and slips.
 
 Codes such as `RV-OPT-01` are Echo's review recommendations. **Must** items are part of this design. **Should** items are expected unless implementation finds a reason not to.
+
+Deferred in the first implementation, pending Echo's review (the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md)): the options confirm button reads "Confirm: <label>" instead of the amount form (RV-CONF-04); check lines have no per-line icons; the image viewer has no custom pinch zoom; the Notifications history shows no per-type label for review events; and polling continues while a closed item is still approved or posting.
 
 ## Principles
 

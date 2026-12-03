@@ -38,6 +38,7 @@
   - "Assessments"
   - "Analytics"
   - "Analytics validation"
+  - "Review (R202, in development, not deployed: the fifth phone bottom-bar button, shown only to a reviewer when GET /api/review-items answers reviewer:true; list, detail, slip image viewer and a confirm step; the flag is remembered in localStorage by user id; apps/pwa/src/ReviewWorkspace.tsx and review-items.ts)"
   "source_contracts":
   - "apps/pwa/src"
   - "services/api/read-access.mjs"
