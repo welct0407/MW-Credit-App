@@ -21,6 +21,7 @@ Keeping this entire set current is a required part of each development batch und
 | Current human accounts and browser assignments | [Service/account mapping](Service_Account_Browser_Mapping.md) |
 | Monitoring operation, dashboards and bridge configuration | [Monitoring](Resource_Monitoring.md), [visual guide](Resource_Monitoring_Dashboard_Guide.md), [event bridge](Grafana_MCP_Events_Bridge.md) |
 | Infrastructure ownership and remaining cleanup | [Adoption matrix](../outputs/r057-infrastructure-adoption/README.md) |
+| Approved designs not yet implemented | [Review page for the reviewer](Design/Review_Page/README.md) (owner approval 3 December 2026): overview, UX design, technical design and screens. Delete the folder once the implemented behaviour is described in its owning references |
 
 Visual history: [MW Credit Evolution](MW_Credit_Evolution.html), a timeline page of the ecosystem from the AppSheet era to 12 November 2026. It is a dated snapshot, not part of the per-batch maintenance set; open the file in a browser.
 
