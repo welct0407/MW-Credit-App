@@ -22,6 +22,17 @@ integration-agent/docs/process-pages/page-17.png
 integration-agent/outputs/cash-statement-sample/cash-statement-en.png
 integration-agent/outputs/cash-statement-sample/cash-statement-th.png
 integration-agent/src/mw_integration_agent/assets/mw-credit-logo.png
+project/Documents/Design/Review_Page/screens/approve.png
+project/Documents/Design/Review_Page/screens/confirm.png
+project/Documents/Design/Review_Page/screens/done.png
+project/Documents/Design/Review_Page/screens/held.png
+project/Documents/Design/Review_Page/screens/main.png
+project/Documents/Design/Review_Page/screens/nav.png
+project/Documents/Design/Review_Page/screens/notify.png
+project/Documents/Design/Review_Page/screens/options-picked.png
+project/Documents/Design/Review_Page/screens/options.png
+project/Documents/Design/Review_Page/screens/states.png
+project/Documents/Design/Review_Page/screens/viewer.png
 project/Testing/OLTP_Full_Test_20260830-221908/OLTP_Test_Report_20260830-221908.xlsx
 project/outputs/r048-upcoming-charges/borrower-grouping.png
 project/outputs/r048-upcoming-charges/collection-empty-state.png
