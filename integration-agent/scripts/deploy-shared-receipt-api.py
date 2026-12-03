@@ -36,9 +36,10 @@ READY_TIMEOUT = 30
 # These oneshot workers can import the replaced package; they stay paused until the receiver is ready.
 # R146: mw-group-chat-summary imports the package too. Its timer is installed by hand, disabled (the helper installs
 # service and path files only), before the first deploy that pauses it. R169: mw-group-chat-refresh-watch likewise (its
-# timer is stopped unconditionally like every listed worker's, so it must be on the host first).
+# timer is stopped unconditionally like every listed worker's, so it must be on the host first). R203: mw-review-app-watch
+# likewise.
 UNITS = ['mw-conversation-poll', 'mw-receipt-summary', 'mw-cash-statement',
-         'mw-cash-statement-email-retry', 'mw-audit-relay', 'mw-group-chat-summary', 'mw-group-chat-refresh-watch']
+         'mw-cash-statement-email-retry', 'mw-audit-relay', 'mw-group-chat-summary', 'mw-group-chat-refresh-watch', 'mw-review-app-watch']
 # Path units start a worker on demand (R082 B1 receipt wake; R169 group chat refresh wake); paused, recorded and resumed
 # exactly like the timers. A path unit not yet on the host reads inactive and is installed by the helper.
 PATHS = ['mw-receipt-wake.path', 'mw-group-chat-refresh-wake.path']

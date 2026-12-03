@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for waiting Review page answers every 5 seconds (R203)
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5s
+AccuracySec=1s
+Unit=mw-review-app-watch.service
+
+[Install]
+WantedBy=timers.target

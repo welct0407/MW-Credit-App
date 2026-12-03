@@ -260,7 +260,7 @@ def validate_config(config: dict[str, Any]) -> None:
     # R202: the Review page (default off). The agent projects its open review items to the command service and, with the
     # answers switch, applies the answers Reviewers give in the app. Strict booleans; the projection needs the partner
     # review, the shared receipt payment API and its own activation cutoff, the answers need the projection.
-    for key in ('review_app_enabled','review_app_answers_enabled'):
+    for key in ('review_app_enabled','review_app_answers_enabled','review_app_watch_enabled'):
         if type(config.get(key,False)) is not bool:
             raise ConfigurationError(key+' must be boolean')
     if config.get('review_app_enabled'):
@@ -271,6 +271,9 @@ def validate_config(config: dict[str, Any]) -> None:
         aware_cutoff(config, 'review_app_cutoff')
     if config.get('review_app_answers_enabled') and config.get('review_app_enabled') is not True:
         raise ConfigurationError('review_app_answers_enabled requires review_app_enabled')
+    # R203: the 5-second watcher that wakes the receipt cycle when an app answer is waiting (default off).
+    if config.get('review_app_watch_enabled') and config.get('review_app_answers_enabled') is not True:
+        raise ConfigurationError('review_app_watch_enabled requires review_app_answers_enabled')
     if type(config.get('conversation_poll_enabled',False)) is not bool:
         raise ConfigurationError('conversation_poll_enabled must be boolean')
     if config.get('conversation_poll_enabled'):

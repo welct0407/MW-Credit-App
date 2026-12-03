@@ -113,7 +113,7 @@ test('reviewer at 360 px: five buttons with the count, the slip, approve through
  await expect(page.locator('.review-waiting')).toHaveText('Approved by you 14:00. Recording now; the result appears here and on Instagram.');
  expect(mock.posts).toHaveLength(1);expect(mock.posts[0]).toMatchObject({id:APPROVE,code:'yes'});expect(mock.posts[0].requestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);expect(Object.keys(mock.posts[0]).sort()).toEqual(['code','id','requestId']);
  await expect(page.locator('.review-actions')).toHaveCount(0);
- // The 5 s poll brings the result; the item is in Done and the count dropped.
+ // The 2 s poll (R203) brings the result; the item is in Done and the count dropped.
  await expect(page.locator('.review-result')).toContainText('Recorded',{timeout:20000});await expect(page.locator('.review-result')).toContainText('You (in the app) approved · 14:00');await expect(page.locator('.review-result')).toContainText('Payment recorded: ฿1,100 as Lump Sum.');
  await expect(page.locator('.review-waiting')).toHaveCount(0);expect(mock.posts).toHaveLength(1);
  await page.getByRole('button',{name:'Back to list'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');

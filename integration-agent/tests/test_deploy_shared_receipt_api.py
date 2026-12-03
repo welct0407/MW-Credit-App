@@ -511,6 +511,11 @@ class EngineFlowTests(unittest.TestCase):
         self.assertIn('mw-group-chat-refresh-watch.service', deploy.UNIT_FILES)
         self.assertIn('mw-group-chat-refresh-watch.timer', deploy.TRIGGERS)
         self.assertNotIn('mw-group-chat-refresh-watch.timer', deploy.UNIT_FILES)  # installed by hand, like the summary's
+        # R203: the review app watcher is a paused worker too; it wakes the receipt cycle through the existing receipt path.
+        self.assertIn('mw-review-app-watch', deploy.UNITS)
+        self.assertIn('mw-review-app-watch.service', deploy.UNIT_FILES)
+        self.assertIn('mw-review-app-watch.timer', deploy.TRIGGERS)
+        self.assertNotIn('mw-review-app-watch.timer', deploy.UNIT_FILES)
         self.assertNotIn('mw-partner-conversation', deploy.UNITS)
         self.assertEqual(set(deploy.TRIGGERS), set(deploy.PATHS) | {u + '.timer' for u in deploy.UNITS})
         for name in deploy.PATHS:

@@ -10,7 +10,7 @@ export type ReviewItem={id:string;kind:ReviewKind;state:'open'|'closed';createdA
  approvalAction:Bilingual|null;choices:{code:string;label:Bilingual;short?:Bilingual}[];notes:{en:string[];th:string[]};flags:{unidentified?:boolean;namedByReviewer?:boolean;updated?:boolean}};
 
 export const REVIEW_PATH='/api/review-items';
-export const POLL_MS=5000,STILL_WAITING_MS=120000,URGENT_MS=6*3600000,DONE_DAYS=7;
+export const POLL_MS=2000,STILL_WAITING_MS=120000,URGENT_MS=6*3600000,DONE_DAYS=7;
 const KINDS=['approve','options','close','manual','hold'];
 export const isReviewItem=(value:any):value is ReviewItem=>!!value&&typeof value==='object'&&typeof value.id==='string'&&KINDS.includes(value.kind)&&(value.state==='open'||value.state==='closed')&&!!value.decision&&typeof value.decision==='object'&&Array.isArray(value.codes);
 export const itemPath=(id:string)=>REVIEW_PATH+'/'+encodeURIComponent(id);
