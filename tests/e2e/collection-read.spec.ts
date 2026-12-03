@@ -149,20 +149,20 @@ test.describe('R163 Collection receipts and the business date',()=>{
  const bangkokDays=(urls:URL[])=>urls.map(url=>url.searchParams.get('businessDate'));
 
  // R201 (owner report): a tap on the left of a charge tile opened nothing. The full-width late-charge line and the loan link's
- // box covered it. Real taps at points of the tile: the date, the blank beside the loan name, the blank left of the late-charge
- // button and the amounts open the charge; only the loan name's text opens the loan; the late-charge button keeps its own tap.
+ // box covered it. Real taps at points of the tile: the date, 2px above and below the wrapped loan name's box, the blank left of the late-charge
+ // button and the amounts open the charge; only the loan name (its box, at least 44px tall) opens the loan; the late-charge button keeps its own tap.
  test('R201 a tap anywhere on a charge tile opens the charge; only the loan name opens the loan; the late-charge button keeps its tap',async({page},info)=>{
-  const {install,charge}=serve();charge.loanDisplayKey='ผู้กู้ตัวอย่างชื่อยาว - Long synthetic borrower English name-฿12,000-07/10-2%';await install(page);
+  const {install,charge}=serve();charge.loanDisplayKey='ผู้กู้ตัวอย่างชื่อยาว - Long synthetic borrower English name with a second long synthetic family name-฿12,000-07/10-2%';await install(page);
   if(info.project.name.startsWith('desktop'))await page.setViewportSize({width:1440,height:900});
   await page.goto(ownerBase);await page.getByRole('button',{name:'Continue with Google'}).click();await page.getByRole('button',{name:'Collection',exact:true}).filter({visible:true}).first().click();await page.locator('.collection-tile-main').first().click();
   const tile=page.locator('.collection-charge-row').first(),late=tile.locator('.charge-late-line').getByRole('button',{name:/^Increase late charge by 50/});await expect(late).toBeVisible();
   // Points of the tile once it stops moving (the reads around it may still shift the list).
   const points=async()=>{await tile.scrollIntoViewIfNeeded();await expect.poll(async()=>{const a=await tile.boundingBox();await page.waitForTimeout(150);const b=await tile.boundingBox();return !!a&&!!b&&a.x===b.x&&a.y===b.y&&a.height===b.height}).toBe(true);return tile.evaluate(el=>{const at=(r:DOMRect,x:number,y:number)=>({x:Math.round(x-r.left),y:Math.round(y-r.top)}),box=el.getBoundingClientRect(),q=(s:string)=>el.querySelector(s)!.getBoundingClientRect();
-   const lines=[...el.querySelector('.charge-loan-text')!.getClientRects()],last=lines.at(-1)!,left=q('.charge-row-left'),button=q('.charge-late-line button'),dateBox=q('.charge-row-left>strong'),right=q('.charge-row-right');
-   return {date:at(box,dateBox.left+dateBox.width/2,dateBox.top+dateBox.height/2),besideName:at(box,Math.min(last.right+8,left.right-2),last.top+last.height/2),lateBlank:at(box,left.left+4,button.top+button.height/2),amounts:at(box,right.left+right.width/2,right.top+right.height/2),name:at(box,lines[0].left+Math.min(20,lines[0].width/2),lines[0].top+lines[0].height/2),late:at(box,button.left+button.width/2,button.top+button.height/2),lineCount:lines.length,nameEnd:last.right,columnEnd:left.right}})};
-  let p=await points();
-  for(const name of ['date','besideName','lateBlank','amounts'] as const){
-   if(name==='besideName'&&p.nameEnd>p.columnEnd-10)continue;
+   const range=document.createRange();range.selectNodeContents(el.querySelector('.charge-loan-text')!);const lines=[...range.getClientRects()].filter(r=>r.width>0),link=q('.charge-loan-link'),left=q('.charge-row-left'),button=q('.charge-late-line button'),dateBox=q('.charge-row-left>strong'),right=q('.charge-row-right');
+   return {date:at(box,dateBox.left+dateBox.width/2,dateBox.top+dateBox.height/2),lateBlank:at(box,left.left+4,button.top+button.height/2),amounts:at(box,right.left+right.width/2,right.top+right.height/2),name:at(box,lines[0].left+Math.min(20,lines[0].width/2),lines[0].top+lines[0].height/2),late:at(box,button.left+button.width/2,button.top+button.height/2),aboveName:at(box,link.left+10,link.top-2),belowName:at(box,link.left+10,link.bottom+2),lineCount:new Set(lines.map(r=>Math.round(r.bottom))).size,linkHeight:link.height,nameBox:q('.charge-loan-text')}})};
+  // The name wraps on every layout; 2px above and below its box opens the charge (the target never reaches past the box).
+  let p=await points();expect(p.lineCount).toBeGreaterThan(1);expect(p.linkHeight).toBeGreaterThanOrEqual(44);expect(Math.abs(p.nameBox.height-p.linkHeight)).toBeLessThan(1);
+  for(const name of ['date','aboveName','belowName','lateBlank','amounts'] as const){
    await tile.click({position:p[name]});await expect(page.getByRole('button',{name:'Back to charges'}),name).toBeVisible();
    await page.getByRole('button',{name:'Back to charges'}).click();await expect(tile).toBeVisible();p=await points();
   }
