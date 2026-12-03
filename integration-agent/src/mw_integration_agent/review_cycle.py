@@ -122,7 +122,11 @@ class Run:
     def project_items(self):
         from . import review_app
         state=self.app_state()
-        if state:review_app.project(self,state['known'])
+        if not state:return
+        before=len(self.failures)
+        review_app.project(self,state['known'])
+        # R204: the status file for the Grafana tiles, after a projection pass that added no failure.
+        if len(self.failures)==before:review_app.status(self,state['decisions'])
 
     def expire(self):
         with self.db:self.db.execute("UPDATE partner_reviews SET state='EXPIRED' WHERE state='PENDING' AND expires_at<?",(time.time(),))

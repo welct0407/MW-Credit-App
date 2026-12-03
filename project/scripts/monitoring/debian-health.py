@@ -688,6 +688,27 @@ ORDER BY finished_at DESC LIMIT 1""",
 SELECT (array_agg(ended_at ORDER BY seconds DESC,ended_at DESC))[1],max(seconds),max(ended_at) FROM calls WHERE ended_at>%s""",
 })
 CURSOR_QUERIES = ('recognizer_call', 'group_chat_call')
+# R204 Review app (the PWA Review page's answers): counts and seconds only. The receipt cycle writes
+# {"accepted":n,"refused":n,"pickups":[seconds]} into its job record's effect for a run that reported app answers
+# (cli.py); the answers given on Instagram are the reply rows that changed a state, timed by their captured message.
+REVIEW_APP_STALE_SECONDS = 600      # no completed projection for 10 minutes: health 0, and the alert
+REVIEW_APP_LATE_SECONDS = 120       # no completed projection for 2 minutes: health 2
+REVIEW_APP_WAIT_SECONDS = 60        # an app answer waiting over a minute: health 2 (the alert is at 180)
+REVIEW_APP_SNAPSHOT_SECONDS = 120   # a waiting snapshot older than this is not exported
+# The outcomes that change a state: partner_review.APP_ACCEPTED and hold_reply.APP_ACCEPTED (a unit test compares them).
+REVIEW_APP_OUTCOMES = ('APPROVED', 'REJECTED', 'RECHECK_QUEUED', 'HOLD_REJECTED', 'HOLD_BORROWER_DESIGNATED')
+AGENT_QUERIES.update({
+    'review_app_runs': f"""WITH runs AS (SELECT summary#>'{{effect,review_app}}' AS e FROM runtime.job_runs
+ WHERE service_name='receipt-cycle' AND started_at>=now()-interval '24 hours'
+  AND jsonb_typeof(summary#>'{{effect,review_app}}')='object'),
+picks AS ({_effect_samples('pickups')})
+SELECT coalesce(sum({_effect_number('accepted')}),0)::bigint, coalesce(sum({_effect_number('refused')}),0)::bigint,
+ (SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY x))::bigint FROM picks), (SELECT round(max(x))::bigint FROM picks)
+FROM runs""",
+    'review_app_instagram': f"""SELECT count(*) FROM runtime.partner_review_replies r JOIN runtime.ingress_messages m ON m.message_id=r.message_id
+WHERE r.message_id NOT LIKE 'app:%' AND r.outcome IN ({','.join(repr(o) for o in REVIEW_APP_OUTCOMES)})
+ AND m.captured_at>=extract(epoch FROM now())-86400""",
+})
 
 
 def agent_reader(config, since):
@@ -714,17 +735,19 @@ def as_count(value):
 
 
 GROUP_CHAT_SECTIONS = ('group_chat_heartbeat', 'group_chat_state', 'group_chat_runs', 'group_chat_error')
+REVIEW_APP_SECTIONS = ('review_app_runs', 'review_app_instagram')
 
 
 def empty_agent_snapshot():
-    return {'recognizer': {}, 'recognizer_call': None, 'group_chat': dict.fromkeys(GROUP_CHAT_SECTIONS), 'group_chat_call': None}
+    return {'recognizer': {}, 'recognizer_call': None, 'group_chat': dict.fromkeys(GROUP_CHAT_SECTIONS), 'group_chat_call': None,
+            'review_app': dict.fromkeys(REVIEW_APP_SECTIONS)}
 
 
 def agent_snapshot(config, last_points, reader=agent_reader):
     """Recognizer counts and the newest extraction; R166 the group chat summary sections and its slowest new model call.
 
     Returns {'recognizer': {...}, 'recognizer_call': (end, {...}) or None, 'group_chat': {section: rows or None},
-    'group_chat_call': (end, {...}, cursor) or None}; an unreadable agent database or query yields that section empty
+    'group_chat_call': (end, {...}, cursor) or None, 'review_app': {section: rows or None}}; an unreadable agent database or query yields that section empty
     (None for a group chat section), and each section is parsed on its own.
     """
     since = {'recognizer_call': parse_iso(last_points.get('recognizer_call')),
@@ -750,6 +773,9 @@ def agent_snapshot(config, last_points, reader=agent_reader):
     for name in GROUP_CHAT_SECTIONS:
         value = rows.get(name)
         out['group_chat'][name] = [tuple(row) for row in value] if isinstance(value, list) else None
+    for name in REVIEW_APP_SECTIONS:  # R204
+        value = rows.get(name)
+        out['review_app'][name] = [tuple(row) for row in value] if isinstance(value, list) else None
     try:
         if rows.get('group_chat_call'):
             ended, seconds, newest = rows['group_chat_call'][0]
@@ -829,6 +855,91 @@ def group_chat_fields(config, sections, now):
     if age < 0 or age > GROUP_CHAT_STALE_SECONDS:
         return 0, fields
     return (2 if fields['oldest_wait_seconds'] > GROUP_CHAT_BACKLOG_SECONDS else 1), fields
+
+
+REVIEW_APP_FILES = {'status': 'review-app-status.json', 'watch': 'review-app-watch.json'}
+
+
+def review_app_files(config, read=lambda path: path.read_text()):
+    """The agent's two R204 state files as {'status': ..., 'watch': ...}: the parsed object, None when the file is
+    missing, False when it cannot be read or is not an object."""
+    out = {}
+    for name, file in REVIEW_APP_FILES.items():
+        try:
+            value = json.loads(read(Path(config['state_directory']) / file))
+            out[name] = value if isinstance(value, dict) else False
+        except FileNotFoundError:
+            out[name] = None
+        except Exception:
+            out[name] = False
+    return out
+
+
+def _waiting_snapshot(value, now):
+    """(at, waiting, oldest or None) of a well-formed snapshot no older than REVIEW_APP_SNAPSHOT_SECONDS, else None."""
+    if not isinstance(value, dict):
+        return None
+    at, waiting, oldest = _number(value.get('at')), value.get('waiting'), value.get('oldest')
+    if at is None or type(waiting) is not int or waiting < 0 or (oldest is not None and _number(oldest) is None):
+        return None
+    return (at, waiting, _number(oldest)) if now - at <= REVIEW_APP_SNAPSHOT_SECONDS else None
+
+
+def review_app_fields(config, sections, files, now):
+    """(health, worker_timing fields) of the Review app (R204).
+
+    Health: 3 Paused (review_app_enabled is not true), 4 Unknown (no readable status file: nothing pages during a
+    deployment), 0 no completed projection for 10 minutes, 2 none for 2 minutes or an answer waiting over a minute,
+    1 otherwise. Fields from a readable source are explicit every run (counts 0, durations -1); the fields of an
+    unreadable source are left out (No report). waiting and oldest_wait_seconds come from the newer of the cycle's and
+    the watcher's snapshots, and only from one at most 2 minutes old."""
+    fields = {}
+    status, watch = files.get('status'), files.get('watch')
+    pushed = _number(status.get('at')) if isinstance(status, dict) else None
+    readable = pushed is not None and type(status.get('open')) is int and status['open'] >= 0
+    if readable:
+        fields['last_push_age_seconds'] = max(0, int(now - pushed))
+        fields['items_open'] = status['open']
+    fresh = [s for s in (_waiting_snapshot(status if readable else None, now), _waiting_snapshot(watch, now)) if s]
+    if fresh:
+        _, waiting, oldest = max(fresh, key=lambda s: s[0])
+        fields['waiting'] = waiting
+        fields['oldest_wait_seconds'] = max(0, int(now - oldest)) if waiting and oldest is not None else -1
+    runs, instagram = (sections.get(name) for name in REVIEW_APP_SECTIONS)
+    if runs is not None:
+        row = runs[0] if runs else (None,) * 4
+        for name, value in zip(('accepted_24h', 'refused_24h', 'pickup_median_seconds', 'pickup_max_seconds'), row):
+            fields[name] = _duration(value) if name.endswith('_seconds') else _count(value)
+    if instagram is not None:
+        fields['instagram_24h'] = _count(instagram[0][0]) if instagram else 0
+    if watch is None:  # the watcher has not checked yet (or is off): nothing, not No report
+        fields['watch_checks_24h'] = fields['watch_wakes_24h'] = 0
+    elif isinstance(watch, dict) and isinstance(watch.get('hours'), dict):
+        current, checks, wakes = int(now // 3600), 0, 0
+        for hour, pair in watch['hours'].items():
+            try:
+                if current - 24 <= int(hour) <= current:
+                    seen, woke = pair
+                    checks, wakes = checks + _count(seen), wakes + _count(woke)
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+        fields['watch_checks_24h'], fields['watch_wakes_24h'] = checks, wakes
+    if config.get('review_app_enabled') is not True:
+        fields['last_push_age_seconds'] = fields['oldest_wait_seconds'] = -1
+        return 3, fields
+    if not readable:
+        return 4, fields
+    if fields['last_push_age_seconds'] > REVIEW_APP_STALE_SECONDS:
+        return 0, fields
+    late = fields['last_push_age_seconds'] > REVIEW_APP_LATE_SECONDS or fields.get('oldest_wait_seconds', -1) > REVIEW_APP_WAIT_SECONDS
+    return (2 if late else 1), fields
+
+
+def review_app_watch_health(config, job):
+    """The Review watch lane: 3 Paused unless the three switches are on, else the watcher's timer (5 s) and service."""
+    if not all(config.get(key) is True for key in ('review_app_enabled', 'review_app_answers_enabled', 'review_app_watch_enabled')):
+        return 3
+    return int(job('mw-review-app-watch', 60, 30))
 
 
 def parse_iso(value):
@@ -913,7 +1024,8 @@ def relay_snapshot(config, job, inspector=None):
 
 
 def collect_r089(config, token, uptime, now, result, polling_timing, extras, reported_version, points,
-                 metabase_collect, fetcher=bounded_fetch, props=None, origins_loader=load_origins, reader=agent_reader):
+                 metabase_collect, fetcher=bounded_fetch, props=None, origins_loader=load_origins, reader=agent_reader,
+                 job=None, files=review_app_files):
     """R089 additions, network checks in the same concurrent block as the Metabase probes (each bounded to 10 s).
 
     Returns {'metabase', 'health', 'timing': [(component, fields, end_time or None)], 'points'}.
@@ -935,6 +1047,11 @@ def collect_r089(config, token, uptime, now, result, polling_timing, extras, rep
     # R166: the group chat summary lane (not in debian-alert.jq; its backlog alert is the Grafana rule).
     group_status, group_fields = safely_call(lambda: group_chat_fields(config, agent['group_chat'], now), (4, {}))
     health['group_chat_summary'] = group_status
+    # R204: the Review app lanes (not in debian-alert.jq; the two alerts are Grafana rules on worker_timing).
+    review_status, review_fields = safely_call(
+        lambda: review_app_fields(config, agent.get('review_app') or {}, safely_call(lambda: files(config), {}), now), (4, {}))
+    health['review_app'] = review_status
+    health['review_app_watch'] = safely_call(lambda: review_app_watch_health(config, job), 4)
     unit = lambda name: safely_call(lambda: props(name), None)
     timing = []
     recognizer_unit = unit('mw-receipt-recognition.service') or {}
@@ -951,6 +1068,7 @@ def collect_r089(config, token, uptime, now, result, polling_timing, extras, rep
     timing.append(('pg_stat', stat, None))
     timing.append(('webhook_local', {'code_version_match': code_version_match(config, reported_version)}, None))
     timing.append(('group_chat_summary', group_fields, None))
+    timing.append(('review_app', review_fields, None))
     new_points = dict(points)
     if stat_state is not None:
         new_points['pg_stat'] = stat_state
@@ -1058,7 +1176,7 @@ def main():
     meta = {'Metadata-Flavor': 'Google'}
     instance = fetch('http://metadata.google.internal/computeMetadata/v1/instance/id', meta).strip()
     token = json.loads(fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', meta))['access_token']
-    added = collect_r089(config, token, uptime, time.time(), result, polling_timing, extras, webhook['code_version'], points, collect)
+    added = collect_r089(config, token, uptime, time.time(), result, polling_timing, extras, webhook['code_version'], points, collect, job=job)
     metabase = added['metabase']
     result.update(added['health'])
     timestamp = dt.datetime.now(dt.timezone.utc).isoformat()

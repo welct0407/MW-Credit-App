@@ -15,7 +15,8 @@ const ops = (refId, component, fields) => target(refId, DS.gcp, wt(component), j
 // panel defaults, which Grafana 13.4 also applies to the panel's numeric fields.
 const stateField = () => ({mappings: L.stateMappings(L.STATE_TEXT, 'No report'), color: {mode: 'fixed', fixedColor: COLOR.unknown}});
 // R177: the receipt first-time-right chart and tile (34, 35) below the pipeline tiles; the later rows move down by 9.
-const ROW = {pipeline: 0, recognizer: 25, groupChat: 37, workers: 61, connectivity: 72};
+// R204: the Review app row (36, tiles 37-41) after the group chat row; the workers timeline gains the Review watch lane.
+const ROW = {pipeline: 0, recognizer: 25, groupChat: 37, reviewApp: 61, workers: 74, connectivity: 85};
 
 // LIVE-12: one six-value stat built like Now 4 (same queries: group-scanning.jq and receipt-pipeline.jq per
 // stage field), stage names per AGENT-2 shortened for the larger text; today's panel 108 beside it as panel 2.
@@ -226,12 +227,53 @@ function groupChat() {
     lastRun, waiting, failuresTile, outcomes, delay, model, refresh, time];
 }
 
+/* R204 (owner, 3 December 2026): the Review app (the PWA Review page's answers) from the Debian collector
+ * worker_timing{review_app} and health{review_app}. Same conventions as the group chat row: counts 0 and durations -1 read
+ * None, a missing value reads No report. The waiting answers come from the newer of the cycle's and the watcher's
+ * snapshots, at most 2 minutes old. */
+const REVIEW_APP = 'review_app';
+function reviewApp() {
+  const y = ROW.reviewApp;
+  const plain = {color: L.NEUTRAL, mappings: [L.nullMap('No report')]};
+  const seconds = (text, color, ...pairs) => ({unit: AGE.unit, decimals: AGE.decimals, ...limits(...pairs), mappings: none(-1, text, color)});
+  const lastPush = L.stat({id: 37, title: 'Review app · last push', gridPos: pos(0, y + 1, 8, 7),
+    description: 'Debian collector health{review_app}: OK, Degraded when no projection pass completed for 2 minutes or an app answer has waited over a minute, Down after 10 minutes without a completed pass (the alert pages), Paused when review_app_enabled is off, No report while the agent has not written its status file. Last push: the age of the last completed projection pass of the receipt cycle, including one with nothing to send (orange from 2 minutes, red from 10). Items open: review items open in the app.',
+    targets: [
+      target('A', DS.gcp, monitoringUrl(customFilter('health', {component: REVIEW_APP})), L.stateSelector(1), [col('time', 'Time', 'timestamp'), col('value', 'State')], {format: 'timeseries'}),
+      ops('B', REVIEW_APP, gc([['last_push_age_seconds', 'Last push', true], ['items_open', 'Items open']]))
+    ],
+    defaults: plain,
+    overrides: [byName('State', stateField()), byName('Last push', seconds('None', COLOR.unknown, [120, COLOR.degraded], [600, COLOR.down])), byName('Items open', count())],
+    options: {reduceOptions: {calcs: ['last'], fields: L.namedFields(['State', 'Last push', 'Items open']), values: false}}});
+  const waiting = L.stat({id: 38, title: 'Review app · answers waiting', gridPos: pos(8, y + 1, 8, 7),
+    description: 'Answers given in the app that the agent has not applied yet, and how long the oldest has waited (orange above 1 minute, red above 2; the alert pages after 3). From the receipt cycle\'s end-of-run snapshot or the watcher\'s newer one; No report when neither is at most 2 minutes old.',
+    targets: [ops('A', REVIEW_APP, gc([['waiting', 'Waiting'], ['oldest_wait_seconds', 'Oldest wait', true]]))],
+    defaults: plain,
+    overrides: [byName('Waiting', count('None', COLOR.ok)), byName('Oldest wait', seconds('None', COLOR.ok, [60, COLOR.degraded], [120, COLOR.down]))]});
+  const answers = L.stat({id: 39, title: 'Review app · answers 24 h', gridPos: pos(16, y + 1, 8, 7),
+    description: 'Review answers of the last 24 hours. Accepted in app and Refused in app: answers from the Review page that the agent applied or refused (a refusal is, for example, an item someone else already decided; orange above 0), from the receipt cycle\'s run records. On Instagram: replies in the Instagram chat that decided a review or a held slip.',
+    targets: [ops('A', REVIEW_APP, gc([['accepted_24h', 'Accepted in app'], ['instagram_24h', 'On Instagram'], ['refused_24h', 'Refused in app']]))],
+    defaults: plain,
+    overrides: [byName('Accepted in app', count('None · 24 h')), byName('On Instagram', count('None · 24 h')), byName('Refused in app', failures())]});
+  const pickup = L.stat({id: 40, title: 'Review app · pickup time 24 h', gridPos: pos(0, y + 8, 12, 5),
+    description: 'How long an app answer waited from the tap to the agent\'s decision, over the answers of the last 24 hours (median and longest); orange above 10 seconds. None · 24 h: no app answer in 24 hours.',
+    targets: [ops('A', REVIEW_APP, gc([['pickup_median_seconds', 'Median', true], ['pickup_max_seconds', 'Longest', true]]))],
+    defaults: plain,
+    overrides: ['Median', 'Longest'].map(name => byName(name, age(10, 'None · 24 h', COLOR.info)))});
+  const watcher = L.stat({id: 41, title: 'Review app · watcher 24 h', gridPos: pos(12, y + 8, 12, 5),
+    description: 'The 5-second watcher (mw-review-app-watch) in the last 24 hours: Checks = reads of the waiting answers (only while an answerable item is open), Wakes = times it started the receipt cycle for a waiting answer. None · 24 h: no check, for example when nothing was open or the watcher is off.',
+    targets: [ops('A', REVIEW_APP, gc([['watch_checks_24h', 'Checks'], ['watch_wakes_24h', 'Wakes']]))],
+    defaults: plain,
+    overrides: ['Checks', 'Wakes'].map(name => byName(name, count('None · 24 h')))});
+  return [L.row({id: 36, title: 'Review app · answers from the PWA', gridPos: pos(0, y, 24, 1)}), lastPush, waiting, answers, pickup, watcher];
+}
+
 function workers() {
   const y = ROW.workers;
   return [L.row({id: 23, title: 'Agent workers and timers · Debian units', gridPos: pos(0, y, 24, 1)}),
     L.stateTimeline({id: 9, title: 'Agent workers and timers', gridPos: pos(0, y + 1, 24, 10),
       description: 'Debian collector state per unit (the Debian alert components keep their labels); a lane is empty after 6 minutes without a report. Daily jobs = cash statement plus email retry. Group chat (R166): Degraded is a backlog over 20 minutes, Down no run for 10 minutes, Paused the switch off; this lane does not page (the backlog alert does).',
-      rows: [L.healthRow('Receipt cycle', 'receipts'), L.healthRow('IG polling', 'polling'), L.healthRow('Group chat', GROUP_CHAT),
+      rows: [L.healthRow('Receipt cycle', 'receipts'), L.healthRow('IG polling', 'polling'), L.healthRow('Group chat', GROUP_CHAT), L.healthRow('Review watch', 'review_app_watch'),
         L.healthRow('Daily jobs', 'daily_jobs'), L.healthRow('Audit relay', 'audit_relay'), L.workerRow('Audit retention', 'audit_retention', 'result')]})];
 }
 
@@ -253,8 +295,8 @@ function connectivity() {
 }
 
 function build() {
-  return L.dashboard({uid: 'mw-agent', description: 'Debian integration agent: receipt pipeline, receipt recognizer, group chat summary, units and connectivity.',
+  return L.dashboard({uid: 'mw-agent', description: 'Debian integration agent: receipt pipeline, receipt recognizer, group chat summary, Review app, units and connectivity.',
     time: {from: 'now-6h', to: 'now'}, refresh: '1m',
-    panels: [...pipeline(), ...recognizer(), ...groupChat(), ...workers(), ...connectivity()]});
+    panels: [...pipeline(), ...recognizer(), ...groupChat(), ...reviewApp(), ...workers(), ...connectivity()]});
 }
 module.exports = {build};

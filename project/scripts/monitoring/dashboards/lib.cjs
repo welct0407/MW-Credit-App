@@ -34,7 +34,7 @@ const LOG_METRIC = 'logging.googleapis.com/user/';
 const STALE_SECONDS = 360;
 const ALIGNED_STALE_SECONDS = 720;
 // R144: the release that last changed the dashboard definitions; bump it whenever a release changes any of them.
-const DASHBOARD_RELEASE = 'R180';
+const DASHBOARD_RELEASE = 'R204';
 const DASHBOARD_UIDS = ['mw-now', 'mw-pwa', 'mw-agent', 'mw-infra', 'mw-cost'];
 const DASHBOARD_TITLES = {
   'mw-now': 'Now', 'mw-pwa': 'PWA & APIs', 'mw-agent': 'Agent & Receipts',
@@ -140,15 +140,18 @@ const POLICY = {
   state: ['Service', 'Reader', 'Command', 'Chat', 'Hosting', 'Provider status › Railway',
     'Providers · status › Railway', 'Google Cloud', 'Anthropic', 'Code version', '1 · Scan · last run', 'Group scan · last run',
     // R166: the group chat summary (Agent 26-32).
-    'Group chat · last run › State'],
+    'Group chat · last run › State',
+    // R204: the Review app (Agent 37-41).
+    'Review app · last push › State'],
   problem: ['Failed · 24 h', 'Failed', 'Timed out', 'Unreadable', 'Open ingress reviews', '503 · session check unavailable',
     '503 · body timeout', '5xx · all services', '3 · Validate · holds', 'Validation holds', '4 · Review · overdue', '5 · Post · unconfirmed',
-    'Posting unconfirmed', '6 · Notify · failed', 'Notify failures', 'In back-off'],
+    'Posting unconfirmed', '6 · Notify · failed', 'Notify failures', 'In back-off', 'Refused in app'],
   work: ['Sent · 24 h', 'Turns', 'Turns · 24 h', 'Extractions', 'Valid', '2 · Extract · waiting', 'Extraction waiting', 'Reviews waiting',
-    'Waiting', 'New summary', 'Unchanged', 'Cleared', 'Postponed', 'Taps'],
+    'Waiting', 'New summary', 'Unchanged', 'Cleared', 'Postponed', 'Taps', 'Items open', 'Accepted in app', 'On Instagram', 'Checks', 'Wakes'],
   limit: ['Pending', '401 · session invalid', 'Median turn', 'Median rounds', 'Limit used', 'Run took'],
   age: ['Daily charges', 'Recent analytics', 'Notify job · last run', 'Oldest pending', 'Last notification',
-    'Group chat · last run › Last run', 'Oldest wait', 'Group chat · delay 24 h › Median', 'Group chat · delay 24 h › Longest', 'Median wait', 'Longest wait'],
+    'Group chat · last run › Last run', 'Oldest wait', 'Group chat · delay 24 h › Median', 'Group chat · delay 24 h › Longest', 'Median wait', 'Longest wait',
+    'Review app · last push › Last push', 'Review app · pickup time 24 h › Median', 'Review app · pickup time 24 h › Longest'],
   // Lifted Cost detail tiles without a named field are classed by their title.
   // Owner, 8 November 2026: Azure left the Cost page; To yesterday (UTC) is the Claude API tile's USD figure.
   money: ['This month', 'GCP', 'Railway', 'UsageUSD', 'GCP · before credits (SGD)',
