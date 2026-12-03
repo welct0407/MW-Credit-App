@@ -322,6 +322,7 @@ class AppCycleTests(unittest.TestCase):
         english=request_text(self.proposal,'English')[1].split('\n');thai=request_text(self.proposal,'ไทย')[1].split('\n')
         self.assertEqual(payload['notice'],{'en':english[0],'th':thai[0]})
         self.assertEqual(payload['facts']['lines'],{'en':english[1:english.index('')],'th':thai[1:thai.index('')]})
+        self.assertEqual(payload['facts']['warnLines'],{'en':[],'th':[]})
         self.assertEqual((review['kind'],review['state'],payload['codes'],payload['answerable'],review['notify'],review['closedAt']),('approve','open',['yes','reject'],True,True,None))
         self.assertEqual([c['code'] for c in payload['choices']],['yes','reject'])
         self.assertEqual(payload['approvalAction'],{'en':'record this payment','th':'บันทึกการชำระเงินนี้'})
@@ -334,6 +335,16 @@ class AppCycleTests(unittest.TestCase):
             lines=held_text(job,None,language,self.live['accounts'],self.live['borrowers'],live=self.live)[1].split('\n')
             self.assertEqual(held['notice'][key],lines[0]);self.assertEqual(held['facts']['lines'][key],lines[1:-1])
         self.assertEqual(held['facts']['reason'],'AMOUNT_UNREADABLE')
+
+    def test_the_sender_note_is_flagged_for_the_warning_icon_and_the_text_keeps_its_words(self):
+        from mw_integration_agent.partner_review import SENDER_NOTE
+        with patch('mw_integration_agent.partner_review.unidentified_review',return_value=True):
+            lab=Lab(self,hold='AMOUNT_UNREADABLE');lab.cycle()
+        facts={i['id']:i for i in self.api.puts[0]['items']}[lab.key]['payload']['facts']
+        self.assertEqual(facts['warnLines'],{'en':[SENDER_NOTE[False]],'th':[SENDER_NOTE[True]]})
+        for key,language in (('en','English'),('th','ไทย')):
+            text=request_text(self.proposal,language,unidentified=True)[1].split('\n')
+            self.assertEqual(facts['lines'][key],text[1:text.index('')]);self.assertIn(facts['warnLines'][key][0],facts['lines'][key])
 
     def test_options_item_offers_exactly_the_request_codes(self):
         self.proposal=json.loads(json.dumps(options_fixture.PROPOSAL));self.proposal['receipt']['date']=datetime.now(BANGKOK).date().isoformat()

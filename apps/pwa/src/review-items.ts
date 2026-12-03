@@ -4,7 +4,7 @@ export type Bilingual={en:string;th:string};
 export type ReviewKind='approve'|'options'|'close'|'manual'|'hold';
 export type ReviewActor={partnerId?:string;name?:string;channel?:'instagram'|'app'|'automatic'};
 export type ReviewDecision={state:'none'|'waiting'|'accepted'|'refused';code:string|null;outcome?:unknown;requestedAt:string|null;completedAt:string|null;by:{partnerId:string;name:string}|null;mine:boolean};
-export type ReviewFacts={borrowerId?:string|null;borrowerName?:Bilingual|null;amount?:string|null;remainder?:string|null;dueFirst?:Bilingual|null;transferAt?:string;account?:string;bankReference?:string;reason?:string;candidateIds?:string[];lines?:{en:string[];th:string[]}};
+export type ReviewFacts={borrowerId?:string|null;borrowerName?:Bilingual|null;amount?:string|null;remainder?:string|null;dueFirst?:Bilingual|null;transferAt?:string;account?:string;bankReference?:string;reason?:string;candidateIds?:string[];lines?:{en:string[];th:string[]};warnLines?:{en:string[];th:string[]}};
 export type ReviewItem={id:string;kind:ReviewKind;state:'open'|'closed';createdAt:string;expiresAt:string|null;closedAt:string|null;updatedAt?:string;hasImage:boolean;decision:ReviewDecision;
  answerable:boolean;codes:string[];designationOpen:boolean;notice:Bilingual;decided:ReviewActor|null;result:{status:string;en?:string;th?:string}|null;facts:ReviewFacts;
  approvalAction:Bilingual|null;choices:{code:string;label:Bilingual;short?:Bilingual}[];notes:{en:string[];th:string[]};flags:{unidentified?:boolean;namedByReviewer?:boolean;updated?:boolean}};

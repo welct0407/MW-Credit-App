@@ -254,7 +254,7 @@ def option_short(options,code):
 
 
 def review_item(run,review,live,now):
-    from .partner_review import designated_by,named_by,unidentified_review
+    from .partner_review import designated_by,named_by,sender_lines,unidentified_review
     from .review_cycle import AUTO_POLICY
     from .review_proposal import review_posts_close
     review=dict(review);proposal=json.loads(review['proposal']);receipt=proposal['receipt'];borrower=proposal['borrower']
@@ -272,7 +272,9 @@ def review_item(run,review,live,now):
         'decided':None,'result':None,
         'facts':{'borrowerId':borrower['id'],'borrowerName':names(borrower),'amount':str(receipt['amount']),
                  'transferAt':str(receipt['date'])+' '+str(receipt['time'])[:5],'account':str(receipt.get('account_label') or ''),
-                 'bankReference':str(receipt.get('reference') or ''),'lines':{key:words[key][1] for key,_,_ in LANGUAGES}},
+                 'bankReference':str(receipt.get('reference') or ''),'lines':{key:words[key][1] for key,_,_ in LANGUAGES},
+                 # The lines the page marks with a warning icon: the sender note (payer not identified, or named by a partner).
+                 'warnLines':{key:[line for line in words[key][1] if line in sender_lines(unidentified,named_by(namer,live,thai),thai)] for key,_,thai in LANGUAGES}},
         'approvalAction':None if kind=='options' else {key:close_action(proposal,thai,words[key][4]) if review_posts_close(proposal) else words[key][4] for key,_,thai in LANGUAGES},
         'choices':[{'code':code,'label':{'en':label,'th':words['th'][2][i][1]}} for i,(code,label) in enumerate(words['en'][2])],
         'notes':{key:words[key][3] for key,_,_ in LANGUAGES},

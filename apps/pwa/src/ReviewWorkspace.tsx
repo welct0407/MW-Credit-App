@@ -150,7 +150,7 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
  const factLines=[name+' · '+amount,transferOf(item,thai)].filter(Boolean);
  const reject:Action=hold?{code:'reject',confirm:true,danger:true,heading:t('Clear this slip? Nothing is recorded. Record it yourself first if it is a real payment.','ล้างสลิปนี้? จะไม่บันทึกรายการ หากเป็นการชำระจริงให้บันทึกเองก่อน'),lines:factLines,button:t('Clear (Reject)','ล้าง (ปฏิเสธ)')}
   :{code:'reject',confirm:true,danger:true,heading:t('Record nothing for this slip?','ไม่บันทึกสลิปนี้?'),lines:factLines,button:t('Reject','ปฏิเสธ')};
- const approve:Action=item.kind==='close'?{code:'yes',confirm:true,heading:approval?t(approval.charAt(0).toUpperCase()+approval.slice(1)+'? It cannot be reopened here.',approval+'?'):t('Close the loan now? It cannot be reopened here.','ปิดสัญญาทันที?'),lines:[...factLines,t('It cannot be reopened here.','เปิดใหม่จากที่นี่ไม่ได้')],button:t('Close loan','ปิดสัญญา')}
+ const approve:Action=item.kind==='close'?{code:'yes',confirm:true,heading:approval?t(approval.charAt(0).toUpperCase()+approval.slice(1)+'?',approval+'?'):t('Close the loan now?','ปิดสัญญาทันที?'),lines:[...factLines,t('It cannot be reopened here.','เปิดใหม่จากที่นี่ไม่ได้')],button:t('Close loan','ปิดสัญญา')}
   :{code:'yes',confirm:true,heading:t('Record '+amount+' for '+name+'?','บันทึกการชำระ '+amount+' ของ '+name+'?'),lines:[...factLines,approval&&t('If you approve: ','หากอนุมัติ: ')+approval].filter(Boolean) as string[],button:t('Approve '+amount,'อนุมัติ '+amount)};
  const choices=optionChoices(item),chosen=choices.find(choice=>choice.code===picked)??null,chosenLabel=chosen?(thai?chosen.label.th:chosen.label.en):'';
  // RV-CONF-04: the amount the choice uses and its short name on the button; the card repeats that due today is paid first.
@@ -197,7 +197,7 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
     {item.facts.bankReference&&<div><dt>{t('Bank reference','เลขอ้างอิงธนาคาร')}</dt><dd className="review-reference">{item.facts.bankReference}</dd></div>}
     <div><dt>{t('Borrower','ผู้กู้')}</dt><dd>{name}</dd></div></dl></div>
   {hold?<div className="review-card review-held-reason"><strong>{t('Why it is held','เหตุที่พักไว้')}</strong>{linesOf(item.facts.lines,thai).map(line=><p key={line}>{line}</p>)}{open&&<p>{t('It cannot be approved here.','อนุมัติจากที่นี่ไม่ได้')}</p>}</div>
-   :linesOf(item.facts.lines,thai).length>0&&<ul className="review-card review-lines">{linesOf(item.facts.lines,thai).map(line=>/more than|เกินยอด/i.test(line)?<li key={line} className="review-line-warn"><Icon name="warning"/>{line}</li>:<li key={line}>{line}</li>)}</ul>}
+   :linesOf(item.facts.lines,thai).length>0&&<ul className="review-card review-lines">{linesOf(item.facts.lines,thai).map(line=>linesOf(item.facts.warnLines,thai).includes(line)?<li key={line} className="review-line-warn"><Icon name="warning"/>{line}</li>:<li key={line}>{line}</li>)}</ul>}
   {!hold&&approval&&item.kind!=='options'&&<div className="review-card review-approval"><strong>{t('If you approve:','หากอนุมัติ:')}</strong> {approval}</div>}
 
   {item.kind==='options'&&choices.length>0&&<fieldset className="review-options" disabled={!answering||busy}><legend>{t('Choose how to use this payment','เลือกวิธีใช้ยอดชำระนี้')}</legend>
