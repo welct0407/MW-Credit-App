@@ -199,6 +199,65 @@ test.describe('R163 Collection receipts and the business date',()=>{
   await expect.poll(()=>server.answered.length).toBe(2);await page.waitForTimeout(300);
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.waitForTimeout(300);expect(server.receipts.length).toBe(2);
  });
+ // R199 (owner, 3 December 2026; Echo COL-NUM-1 to 5, LT-1 to 8, COL-LT-1): Outstanding principal is the fourth number (from
+ // the borrower record), and the recent payment lights sit under the numbers, oldest first. The phone keeps its own window
+ // (2x2 numbers); the computer takes 1440px (four across).
+ async function openR199(page:import('@playwright/test').Page,info:import('@playwright/test').TestInfo){
+  if(deviceClass(info)==='computer')await page.setViewportSize({width:1440,height:900});
+  await page.goto(ownerBase);await page.getByRole('button',{name:'Continue with Google'}).click();
+  await page.getByRole('button',{name:'Collection',exact:true}).filter({visible:true}).first().click();
+  await page.locator('.collection-tile-main').first().click();await expect(page.locator('.collection-charge')).toHaveCount(1);
+ }
+ const numbers=(page:import('@playwright/test').Page)=>page.locator('.collection-amounts > div');
+ const lightsRegion=(page:import('@playwright/test').Page)=>page.getByRole('region',{name:'Recent payments',exact:true});
+ test('R199 four numbers, Outstanding principal last, and the recent payment lights oldest first with dates and a legend',async({page},info)=>{
+  const {install}=serve();await page.clock.install({time:noon});await install(page);const records:string[]=[];
+  const lights=[{date:'2026-10-02',status:'on_time'},{date:'2026-10-03',status:'late'},{date:'2026-10-06',status:'overdue'}];
+  await page.route(commandOrigin+'/api/borrower-records/**',r=>{records.push(new URL(r.request().url()).pathname);return r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,item:{id:'board-1',name:'ผู้กู้ตัวอย่าง',version:'a'.repeat(64),details:{outstandingPrincipal:'12500.00',paymentLights:lights}}})}).catch(()=>{})});
+  await openR199(page,info);
+  await expect(numbers(page)).toHaveCount(4);
+  await expect(numbers(page).locator('dt')).toHaveText(['Amount due','Collected today','Remaining to collect','Outstanding principal']);
+  await expect(numbers(page).nth(3).locator('dd')).toHaveText('฿12,500');expect(records.length).toBeGreaterThan(0);expect(new Set(records)).toEqual(new Set(['/api/borrower-records/board-1']));
+  // Layout: four across above 600px, 2x2 at 600px and below; the numbers of a row share one bottom line, labels left aligned.
+  const boxes=await numbers(page).locator('dd').evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {x:r.x,bottom:Math.round(r.bottom)}}));
+  const wide=await page.evaluate(()=>innerWidth>600);
+  if(wide)expect(new Set(boxes.map(box=>box.bottom)).size).toBe(1);else{expect(boxes[0].bottom).toBe(boxes[1].bottom);expect(boxes[2].bottom).toBe(boxes[3].bottom);expect(boxes[2].bottom).toBeGreaterThan(boxes[0].bottom);expect(Math.abs(boxes[0].x-boxes[2].x)).toBeLessThan(1)}
+  // The lights: under the numbers and above the chat summary and today's charges; one per date, oldest first.
+  const region=lightsRegion(page);await expect(region).toBeVisible();await expect(region.getByRole('heading',{name:'Recent payments',level:4})).toBeVisible();
+  const items=region.locator('ol.payment-lights > li');await expect(items).toHaveCount(3);
+  await expect(items.locator('.payment-light')).toHaveClass([/payment-light-on-time/,/payment-light-late/,/payment-light-overdue/]);
+  await expect(items.locator('.payment-light-date')).toHaveText(['02 Oct','03 Oct','06 Oct']);
+  await expect(items.nth(1)).toHaveAttribute('title','03 Oct, paid late');await expect(items.nth(2).locator('.visually-hidden')).toHaveText(', overdue');
+  expect(await items.locator('.payment-light').evaluateAll(nodes=>nodes.map(node=>{const s=getComputedStyle(node);return [s.width,s.height,s.backgroundColor]}))).toEqual([['24px','24px','rgb(46, 157, 103)'],['24px','24px','rgb(230, 162, 60)'],['24px','24px','rgb(217, 83, 79)']]);
+  await expect(region.locator('.payment-lights-legend')).toHaveText(/On time.*Late.*Overdue/);
+  const amountsBox=(await page.locator('.collection-amounts').boundingBox())!,lightsBox=(await region.boundingBox())!,charges=(await page.locator('.collection-charges-heading').boundingBox())!;
+  expect(lightsBox.y).toBeGreaterThanOrEqual(amountsBox.y+amountsBox.height-1);expect(charges.y).toBeGreaterThanOrEqual(lightsBox.y+lightsBox.height-1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`test-results/r199-collection-lights/${info.project.name}-en.png`,fullPage:true});
+  // Thai: the label and the short Thai month (this harness's preference read turns the language back soon after, so only
+  // the first Thai paint is checked; the Thai words are unit-tested in tests/unit/payment-lights.test.mjs).
+  await chooseLanguagePreservingForm(page,'ไทย');
+  await expect(page.locator('.collection-amounts > div').nth(3).locator('dt')).toHaveText('เงินต้นคงเหลือ');
+  await expect(page.getByRole('region',{name:'การชำระล่าสุด',exact:true}).locator('.payment-light-date').first()).toHaveText('02 ต.ค.');
+ });
+ test('R199 a failed borrower record read: Outstanding principal and the lights show Unavailable; the charges and Receive still work',async({page},info)=>{
+  const {install}=serve();await page.clock.install({time:noon});await install(page);
+  await page.route(commandOrigin+'/api/borrower-records/**',r=>r.fulfill({status:503,contentType:'application/json',headers:cors,body:JSON.stringify({ok:false,code:'source_unavailable'})}).catch(()=>{}));
+  await openR199(page,info);
+  await expect(numbers(page)).toHaveCount(4);await expect(numbers(page).nth(3).locator('dd')).toHaveText('Unavailable');await expect(numbers(page).nth(0).locator('dd')).toHaveText('฿20');
+  const region=lightsRegion(page);await expect(region).toContainText('Unavailable');await expect(region.locator('ol.payment-lights')).toHaveCount(0);
+  await expect(page.locator('.collection-charge')).toHaveCount(1);
+  await page.getByRole('button',{name:'Receive selected charges',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Selected charges payment',exact:true})).toBeVisible();
+ });
+ test('R199 a borrower record without lights (no eligible due date yet, or a service without the field)',async({page},info)=>{
+  const {install}=serve();await page.clock.install({time:noon});await install(page);let details:any={outstandingPrincipal:'0.00',paymentLights:[]};
+  await page.route(commandOrigin+'/api/borrower-records/**',r=>r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,item:{id:'board-1',version:'a'.repeat(64),details}})}).catch(()=>{}));
+  await openR199(page,info);
+  await expect(numbers(page).nth(3).locator('dd')).toHaveText('฿0');await expect(lightsRegion(page)).toContainText('No due dates yet');await expect(lightsRegion(page).locator('.payment-lights-legend')).toHaveCount(0);
+  details={outstandingPrincipal:'100.00'};await page.getByRole('button',{name:'Back to Collection',exact:true}).first().click();await page.locator('.collection-tile-main').first().click();
+  await expect(numbers(page).nth(3).locator('dd')).toHaveText('฿100');await expect(lightsRegion(page)).toContainText('Unavailable');
+ });
 });
 // R182 (COL-OVD-01, COL-TOP-01): the overdue tile text and the active Collection tab going to the top of the board.
 const r182Row=(id:string,name:string,status:string,extra:Record<string,unknown>={})=>({id,displayName:name,status,overdueDays:status.endsWith('overdue')?3:null,amountDue:'13.75',amountCollected:'3.25',amountRemaining:'10.50',prepaidToday:'0',prepaidOnly:false,...extra});

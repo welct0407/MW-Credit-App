@@ -283,7 +283,7 @@ test('R161 chatDmUrl rides the read service\'s collection items and borrower lis
  const item=await store.getBorrower('synthetic@example.invalid','a');assert.equal(item.ok,true,JSON.stringify(item));assert.equal(item.item.chatDmUrl,'https://ig.me/m/invented.a');
 });
 test('R161 the offline dataset added no DM link (v12; R165 made it v13 for the refresh rows)',async()=>{
- const {OFFLINE_DATASET_SHAPE}=await import('../../services/business/offline-dataset-delta.mjs');assert.equal(OFFLINE_DATASET_SHAPE,'business-offline-v15');
+ const {OFFLINE_DATASET_SHAPE}=await import('../../services/business/offline-dataset-delta.mjs');assert.equal(OFFLINE_DATASET_SHAPE,'business-offline-v16');
 });
 // R183 (owner, 23 November 2026, "align with long overdue"): the overdue group sorts by the days its tile shows. R190: any
 // count from 0, the sentinel 2147483647 for a row without one; the board cursor is v7 and a v5 or v6 cursor is refused.

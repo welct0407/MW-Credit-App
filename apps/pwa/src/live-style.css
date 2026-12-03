@@ -57,10 +57,35 @@
 .live-shell .record-group-heading.group-inactive { background: #d4d4d4; }
 .live-shell .record-group-heading.group-unknown { background: #e2e2e2; }
 .live-shell .record-group-heading.collection-status-not_paid>span{color:#c62828}.live-shell .record-group-heading.collection-status-overdue>span{color:#7b1fa2}.live-shell .record-group-heading.collection-status-long_overdue>span{color:#37474f}.live-shell .record-group-heading.collection-status-partially_paid>span{color:#a05000}.live-shell .record-group-heading.collection-status-fully_paid>span{color:#237b39}
-.collection-amounts { margin: 14px 0; display: grid; gap: 12px; }
-.collection-amounts > div { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.collection-amounts dt, .collection-charge dt { font-size: 14px; color: #565656; }
-.collection-amounts dd { margin: 0; font-size: 18px; }
+/* R199 (Echo COL-NUM-2 to 5): the one definition of the Collection borrower's four numbers: 2x2 up to 600px, four across
+   above; each label on top (up to two lines), the numbers of a row on one bottom line; a missing value (Unavailable) may wrap. */
+.collection-amounts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; margin: 12px 0; }
+@media (max-width: 600px) { .collection-amounts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.collection-amounts > div { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; text-align: left; }
+.collection-amounts dt { font-size: 14px; color: #565656; line-height: 1.3; overflow-wrap: anywhere; }
+.collection-amounts dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.collection-amounts dd.collection-amount-unavailable { white-space: normal; overflow-wrap: anywhere; }
+.collection-charge dt { font-size: 14px; color: #565656; }
+/* R199 (Echo LT-1 to LT-8, COL-LT-1): the recent payment lights, oldest first, display only. */
+.payment-lights-section { margin: 4px 0 12px; min-width: 0; }
+.payment-lights-level-4 .payment-lights-heading { font-size: 14px; color: #565656; font-weight: 400; margin: 0 0 6px; }
+.payment-lights-level-3 .payment-lights-heading { margin-bottom: 8px; }
+/* E-R199-1: the reserved height only while the record loads, so Unavailable and No due dates yet leave no blank space. */
+.payment-lights-section[aria-busy="true"] .payment-lights-body { min-height: 62px; }
+.payment-lights { display: grid; grid-template-columns: repeat(7, minmax(0, 48px)); justify-content: start; gap: 4px; list-style: none; padding: 0; margin: 0; }
+@media (max-width: 399px) { .payment-lights { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+.payment-lights > li { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.payment-light { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1px solid transparent; box-sizing: border-box; color: #fff; }
+.payment-light .app-icon { width: 14px; height: 14px; }
+.payment-light-on-time { background: #2E9D67; color: #fff; }
+.payment-light-late { background: #E6A23C; color: #202124; }
+.payment-light-overdue { background: #D9534F; color: #fff; }
+.payment-light-date { display: flex; flex-direction: column; align-items: center; font-size: 12px; color: #565656; line-height: 1.2; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
+.payment-lights-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: #565656; }
+.payment-lights-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.payment-lights-legend .payment-light { width: 14px; height: 14px; }
+.payment-lights-legend .payment-light .app-icon { width: 10px; height: 10px; }
+.payment-lights-note { font-size: 14px; color: #565656; }
 .collection-charge { padding: 18px 0; border-bottom: 1px solid var(--border-tint); }
 .collection-charge h4 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 .collection-charge dl { margin: 0; }
@@ -311,11 +336,11 @@
 
 .selected-payment .payment-selection-header .allocation-auto-button{background:#fff;border:1px solid #9b5a13;border-radius:6px;color:#713c00;padding:8px 12px;min-height:44px;font-weight:600;box-shadow:0 1px 2px #00000014}.selected-payment .payment-selection-header .allocation-auto-button:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959;box-shadow:none;opacity:1}
 
-.record-group-heading[class*="collection-status-"]{justify-content:flex-start}.record-group-heading[class*="collection-status-"]>strong{font-size:.9em;background:#dfe3e6;border-radius:10px;padding:1px 7px}.collection-tile-right{gap:5px}.collection-tile-right .icon-action svg{width:20px;height:20px}.selected-payment .payment-selection-header .icon-action{border:1px solid #9a9a9a;border-radius:5px;background:#fff}.payment-allocation-row>label>span{font-size:14px}.collection-name-link{border:0;background:none;font-weight:700;font-size:19px;text-align:left;padding:0;min-height:44px;overflow-wrap:anywhere}.collection-amounts{display:flex;flex-wrap:wrap;gap:8px 16px;margin:8px 0}.collection-amounts>div{display:flex;align-items:baseline;gap:5px}.collection-amounts dt{font-size:12px}.collection-amounts dd{margin:0;font-weight:600}.collection-note{margin:8px 0}.collection-note label{display:block;font-size:14px}.collection-note textarea{display:block;width:100%;min-height:64px}.collection-note small{display:block}.collection-charge-row:not(#_){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:8px 10px}.charge-row-left,.charge-row-right{flex-direction:column;gap:4px}.charge-row-left:not(#_),.charge-row-right:not(#_){display:flex}.charge-row-left{align-items:flex-start;min-width:0}.charge-row-left strong{overflow-wrap:anywhere}.charge-row-right{align-items:flex-end;white-space:nowrap}.charge-remaining{color:#c62828}.charge-received{color:#237b39}.collection-charges-heading,.upcoming-charges .related-loans-heading{min-height:44px;padding:4px 10px}.upcoming-table-head,.upcoming-summary-table .upcoming-date-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:6px 10px;margin:0;min-height:44px}.upcoming-table-head{min-height:32px;background:#f1f2f3;font-size:14px}.upcoming-summary-table .upcoming-date-row{width:100%;border:0;border-bottom:1px solid #ddd;border-radius:0}.upcoming-summary-table .upcoming-date-row>span{display:block}
+.record-group-heading[class*="collection-status-"]{justify-content:flex-start}.record-group-heading[class*="collection-status-"]>strong{font-size:.9em;background:#dfe3e6;border-radius:10px;padding:1px 7px}.collection-tile-right{gap:5px}.collection-tile-right .icon-action svg{width:20px;height:20px}.selected-payment .payment-selection-header .icon-action{border:1px solid #9a9a9a;border-radius:5px;background:#fff}.payment-allocation-row>label>span{font-size:14px}.collection-name-link{border:0;background:none;font-weight:700;font-size:19px;text-align:left;padding:0;min-height:44px;overflow-wrap:anywhere}.collection-note{margin:8px 0}.collection-note label{display:block;font-size:14px}.collection-note textarea{display:block;width:100%;min-height:64px}.collection-note small{display:block}.collection-charge-row:not(#_){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:8px 10px}.charge-row-left,.charge-row-right{flex-direction:column;gap:4px}.charge-row-left:not(#_),.charge-row-right:not(#_){display:flex}.charge-row-left{align-items:flex-start;min-width:0}.charge-row-left strong{overflow-wrap:anywhere}.charge-row-right{align-items:flex-end;white-space:nowrap}.charge-remaining{color:#c62828}.charge-received{color:#237b39}.collection-charges-heading,.upcoming-charges .related-loans-heading{min-height:44px;padding:4px 10px}.upcoming-table-head,.upcoming-summary-table .upcoming-date-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:6px 10px;margin:0;min-height:44px}.upcoming-table-head{min-height:32px;background:#f1f2f3;font-size:14px}.upcoming-summary-table .upcoming-date-row{width:100%;border:0;border-bottom:1px solid #ddd;border-radius:0}.upcoming-summary-table .upcoming-date-row>span{display:block}
 
 .record-group-heading[class*="collection-status-"]>strong{font-weight:400;color:#63676b;background:#e6e8ea}.collection-name-link,.record-field-link,.borrower-record dd button,.borrower-record dd a,.borrower-field-value button,.borrower-field-value a,.borrower-record a.ig-group-link{text-decoration:underline;text-underline-offset:3px}.record-field-link{border:0;background:none;padding:0;text-align:left;color:inherit;min-height:32px;overflow-wrap:anywhere}.charge-loan-link{font-weight:400}.upcoming-table-head,.upcoming-summary-table .upcoming-date-row{grid-template-columns:90px minmax(0,1fr);text-align:left}.upcoming-summary-table .upcoming-date-row>strong,.upcoming-table-head>span:last-child{text-align:left;justify-self:start}
 
-.live-nav-collapse{position:sticky;top:8px;flex:0 0 44px;height:44px;z-index:2}.collection-workspace .zero-currency{color:#000}.collection-amounts dt{font-size:14px}.charge-row-right .charge-remaining{font-weight:700;text-align:right}
+.live-nav-collapse{position:sticky;top:8px;flex:0 0 44px;height:44px;z-index:2}.collection-workspace .zero-currency{color:#000}.charge-row-right .charge-remaining{font-weight:700;text-align:right}
 
 /* Match both sidebar states, including two-line navigation labels. */
 .live-desktop-nav .live-vertical-nav,.nav-collapsed .live-desktop-nav .live-vertical-nav{padding:12px 8px;flex-shrink:0}.live-desktop-nav .live-vertical-nav button{height:64px;min-height:64px;max-height:64px;flex-shrink:0;box-sizing:border-box;line-height:20px}.live-desktop-nav .live-nav-collapse{margin-top:8px;margin-bottom:0}.collection-workspace .record-group-heading>.paid-group-total{color:#237b39}.collection-workspace .charge-row-right>.charge-remaining{color:#c62828}.collection-workspace .charge-row-right>.charge-received{color:#237b39}.collection-workspace .charge-row-right>.zero-currency,.collection-workspace .zero-currency{color:#000}.collection-charge-row{position:relative}.collection-charge-row>.charge-row-left,.collection-charge-row>.charge-row-right{pointer-events:none}.collection-charge-row .charge-loan-link{position:relative;z-index:2;pointer-events:auto}.collection-charge-row>.charge-tile-action{position:absolute;inset:0;z-index:1;width:100%;height:100%;border:0;border-radius:0;background:transparent;padding:0;cursor:pointer}.collection-charge-row>.charge-tile-action:focus-visible{outline:2px solid #bf6900;outline-offset:-2px}

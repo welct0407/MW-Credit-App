@@ -75,7 +75,9 @@ async function readSourceFingerprints(client,sources){
 // for R116's v6, every installed bundle walks once so no saved list keeps the old order.
 // R184: v15, expense and payment records and the referrer reads carry the partial settlement fields (settledAmount, the
 // part-paid state, settlements); every installed bundle walks once so no saved row keeps the earlier shape.
-export const OFFLINE_DATASET_SHAPE='business-offline-v15';
+// R199: v16, the borrower records carry details.paymentLights (the recent payment status lights); every installed bundle
+// walks once so a saved borrower record gains the field.
+export const OFFLINE_DATASET_SHAPE='business-offline-v16';
 const SHAPE_STAMP='5a9e'+Number(OFFLINE_DATASET_SHAPE.slice(OFFLINE_DATASET_SHAPE.lastIndexOf('-v')+2)).toString(16).padStart(4,'0');
 /** The 64-hex version with the current shape stamped into its last 8 digits. */
 export const shapedVersion=hash=>hash.slice(0,56)+SHAPE_STAMP;
