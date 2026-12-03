@@ -17,6 +17,21 @@ export function historyMonth(date:unknown,thai:boolean):string{
  const match=typeof date==='string'?/^(\d{4})-(\d{2})-\d{2}$/.exec(date):null,index=match?Number(match[2])-1:-1;
  return match&&index>=0&&index<12?(thai?LONG_MONTHS_TH:LONG_MONTHS)[index]+' '+(Number(match[1])+(thai?543:0)):thai?'ไม่มีวันที่':'No date';
 }
+/**
+ * R200: scrolls the row that holds an element (the element and the siblings beside it) to 8px below the top of what can be
+ * seen: below the sticky or fixed top bar, and below the top of the container that scrolls it (the document on a phone or
+ * tablet, the detail panel in the desktop split). The content below the row follows it, even when it is taller than the
+ * viewport; a container that cannot scroll that far leaves the row lower, still below the bar.
+ */
+export function revealBelowTopBar(element:HTMLElement){
+ const box=element.getBoundingClientRect(),siblings=Array.from(element.parentElement?.children??[]).map(node=>node.getBoundingClientRect()).filter(rect=>rect.height>0&&rect.top<box.bottom&&rect.bottom>box.top);
+ const top=Math.min(box.top,...siblings.map(rect=>rect.top));
+ let scroller=element.parentElement;
+ while(scroller&&scroller!==document.documentElement&&!(/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)&&scroller.scrollHeight>scroller.clientHeight))scroller=scroller.parentElement;
+ const inner=scroller&&scroller!==document.documentElement?scroller:null,bar=document.querySelector('.topbar'),barBottom=bar&&/^(sticky|fixed)$/.test(getComputedStyle(bar).position)?bar.getBoundingClientRect().bottom:0;
+ const delta=Math.round(top-(Math.max(barBottom,inner?inner.getBoundingClientRect().top:0)+8));
+ if(inner)inner.scrollBy({top:delta});else window.scrollBy({top:delta});
+}
 /** R182: only an exception is flagged; a Posted payment shows nothing. */
 export function historyFlag(row:{status?:unknown;localPending?:unknown}):'confirming'|'processing'|'error'|'cancelled'|'unknown'|null{
  return row.localPending?'confirming':row.status==='Posted'?null:row.status==='Processing'?'processing':row.status==='Error'?'error':row.status==='Cancelled'?'cancelled':'unknown';
@@ -33,13 +48,14 @@ export function PaymentHistory({access,borrowerId,thai,compact=false,onDetail}:{
  const [open,setOpen]=useState(false),[items,setItems]=useState<any[]>([]),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(false),[loaded,setLoaded]=useState(false),[page,setPage]=useState(0),[detail,setDetail]=useState<string|null>(null);
  const generation=useRef(0),cursors=useRef<(string|undefined)[]>([undefined]);
  const panelId=useId(),titleId=useId();
- const heading=useRef<HTMLHeadingElement|null>(null),paged=useRef(false),onDetailRef=useRef(onDetail);onDetailRef.current=onDetail;
+ const heading=useRef<HTMLHeadingElement|null>(null),toggle=useRef<HTMLButtonElement|null>(null),paged=useRef(false),onDetailRef=useRef(onDetail);onDetailRef.current=onDetail;
  const detailOpen=detail!==null;
  useEffect(()=>{onDetailRef.current?.(detailOpen);return()=>{if(detailOpen)onDetailRef.current?.(false)}},[detailOpen]);
- // PH-UX-09: after the pager's Next or Previous the pressed button is gone: the panel heading comes into view below the
- // top bar and takes the focus.
+ // PH-UX-09: after the pager's Next or Previous the pressed button is gone: the panel heading takes the focus. R200: the
+ // toggle's row comes into view just below the sticky top bar (the toggle closes the panel, so it must not stay under the
+ // bar), with the new page's start below it; the heading keeps the focus without scrolling.
  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a pager load settles (busy) on its new page
- useEffect(()=>{if(busy||!paged.current)return;paged.current=false;const node=heading.current;if(!node)return;const bar=document.querySelector('.topbar'),fixed=bar&&/^(sticky|fixed)$/.test(getComputedStyle(bar).position)?bar.getBoundingClientRect().bottom:0;node.style.scrollMarginTop=Math.max(0,Math.round(fixed))+8+'px';node.scrollIntoView({block:'start'});node.focus({preventScroll:true})},[busy,page]);
+ useEffect(()=>{if(busy||!paged.current)return;paged.current=false;const node=heading.current,button=toggle.current;if(!node)return;if(button)revealBelowTopBar(button);node.focus({preventScroll:true})},[busy,page]);
  const detailReturn=useListReturn();// R131: Back from a payment returns to its row in the history
  // biome-ignore lint/correctness/useExhaustiveDependencies: resets the history panel when borrowerId changes; borrowerId is the reset trigger
  useEffect(()=>{generation.current++;setOpen(false);setItems([]);setCursor(null);setDetail(null);setError(false);setBusy(false);setLoaded(false);cursors.current=[undefined];return()=>{generation.current++}},[borrowerId]);
@@ -59,7 +75,7 @@ export function PaymentHistory({access,borrowerId,thai,compact=false,onDetail}:{
  };
  const months:{month:string;rows:any[]}[]=[];
  for(const item of items){const month=historyMonth(item.paymentDate,thai);if(months.at(-1)?.month===month)months.at(-1)!.rows.push(item);else months.push({month,rows:[item]})}
- return <><button type="button" className={(compact?'secondary-button icon-action':'secondary-button')+' payment-history-toggle'} aria-label={label} title={label} aria-expanded={open} aria-controls={open?panelId:undefined} onClick={()=>{if(open)close();else void load()}}>{compact?<Icon name="history"/>:label}</button>{open&&(detail?<div className="payment-history-panel" id={panelId}><HeaderBack navigationKey="payment-history-detail" aria-label={t('Back to payment history','กลับประวัติรับชำระ')} onClick={()=>{setDetail(null);detailReturn.restore()}}/>{access.ownerTesting?<PaymentRecord access={access} id={detail} thai={thai} onBack={()=>{setDetail(null);void load(cursors.current[page],page);detailReturn.restore()}}/>:<PaymentResult access={access} requestId={detail} thai={thai}/>}</div>
+ return <><button type="button" ref={toggle} className={(compact?'secondary-button icon-action':'secondary-button')+' payment-history-toggle'} aria-label={label} title={label} aria-expanded={open} aria-controls={open?panelId:undefined} onClick={()=>{if(open)close();else void load()}}>{compact?<Icon name="history"/>:label}</button>{open&&(detail?<div className="payment-history-panel" id={panelId}><HeaderBack navigationKey="payment-history-detail" aria-label={t('Back to payment history','กลับประวัติรับชำระ')} onClick={()=>{setDetail(null);detailReturn.restore()}}/>{access.ownerTesting?<PaymentRecord access={access} id={detail} thai={thai} onBack={()=>{setDetail(null);void load(cursors.current[page],page);detailReturn.restore()}}/>:<PaymentResult access={access} requestId={detail} thai={thai}/>}</div>
   :<section className="payment-history-panel ph-panel" id={panelId} aria-labelledby={titleId} aria-busy={busy}><div className="ph-head"><h3 id={titleId} ref={heading} tabIndex={-1}>{label}</h3></div>
    {error&&<p className="ph-state error" role="alert">{t('Payment history unavailable.','ประวัติรับชำระใช้ไม่ได้')} <button type="button" className="text-action" onClick={()=>void load(cursors.current[page],page)}>{t('Try again','ลองอีกครั้ง')}</button></p>}
    {!error&&loaded&&!items.length&&<p className="ph-state">{t('No payments yet.','ยังไม่มีรายการรับชำระ')}</p>}
