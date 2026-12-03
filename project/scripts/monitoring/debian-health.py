@@ -890,7 +890,8 @@ def review_app_fields(config, sections, files, now):
 
     Health: 3 Paused (review_app_enabled is not true), 4 Unknown (no readable status file: nothing pages during a
     deployment), 0 no completed projection for 10 minutes, 2 none for 2 minutes or an answer waiting over a minute,
-    1 otherwise. Fields from a readable source are explicit every run (counts 0, durations -1); the fields of an
+    1 otherwise. With review_app_answers_enabled off, oldest_wait_seconds is -1 and waiting 0 (Paused). Fields from a
+    readable source are explicit every run (counts 0, durations -1); the fields of an
     unreadable source are left out (No report). waiting and oldest_wait_seconds come from the newer of the cycle's and
     the watcher's snapshots, and only from one at most 2 minutes old."""
     fields = {}
@@ -900,7 +901,8 @@ def review_app_fields(config, sections, files, now):
     if readable:
         fields['last_push_age_seconds'] = max(0, int(now - pushed))
         fields['items_open'] = status['open']
-    fresh = [s for s in (_waiting_snapshot(status if readable else None, now), _waiting_snapshot(watch, now)) if s]
+    # Without a readable status file (health Unknown) the watcher's snapshot alone exports nothing.
+    fresh = [s for s in (_waiting_snapshot(status, now), _waiting_snapshot(watch, now)) if s] if readable else []
     if fresh:
         _, waiting, oldest = max(fresh, key=lambda s: s[0])
         fields['waiting'] = waiting
@@ -927,6 +929,9 @@ def review_app_fields(config, sections, files, now):
     if config.get('review_app_enabled') is not True:
         fields['last_push_age_seconds'] = fields['oldest_wait_seconds'] = -1
         return 3, fields
+    if readable and config.get('review_app_answers_enabled') is not True:
+        # Answers are switched off: nothing is applied, so an answer left waiting is Paused, not late (it must not page).
+        fields['waiting'], fields['oldest_wait_seconds'] = 0, -1
     if not readable:
         return 4, fields
     if fields['last_push_age_seconds'] > REVIEW_APP_STALE_SECONDS:

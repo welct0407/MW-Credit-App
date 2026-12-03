@@ -294,18 +294,18 @@ class ReviewAppSelectors(unittest.TestCase):
         return run(target['root_selector'], data)[0]
 
     def test_tiles_read_the_collector_fields(self):
-        self.assertEqual(self.tile(37, self.snapshot(0, last_push_age_seconds=35, items_open=3)), {'Last push': 35, 'Items open': 3})
-        self.assertEqual(self.tile(37, self.snapshot(0, last_push_age_seconds=-1, items_open=0)), {'Last push': -1, 'Items open': 0})  # Paused
-        self.assertEqual(self.tile(38, self.snapshot(0, waiting=2, oldest_wait_seconds=70)), {'Waiting': 2, 'Oldest wait': 70})
-        self.assertEqual(self.tile(38, self.snapshot(0, waiting=0, oldest_wait_seconds=-1)), {'Waiting': 0, 'Oldest wait': -1})
-        self.assertEqual(self.tile(39, self.snapshot(0, accepted_24h=4, instagram_24h=2, refused_24h=1)), {'Accepted in app': 4, 'On Instagram': 2, 'Refused in app': 1})
+        self.assertEqual(self.tile(37, self.snapshot(0, last_push_age_seconds=35, items_open=3)), {'Last update': 35, 'Items open': 3})
+        self.assertEqual(self.tile(37, self.snapshot(0, last_push_age_seconds=-1, items_open=0)), {'Last update': -1, 'Items open': 0})  # Paused
+        self.assertEqual(self.tile(38, self.snapshot(0, waiting=2, oldest_wait_seconds=70)), {'Not applied': 2, 'Oldest wait': 70})
+        self.assertEqual(self.tile(38, self.snapshot(0, waiting=0, oldest_wait_seconds=-1)), {'Not applied': 0, 'Oldest wait': -1})
+        self.assertEqual(self.tile(39, self.snapshot(0, accepted_24h=4, instagram_24h=2, refused_24h=1)), {'Accepted in app': 4, 'Refused in app': 1, 'On Instagram': 2})
         self.assertEqual(self.tile(40, self.snapshot(0, pickup_median_seconds=-1, pickup_max_seconds=31)), {'Median': -1, 'Longest': 31})
         self.assertEqual(self.tile(41, self.snapshot(0, watch_checks_24h=17280, watch_wakes_24h=0)), {'Checks': 17280, 'Wakes': 0})
 
     def test_a_missing_or_stale_field_reads_no_report(self):
         # No fresh waiting snapshot: the collector leaves the two fields out; a missing status file leaves the push age out.
-        self.assertEqual(self.tile(38, self.snapshot(0, accepted_24h=1)), {'Waiting': None, 'Oldest wait': None})
-        self.assertEqual(self.tile(37, self.snapshot(0, accepted_24h=1)), {'Last push': None, 'Items open': None})
+        self.assertEqual(self.tile(38, self.snapshot(0, accepted_24h=1)), {'Not applied': None, 'Oldest wait': None})
+        self.assertEqual(self.tile(37, self.snapshot(0, accepted_24h=1)), {'Last update': None, 'Items open': None})
         self.assertEqual(self.tile(40, self.snapshot(400, pickup_median_seconds=4, pickup_max_seconds=9)), {'Median': None, 'Longest': None})
         for data in FAILURES:
             with self.assertRaises(ValueError):

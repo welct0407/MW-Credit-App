@@ -236,43 +236,43 @@ function reviewApp() {
   const y = ROW.reviewApp;
   const plain = {color: L.NEUTRAL, mappings: [L.nullMap('No report')]};
   const seconds = (text, color, ...pairs) => ({unit: AGE.unit, decimals: AGE.decimals, ...limits(...pairs), mappings: none(-1, text, color)});
-  const lastPush = L.stat({id: 37, title: 'Review app · last push', gridPos: pos(0, y + 1, 8, 7),
-    description: 'Debian collector health{review_app}: OK, Degraded when no projection pass completed for 2 minutes or an app answer has waited over a minute, Down after 10 minutes without a completed pass (the alert pages), Paused when review_app_enabled is off, No report while the agent has not written its status file. Last push: the age of the last completed projection pass of the receipt cycle, including one with nothing to send (orange from 2 minutes, red from 10). Items open: review items open in the app.',
+  const lastPush = L.stat({id: 37, title: 'Review app · last update', gridPos: pos(0, y + 1, 8, 7),
+    description: 'Debian collector health{review_app}: OK, Degraded when no projection pass completed for 2 minutes or an app answer has waited over a minute, Down after 10 minutes without a completed pass (the alert pages), Paused when review_app_enabled is off, No report while the agent has not written its status file. Last update: the age of the last completed projection pass of the receipt cycle, including one with nothing to send (orange from 2 minutes, red from 10). Items open: review items open in the app.',
     targets: [
       target('A', DS.gcp, monitoringUrl(customFilter('health', {component: REVIEW_APP})), L.stateSelector(1), [col('time', 'Time', 'timestamp'), col('value', 'State')], {format: 'timeseries'}),
-      ops('B', REVIEW_APP, gc([['last_push_age_seconds', 'Last push', true], ['items_open', 'Items open']]))
+      ops('B', REVIEW_APP, gc([['last_push_age_seconds', 'Last update', true], ['items_open', 'Items open']]))
     ],
     defaults: plain,
-    overrides: [byName('State', stateField()), byName('Last push', seconds('None', COLOR.unknown, [120, COLOR.degraded], [600, COLOR.down])), byName('Items open', count())],
-    options: {reduceOptions: {calcs: ['last'], fields: L.namedFields(['State', 'Last push', 'Items open']), values: false}}});
-  const waiting = L.stat({id: 38, title: 'Review app · answers waiting', gridPos: pos(8, y + 1, 8, 7),
+    overrides: [byName('State', stateField()), byName('Last update', seconds('Paused', COLOR.paused, [120, COLOR.degraded], [600, COLOR.down])), byName('Items open', count())],
+    options: {reduceOptions: {calcs: ['last'], fields: L.namedFields(['State', 'Last update', 'Items open']), values: false}}});
+  const waiting = L.stat({id: 38, title: 'Review app · not applied yet', gridPos: pos(8, y + 1, 8, 7),
     description: 'Answers given in the app that the agent has not applied yet, and how long the oldest has waited (orange above 1 minute, red above 2; the alert pages after 3). From the receipt cycle\'s end-of-run snapshot or the watcher\'s newer one; No report when neither is at most 2 minutes old.',
-    targets: [ops('A', REVIEW_APP, gc([['waiting', 'Waiting'], ['oldest_wait_seconds', 'Oldest wait', true]]))],
+    targets: [ops('A', REVIEW_APP, gc([['waiting', 'Not applied'], ['oldest_wait_seconds', 'Oldest wait', true]]))],
     defaults: plain,
-    overrides: [byName('Waiting', count('None', COLOR.ok)), byName('Oldest wait', seconds('None', COLOR.ok, [60, COLOR.degraded], [120, COLOR.down]))]});
+    overrides: [byName('Not applied', count('None', COLOR.ok)), byName('Oldest wait', seconds('None', COLOR.ok, [60, COLOR.degraded], [120, COLOR.down]))]});
   const answers = L.stat({id: 39, title: 'Review app · answers 24 h', gridPos: pos(16, y + 1, 8, 7),
-    description: 'Review answers of the last 24 hours. Accepted in app and Refused in app: answers from the Review page that the agent applied or refused (a refusal is, for example, an item someone else already decided; orange above 0), from the receipt cycle\'s run records. On Instagram: replies in the Instagram chat that decided a review or a held slip.',
-    targets: [ops('A', REVIEW_APP, gc([['accepted_24h', 'Accepted in app'], ['instagram_24h', 'On Instagram'], ['refused_24h', 'Refused in app']]))],
+    description: 'Review answers of the last 24 hours. Accepted in app and Refused in app: answers from the Review page that the agent applied or refused (a refusal is expected now and then, for example a late tap on an item someone else already answered; no colour), from the receipt cycle\'s run records. On Instagram: replies in the Instagram chat that decided a review or a held slip.',
+    targets: [ops('A', REVIEW_APP, gc([['accepted_24h', 'Accepted in app'], ['refused_24h', 'Refused in app'], ['instagram_24h', 'On Instagram']]))],
     defaults: plain,
-    overrides: [byName('Accepted in app', count('None · 24 h')), byName('On Instagram', count('None · 24 h')), byName('Refused in app', failures())]});
+    overrides: ['Accepted in app', 'Refused in app', 'On Instagram'].map(name => byName(name, count('None · 24 h')))});
   const pickup = L.stat({id: 40, title: 'Review app · pickup time 24 h', gridPos: pos(0, y + 8, 12, 5),
-    description: 'How long an app answer waited from the tap to the agent\'s decision, over the answers of the last 24 hours (median and longest); orange above 10 seconds. None · 24 h: no app answer in 24 hours.',
+    description: 'How long an app answer waited from the tap to the agent\'s decision, over the answers of the last 24 hours (median and longest); orange above 1 minute, as Oldest wait. None · 24 h: no app answer in 24 hours.',
     targets: [ops('A', REVIEW_APP, gc([['pickup_median_seconds', 'Median', true], ['pickup_max_seconds', 'Longest', true]]))],
     defaults: plain,
-    overrides: ['Median', 'Longest'].map(name => byName(name, age(10, 'None · 24 h', COLOR.info)))});
+    overrides: ['Median', 'Longest'].map(name => byName(name, age(60, 'None · 24 h', COLOR.info)))});
   const watcher = L.stat({id: 41, title: 'Review app · watcher 24 h', gridPos: pos(12, y + 8, 12, 5),
     description: 'The 5-second watcher (mw-review-app-watch) in the last 24 hours: Checks = reads of the waiting answers (only while an answerable item is open), Wakes = times it started the receipt cycle for a waiting answer. None · 24 h: no check, for example when nothing was open or the watcher is off.',
     targets: [ops('A', REVIEW_APP, gc([['watch_checks_24h', 'Checks'], ['watch_wakes_24h', 'Wakes']]))],
     defaults: plain,
     overrides: ['Checks', 'Wakes'].map(name => byName(name, count('None · 24 h')))});
-  return [L.row({id: 36, title: 'Review app · answers from the PWA', gridPos: pos(0, y, 24, 1)}), lastPush, waiting, answers, pickup, watcher];
+  return [L.row({id: 36, title: 'Review app · answers from the Review page', gridPos: pos(0, y, 24, 1)}), lastPush, waiting, answers, pickup, watcher];
 }
 
 function workers() {
   const y = ROW.workers;
   return [L.row({id: 23, title: 'Agent workers and timers · Debian units', gridPos: pos(0, y, 24, 1)}),
     L.stateTimeline({id: 9, title: 'Agent workers and timers', gridPos: pos(0, y + 1, 24, 10),
-      description: 'Debian collector state per unit (the Debian alert components keep their labels); a lane is empty after 6 minutes without a report. Daily jobs = cash statement plus email retry. Group chat (R166): Degraded is a backlog over 20 minutes, Down no run for 10 minutes, Paused the switch off; this lane does not page (the backlog alert does).',
+      description: 'Debian collector state per unit (the Debian alert components keep their labels); a lane is empty after 6 minutes without a report. Daily jobs = cash statement plus email retry. Group chat (R166): Degraded is a backlog over 20 minutes, Down no run for 10 minutes, Paused the switch off; this lane does not page (the backlog alert does). Review watch: Paused unless all three Review switches are on; this lane does not page.',
       rows: [L.healthRow('Receipt cycle', 'receipts'), L.healthRow('IG polling', 'polling'), L.healthRow('Group chat', GROUP_CHAT), L.healthRow('Review watch', 'review_app_watch'),
         L.healthRow('Daily jobs', 'daily_jobs'), L.healthRow('Audit relay', 'audit_relay'), L.workerRow('Audit retention', 'audit_retention', 'result')]})];
 }

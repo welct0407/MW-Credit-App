@@ -747,6 +747,30 @@ class ReviewAppTests(unittest.TestCase):
             with self.subTest(watch=bad):self.assertEqual(pick(fields(status=cycle(50,0,None),watch=bad)),(0,-1))
         self.assertEqual(pick(fields(status=cycle(5,1,None))),(1,-1));self.assertEqual(pick(fields(status=cycle(5,1,NOW+3))),(1,0))
 
+    def test_answers_switched_off_reads_paused_and_cannot_page_for_a_stranded_answer(self):
+        stranded={'at':NOW-30,'open':1,'waiting':1,'oldest':NOW-400}
+        self.assertEqual(self.at(status=stranded)[1]['oldest_wait_seconds'],400)
+        for value in (False,None,'true'):
+            status,fields=self.at(config=dict(self.ON,review_app_answers_enabled=value),status=stranded)
+            self.assertEqual((status,fields['oldest_wait_seconds'],fields['waiting'],fields['last_push_age_seconds']),(1,-1,0,30),value)
+        # The watcher's newer snapshot is Paused too; a stale projection is still reported.
+        watch={'at':NOW-5,'waiting':2,'oldest':NOW-900,'hours':{}}
+        off=dict(self.ON,review_app_answers_enabled=False)
+        self.assertEqual(self.at(config=off,status=stranded,watch=watch)[1]['oldest_wait_seconds'],-1)
+        status,fields=self.at(config=off,status=dict(stranded,at=NOW-700))
+        self.assertEqual((status,fields['last_push_age_seconds'],fields['oldest_wait_seconds']),(0,700,-1))
+
+    def test_a_fresh_watch_file_alone_exports_no_waiting_fields(self):
+        watch={'at':NOW-5,'waiting':1,'oldest':NOW-200,'hours':{str(self.HOUR):[3,1]}}
+        for status in (None,False,{'at':'x','open':1}):
+            code,fields=self.at(status=status,watch=watch)
+            self.assertEqual(code,4)
+            for name in ('waiting','oldest_wait_seconds','last_push_age_seconds','items_open'):self.assertNotIn(name,fields,(status,name))
+            self.assertEqual(fields['watch_checks_24h'],3)
+            self.assertNotIn('oldest_wait_seconds',self.at(config=dict(self.ON,review_app_answers_enabled=False),status=status,watch=watch)[1])
+        # With the status file readable the same watch snapshot counts.
+        self.assertEqual(self.at(status={'at':NOW-100,'open':1,'waiting':0,'oldest':None},watch=watch)[1]['oldest_wait_seconds'],200)
+
     def test_watch_buckets_cover_the_last_24_hours(self):
         hours={str(self.HOUR+1):[7,7],str(self.HOUR):[1,1],str(self.HOUR-24):[2,0],str(self.HOUR-25):[4,4],'x':[9,9],str(self.HOUR-1):'ab',str(self.HOUR-2):[3]}
         _,fields=self.at(watch={'at':NOW,'waiting':0,'oldest':None,'hours':hours})

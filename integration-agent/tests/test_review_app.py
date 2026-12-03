@@ -256,6 +256,23 @@ class AppCycleTests(unittest.TestCase):
         self.assertEqual((status['waiting'],status['oldest'],status['open']),(1,1796270760.0,1))
         self.api.fail_report=False;lab.cycle();status=self.status_file(lab)
         self.assertEqual((status['waiting'],status['oldest'],status['open']),(0,None,1))
+        # One item that cannot be composed, or one the service refuses, is logged; the others are pushed and the file is
+        # still written (the projection is not stale).
+        os.utime(lab.root/review_app.STATUS_FILE,(1,1))
+        real=review_app.review_item
+        def broken(run,review,live,now):
+            if review['id']==lab.key:raise RuntimeError('cannot compose')
+            return real(run,review,live,now)
+        lab.j.db.execute("UPDATE receipt_jobs SET detail='ACCOUNT_UNKNOWN' WHERE id=?",(HOLD_JOB,));lab.j.db.commit();puts=len(self.api.puts)
+        with patch('mw_integration_agent.review_app.review_item',side_effect=broken):partial=lab.cycle()
+        self.assertIn({'stage':'review-app-compose','exception':'RuntimeError'},partial['failures'])
+        self.assertEqual([i['id'] for i in self.api.puts[-1]['items']],[lab.hold_key()]);self.assertEqual(len(self.api.puts),puts+1)
+        self.assertGreater(self.status_file(lab)['at'],1);self.assertEqual(self.status_file(lab)['open'],1)
+        os.utime(lab.root/review_app.STATUS_FILE,(1,1));self.api.refuse={lab.hold_key()}
+        del self.api.known[lab.hold_key()]  # the service does not have the item, so it is sent again
+        refused=lab.cycle();self.api.refuse=set()
+        self.assertIn({'stage':'review-app-push','exception':'ConfigurationError'},refused['failures']);self.assertGreater(self.status_file(lab)['at'],1)
+        lab.cycle()
         # No file after a failed pull, a route that is off or a failed push; the last one stays as it was.
         kept=(lab.root/review_app.STATUS_FILE).read_text()
         self.api.served=False;lab.cycle();self.api.served=True
