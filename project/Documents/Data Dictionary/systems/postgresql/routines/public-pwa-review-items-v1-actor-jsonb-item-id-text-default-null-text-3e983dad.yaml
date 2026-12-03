@@ -1,0 +1,82 @@
+format: 1
+identity:
+  system: postgresql
+  component: loan_manager_prod
+  kind: routine
+  name: public.pwa_review_items_v1(actor jsonb, item_id text DEFAULT NULL::text)
+  scope: production
+verification:
+  status: documented
+  source: database/migrations/V158__review_items.sql
+  coverage: R202 (V158, not yet applied to DEV or PROD) definition taken from the migration source and the regenerated database/current/public-functions.sql,
+    reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion.
+content:
+  definition:
+    schema: public
+    name: pwa_review_items_v1
+    arguments: actor jsonb, item_id text DEFAULT NULL::text
+    kind: f
+    arguments_with_defaults: actor jsonb, item_id text DEFAULT NULL::text
+    result: jsonb
+    definition: |-
+      CREATE OR REPLACE FUNCTION public.pwa_review_items_v1(actor jsonb, item_id text DEFAULT NULL::text)
+       RETURNS jsonb
+       LANGUAGE plpgsql
+       STABLE
+       SET search_path TO 'pg_catalog', 'public'
+      AS $function$
+      DECLARE matches integer; partner text; now_at timestamptz:=clock_timestamp(); found_items jsonb; iso text:='YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
+      BEGIN
+       -- The actor: exactly {issuer, loginEmail, partnerId, subject}, the login email maps to exactly that Partner (V150), and
+       -- that Partner is a current reviewer (the predicate of the agent receipt route).
+       IF actor IS NULL OR jsonb_typeof(actor) IS DISTINCT FROM 'object'
+        OR (SELECT array_agg(key ORDER BY key COLLATE "C") FROM jsonb_object_keys(actor) key) IS DISTINCT FROM ARRAY['issuer','loginEmail','partnerId','subject']::text[]
+        OR EXISTS(SELECT 1 FROM jsonb_each(actor) e WHERE jsonb_typeof(e.value) IS DISTINCT FROM 'string')
+        OR coalesce(length(actor->>'issuer'),0) NOT BETWEEN 1 AND 1024 OR coalesce(length(actor->>'subject'),0) NOT BETWEEN 1 AND 128
+        OR coalesce(length(actor->>'partnerId'),0) NOT BETWEEN 1 AND 256 OR coalesce(length(actor->>'loginEmail'),0) NOT BETWEEN 1 AND 320
+        OR actor->>'loginEmail'<>lower(btrim(actor->>'loginEmail')) THEN
+        RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+       SELECT count(*),min("Row ID") INTO matches,partner FROM public."Partners" WHERE lower(btrim("Login Email"))=actor->>'loginEmail';
+       IF matches<>1 OR partner IS DISTINCT FROM actor->>'partnerId' THEN RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+       IF NOT EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=partner AND p."AI Reviewer" IS TRUE AND p."IG Integration Enabled" IS TRUE) THEN
+        RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+       IF item_id IS NOT NULL AND item_id !~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$' THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+       -- Open items by creation, then items closed in the last 7 days, newest first. The image locator never leaves.
+       SELECT coalesce(jsonb_agg((x.payload-'image')||jsonb_build_object('id',x.id,'kind',x.kind,'state',x.state,
+         'createdAt',to_char(x.created_at AT TIME ZONE 'UTC',iso),'expiresAt',to_char(x.expires_at AT TIME ZONE 'UTC',iso),
+         'closedAt',to_char(x.closed_at AT TIME ZONE 'UTC',iso),'updatedAt',to_char(x.updated_at AT TIME ZONE 'UTC',iso),
+         'hasImage',coalesce(jsonb_typeof(x.payload->'image')='object',false),
+         'decision',jsonb_build_object(
+          'state',CASE WHEN x.decision_request_id IS NULL THEN 'none' WHEN x.decision_outcome IS NULL THEN 'waiting' WHEN x.decision_outcome='accepted' THEN 'accepted' ELSE 'refused' END,
+          'code',x.decision_code,'outcome',x.decision_outcome,
+          'requestedAt',to_char(x.decision_requested_at AT TIME ZONE 'UTC',iso),'completedAt',to_char(x.decision_completed_at AT TIME ZONE 'UTC',iso),
+          'by',CASE WHEN x.decision_actor IS NULL THEN NULL ELSE jsonb_build_object('partnerId',x.decision_actor,'name',(SELECT p."Partner Name" FROM public."Partners" p WHERE p."Row ID"=x.decision_actor)) END,
+          'mine',coalesce(x.decision_actor=partner,false))) ORDER BY x.position),'[]'::jsonb) INTO found_items
+       FROM (SELECT t.*,row_number() OVER (ORDER BY (t.state='closed'),CASE WHEN t.state='open' THEN t.created_at END,t.closed_at DESC,t.id COLLATE "C") AS position
+        FROM public.pwa_review_items t
+        WHERE (t.state='open' OR t.closed_at>now_at-interval '7 days') AND (item_id IS NULL OR t.id=item_id)
+        ORDER BY position LIMIT 200) x;
+       IF item_id IS NULL THEN RETURN jsonb_build_object('items',found_items); END IF;
+       IF jsonb_array_length(found_items)<>1 THEN RAISE EXCEPTION 'not_found' USING ERRCODE='P0002'; END IF;
+       RETURN jsonb_build_object('item',found_items->0);
+      END $function$;
+    owner: postgres
+    language: plpgsql
+    volatility: s
+    strict: false
+    security_definer: false
+    leakproof: false
+    parallel: u
+    cost: 100.0
+    rows: 0.0
+    settings:
+    - search_path=pg_catalog, public
+    acl: '{postgres=X/postgres,mw_app_prod=X/postgres}'
+    comment: 'R202: the review items for a reviewer (the actor''s login email maps to exactly its Partner, and that Partner
+      has "AI Reviewer" and "IG Integration Enabled"; 42501 otherwise). Without item_id: {items} = open items by creation,
+      then items closed in the last 7 days, newest first, at most 200. With item_id: {item} or not_found (P0002). An item
+      is the payload without image plus id, kind, state, createdAt, expiresAt, closedAt, updatedAt, hasImage and decision
+      {state none|waiting|accepted|refused, code, outcome, requestedAt, completedAt, by {partnerId, name}, mine}. Invoker
+      rights.'
+    extension: null
+  release: R202 (V158, review items)

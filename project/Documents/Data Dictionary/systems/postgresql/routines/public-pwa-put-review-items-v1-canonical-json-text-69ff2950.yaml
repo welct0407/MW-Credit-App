@@ -1,0 +1,127 @@
+format: 1
+identity:
+  system: postgresql
+  component: loan_manager_prod
+  kind: routine
+  name: public.pwa_put_review_items_v1(canonical_json text)
+  scope: production
+verification:
+  status: documented
+  source: database/migrations/V158__review_items.sql
+  coverage: R202 (V158, not yet applied to DEV or PROD) definition taken from the migration source and the regenerated database/current/public-functions.sql,
+    reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion.
+content:
+  definition:
+    schema: public
+    name: pwa_put_review_items_v1
+    arguments: canonical_json text
+    kind: f
+    arguments_with_defaults: canonical_json text
+    result: jsonb
+    definition: |-
+      CREATE OR REPLACE FUNCTION public.pwa_put_review_items_v1(canonical_json text)
+       RETURNS jsonb
+       LANGUAGE plpgsql
+       SET search_path TO 'pg_catalog', 'public'
+      AS $function$
+      DECLARE root jsonb; c jsonb; entry jsonb; existing record; incoming_state text; incoming_closed timestamptz;
+       n_stored integer:=0; n_unchanged integer:=0; n_ignored integer:=0; n_closed integer:=0; n_notified integer:=0;
+       id_rule text:='^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$';
+       time_rule text:='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z$';
+      BEGIN
+       -- Shape. Every rule is a positive condition that must be true (a NULL fails); a failure raises invalid_request (22023).
+       BEGIN
+        root:=canonical_json::jsonb;
+        IF (jsonb_typeof(root)='object' AND ARRAY(SELECT jsonb_object_keys(root))=ARRAY['command'] AND jsonb_typeof(root->'command')='object') IS NOT TRUE THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        c:=root->'command';
+        IF (ARRAY(SELECT k FROM jsonb_object_keys(c) k ORDER BY k COLLATE "C")=ARRAY['closed','items','schemaVersion']
+          AND jsonb_typeof(c->'schemaVersion')='number' AND c->>'schemaVersion'='1'
+          AND jsonb_typeof(c->'items')='array' AND jsonb_array_length(c->'items')<=20
+          AND jsonb_typeof(c->'closed')='array' AND jsonb_array_length(c->'closed')<=50) IS NOT TRUE THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        -- An item's payload leaves 1,024 bytes of the table's 32,768 for the result and decider the closed list may add.
+        IF EXISTS(SELECT 1 FROM jsonb_array_elements(c->'items') x(v) WHERE (jsonb_typeof(v)='object'
+           AND ARRAY(SELECT k FROM jsonb_object_keys(v) k ORDER BY k COLLATE "C")=ARRAY['closedAt','createdAt','expiresAt','id','kind','notify','payload','sha','state']
+           AND jsonb_typeof(v->'id')='string' AND v->>'id' ~ id_rule
+           AND jsonb_typeof(v->'kind')='string' AND v->>'kind' IN ('approve','options','close','manual','hold')
+           AND jsonb_typeof(v->'state')='string' AND v->>'state' IN ('open','closed')
+           AND jsonb_typeof(v->'createdAt')='string' AND v->>'createdAt' ~ time_rule
+           AND (jsonb_typeof(v->'expiresAt')='null' OR (jsonb_typeof(v->'expiresAt')='string' AND v->>'expiresAt' ~ time_rule))
+           AND (jsonb_typeof(v->'closedAt')='null' OR (jsonb_typeof(v->'closedAt')='string' AND v->>'closedAt' ~ time_rule))
+           AND (v->>'state'='closed')=(jsonb_typeof(v->'closedAt')='string')
+           AND jsonb_typeof(v->'sha')='string' AND v->>'sha' ~ '^[a-f0-9]{64}$'
+           AND jsonb_typeof(v->'notify')='boolean'
+           AND jsonb_typeof(v->'payload')='object' AND octet_length((v->'payload')::text)<=31744
+           AND jsonb_typeof(v->'payload'->'answerable')='boolean'
+           AND jsonb_typeof(v->'payload'->'codes')='array'
+           AND jsonb_typeof(v->'payload'->'notice')='object'
+           AND jsonb_typeof(v->'payload'->'notice'->'en')='string' AND length(v->'payload'->'notice'->>'en') BETWEEN 1 AND 120
+           AND jsonb_typeof(v->'payload'->'notice'->'th')='string' AND length(v->'payload'->'notice'->>'th') BETWEEN 1 AND 120) IS NOT TRUE)
+         OR (SELECT count(DISTINCT v->>'id') FROM jsonb_array_elements(c->'items') x(v))<>jsonb_array_length(c->'items') THEN
+         RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        IF EXISTS(SELECT 1 FROM jsonb_array_elements(c->'closed') x(v) WHERE (jsonb_typeof(v)='object'
+           AND ARRAY(SELECT k FROM jsonb_object_keys(v) k ORDER BY k COLLATE "C")=ARRAY['decided','id','status']
+           AND jsonb_typeof(v->'id')='string' AND v->>'id' ~ id_rule
+           AND jsonb_typeof(v->'status')='string' AND v->>'status' IN ('RESOLVED','CLEARED','DESIGNATED')
+           AND (jsonb_typeof(v->'decided')='null' OR (jsonb_typeof(v->'decided')='object' AND octet_length((v->'decided')::text)<=960
+             AND jsonb_typeof(v->'decided'->'channel')='string' AND v->'decided'->>'channel' IN ('instagram','app','automatic')))) IS NOT TRUE)
+         OR (SELECT count(DISTINCT v->>'id') FROM jsonb_array_elements(c->'closed') x(v))<>jsonb_array_length(c->'closed') THEN
+         RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        -- Every time is a real one (a 31 February fails here, class 22).
+        PERFORM (v->>'createdAt')::timestamptz,(v->>'expiresAt')::timestamptz,(v->>'closedAt')::timestamptz FROM jsonb_array_elements(c->'items') x(v);
+       EXCEPTION WHEN data_exception THEN
+        -- Class 22 only: malformed JSON and the rules above. Any other error is a real one and propagates.
+        RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
+       END;
+       -- Items in one order (by ID), so two puts never wait on each other's rows in a cycle.
+       FOR entry IN SELECT v FROM jsonb_array_elements(c->'items') x(v) ORDER BY v->>'id' COLLATE "C" LOOP
+        incoming_state:=entry->>'state'; incoming_closed:=(entry->>'closedAt')::timestamptz;
+        INSERT INTO public.pwa_review_items(id,kind,state,created_at,expires_at,closed_at,payload,payload_sha256)
+         VALUES(entry->>'id',entry->>'kind',incoming_state,(entry->>'createdAt')::timestamptz,(entry->>'expiresAt')::timestamptz,incoming_closed,entry->'payload',entry->>'sha')
+         ON CONFLICT (id) DO NOTHING;
+        IF FOUND THEN
+         n_stored:=n_stored+1;
+         -- One event the first time an open item appears, when the agent asks for it (its cutoff).
+         IF incoming_state='open' AND (entry->'notify')='true'::jsonb AND public.pwa_notify_review_requested_v1(entry->>'id') THEN n_notified:=n_notified+1; END IF;
+         CONTINUE;
+        END IF;
+        SELECT t.state,t.payload_sha256 INTO existing FROM public.pwa_review_items t WHERE t.id=entry->>'id' FOR UPDATE;
+        IF NOT FOUND THEN n_ignored:=n_ignored+1;
+        ELSIF existing.payload_sha256=entry->>'sha' AND existing.state=incoming_state THEN n_unchanged:=n_unchanged+1;
+        -- A closed item is never reopened.
+        ELSIF existing.state='closed' AND incoming_state='open' THEN n_ignored:=n_ignored+1;
+        ELSE
+         UPDATE public.pwa_review_items t SET kind=entry->>'kind',state=incoming_state,expires_at=(entry->>'expiresAt')::timestamptz,closed_at=coalesce(t.closed_at,incoming_closed),
+          payload=entry->'payload',payload_sha256=entry->>'sha',updated_at=clock_timestamp() WHERE t.id=entry->>'id';
+         n_stored:=n_stored+1;
+        END IF;
+       END LOOP;
+       -- Open items the agent no longer composes (a hold that left REVIEW): closed here with their status and decider.
+       FOR entry IN SELECT v FROM jsonb_array_elements(c->'closed') x(v) ORDER BY v->>'id' COLLATE "C" LOOP
+        UPDATE public.pwa_review_items t SET state='closed',closed_at=clock_timestamp(),
+         payload=t.payload||jsonb_build_object('result',jsonb_build_object('status',entry->>'status'),'decided',entry->'decided'),
+         payload_sha256=repeat('0',64),updated_at=clock_timestamp() WHERE t.id=entry->>'id' AND t.state='open';
+        IF FOUND THEN n_closed:=n_closed+1; ELSE n_ignored:=n_ignored+1; END IF;
+       END LOOP;
+       -- Retention: the agent journal is the record.
+       DELETE FROM public.pwa_review_items t WHERE t.state='closed' AND t.closed_at<clock_timestamp()-interval '30 days';
+       RETURN jsonb_build_object('stored',n_stored,'unchanged',n_unchanged,'ignored',n_ignored,'closed',n_closed,'notified',n_notified);
+      END $function$;
+    owner: postgres
+    language: plpgsql
+    volatility: v
+    strict: false
+    security_definer: false
+    leakproof: false
+    parallel: u
+    cost: 100.0
+    rows: 0.0
+    settings:
+    - search_path=pg_catalog, public
+    acl: '{postgres=X/postgres,mw_app_prod=X/postgres}'
+    comment: 'R202: the integration agent''s put of review items, command {"command":{schemaVersion,items:[{id,kind,state,createdAt,expiresAt,closedAt,sha,notify,payload}]
+      (at most 20),closed:[{id,status,decided}] (at most 50)}}. Inserts a new item; updates a stored one when its digest or
+      state differs, never reopening a closed item and never changing created_at; closes open items named in closed; sends
+      one review.requested event for a new open item with notify; deletes items closed more than 30 days ago. Returns {stored,
+      unchanged, ignored, closed, notified}. Raises invalid_request (22023). Invoker rights.'
+    extension: null
+  release: R202 (V158, review items)

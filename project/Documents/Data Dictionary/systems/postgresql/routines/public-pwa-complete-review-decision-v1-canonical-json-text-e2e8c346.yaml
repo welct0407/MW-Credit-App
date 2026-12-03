@@ -1,0 +1,69 @@
+format: 1
+identity:
+  system: postgresql
+  component: loan_manager_prod
+  kind: routine
+  name: public.pwa_complete_review_decision_v1(canonical_json text)
+  scope: production
+verification:
+  status: documented
+  source: database/migrations/V158__review_items.sql
+  coverage: R202 (V158, not yet applied to DEV or PROD) definition taken from the migration source and the regenerated database/current/public-functions.sql,
+    reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion.
+content:
+  definition:
+    schema: public
+    name: pwa_complete_review_decision_v1
+    arguments: canonical_json text
+    kind: f
+    arguments_with_defaults: canonical_json text
+    result: jsonb
+    definition: |-
+      CREATE OR REPLACE FUNCTION public.pwa_complete_review_decision_v1(canonical_json text)
+       RETURNS jsonb
+       LANGUAGE plpgsql
+       SET search_path TO 'pg_catalog', 'public'
+      AS $function$
+      DECLARE root jsonb; c jsonb; wanted_item text; wanted_request uuid; reported text; r public.pwa_review_items%ROWTYPE;
+      BEGIN
+       BEGIN
+        root:=canonical_json::jsonb;
+        IF (jsonb_typeof(root)='object' AND ARRAY(SELECT jsonb_object_keys(root))=ARRAY['command'] AND jsonb_typeof(root->'command')='object') IS NOT TRUE THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        c:=root->'command';
+        IF (ARRAY(SELECT k FROM jsonb_object_keys(c) k ORDER BY k COLLATE "C")=ARRAY['itemId','outcome','requestId','schemaVersion']
+          AND jsonb_typeof(c->'schemaVersion')='number' AND c->>'schemaVersion'='1'
+          AND jsonb_typeof(c->'itemId')='string' AND c->>'itemId' ~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$'
+          AND jsonb_typeof(c->'requestId')='string' AND c->>'requestId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          AND jsonb_typeof(c->'outcome')='string' AND c->>'outcome' ~ '^(?:accepted|refused:[A-Z][A-Z0-9_]{1,63})$') IS NOT TRUE THEN
+         RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+        wanted_item:=c->>'itemId'; wanted_request:=(c->>'requestId')::uuid; reported:=c->>'outcome';
+       EXCEPTION WHEN data_exception THEN
+        RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023';
+       END;
+       SELECT * INTO r FROM public.pwa_review_items t WHERE t.id=wanted_item FOR UPDATE;
+       -- No item, an empty slot or a newer answer in it: nothing to complete.
+       IF NOT FOUND OR r.decision_request_id IS DISTINCT FROM wanted_request THEN RETURN jsonb_build_object('status','unknown'); END IF;
+       -- A replay (or a second report) leaves the first outcome as it is.
+       IF r.decision_completed_at IS NOT NULL THEN RETURN jsonb_build_object('status','completed','outcome',r.decision_outcome,'replayed',true); END IF;
+       -- The item's state is the put's to change, never this function's.
+       UPDATE public.pwa_review_items t SET decision_outcome=reported,decision_completed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE t.id=wanted_item;
+       RETURN jsonb_build_object('status','completed','outcome',reported);
+      END $function$;
+    owner: postgres
+    language: plpgsql
+    volatility: v
+    strict: false
+    security_definer: false
+    leakproof: false
+    parallel: u
+    cost: 100.0
+    rows: 0.0
+    settings:
+    - search_path=pg_catalog, public
+    acl: '{postgres=X/postgres,mw_app_prod=X/postgres}'
+    comment: 'R202: the integration agent''s outcome for a waiting answer, command {"command":{schemaVersion,itemId,requestId,outcome}}
+      (outcome accepted or refused:<CODE>). Returns {status: completed, outcome[, replayed: true]} or {status: unknown} (no
+      item, or the slot holds no or another request; nothing changes). Never changes the item''s state. Raises invalid_request
+      (22023). Invoker rights.'
+    extension: null
+  release: R202 (V158, review items)

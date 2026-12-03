@@ -1,0 +1,58 @@
+format: 1
+identity:
+  system: postgresql
+  component: loan_manager_prod
+  kind: routine
+  name: public.pwa_notify_review_requested_v1(item_id text)
+  scope: production
+verification:
+  status: documented
+  source: database/migrations/V158__review_items.sql
+  coverage: R202 (V158, not yet applied to DEV or PROD) definition taken from the migration source and the regenerated database/current/public-functions.sql,
+    reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion.
+content:
+  definition:
+    schema: public
+    name: pwa_notify_review_requested_v1
+    arguments: item_id text
+    kind: f
+    arguments_with_defaults: item_id text
+    result: boolean
+    definition: |-
+      CREATE OR REPLACE FUNCTION public.pwa_notify_review_requested_v1(item_id text)
+       RETURNS boolean
+       LANGUAGE plpgsql
+       SECURITY DEFINER
+       SET search_path TO 'pg_catalog', 'public'
+      AS $function$
+      DECLARE suffix text; inserted boolean;
+      BEGIN
+       IF current_database() NOT IN ('loan_manager_dev','payment_rehearsal','loan_manager_prod') THEN RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+       suffix:=CASE current_database() WHEN 'loan_manager_prod' THEN 'prod' ELSE 'dev' END;
+       -- The caller check of pwa_notify_chat_reply_v1, for the application role.
+       IF current_user<>'mw_notify_owner_'||suffix OR NOT pg_has_role(session_user,'mw_app_'||suffix,'USAGE') OR pg_has_role(session_user,'mw_notify_owner_'||suffix,'MEMBER') THEN
+        RAISE EXCEPTION 'access_denied' USING ERRCODE='42501'; END IF;
+       IF item_id IS NULL OR item_id !~ '^(?:[a-f0-9]{64}|receipt-held:[a-f0-9]{64}:[a-f0-9]{16})$' THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+       IF NOT EXISTS(SELECT 1 FROM public.pwa_review_items i WHERE i.id=item_id AND i.state='open') THEN RETURN false; END IF;
+       INSERT INTO public.pwa_notification_events(dedupe_key,event_type,source_kind,source_id,source_version)
+       VALUES('review.requested:'||item_id,'review.requested','review',item_id,'1')
+       ON CONFLICT(dedupe_key) DO NOTHING;
+       inserted:=FOUND;
+       IF inserted THEN PERFORM pg_catalog.pg_notify('mw_pwa_notifications_v1',''); END IF;
+       RETURN inserted;
+      END $function$;
+    owner: mw_notify_owner_prod
+    language: plpgsql
+    volatility: v
+    strict: false
+    security_definer: true
+    leakproof: false
+    parallel: u
+    cost: 100.0
+    rows: 0.0
+    settings:
+    - search_path=pg_catalog, public
+    acl: '{mw_notify_owner_prod=X/mw_notify_owner_prod,mw_app_prod=X/mw_notify_owner_prod}'
+    comment: mw-access:governance fixed notification boundary; explicit capability only
+    extension: null
+  release: R202 (V158, review items)

@@ -1,0 +1,65 @@
+# Change notes — Review page for the reviewer (R202), 3 December 2026
+
+## Purpose
+The owner approved a new PWA Review page on 3 December 2026, where the reviewer answers the receipt requests and held slips that the integration agent sends to Instagram today (the Instagram process stays as it is). This note records the batch in the open release R202; it is a draft until the services, agent and PWA phases are verified.
+
+Team: Archie (contract), Byte (SQL, command service, agent, PWA), Chase (verification, to come), Echo (UX check, to come), Forge (switches, not applicable to this batch), Dewey (records).
+
+| Agent | Model and effort |
+| --- | --- |
+| Archie | Fable 5.2, high |
+| Byte | Fable 5.2, medium |
+| Forge | Default; not applicable this batch (no Terraform change now; switching `REVIEW_APP_ENABLED` on later needs one `env` line per environment, in `infrastructure/dev/command-service.tf` and `infrastructure/production/runtime.tf`, with no new resource) |
+| Chase | To come |
+| Echo | To come |
+| Dewey | Default |
+
+## Changes
+Status: in development, not applied to DEV or PROD, not published. Design: [Review page design](../project/Documents/Design/Review_Page/README.md). Schema head stays 157 until V158 is applied.
+
+- Owner authorizations (3 December 2026, "Accept your recommendations"; this feature only): one new business table `pwa_review_items` with its functions and grants in one migration; widening the notification event type check to add `review.requested`; an app sign-in alone can answer (the Partner flags decide who is a reviewer); an app answer is allowed when the Instagram message was not delivered; Thai "close loan" on this page is ปิดสัญญา; no home screen badge, only the bottom bar count; no Instagram note to other reviewers when a hold is cleared in the app. Design decisions: one confirm step before each answer, held slips in the first version, a 7-day Done list, an app notification for a new request or held slip. Still needed later: the owner's DEV and PROD deployment instruction, including the integration agent catalogue revision.
+- SQL (Byte, done): `database/migrations/V158__review_items.sql` adds the table `pwa_review_items` and six functions (put, reviewer read, answer, waiting read, outcome, notify insert), widens the `event_type` and `source_kind` checks, and replaces `pwa_notify_eligible_v1`, `pwa_notify_content_v5` and `pwa_notify_history_content_v2` in place by exact-count text replacement. Proof: `scripts/database/Test-ReviewItems.sql` and rows in `Test-AccessMatrix.sql`, `Test-NotifyContent.sql` and `Test-StatementBatch.sql`; `database/current/public-functions.sql` regenerated.
+- Accepted deviations from Archie's contract (Byte): (1) the put also updates on a state-only change; (2) a replayed `requestId` with a different code or borrower raises 22023; (3) an accepted answer keeps its slot while the item is open; (4) the payload is at most 31,744 bytes at the put and `decided` at most 960; (5) the notify insert returns false unless the item is open; (6) the content functions use exact-count text replacement; (7) `decision` always carries all its keys.
+- Unverified facts, resolved (Archie, contract section 1):
+  1. No startup read carries a reviewer flag. The flag is the result of `GET /api/review-items` (200 reviewer, 403 or 404 not), read once when the shell is ready and cached, so `/api/preferences` is unchanged.
+  2. A DEV agent caller is settleable live only; repository evidence says none exists, so every automated test uses a disposable cluster or a fake pool, and a DEV check uses synthetic items put through the SQL function.
+  3. The DEV reader and `receipts/dev/` work without change; the PROD reader needs the receipt ID and receive time in the projection.
+  4. Whether the PROD notify worker is enabled is settleable live only; the event insert never depends on it, and eligibility needs the item open and the event under 24 hours old, so a worker switched on later sends nothing stale.
+  5. The bottom bar shows on detail pages; the Review action bar uses `.form-sticky-actions` and the bar stays.
+  6. Only the replying reviewer gets an Instagram acknowledgement when a hold is cleared; other reviewers' hold alerts retire as `HOLD_RESOLVED_OR_REVIEWER_REMOVED`; the app path queues no result.
+- Contract section 7 resolutions (Archie): (1) "no Terraform" against `REVIEW_APP_ENABLED`: one boolean variable and one `env` line per environment (Forge); (2) the notification change is larger than one check (second check, definer insert function, eligibility replacement, two content replacements, two column grants, one table grant), and on Cloud SQL needs temporary `mw_notify_owner_<env>` authority; (3) the confirm step is built inside the Review view, not through `OperationConfirm` and the operation journal; (4) a third agent key `review_app_answers_enabled` is projected as `payload.answerable` and SQL answers `answers_off`; (5) a hold that leaves REVIEW is closed through the `closed` list of the put; (6) a refused answer frees the slot while the item stays open; (7) `payload_sha256` and the `known` list are the agent's comparison base; (8) readers keep pinning the generation they resolve and the key's SHA-256 is the guarantee; (9) a flagged reviewer missing from the secret policy `reviewerPartnerIds` can approve in the app but the post is refused, as on Instagram today; (10) a waiting answer blocks other reviewers with `already_decided` until the agent completes it, with no timeout in the first version.
+- Temporary authority needed when V158 is applied: the owner window on `mw_notify_owner_<env>` only (`owner-authority-cli.mjs prepare --owner mw_notify_owner_<env>`, then restore), as V105 and V137, because the migration alters that role's table, replaces its three routines and grants it reads; the migration preflight refuses without it. No other owner window. A PROD apply needs a verified restorable backup first.
+- Data Dictionary (Dewey): new entries for the relation `public.pwa_review_items` and the six routines, the two widened checks in `public.pwa_notification_events`, the replaced `pwa_notify_eligible_v1` and `pwa_notify_content_v5`, and a new `pwa_notify_history_content_v2` entry (the dictionary held only the older v1 generation). All are source-based, not captured; a PROD capture refreshes them after promotion. [Database README](../database/README.md): the V158 paragraph.
+- Services (Byte): to come.
+- Integration agent (Byte, with its docs by Dewey): to come.
+- PWA (Byte): to come.
+
+## Checks
+| Who | Command | Result | Commit |
+| --- | --- | --- | --- |
+| Byte | `mw-db-ci -Group migrations` | Pass on a disposable cluster, C collation only (`en_US.UTF-8` is not installed in this session), so CI is the first run under the DEV and PROD collation | `97d9df2` |
+| Byte | `mw-db-ci -Group phase8` | Pass on a disposable cluster, C collation only, as above | `97d9df2` |
+| Byte | Chat schema digest test | 3 pass, 1 skipped | `97d9df2` |
+| Byte | Lint | Clean | `97d9df2` |
+| Byte | Services tests | To come | |
+| Byte | Agent tests | To come | |
+| Byte | PWA unit tests and `tests/e2e/review-independent.spec.ts` | To come | |
+| Chase | Independent verification | To come | |
+| Echo | 360 px and wording review | To come | |
+| CI | `Development checks`, `Database migrations`, `Agent tests` on the pull request | To come | |
+| Dewey | `npm run check:docs`; dictionary `index` and `validate` | To come at completion | |
+
+## Not run
+- Any run under the `en_US.UTF-8` collation: not installed in the session; CI is the first.
+- Any DEV or PROD action: V158 is not applied, and no deployment is authorized yet.
+- A 360 px WebKit check of the five-button bar in both languages and a real push on a reviewer's phone (a PROD test push needs owner scope).
+
+## Recovery
+Git baseline R201 `283cf277` (tag `R201`). Before deployment, revert the R202 commits. After V158 is applied, the command service switch `REVIEW_APP_ENABLED` and the agent switch `review_app_enabled` turn the feature off and the table can stay; prefer a forward fix, and restore from the verified V157 backup only if needed.
+
+## Open questions
+- The owner's authorization names the event type check; the migration also widens the `source_kind` check, adds a definer insert function, replaces the eligibility and two content functions and grants the notify owner reads. Archie reads the design's "functions and grants" as covering it; the owner is told here.
+- The owner's DEV and PROD deployment instruction, including the integration agent catalogue revision, is still needed.
+
+## Remaining work
+Services, agent and PWA phases; Chase's verification; Echo's UX check; CI; the evolving documents listed by Dewey (agent docs, service catalogue, Development changes R202 row, Review page design status, Solution design, PWA data model, Environment inventory at deployment); the deployment record and owner acceptance.

@@ -7,8 +7,8 @@
   "scope": "production"
 "verification":
   "status": "documented"
-  "source": "database/migrations/V105__chat_reply_notification_and_job_status.sql"
-  "coverage": "R090 batch 2 definition (V105 replaces the actor test in place: a chat reply goes to the asking Partner's own\
+  "source": "database/migrations/V158__review_items.sql"
+  "coverage": "R202 (V158, not yet applied to DEV or PROD): a review.requested event has no actor and goes to every current reviewer while its item is open, not expired and the event is under 24 hours old; every other type keeps its expression (exact-count replace, owner, ACL and comment kept). The definition is the regenerated database/current/public-functions.sql text, reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion. Earlier basis: R090 batch 2 definition (V105 replaces the actor test in place: a chat reply goes to the asking Partner's own\
     \ subscriptions, every other type to the other Partner; owner, ACL and comment kept; reviewed from the migration source,\
     \ not captured). Earlier basis: Actual affected PROD89 catalogue after maintained migration and authority restoration;\
     \ no business rows."
@@ -21,23 +21,53 @@
     "arguments_with_defaults": "event uuid, subscription uuid"
     "result": "boolean"
     "definition": |
-      CREATE OR REPLACE FUNCTION public.pwa_notify_eligible_v1(event uuid, subscription uuid)
-       RETURNS boolean
-       LANGUAGE sql
-       STABLE
-       SET search_path TO 'pg_catalog', 'public'
-      AS $function$
+      CREATE OR REPLACE FUNCTION public.pwa_notify_eligible_v1(event uuid, subscription uuid) RETURNS boolean
+          LANGUAGE sql STABLE
+          SET search_path TO 'pg_catalog', 'public'
+          AS $$
        SELECT EXISTS(
         SELECT 1 FROM public.pwa_notification_events e JOIN public.pwa_push_subscriptions s ON s.subscription_id=subscription
-        WHERE e.event_id=event AND e.actor_partner_id IS NOT NULL AND CASE WHEN e.event_type='chat.reply' THEN s.partner_id=e.actor_partner_id ELSE s.partner_id<>e.actor_partner_id END
+        WHERE e.event_id=event AND CASE WHEN e.event_type='review.requested' THEN EXISTS(SELECT 1 FROM public."Partners" r WHERE r."Row ID"=s.partner_id AND r."AI Reviewer" IS TRUE AND r."IG Integration Enabled" IS TRUE)
+         AND EXISTS(SELECT 1 FROM public.pwa_review_items i WHERE i.id=e.source_id AND i.state='open' AND (i.expires_at IS NULL OR i.expires_at>statement_timestamp()))
+         AND e.occurred_at>statement_timestamp()-interval '24 hours'
+         ELSE e.actor_partner_id IS NOT NULL AND CASE WHEN e.event_type='chat.reply' THEN s.partner_id=e.actor_partner_id ELSE s.partner_id<>e.actor_partner_id END END
         AND s.enabled AND (s.expires_at IS NULL OR s.expires_at>statement_timestamp()) AND s.created_at<=e.occurred_at
-        AND (SELECT count(*) FROM public."Partners" p WHERE lower(btrim(p."Login Email"))=e.actor_login_email)=1
-        AND EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=e.actor_partner_id AND lower(btrim(p."Login Email"))=e.actor_login_email)
+        AND (e.event_type='review.requested' OR (SELECT count(*) FROM public."Partners" p WHERE lower(btrim(p."Login Email"))=e.actor_login_email)=1)
+        AND (e.event_type='review.requested' OR EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=e.actor_partner_id AND lower(btrim(p."Login Email"))=e.actor_login_email))
         AND EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=s.partner_id AND nullif(btrim(p."Login Email"),'') IS NOT NULL AND nullif(btrim(p."Email"),'') IS NOT NULL
          AND (SELECT count(*) FROM public."Partners" other WHERE lower(btrim(other."Login Email"))=lower(btrim(p."Login Email")))=1)
         AND NOT EXISTS(SELECT 1 FROM public.pwa_notification_preferences p WHERE p.partner_id=s.partner_id AND p.channel='web-push' AND (NOT p.enabled OR p.updated_at>e.occurred_at))
        );
-      $function$
+      $$;
+
+
+      --
+      -- Name: FUNCTION pwa_notify_eligible_v1(event uuid, subscription uuid); Type: COMMENT
+      --
+
+      COMMENT ON FUNCTION public.pwa_notify_eligible_v1(event uuid, subscription uuid) IS 'mw-access:governance fixed notification boundary; explicit capability only';
+
+
+      --
+      -- Name: pwa_notify_enqueue_v1(uuid, uuid, bigint, boolean); Type: FUNCTION
+      --
+
+      CREATE FUNCTION public.pwa_notify_enqueue_v1(event uuid, subscription uuid, subscription_version bigint, eligible boolean) RETURNS boolean
+          LANGUAGE plpgsql SECURITY DEFINER
+          SET search_path TO 'pg_catalog', 'public'
+          AS $$
+      DECLARE inserted bigint;
+      BEGIN
+       PERFORM public.pwa_worker_guard_v1('dispatch');
+       IF eligible IS NULL THEN RAISE EXCEPTION 'invalid_request'; END IF;
+       -- Subscription lock serializes revocation/rotation with this boundary.
+       PERFORM 1 FROM public.pwa_push_subscriptions s WHERE s.subscription_id=subscription FOR UPDATE;
+       INSERT INTO public.pwa_notification_deliveries(event_id,channel,destination_key,recipient_partner_id,subscription_id,subscription_version,state,provider_result,completed_at)
+       SELECT event,'web-push',s.endpoint_hash,s.partner_id,s.subscription_id,s.version,CASE WHEN eligible THEN 'pending' ELSE 'cancelled' END,CASE WHEN eligible THEN NULL ELSE 'ineligible' END,CASE WHEN eligible THEN NULL ELSE clock_timestamp() END
+       FROM public.pwa_push_subscriptions s WHERE s.subscription_id=subscription AND s.version=subscription_version AND public.pwa_notify_eligible_v1(event,subscription)
+       ON CONFLICT DO NOTHING;
+       GET DIAGNOSTICS inserted=ROW_COUNT;RETURN inserted=1;
+      END $$;
     "owner": "mw_notify_owner_prod"
     "language": "sql"
     "volatility": "s"
@@ -52,3 +82,4 @@
     "acl": "{mw_notify_owner_prod=X/mw_notify_owner_prod}"
     "comment": "mw-access:governance fixed notification boundary; explicit capability only"
     "extension": null
+  "release": "R202 (V158, review items)"

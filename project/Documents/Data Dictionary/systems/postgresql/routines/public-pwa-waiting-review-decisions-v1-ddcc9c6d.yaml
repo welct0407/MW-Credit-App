@@ -1,0 +1,55 @@
+format: 1
+identity:
+  system: postgresql
+  component: loan_manager_prod
+  kind: routine
+  name: public.pwa_waiting_review_decisions_v1()
+  scope: production
+verification:
+  status: documented
+  source: database/migrations/V158__review_items.sql
+  coverage: R202 (V158, not yet applied to DEV or PROD) definition taken from the migration source and the regenerated database/current/public-functions.sql,
+    reviewed and tested on disposable clusters, not captured; a PROD capture refreshes it after promotion.
+content:
+  definition:
+    schema: public
+    name: pwa_waiting_review_decisions_v1
+    arguments: ''
+    kind: f
+    arguments_with_defaults: ''
+    result: jsonb
+    definition: |-
+      CREATE OR REPLACE FUNCTION public.pwa_waiting_review_decisions_v1()
+       RETURNS jsonb
+       LANGUAGE plpgsql
+       STABLE
+       SET search_path TO 'pg_catalog', 'public'
+      AS $function$
+      DECLARE now_at timestamptz:=clock_timestamp(); iso text:='YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
+      BEGIN
+       RETURN jsonb_build_object(
+        'decisions',(SELECT coalesce(jsonb_agg(jsonb_build_object('itemId',x.id,'requestId',x.decision_request_id::text,'code',x.decision_code,'borrowerId',x.decision_borrower_id,
+           'actorPartnerId',x.decision_actor,'requestedAt',to_char(x.decision_requested_at AT TIME ZONE 'UTC',iso)) ORDER BY x.decision_requested_at,x.id COLLATE "C"),'[]'::jsonb)
+         FROM (SELECT t.* FROM public.pwa_review_items t WHERE t.decision_request_id IS NOT NULL AND t.decision_completed_at IS NULL
+          ORDER BY t.decision_requested_at,t.id COLLATE "C" LIMIT 20) x),
+        'known',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'sha',left(x.payload_sha256,16),'open',x.state='open') ORDER BY x.position),'[]'::jsonb)
+         FROM (SELECT t.id,t.payload_sha256,t.state,row_number() OVER (ORDER BY (t.state='closed'),t.created_at,t.id COLLATE "C") AS position
+          FROM public.pwa_review_items t WHERE t.state='open' OR t.closed_at>now_at-interval '7 days' ORDER BY position LIMIT 500) x));
+      END $function$;
+    owner: postgres
+    language: plpgsql
+    volatility: s
+    strict: false
+    security_definer: false
+    leakproof: false
+    parallel: u
+    cost: 100.0
+    rows: 0.0
+    settings:
+    - search_path=pg_catalog, public
+    acl: '{postgres=X/postgres,mw_app_prod=X/postgres}'
+    comment: 'R202: for the integration agent: {decisions: [{itemId, requestId, code, borrowerId, actorPartnerId, requestedAt}]}
+      = the answers waiting for an outcome, oldest first, at most 20; {known: [{id, sha, open}]} = open items and items closed
+      in the last 7 days with the first 16 hex of their payload digest, at most 500. Invoker rights.'
+    extension: null
+  release: R202 (V158, review items)
