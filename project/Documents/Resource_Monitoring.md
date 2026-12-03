@@ -98,7 +98,7 @@ Owner approval of 3 December 2026 for the monitoring of the Review app (proposal
 | Alerts | `mw-review-app-answer-waiting` (oldest wait above 180 s for 2 minutes) and `mw-review-app-projection-stale` (last push age above 600 s for 4 minutes); both group Performance 2m, contact point MW Performance IRM, label `severity=page`, runbook `https://monitor.mw-credit.com/d/mw-agent`, KeepLast; the fresh-sample guard is the group chat rule's (sample at most 360 s old) |
 | Neither health component is in `debian-alert.jq` | Only the two Grafana rules page; a stopped agent leaves no fresh snapshot, so the second rule pages and the first stays quiet |
 
-What to check first for each alert: the [operations note](../../integration-agent/docs/OPERATIONS.md#alerts-what-they-mean-and-what-to-check-first). Promotion order: agent, collector, then the Grafana apply, so nothing pages on missing data. Not automated: after the apply, one real app answer in PROD should move Answers 24 h and Pickup within about 4 minutes.
+What to check first for each alert: the [operations note](../../integration-agent/docs/OPERATIONS.md#alerts-what-they-mean-and-what-to-check-first). Promotion order: agent, collector, then the Grafana apply, so nothing pages on missing data. Promoted to PROD on 3 December 2026 in that order (agent 21:05:02Z, collector 21:07:08Z, Grafana 21:10:25Z). Still to verify: one real app answer in PROD should move Answers 24 h and Pickup within about 4 minutes (none was open at the promotion).
 
 ## PWA 2m alert group (R089)
 
