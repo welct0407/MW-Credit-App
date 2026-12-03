@@ -92,9 +92,10 @@ export async function mutateBorrowerRecord(client,operation,id,input,markAttempt
  // DB-LOCK-03: advisory-lock keys come only from SQL (pwa_lock_key_v1, V93) so Node and the
  // pwa_submit_operation_v2 sites can never drift; requires V93 in the target database.
  if(operation==='create')await client.query('SELECT pg_advisory_xact_lock(public.pwa_lock_key_v1($1,$2))',['borrower',id]);
- // R199 (Chase-1): the locked read only compares versions and fields (and answers a conflict, whose item no client reads
- // for lights), so it skips the payment lights query; the record returned after the write reads them.
- const current=await readBorrowerRecord(client,id,true,{paymentLights:null});
+ // R199 (Chase-1): for an edit or a delete the locked read only compares the version (and answers a conflict, whose item no
+ // client reads for lights), so it skips the payment lights query; the record returned after the write reads them. A create
+ // keeps them: its replay answers with this read, which must be the same body as the original create's answer.
+ const current=await readBorrowerRecord(client,id,true,operation==='create'?{}:{paymentLights:null});
  if(operation==='create'&&current){const matches=Object.keys(fields).every(key=>current[key]===fields[key]);return matches?{ok:true,value:{item:current}}:failure(409,'record_conflict',current);}
  if(operation!=='create'&&!current)return failure(404,'not_found');
  if(current&&current.version!==input.expectedVersion)return failure(409,'record_conflict',current);

@@ -22,6 +22,7 @@ Status: Open; applied to DEV on 3 December 2026, owner review pending.
 | Byte | R199 e2e (`collection-read`) and `collection-loading-shift` on mobile-chromium | 15/15 | Byte's run |
 | Byte | Labs on disposable PostgreSQL at V157: `payment-lights-lab`; `offline-walk-batch-lab` | 1/1 (the route equals the question 369 SQL; the field is omitted without SELECT); 4/4 | Byte's run |
 | Byte | Chase-1 fix, focused units | 72 pass | `b803463` |
+| Byte | Chase-1 follow-up: `b803463` also dropped the lights from the locked read that answers a create replay, so a replayed create no longer matched the original body (`Database migrations` `rebuild (phase5)`, `borrower-domain.test.mjs:25`, failed on run 47063767766 and on the package `2d05d22`, run 47073478158; the pull request checks do not run that workflow). The lights are now skipped on the locked read for edit and delete only. Lint, typecheck, 225 unit tests, phase5 (138) and receiving (157) groups, lights lab 1/1 | pass | follow-up commit |
 | Chase | Adversarial review | No blocking defects. Finding Chase-1 (a locked mutate read ran the lights query) fixed in `b803463` | `3984850` and later |
 | Chase | Units | 42/42 | `3984850` and later |
 | Chase | WebKit R199 tests (mobile-webkit, tablet-webkit-landscape) | 6/6 | `3984850` and later |
