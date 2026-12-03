@@ -166,6 +166,10 @@ Owner approval of 3 December 2026 (the [Review page design](../../project/Docume
 - **Warning lines**: an item's facts carry `warnLines`, the request lines the PWA shows with the warning icon (today only the sender note; there is no separate overpayment check line, the Lump Sum effect shows in the approval line).
 - **Audit**: no new audit events. Failures are isolated per step and per item (`review-app-answers`, `review-app-items`, `review-app-answer`, `review-app-compose`, `review-app-closed`) and appear in the run's failures like any other step; one failing item does not stop the others.
 
+## Review page answer pickup — revision 49 (R203)
+
+An answer given in the app waits for the next receipt cycle. With `review_app_watch_enabled` (default off; needs `review_app_answers_enabled`) a 5 s watcher (`review-app-watch`) wakes the cycle as soon as an answer is waiting, but only while the cycle's marker `state/review-app-open` shows an answerable item open (15-minute expiry), and not twice for one answer (6 s skip). The decision core, authorisation and idempotency are unchanged; the watcher only touches the receipt wake file. The PWA polls a waiting answer every 2 s instead of 5 s. Expected tap to result: about 3 to 8 s instead of 5 to 40 s. See [Operations](OPERATIONS.md#review-page-answer-pickup-r203-revision-49).
+
 ## Reviewer-requested Instagram resend
 
 From 29 September 2026, send `review` as a standalone direct message to the agent. `reviews` and `resend review` also work, case insensitive with surrounding whitespace ignored. The signed inbound message must be newer than `review_resend_cutoff` and less than 24 hours old (one-minute safety margin). This route is deterministic and excluded from general conversation. Current unique IG identity, enabled Partner integration, supported language and AI Reviewer membership are required.

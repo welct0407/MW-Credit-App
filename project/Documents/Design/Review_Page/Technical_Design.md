@@ -115,7 +115,7 @@ Instagram behaviour must stay byte-identical with the switch off and on.
 
 - Add `review` to `workspaceViews` with `frequent: true` (`apps/pwa/src/live/LiveHeader.tsx`) and filter it in `navigation` (`apps/pwa/src/live-main.tsx`) on a reviewer flag from a startup read.
 - New view with list, detail, viewer and confirm, following the [UX design](UX_Design.md). Answers use `OperationConfirm` as an online-only operation.
-- After an answer the item is locked and polled every 5 seconds until the agent reports the outcome.
+- After an answer the item is locked and polled every 2 seconds (5 seconds before R203) until the agent reports the outcome. R203 adds a 5-second agent watcher that wakes the receipt cycle for a waiting answer, so the expected tap to result is about 3 to 8 seconds instead of 5 to 40 seconds ([Partner review](../../../../integration-agent/docs/PARTNER_REVIEW.md#review-page-answer-pickup--revision-49-r203)).
 - Add a `review` target to the notification handler (`apps/pwa/src/Notifications.tsx`) and a content entry (`services/notifications/content.mjs`).
 - Bottom bar count from the list read; refresh on focus and on the existing context refresh.
 
