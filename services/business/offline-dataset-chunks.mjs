@@ -1,6 +1,7 @@
 import {bulkReadClient} from './offline-dataset.mjs';
 import {readTraversalCursor,encodeTraversalCursor} from '../api/offline-dataset-cursor.mjs';
 import {readBorrowerRecord,validBorrowerId} from './borrowers.mjs';
+import {readPaymentLights} from './payment-lights.mjs';
 import {readLoanRecord} from './loans.mjs';
 import {readChargeRecord} from './charges.mjs';
 import {readPaymentRecord} from './payments.mjs';
@@ -114,13 +115,18 @@ async function paymentVersions(c,stamp,ids,more=null){
  }
  return id=>state.versions.get(id);
 }
+/** R199: the payment lights of every borrower, read once per request (one evaluation of the payment health view instead
+ * of one per borrower) and handed to readBorrowerRecord; the reference request reads each borrower's own (the drift lab
+ * compares both). undefined: the reader reads its own. */
+const walkPaymentLights=(c,stamp)=>referenceRequest(stamp)?undefined:memoized(stamp,'paymentLights',()=>readPaymentLights(c));
 function details(key,table,read,limit=64){return async(c,_a,stamp,state)=>{
  const rows=await idRows(c,table,text(state),limit),batch=bulkReadClient(c);
  // R198: the versions of this page's payments and of the following pages this request may still pack (never more
  // than PAYMENT_VERSIONS_AHEAD ids), in one statement.
  const ahead=key==='payments'?Math.max(limit,Math.min(PAYMENT_VERSIONS_AHEAD,(offlineRequestMemo(stamp).get('pagesLeft')??1)*limit)):0;
  const version=key==='payments'?await paymentVersions(c,stamp,rows.slice(0,limit).map(row=>row.id),ahead>limit?async()=>(await idRows(c,table,text(state),ahead)).slice(0,ahead).map(row=>row.id):null):null;
- const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):read(batch,row.id)));
+ const lights=key==='borrowers'?await walkPaymentLights(c,stamp):undefined;
+ const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):lights!==undefined?read(batch,row.id,false,{paymentLights:lights}):read(batch,row.id)));
  // Orphaned legacy records may be absent from the owning joined detail read.
  // Retain its unavailable result without poisoning unrelated source records.
  const items=values.filter(Boolean).map(item=>({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})}));
@@ -485,7 +491,9 @@ async function detailRows(client,stamp,key,read,ids,check=null){
  const items=[],missing=[];
  // R198: one version read for all the payments of a targeted delta (400 at most).
  const version=key==='payments'?await paymentVersions(client,stamp,ids):null;
- for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
+ // R199: the payment lights of all the delta's borrowers in one statement (the reference request reads each borrower's).
+ const lights=key==='borrowers'&&ids.length&&!referenceRequest(stamp)?await readPaymentLights(client,ids):undefined;
+ for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):lights!==undefined?read(batch,id,false,{paymentLights:lights}):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
  return [...(items.length?[upsert(key,items,undefined,'id')]:[]),...(missing.length?[removeRows(key,missing)]:[])];
 }
 async function allPages(read){const items=[];let cursor=null,first=null;for(let page=0;page<200;page++){const value=await read(cursor);first??=value;items.push(...(value.items??[]));cursor=value.nextCursor??null;if(!cursor)return {first,items}}throw Error('source_unavailable')}

@@ -1,5 +1,6 @@
 import {expensePendingSql,rebatePendingSql,rebateRules} from './rebate-state.mjs';
 import {UUID_V4} from '../lib/ids.mjs';
+import {PAYMENT_LIGHTS_READY,paymentLightsSql} from './payment-lights.mjs';
 import {validIgGroupUrl,validIgGroupInviteLink} from '../api/collection-read-contract.mjs';
 export const borrowerFields=Object.freeze({name:'Borrower Name',description:'Description',communicationName:'Communication Name',instagramUsername:'Instagram Username',city:'City',workingLocation:'Working Location',address:'Address',hidden:'Hidden Flag',referrerId:'Ref Referrer',preferredReceivingAccountId:'Ref Preferred Receiving Cash Account',note:'Borrower Note'});
 // Optional inputs, in the canonical order after the fields (pwa_submit_operation_v2 appends each only when present).
@@ -30,12 +31,15 @@ async function hasTermsFunction(client){
 }
 const columns=Object.entries(borrowerFields).map(([key,column])=>`b."${column}" AS "${key}"`).join(',');
 const failure=(status,code,item)=>({ok:false,status,code,...(item?{item}:{})});
-export async function readBorrowerRecord(client,id,lock=false){
- const row=(await client.query(`SELECT b."Row ID" AS id,${columns},b."Creation Date"::text AS "createdDate",b."AI Collection Enabled" AS "aiCollectionEnabled",to_jsonb(b)?'Referral Rebate Rate' AS "termsPresent",(to_jsonb(b)->>'Referral Rebate Rate')::float8 AS "referralRebateRate",(to_jsonb(b)->>'Referral Rebate Cap')::float8 AS "referralRebateCap",to_jsonb(b)?'IG Group URL' AS "igPresent",to_jsonb(b)?'IG Group Invite Link' AS "invitePresent",to_jsonb(b)->>'IG Group URL' AS "igGroupUrl",to_jsonb(b)->>'IG Group Invite Link' AS "igGroupInviteLink",${versionSql} AS version FROM public."Borrowers" b WHERE b."Row ID"=$1${lock?' FOR UPDATE':''}`,[id])).rows[0];
+/** R199: details.paymentLights (payment-lights.mjs). options.paymentLights: a Map from readPaymentLights (this borrower's
+ * lights, [] when absent) or null (the field left out); when not given, the record reads its own after the privilege probe
+ * (PAYMENT_LIGHTS_READY), and leaves the field out when the reader may not SELECT the view. */
+export async function readBorrowerRecord(client,id,lock=false,options={}){
+ const row=(await client.query(`SELECT b."Row ID" AS id,${columns},${PAYMENT_LIGHTS_READY} AS "lightsReady",b."Creation Date"::text AS "createdDate",b."AI Collection Enabled" AS "aiCollectionEnabled",to_jsonb(b)?'Referral Rebate Rate' AS "termsPresent",(to_jsonb(b)->>'Referral Rebate Rate')::float8 AS "referralRebateRate",(to_jsonb(b)->>'Referral Rebate Cap')::float8 AS "referralRebateCap",to_jsonb(b)?'IG Group URL' AS "igPresent",to_jsonb(b)?'IG Group Invite Link' AS "invitePresent",to_jsonb(b)->>'IG Group URL' AS "igGroupUrl",to_jsonb(b)->>'IG Group Invite Link' AS "igGroupInviteLink",${versionSql} AS version FROM public."Borrowers" b WHERE b."Row ID"=$1${lock?' FOR UPDATE':''}`,[id])).rows[0];
  if(!row)return null;
  // R120: before V135 the record has no terms (absent, not null), so a client never sends a term it could not show.
  // R153: the same for the group chat link before V148, so an edit never clears a link it could not show.
- const {termsPresent,igPresent,invitePresent,...record}=row;if(!termsPresent){delete record.referralRebateRate;delete record.referralRebateCap;}if(!igPresent)delete record.igGroupUrl;if(!invitePresent)delete record.igGroupInviteLink;
+ const {termsPresent,igPresent,invitePresent,lightsReady,...record}=row;if(!termsPresent){delete record.referralRebateRate;delete record.referralRebateCap;}if(!igPresent)delete record.igGroupUrl;if(!invitePresent)delete record.igGroupInviteLink;
  const terms=termsPresent&&await hasTermsFunction(client);
 
  // R140 (V143): expensesOwedAmount and expensesOwedCount, the manual expenses pending payment whose payee is this borrower
@@ -68,6 +72,8 @@ export async function readBorrowerRecord(client,id,lock=false){
   WHERE l."Ref Borrowers"=b."Row ID" AND l."Loan Status"='ยังไม่ปิดยอด' HAVING count(*)>0 AND NOT bool_or(coalesce(l."Auto Charge Enabled",false))) uc ON true${terms?' CROSS JOIN LATERAL (SELECT public.referral_rebate_terms(b."Row ID") AS terms) t':''} WHERE b."Row ID"=$1`,[id])).rows[0];
  // The effective terms (the referrer's own or the default) come from referral_rebate_terms, so the PWA holds no default.
  if(!terms){delete details.referralRebateRateEffective;delete details.referralRebateCapEffective;}
+ if(Object.hasOwn(options,'paymentLights')){if(options.paymentLights)details.paymentLights=options.paymentLights.get(id)??[];}
+ else if(lightsReady)details.paymentLights=(await client.query(paymentLightsSql('h.borrower_id=$1'),[id])).rows.map(({date,status})=>({date,status}));
  return {...record,details};
 }
 /** Owner rule (W5): every borrower has a name (create/update input, checked before any write) and a loan is created
