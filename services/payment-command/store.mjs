@@ -337,7 +337,8 @@ function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAda
         try{
           const value=(await client.query('SELECT public.pwa_review_items_v1($1::jsonb,$2::text) AS value',[JSON.stringify(actor),id])).rows[0]?.value;
           if(id===null?!Array.isArray(value?.items):!value?.item||typeof value.item!=='object')throw Error('Unexpected review items result');
-          return {ok:true,value:id===null?{items:value.items}:{item:value.item}};
+          // reviewer:true marks the list answer: the PWA shows the Review page only on this exact answer (never on a generic one).
+          return {ok:true,value:id===null?{reviewer:true,items:value.items}:{item:value.item}};
         }catch(error){
           if(error?.code==='P0002')return failure(404,'not_found');
           if(error?.code==='22023')return failure(400,'invalid_request');

@@ -207,7 +207,7 @@ test('R202 reviewer routes: 404 on every route while the switch is off, before a
 test('R202 list and item: capability read without the revocation round trip, the Partner from the server actor',async()=>{
  const f=await reviewer();
  try{
-  assert.deepEqual(await f.call('GET',BASE),{status:200,body:{ok:true,items:[VIEW]}});
+  assert.deepEqual(await f.call('GET',BASE),{status:200,body:{ok:true,reviewer:true,items:[VIEW]}});
   assert.deepEqual(await f.call('GET',ONE),{status:200,body:{ok:true,item:VIEW}});
   assert.deepEqual(await f.call('GET',`${BASE}/${encodeURIComponent(HOLD)}`),{status:200,body:{ok:true,item:VIEW}});
   assert.deepEqual(f.state.capabilities,['read','read','read']);assert.deepEqual(f.state.revocation,[false,false,false]);
