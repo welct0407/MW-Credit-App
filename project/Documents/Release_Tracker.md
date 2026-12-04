@@ -5,6 +5,7 @@
 | Item | Current value |
 | --- | --- |
 | New product work | **R207 — Open** |
+| R207 scope | The BCG badge shows Echo's direction A inline SVG icons (outline glyph on a tinted circle; Dog redrawn as a spaniel) instead of emoji, and the badge is larger; PWA Hosting only ([change note](../../Change%20Logs/CHANGE_NOTES_R207_BCG_BADGE_ICONS_2026-12-04.md)) |
 | Next unused number | **R208**, only opened in the R207 closure pull request |
 | Current runtime baseline | [Environment inventory](Environment_Inventory.md) |
 

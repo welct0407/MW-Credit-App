@@ -1,7 +1,7 @@
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {test as base,expect,type BrowserContext,type Page,type Route} from '@playwright/test';
+import {test as base,expect,type BrowserContext,type Page,type Request,type Route} from '@playwright/test';
 export * from '@playwright/test';
 // Specs import `test` from here instead of '@playwright/test'. In WebKit (the
 // mobile-webkit iPhone and tablet-webkit-* iPad projects) each test's context is a fresh persistent
@@ -102,4 +102,19 @@ export async function grantClipboard(context:BrowserContext){
 export async function emitSyntheticUser(page:Page){
  await expect.poll(()=>page.evaluate(()=>typeof (window as any).emitUser),{message:'the synthetic auth module was imported'}).toBe('function');
  await page.evaluate(()=>(window as any).emitUser());
+}
+/** The fetch and XHR requests of a page still in flight (trackReads), for settleReads. */
+const readsInFlight=new WeakMap<Page,Set<Request>>();
+/** Counts a page's fetch and XHR requests from now on; call it before the page's first navigation. */
+export function trackReads(page:Page){
+ const pending=new Set<Request>();readsInFlight.set(page,pending);
+ page.on('request',request=>{if(['fetch','xhr'].includes(request.resourceType()))pending.add(request)});
+ page.on('requestfinished',request=>{pending.delete(request)});page.on('requestfailed',request=>{pending.delete(request)});
+}
+/** Waits until the page has had no fetch or XHR in flight for quietMs, e.g. before a reload: WebKit reports a cross-origin
+ * read the reload aborts as a pageerror ("... due to access control checks"), which a spec that collects page errors
+ * would count. Not networkidle, which also waits for the app's own polls and offline syncs to stop. */
+export async function settleReads(page:Page,quietMs=250){
+ const pending=readsInFlight.get(page);if(!pending)throw Error('settleReads needs trackReads(page) first');
+ await expect.poll(async()=>{if(pending.size)return pending.size;await page.waitForTimeout(quietMs);return pending.size},{message:'the page reads settled',timeout:15000}).toBe(0);
 }

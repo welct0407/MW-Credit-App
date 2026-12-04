@@ -2,19 +2,20 @@
  * services/business/bcg-category.mjs, the quadrant Metabase question 378 shows). Pure helpers for BcgBadge.tsx; the labels
  * live here, one map, so a wording change is one line (Echo BCG-UX-5: ดาวรุ่ง for Star, owner confirmation pending). */
 export type BcgCategory = 'star' | 'cash_cow' | 'question_mark' | 'dog' | 'unclassified';
-export const bcgLabels: Readonly<Record<BcgCategory, { emoji: string; en: string; th: string }>> = Object.freeze({
-  star: { emoji: '⭐', en: 'Star', th: 'ดาวรุ่ง' },
-  cash_cow: { emoji: '🐄', en: 'Cash Cow', th: 'วัวเงินสด' },
-  question_mark: { emoji: '❓', en: 'Question Mark', th: 'เครื่องหมายคำถาม' },
-  dog: { emoji: '🐕', en: 'Dog', th: 'สุนัข' },
-  unclassified: { emoji: '', en: 'Unclassified', th: 'ยังไม่จัดกลุ่ม' },
+// R207 (owner, 4 December 2026, Echo direction A): the emoji gave way to the icons of BcgIcon.tsx; the labels are text only.
+export const bcgLabels: Readonly<Record<BcgCategory, { en: string; th: string }>> = Object.freeze({
+  star: { en: 'Star', th: 'ดาวรุ่ง' },
+  cash_cow: { en: 'Cash Cow', th: 'วัวเงินสด' },
+  question_mark: { en: 'Question Mark', th: 'เครื่องหมายคำถาม' },
+  dog: { en: 'Dog', th: 'สุนัข' },
+  unclassified: { en: 'Unclassified', th: 'ยังไม่จัดกลุ่ม' },
 });
 /** The badge of a value as read: null for anything that is not one of the five codes (null, omitted, unknown), which
- * shows nothing; else its emoji (empty for unclassified), its label and the accessible name. */
-export function bcgBadge(value: unknown, thai: boolean): { emoji: string; label: string; name: string } | null {
+ * shows nothing; else its code (the icon), its label and the accessible name. */
+export function bcgBadge(value: unknown, thai: boolean): { category: BcgCategory; label: string; name: string } | null {
   if (typeof value !== 'string' || !Object.hasOwn(bcgLabels, value)) return null;
-  const { emoji, en, th } = bcgLabels[value as BcgCategory], label = thai ? th : en;
-  return { emoji, label, name: (thai ? 'กลุ่ม BCG: ' : 'BCG category: ') + label };
+  const category = value as BcgCategory, { en, th } = bcgLabels[category], label = thai ? th : en;
+  return { category, label, name: (thai ? 'กลุ่ม BCG: ' : 'BCG category: ') + label };
 }
 /** R206 (orchestrator, after the phase5 rebuild): a borrower record answered without the field (a write response, which
  * never reads the matrix view, or a read whose view read failed) keeps the category already known for the same borrower;

@@ -1,5 +1,5 @@
 import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences} from './live-controls';
-import {test,expect,narrow,stacked,type Page} from './fixtures/test';
+import {test,expect,narrow,settleReads,stacked,trackReads,type Page} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 // R146 group chat summary: the collection detail card and the list mark, on a mocked read API. Invented text only.
 // R150: the card's times follow the browser's time zone. The device clock is fixed at 12 November 2026 08:00 UTC and the
@@ -177,7 +177,7 @@ test('list mark and card: hidden without a summary, everything shown without an 
 });
 
 test('a newer summary relights the mark; with the seen storage blocked there are no marks and the card still shows',async({page},info)=>{
- const desktop=info.project.name.startsWith('desktop');
+ const desktop=info.project.name.startsWith('desktop');trackReads(page);
  // This device already showed an older summary of chat-a and the current one of chat-d.
  await page.addInitScript(()=>{const real=Storage.prototype.getItem;Storage.prototype.getItem=function(key:string){return key.startsWith('mw-credit.chat-seen:')&&(window as any).__seen?(window as any).__seen:real.call(this,key)};(window as any).__seen=JSON.stringify({'chat-a':'2026-11-11T02:00:00.000Z','chat-d':'2026-11-12T06:10:00.000Z'})});
  await open(page,{desktop});
@@ -185,7 +185,8 @@ test('a newer summary relights the mark; with the seen storage blocked there are
  // Storage that cannot be read: no marks at all (never permanent marks); the card is unaffected and nothing throws.
  await page.addInitScript(()=>{const get=Storage.prototype.getItem,set=Storage.prototype.setItem;Storage.prototype.getItem=function(key:string){if(key.startsWith('mw-credit.chat-seen:'))throw new DOMException('blocked','SecurityError');return get.call(this,key)};Storage.prototype.setItem=function(key:string,value:string){if(key.startsWith('mw-credit.chat-seen:'))throw new DOMException('blocked','SecurityError');return set.call(this,key,value)}});
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
- await page.reload();await page.getByRole('button',{name:'Continue with Google'}).click();await page.getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('.collection-compact-tile')).toHaveCount(6);
+ // The board's reads settle first: WebKit reports a read the reload aborts as a page error ("access control checks").
+ await settleReads(page);await page.reload();await page.getByRole('button',{name:'Continue with Google'}).click();await page.getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('.collection-compact-tile')).toHaveCount(6);
  await expect(page.locator('.collection-chat-mark')).toHaveCount(0);await expect(page.locator('.collection-tile-main .visually-hidden')).toHaveCount(0);
  await tile(page,'chat-a').click();await expect(card(page).locator('.collection-chat-headline')).toBeVisible();await expect(card(page).locator('.collection-chat-meta').first()).toHaveText('Updated 11-Nov · last 3 days');
  await backIfStacked(page);
