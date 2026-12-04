@@ -131,13 +131,17 @@ test('R128 (V136) the PWA loan.close takes optional bankReference and transferTi
 });
 test('R128 close routes: quote, close and status under the route-local workload auth; policy off is 404; mapping of conflict, rejection and actor denial',async()=>{
  const policy={environment:'dev',audience:'https://command.invalid',callerEmail:'agent@example.invalid',callerSubject:closeActor.subject,automaticPartnerId:'auto',reviewerPartnerIds:['reviewer']};
- const calls=[];let partner={id:'reviewer',email:closeActor.loginEmail,reviewer:true,enabled:true,matches:'1'},submitted=null,outcome={status:'applied',code:null,result:{operation:'loan.close',targetId:'L-1',paymentId:'pwa:'+closeId}},kind='recorded',wakes=0,quoteError=null;
+ const calls=[];let partner={id:'reviewer',email:closeActor.loginEmail,reviewer:true,enabled:true,matches:'1'},submitted=null,outcome={status:'applied',code:null,result:{operation:'loan.close',targetId:'L-1',paymentId:'pwa:'+closeId}},kind='recorded',wakes=0,refusal=null,legacy=false,legacyError=null;
  const calc={sourceVersion:'b'.repeat(64),businessDate:'2026-11-05',amount:'1100',planHash:'a'.repeat(64),borrowerId:'B-1',targetChargeId:'c1',
   allocations:[{chargeId:'c1',principal:'1000',interest:'100',lateCharge:'0',expectedPrincipalRemaining:'1000',expectedInterestRemaining:'100',chargeDate:'2026-11-05'}]};
  const pool={connect:async()=>({query:async(sql,params)=>{calls.push(sql);
   if(sql.includes('FROM public."Partners"'))return{rows:[partner]};
   if(sql.includes('FROM public."Loans" WHERE "Row ID"=$1'))return{rows:params[0]==='L-1'?[{borrowerId:'B-1'}]:[],rowCount:params[0]==='L-1'?1:0};
-  if(sql.includes('loan_close_calculation_v83')){if(quoteError)throw quoteError;return{rows:[{value:calc}]};}
+  if(sql.includes("to_regprocedure('public.loan_closing_quote_v1(text,date)')"))return{rows:[{closingQuote:!legacy}]};
+  // Before V159 (historical heads): the Loan Close calculation, as before R209.
+  if(sql.includes('loan_close_calculation_v83')){if(legacyError)throw legacyError;return{rows:[{value:calc}]};}
+  // R209 (V159): the one closing quote; NULL for an unknown loan, {eligible:false, reason} or another rule when it is refused.
+  if(sql.includes('loan_closing_quote_v1')){if(params[0]!=='L-1')return{rows:[{value:null}]};return{rows:[{value:refusal??{...calc,eligible:true,rule:'A',reason:null,loanId:'L-1',basis:{kind:'accrued'}}}]};}
   if(sql.includes('to_regprocedure'))return{rows:[{present:false}]};
   if(sql.includes('pwa_submit_operation_v2')){submitted=params[0];return{rows:[{value:kind==='conflict'?{kind}:{kind,originalOutcome:outcome}}]};}
   if(sql.includes('pwa_operation_status_v2'))return{rows:[{value:{kind:'recorded',originalOutcome:outcome,args:params}}]};
@@ -153,8 +157,15 @@ test('R128 close routes: quote, close and status under the route-local workload 
   assert.deepEqual(await response.json(),{loanId:'L-1',borrowerId:'B-1',sourceVersion:calc.sourceVersion,businessDate:'2026-11-05',amount:'1100',planHash:calc.planHash,principalAmount:'1000.00',interestAmount:'100.00',lateChargeAmount:'0.00',rebate:null});
   assert.ok(calls.includes('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'));
   assert.equal((await get('/internal/agent/loan-closes/quote/L-2')).status,404);
-  quoteError=Object.assign(Error('Loan has no outstanding principal to close'),{code:'P0001'});response=await get('/internal/agent/loan-closes/quote/L-1');
-  assert.equal(response.status,422);assert.deepEqual(await response.json(),{error:'record_requires_reconciliation'});quoteError=null;
+  // A refused quote, and (R209) a closable loan of another rule (auto charges off, instalment: closed in the app only), are 422.
+  for(const quote of [{eligible:false,rule:'A',reason:'nothing',amount:'0'},{eligible:false,rule:'D',reason:'defaulted',amount:'1100'},{...calc,eligible:true,rule:'B',reason:null,basis:{kind:'billed'}},{...calc,eligible:true,rule:'C',reason:null,basis:{kind:'schedule',remaining:3}}]){
+   refusal=quote;response=await get('/internal/agent/loan-closes/quote/L-1');
+   assert.equal(response.status,422,quote.rule);assert.deepEqual(await response.json(),{error:'record_requires_reconciliation'});}
+  refusal=null;
+  legacy=true;response=await get('/internal/agent/loan-closes/quote/L-1');assert.equal(response.status,200,'before V159');assert.equal((await response.json()).planHash,calc.planHash);
+  assert.equal((await get('/internal/agent/loan-closes/quote/L-2')).status,404);
+  legacyError=Object.assign(Error('Loan has no outstanding principal to close'),{code:'P0001'});response=await get('/internal/agent/loan-closes/quote/L-1');
+  assert.equal(response.status,422);assert.deepEqual(await response.json(),{error:'record_requires_reconciliation'});legacy=false;legacyError=null;
   assert.equal((await get('/internal/agent/loan-closes/quote/%E0%A4%A')).status,404,'a malformed loan id is no route');
   response=await post();assert.equal(response.status,200);assert.equal((await response.json()).originalOutcome.result.paymentId,'pwa:'+closeId);assert.equal(wakes,1);
   assert.equal(submitted,agentCloseIdentity(closeCommand,closeActor).canonicalJson,'the canonical text is the PWA operation under the agent actor');

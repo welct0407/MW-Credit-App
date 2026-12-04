@@ -1932,6 +1932,107 @@ END $_$;
 
 
 --
+-- Name: loan_closing_quote_v1(text, date); Type: FUNCTION
+--
+
+CREATE FUNCTION public.loan_closing_quote_v1(p_loan text, p_day date) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE l public."Loans"%ROWTYPE; rule text; reason text; plain numeric; v jsonb; message text; instalment boolean;
+ outstanding numeric; unpaid numeric:=0; unpaid_principal numeric:=0; missing numeric; latest date; remaining integer:=0; raw_interest numeric;
+ interest numeric:=0; lines jsonb; target text; n integer:=1; closing jsonb:='null'::jsonb; settlement numeric; context jsonb; basis jsonb;
+ base jsonb;
+BEGIN
+ SELECT * INTO l FROM public."Loans" WHERE "Row ID"=p_loan;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ instalment:=l."Loan Type"='ผ่อนชำระรายวัน';
+ -- The plain amount of a loan the quote refuses: the principal not yet repaid and the unpaid interest and late charge of
+ -- its charges of any date (a charge's principal is in the principal not yet repaid); df10: postings excluded.
+ plain:=greatest(0,coalesce(l."Principal Amount"::numeric,0)-coalesce((SELECT sum(r."Principal Paid"::numeric) FROM public."Repayments" r WHERE r."Ref Loans"=p_loan),0))
+  +coalesce((SELECT sum(greatest(0,coalesce(c."Interest Due"::numeric,0)-p.i)+greatest(0,coalesce(c."Late Charge Due"::numeric,0)-p.lt))
+   FROM public."Charges" c LEFT JOIN LATERAL (SELECT coalesce(sum(r."Interest Paid"::numeric),0) i,coalesce(sum(r."Late Charge Paid"::numeric),0) lt FROM public."Repayments" r WHERE r."Ref Charges"=c."Row ID") p ON true
+   WHERE c."Ref Loans"=p_loan AND NOT starts_with(c."Row ID",'df10:')),0);
+ base:=jsonb_build_object('eligible',false,'loanId',p_loan,'borrowerId',l."Ref Borrowers",'type',l."Loan Type",'businessDate',p_day::text,'sourceVersion',public.pwa_loan_version_v2(p_loan),'amount',trim_scale(plain)::text,
+  'allocations','[]'::jsonb,'closingCharge',NULL,'mutation',NULL,'planHash',NULL,'basis',NULL);
+ rule:=CASE
+  WHEN coalesce(l."Defaulted",false) OR coalesce(l."Default Loss Amount"::numeric,0)<>0
+   OR EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"=p_loan AND starts_with("Row ID",'df10:')) THEN 'D'
+  WHEN l."Loan Type"='ดอกเบี้ยรายวัน' AND coalesce(l."Auto Charge Enabled",false) THEN 'A'
+  WHEN l."Loan Type"='ดอกเบี้ยรายวัน' THEN 'B'
+  WHEN instalment THEN 'C' END;
+ reason:=CASE
+  WHEN rule='D' THEN 'defaulted'
+  WHEN l."Loan Status" IS DISTINCT FROM 'ยังไม่ปิดยอด' THEN 'closed'
+  WHEN rule IS NULL THEN 'type'
+  WHEN p_day IS NULL OR l."Loan Date" IS NULL OR p_day<l."Loan Date" THEN 'date' END;
+ IF reason IS NOT NULL THEN RETURN base||jsonb_build_object('rule',rule,'reason',reason); END IF;
+ -- A: the Loan Close calculation verbatim (its planHash covers its own context); basis outside it.
+ IF rule='A' THEN
+  BEGIN v:=public.loan_close_calculation_v83(p_loan,p_day);
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS message=MESSAGE_TEXT;
+   RETURN base||jsonb_build_object('rule','A','reason',CASE WHEN message='Loan has no outstanding principal to close' THEN 'nothing' ELSE 'reconcile' END);
+  END;
+  RETURN v||jsonb_build_object('eligible',true,'reason',NULL,'rule','A','loanId',p_loan,'type',l."Loan Type",
+   'closingCharge',CASE WHEN v#>>'{mutation,kind}'='insert' THEN jsonb_build_object('chargeId',v#>>'{mutation,chargeId}','principal',v#>>'{mutation,principal}','interest',v#>>'{mutation,interest}') END,
+   'basis',jsonb_build_object('kind','accrued'));
+ END IF;
+ -- B and C: the loan's terms and its recorded charges (as the rollover quote).
+ IF l."Principal Amount" IS NULL OR l."Principal Amount"::numeric<=0
+  OR (instalment AND (l."Due Date" IS NULL OR l."Due Date"<l."Loan Date" OR l."Daily Payment Amount" IS NULL OR l."Daily Payment Amount"::numeric<=0)) THEN
+  RETURN base||jsonb_build_object('rule',rule,'reason','terms'); END IF;
+ IF EXISTS(SELECT 1 FROM public."Charges" c LEFT JOIN LATERAL(SELECT coalesce(sum(r."Principal Paid"::numeric),0) p,coalesce(sum(r."Interest Paid"::numeric),0) i,coalesce(sum(r."Late Charge Paid"::numeric),0) lt
+    FROM public."Repayments" r WHERE r."Ref Charges"=c."Row ID") paid ON true WHERE c."Ref Loans"=p_loan
+    AND (c."Principal Due" IS NULL OR c."Interest Due" IS NULL OR c."Principal Due"::numeric<paid.p OR c."Interest Due"::numeric<paid.i OR coalesce(c."Late Charge Due"::numeric,0)<paid.lt)) THEN
+  RETURN base||jsonb_build_object('rule',rule,'reason','reconcile'); END IF;
+ SELECT l."Principal Amount"::numeric-coalesce(sum("Principal Paid"::numeric),0) INTO outstanding FROM public."Repayments" WHERE "Ref Loans"=p_loan;
+ WITH paid AS(SELECT r."Ref Charges" id,sum(r."Principal Paid"::numeric) p,sum(r."Interest Paid"::numeric) i,sum(r."Late Charge Paid"::numeric) lt FROM public."Repayments" r WHERE r."Ref Loans"=p_loan GROUP BY r."Ref Charges"),
+ rem AS(SELECT c."Row ID" id,c."Charge Date" charge_day,c."Principal Due"::numeric-coalesce(paid.p,0) p,
+  starts_with(c."Row ID",'fd6:') OR starts_with(c."Row ID",'cg8:') OR (position(':' IN c."Row ID")=0 AND c."Row ID"!~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') AS schedule,c."Interest Due"::numeric-coalesce(paid.i,0) i,coalesce(c."Late Charge Due"::numeric,0)-coalesce(paid.lt,0) lt
+  FROM public."Charges" c LEFT JOIN paid ON paid.id=c."Row ID" WHERE c."Ref Loans"=p_loan)
+ SELECT coalesce(sum(p+i+lt),0),coalesce(sum(p),0),max(charge_day) FILTER(WHERE schedule),
+  coalesce(jsonb_agg(jsonb_build_object('chargeId',id,'principal',trim_scale(p)::text,'interest',trim_scale(i)::text,'lateCharge',trim_scale(lt)::text,'expectedPrincipalRemaining',trim_scale(p)::text,
+   'expectedInterestRemaining',trim_scale(i)::text,'expectedLateChargeRemaining',trim_scale(lt)::text,'chargeDate',charge_day::text) ORDER BY id COLLATE "C") FILTER(WHERE p+i+lt>0),'[]'::jsonb)
+ INTO unpaid,unpaid_principal,latest,lines FROM rem;
+ missing:=outstanding-unpaid_principal;
+ IF missing<0 THEN RETURN base||jsonb_build_object('rule',rule,'reason','reconcile'); END IF;
+ IF instalment THEN
+  -- C: the days of the schedule not yet charged (V138: never negative; a loan without a schedule charge needs reconciliation).
+  IF latest IS NULL THEN RETURN base||jsonb_build_object('rule',rule,'reason','reconcile'); END IF;
+  remaining:=greatest(0,l."Due Date"-latest);
+  raw_interest:=l."Daily Payment Amount"::numeric*remaining-missing;
+  interest:=greatest(0,raw_interest);
+  basis:=jsonb_build_object('kind','schedule','remaining',remaining);
+ ELSE
+  basis:=jsonb_build_object('kind','billed');
+ END IF;
+ IF missing+interest>0 THEN
+  target:='lc7:'||length(p_loan)||':'||p_loan||':'||p_day::text;
+  WHILE EXISTS(SELECT 1 FROM public."Charges" WHERE "Row ID"=CASE WHEN n=1 THEN target ELSE target||':'||n END) LOOP n:=n+1; END LOOP;
+  IF n>1 THEN target:=target||':'||n; END IF;
+  closing:=jsonb_build_object('chargeId',target,'principal',trim_scale(missing)::text,'interest',trim_scale(interest)::text);
+  SELECT jsonb_agg(x ORDER BY (x->>'chargeId') COLLATE "C") INTO lines FROM (SELECT x FROM jsonb_array_elements(lines) x UNION ALL
+   SELECT jsonb_build_object('chargeId',target,'principal',trim_scale(missing)::text,'interest',trim_scale(interest)::text,'lateCharge','0','expectedPrincipalRemaining',trim_scale(missing)::text,
+    'expectedInterestRemaining',trim_scale(interest)::text,'expectedLateChargeRemaining','0','chargeDate',p_day::text)) s;
+ END IF;
+ settlement:=unpaid+missing+interest;
+ IF settlement<=0 THEN RETURN base||jsonb_build_object('rule',rule,'reason','nothing'); END IF;
+ IF settlement<>trunc(settlement) OR EXISTS(SELECT 1 FROM jsonb_array_elements(lines) x WHERE x->>'principal'!~'^(0|[1-9][0-9]*)$' OR x->>'interest'!~'^(0|[1-9][0-9]*)$' OR coalesce(x->>'lateCharge','0')!~'^(0|[1-9][0-9]*)$') THEN
+  RETURN base||jsonb_build_object('rule',rule,'reason','reconcile'); END IF;
+ context:=jsonb_build_object('eligible',true,'rule',rule,'loanId',p_loan,'borrowerId',l."Ref Borrowers",'type',l."Loan Type",'businessDate',p_day::text,'sourceVersion',public.pwa_loan_version_v2(p_loan),
+  'amount',trim_scale(settlement)::text,'allocations',lines,'closingCharge',closing,'mutation',NULL);
+ RETURN context||jsonb_build_object('planHash',encode(sha256(convert_to(context::text,'UTF8')),'hex'),'reason',NULL,'basis',basis);
+END $_$;
+
+
+--
+-- Name: FUNCTION loan_closing_quote_v1(p_loan text, p_day date); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.loan_closing_quote_v1(p_loan text, p_day date) IS 'R209: the one closing quote of a loan on a day, for the Close loan button and the Collection closing amount. D defaulted (not closable); A auto daily interest = loan_close_calculation_v83 verbatim (interest accrued); B auto-charges-off daily interest = unpaid charges + the principal not yet on a charge (interest billed); C instalment = the rollover formula with no penalty (remaining schedule). {eligible:false, reason, amount} when the loan cannot close. Read only.';
+
+
+--
 -- Name: loan_rollover_calculation_v1(text, date, numeric); Type: FUNCTION
 --
 
@@ -3184,6 +3285,7 @@ DECLARE e jsonb:=canonical::jsonb;i jsonb:=e#>'{command,inputs}';a jsonb:=e->'ac
  -- R111: the projected rebate, the chosen path and, for an offset, the referrer's plan.
  rebate jsonb;path text:=coalesce(i->>'rebatePath','expense');forward jsonb;covered numeric:=0;offset_id text;offset_plan jsonb;expense public."Business Expenses"%ROWTYPE;
  owed numeric:=0; -- R129: the referrer's pending rebates before this close
+ quote jsonb;ids text; -- R209: the closing quote and, for rules B and C, the Selected Charges ids
 BEGIN
  IF (current_database() NOT IN ('loan_manager_dev','payment_rehearsal','loan_manager_prod') OR current_user<>CASE current_database() WHEN 'loan_manager_prod' THEN 'mw_app_prod_journal_owner' ELSE 'mw_app_dev_journal_owner' END) OR e#>>'{command,operation}'<>'loan.close' THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Governed operation required';END IF;
  SELECT "Ref Borrowers" INTO parent FROM public."Loans" WHERE "Row ID"=target;
@@ -3194,10 +3296,16 @@ BEGIN
  IF public.pwa_loan_version_v2(target) IS DISTINCT FROM e#>>'{command,expectedVersion}' THEN RAISE EXCEPTION USING ERRCODE='P5B01';END IF;
  IF (i->>'paymentDate')::date IS DISTINCT FROM day THEN RAISE EXCEPTION USING ERRCODE='P5B08';END IF;
  IF NOT EXISTS(SELECT 1 FROM public."Cash Accounts" ca JOIN public."Cash Holders" ch ON ch."Row ID"=ca."Ref Cash Holder" WHERE ca."Row ID"=i->>'cashAccountId' AND ca."Active" IS TRUE AND ch."Active" IS TRUE) THEN RAISE EXCEPTION USING ERRCODE='P5B07';END IF;
+ -- R209 (V159): the closing quote; rule A (an auto daily-interest loan) keeps the Loan Close calculation below, rules B
+ -- and C close on the quote; a defaulted loan (D) or any other refusal is ineligible.
+ quote:=public.loan_closing_quote_v1(target,day);
+ IF quote IS NULL OR quote->>'rule' IS NULL OR quote->>'rule'='D' OR (quote->>'rule'<>'A' AND (quote->>'eligible')::boolean IS NOT TRUE) THEN RAISE EXCEPTION USING ERRCODE='P5B06';END IF;
+ IF quote->>'rule'<>'A' THEN calculation:=quote;ELSE
  BEGIN calculation:=public.loan_close_calculation_v83(target,day);
  EXCEPTION WHEN SQLSTATE 'P0001' THEN GET STACKED DIAGNOSTICS message=MESSAGE_TEXT;
   IF message=ANY(ARRAY['Loan Close requires an open auto-enabled daily-interest loan','Loan Close requires valid loan date, principal and daily interest','Loan charge components require reconciliation before closing','Loan has no outstanding principal to close','Principal already due exceeds outstanding loan principal','Multiple charges today require reconciliation before closing','Final receipt must be a positive whole-baht amount']) THEN RAISE EXCEPTION USING ERRCODE='P5B06';ELSE RAISE;END IF;
  END;
+ END IF;
  IF calculation->>'planHash' IS DISTINCT FROM i->>'expectedPlanHash' OR calculation->>'amount' IS DISTINCT FROM i->>'expectedAmount' THEN RAISE EXCEPTION USING ERRCODE='P5B09';END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(calculation->'allocations') line WHERE line->>'principal'!~'^(0|[1-9][0-9]*)$' OR line->>'interest'!~'^(0|[1-9][0-9]*)$' OR coalesce(line->>'lateCharge','0')!~'^(0|[1-9][0-9]*)$' /* R118 */ OR line->>'chargeDate' IS NULL) THEN RAISE EXCEPTION USING ERRCODE='P5B06';END IF;
  -- R111: the rebate this close creates, and for a chosen offset on a referrer with an open loan the pay-forward plan
@@ -3221,8 +3329,20 @@ BEGIN
    IF offset_plan->>'cashAccountId' IS NULL THEN RAISE EXCEPTION USING ERRCODE='P5B07';END IF;
   END IF;
  END IF;
+ IF quote->>'rule'<>'A' THEN
+  -- R209 rules B and C: the closing charge of the principal not yet on a charge (and C's remaining schedule interest),
+  -- then the plan: Selected Charges over the quote's lines, no target, so never the Loan Close calculation.
+  IF jsonb_typeof(quote->'closingCharge')='object' THEN
+   INSERT INTO public."Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due","Notes")
+    VALUES(quote#>>'{closingCharge,chargeId}',target,day,(quote#>>'{closingCharge,principal}')::numeric::money,(quote#>>'{closingCharge,interest}')::numeric::money,
+     'Final charge prepared by Loan Close'||CASE WHEN quote#>>'{basis,kind}'='schedule' THEN ' ('||(quote#>>'{basis,remaining}')||' instalments not yet charged)' ELSE ' (interest billed to date)' END);
+  END IF;
+  SELECT string_agg(value->>'chargeId',' , ' ORDER BY (value->>'chargeId') COLLATE "C") INTO ids FROM jsonb_array_elements(quote->'allocations');
+  plan:=jsonb_build_object('borrowerId',parent,'amountReceived',calculation->>'amount','allocations',calculation->'allocations','allocationMethod','Selected Charges','targetChargeId',NULL,'targetLoanId',NULL,'cashAccountId',i->>'cashAccountId','paymentDate',day::text,'paymentMethod',i->>'paymentMethod');
+ ELSE
  PERFORM public.apply_loan_close_calculation_v83(target,day,i->>'expectedPlanHash');
  plan:=jsonb_build_object('borrowerId',parent,'amountReceived',calculation->>'amount','allocations',calculation->'allocations','allocationMethod','Loan Close','targetChargeId',calculation->>'targetChargeId','targetLoanId',target,'cashAccountId',i->>'cashAccountId','paymentDate',day::text,'paymentMethod',i->>'paymentMethod');
+ END IF;
  result_value:=jsonb_build_object('operation','loan.close','targetType','loan','targetId',target,'paymentId',payment,'plan',plan,'predecessorRequestId',NULL,'sourceCreatedBy',a->>'loginEmail');
  -- R111: the stored choice and outcome (a re-close preview defaults to path); absent when the close creates no rebate.
  IF rebate IS NOT NULL THEN
@@ -3240,12 +3360,14 @@ BEGIN
   PERFORM set_config('pwa.rebate_offset',payment,true);
   SET CONSTRAINTS public.referral_loan_closed DEFERRED;
  END IF;
- INSERT INTO public."Payments"("Row ID","Ref Borrower","Payment Date","Amount Received","Payment Method","Allocation Method","Ref Target Charge","Ref Target Loan","Ref Received By Cash Account","Notes","Uploaded Receipt","Created By","Status","Bank Reference","Created At")
- VALUES(payment,parent,day,(calculation->>'amount')::numeric::money,i->>'paymentMethod','Loan Close',calculation->>'targetChargeId',target,i->>'cashAccountId',i->>'notes',e#>>'{receipt,storageReference}',a->>'loginEmail','Processing',
+ INSERT INTO public."Payments"("Row ID","Ref Borrower","Payment Date","Amount Received","Payment Method","Allocation Method","Selected Charge IDs","Ref Target Charge","Ref Target Loan","Ref Received By Cash Account","Notes","Uploaded Receipt","Created By","Status","Bank Reference","Created At")
+ VALUES(payment,parent,day,(calculation->>'amount')::numeric::money,i->>'paymentMethod',CASE WHEN quote->>'rule'='A' THEN 'Loan Close' ELSE 'Selected Charges' END,ids,CASE WHEN quote->>'rule'='A' THEN calculation->>'targetChargeId' END,CASE WHEN quote->>'rule'='A' THEN target END,i->>'cashAccountId',i->>'notes',e#>>'{receipt,storageReference}',a->>'loginEmail','Processing',
   -- R128: the slip's reference and transfer time on the business day (the receipt evidence link verifies both).
   i->>'bankReference',CASE WHEN i ? 'transferTime' THEN ((i->>'paymentDate')||' '||(i->>'transferTime')||':00')::timestamp END);
  SELECT * INTO actual FROM public."Payments" WHERE "Row ID"=payment;
- IF NOT FOUND OR actual."Status" IS DISTINCT FROM 'Posted' OR actual."Amount Received"::numeric IS DISTINCT FROM (calculation->>'amount')::numeric THEN RAISE EXCEPTION 'Close receipt differs from immutable plan';END IF;
+ IF NOT FOUND OR actual."Status" IS DISTINCT FROM 'Posted' OR actual."Amount Received"::numeric IS DISTINCT FROM (calculation->>'amount')::numeric
+  -- R209: a Selected Charges close must have closed the loan with this payment.
+  OR (quote->>'rule'<>'A' AND NOT EXISTS(SELECT 1 FROM public."Loans" WHERE "Row ID"=target AND "Loan Status"='ปิดยอดแล้ว' AND "Ref Closing Payment"=payment)) THEN RAISE EXCEPTION 'Close receipt differs from immutable plan';END IF;
  -- R111: run the deferred referral trigger now (its own function; nothing disabled), so the rebate and any offset are made
  -- and verified inside this command; at commit it finds the rebate and returns.
  IF rebate IS NOT NULL THEN

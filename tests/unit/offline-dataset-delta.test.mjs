@@ -112,8 +112,8 @@ function syntheticRecordsClient({fingerprint='stable',onQuery,versions=null}={})
   if(sql.startsWith("SELECT CASE WHEN to_regclass('public.reporting_charge_payment_health_v1')"))return {rows:[{ready:false}]};
   // R206: the BCG category probe (readBcgCategories); this fixture has no borrower matrix view either.
   if(sql.startsWith("SELECT CASE WHEN to_regclass('public.reporting_borrower_matrix_v3')"))return {rows:[{ready:false}]};
-  // R208: the closing amount probe (readClosingAmounts); this fixture has no rollover quote function.
-  if(sql.startsWith("SELECT CASE WHEN to_regprocedure('public.loan_rollover_calculation_v1(text,date,numeric)')"))return {rows:[{ready:false}]};
+  // R208, R209: the closing amount probe (readClosingAmounts); this fixture has no closing quote function.
+  if(sql.startsWith("SELECT CASE WHEN to_regprocedure('public.loan_closing_quote_v1(text,date)')"))return {rows:[{ready:false}]};
   throw Error('Unexpected SQL: '+sql.slice(0,120));
  }};
 }
