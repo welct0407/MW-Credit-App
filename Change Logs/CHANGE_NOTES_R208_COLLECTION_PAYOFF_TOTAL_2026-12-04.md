@@ -39,7 +39,9 @@ Archie, with the owner decision of 4 December 2026. After Forge estimated that a
 | Byte after Chase | `npm run lint` 0 errors, `npm run typecheck` pass, focused unit 71/71, `closing-amount` lab 1/1 |
 | Echo final UX check (Byte's uncommitted build, synthetic data; iPhone 17 Pro Max WebKit, iPad portrait and landscape WebKit, desktop Chromium; loading, 7-digit amounts, ฿0, Unavailable, EN and TH) | R208-UX-8 pass (iPhone 2+2+full row; iPad and desktop 3+2; no truncation or horizontal scroll). R208-UX-9 pass (loading blank keeps height; ฿0 grey; Unavailable only after a failed read). R208-UX-10 no action (without command access three numbers, the last spans on iPhone). R208-UX-11 limitation (below). R208-UX-7 dropped by the owner decision |
 | `npm run check:docs` (Dewey) | 0 failures, 0 warnings |
-| CI, DEV and PROD verification | Pending |
+| CI `Development checks` run 47355185741 on `8762eb4` (PR #437) | Passed (checks and all e2e), cited by Forge for DEV and PROD |
+| `Database migrations` run 47355150254 | Passed; `terraform` run 47200544373 (`cf5ee33d`, no Terraform inputs changed) reused; the promotion runner `--check` passed before and after PROD |
+| DEV and PROD verification | See the DEV deployment and PROD promotion records below |
 
 ## Not run
 - Full `npm run check` and the wide browser suite: the pull request's Development checks is the broad run.
@@ -50,11 +52,33 @@ Archie, with the owner decision of 4 December 2026. After Forge estimated that a
 - Chase did not verify a charge-change delta end to end, or the PROD-scale walk timing.
 
 ## Recovery
-Git baseline `6839e58` (R207 released). Deployment rollback references to be added from Forge's records. No SQL expected, so no database rollback.
+Git baseline `6839e58`; the release baseline is R207 `259fc7ea`. DEV: `dev.activation.before-r208.tfvars` (image `9d7435fc…`, R206) and Hosting `339af55bf65a9cf0`. PROD: `production.activation.before-r208.tfvars` (image `d0b59e5d…`, R206) and Hosting `61840da16911bf4c`. Evidence: `gs://mw-credit-operator-private-737787224638/promotion-packages/r208/` and `promotion-receipts/R208-prod-receipt.json`. No SQL, so no database rollback.
 
 ## Open questions
 None yet.
 
 ## Remaining work
-- Design, code, tests, DEV deploy and PROD promotion for R208.
-- Owner acceptance of R207 and R208 (pending).
+- Owner acceptance of R206, R207 and R208 (pending).
+- Known limitations: the Close loan page still cannot price auto-off and instalment loans (422); the Thai label was not checked on screen; the node lab tests are not run by CI; no authenticated PROD read was made.
+
+## Closure prune (Dewey, 4 December 2026)
+Deleted in the R208 closure pull request; Git keeps them, and every inbound link now points at commit `112b1a0`:
+- `Change Logs/CHANGE_NOTES_R205_REVIEW_DECISION_TIME_2026-12-04.md` and `integration-agent/Change Logs/CHANGE_NOTES_R205_REVIEW_DECISION_TIME_2026-12-04.md` (outside the retention window: R208, R207 and R206 are the three most recent Released).
+- The R205 follow-up row of `project/Documents/Development_Changes.md` (the R208 Open row became the R209 Open row and an R208 follow-up row).
+
+## DEV deployment record (Forge, 4 December 2026 UTC)
+Services from `8762eb4` (PR #437; CI `Development checks` 47355185741 and `Database migrations` 47355150254). Image `mw-credit-app/api@sha256:9fa867f29d2183633176a265bd772af29577ee60af8a343504de6dc588e1da93` (Cloud Build `f8fc74ce`, `_MW_RELEASE=R208`). Terraform image-only plan 0/3/0 (read, command, chat) applied 14:50:36 to 14:51:03Z; re-plan clean. Revisions: read `00118-57z` to `00119-5d8`, command `00135-4gr` to `00136-tlk`, chat `00087-rl6` to `00088-h52`; notify and jobs unchanged. Hosting `339af55bf65a9cf0` (R207) to `601af3187a92327b` (release `1796396511543000`), 15:01:43 to 15:01:52Z.
+- Smoke: `/health` R208 `8762eb4` on read, command and chat; build-version R208; `sw.js` no-store; borrower record 200 with `details.closingAmountToday`, 0.33 to 0.59 s; one borrower with 4 rule-1 loans equals the rounded sum of v83 Loan Close amounts (3/3 matches); offline records walk 26 pages, average 0.48 s, maximum 1.21 s, the field on 88/88 borrower records and non-zero on 51, the 51 DEV borrowers with open loans (the walk has no shape stamp; v18 is in the deployed code); 0 ERROR, 5xx, 57014, 25P02 and 42501.
+- The rollover settlement equals v83, as shown by the lab and this 3/3 match; the read identity cannot call the rollover function.
+- Rollback: `dev.activation.before-r208.tfvars` and Hosting `339af55bf65a9cf0`. Evidence: `gs://mw-credit-operator-private-737787224638/promotion-packages/r208/`.
+
+## PROD promotion record (Forge, 4 December 2026 UTC)
+Owner instruction: "push all the way to prod". Package `112b1a0` (PR #437, tree equal to the tested `8762eb4`), baseline R207 `259fc7ea`. Target checked: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, `loan_manager_prod` at V158, the five `-prod` services, prefix `promotion-packages/r208/`.
+- Image `asia-southeast1-docker.pkg.dev/clever-oasis-508610-n7/mw-credit-app-prod/api@sha256:5b885f49e7e11a5fdb3bd1bbefef2a15eec4c15db87e55e2de838daf031178de` (build `d9242f13`, clean archive of the package commit).
+- CI cited: `Development checks` 47355185741, `terraform` 47200544373, `Database migrations` 47355150254. Runner `--check` passed before and after.
+- Terraform image-only 0/3/0 applied 15:12:06 to 15:12:44Z; re-plan clean. Revisions: read `00083-vd5` to `00084-zdx`, command `00089-qld` to `00090-ch4`, chat `00067-qfr` to `00068-4cl`; notify and jobs unchanged on `dcb12e71…`.
+- Hosting `61840da16911bf4c` (R207) to `bc47269663a60bac` (release `1796397259153000`), 15:13:38 to 15:14:27Z.
+- Verification (read-only): `/health` R208 `112b1a0` on read, command and chat; unauthenticated requests refused; build-version R208; `sw.js` no-store; 0 ERROR, 5xx, 57014, 25P02 and 42501 since 15:12:06Z. No authenticated PROD read, payment, notification or job.
+- Tag: `R208` (annotated tag object `42d73b8178e1593367b2e293563563cab6ae6dd6` on `112b1a0c255e0cd10992a0d95f7106e790eef8ef`), Release tag workflow run 47362934167, success.
+- Component versions: PWA, read, command and chat R208; notify, jobs and schema V158 R202; agent R205; Grafana R204 (derived by `component-versions.mjs`, `render --check` ok). `drift --env all`: before the tag 4 drift (PROD pwa, read, command and chat on R208 against the R207 tag) and 11 unverified; after the tag 0 drift and 11 unverified (PROD pwa, read, command and chat match R208 at `112b1a0c`, DEV matches R208; the unverified are credentialed facts not supplied: notify, jobs, schema, agent, Grafana, Metabase, PostgreSQL).
+- Rollback: `production.activation.before-r208.tfvars` (`d0b59e5d…`) and Hosting `61840da16911bf4c`. Evidence: `gs://mw-credit-operator-private-737787224638/promotion-packages/r208/` and `promotion-receipts/R208-prod-receipt.json`.
