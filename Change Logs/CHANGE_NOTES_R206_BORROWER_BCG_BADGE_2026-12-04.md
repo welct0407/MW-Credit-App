@@ -13,6 +13,7 @@ Byte, on baseline `bfe306d` (uncommitted).
 - Changed: `services/business/borrowers.mjs`, `services/business/offline-dataset-chunks.mjs`, `services/business/offline-dataset-delta.mjs`, `apps/pwa/src/BorrowerRecord.tsx`, `apps/pwa/src/CollectionRecords.tsx`, `live-style.css`, `tests/e2e/collection-read.spec.ts` (R206 case); shape-v16 assertions now v17.
 - Read: the single read folds the privilege probe into its row query; the walk and delta read the view once per request on the real client before any batch; the mutation path never reads it.
 - Fence deviation from Archie: the read rolls back to `SAVEPOINT bcg` on success as well, then releases it, because `RELEASE` keeps `SET LOCAL` and the 2 s timeout would otherwise leak to the rest of the transaction. It rethrows `offline_read_cancelled`.
+- Correction after the first push (Byte): the PWA keeps the previously known category when a record arrives without the field (`null` or a new code replaces it; `bcg-category.ts`, `BorrowerRecord.tsx`, `PaymentLights.tsx`, unit test). Phase 5 `assertReadMatchesWrite` now asserts that no `bcgCategory` is on writes and compares without it. Reason: the write response omits `bcgCategory` while the read returns `null`.
 - The borrower page action buttons now always sit on their own row.
 - Limitation: the read-only borrower heading in `live-main.tsx` (sessions without command access) does not show the badge, because the read service does not carry the field.
 - Records: [data dictionary](../project/Documents/Data%20Dictionary/systems/pwa/human-api.yaml) `bcg_category`, [Development_Read_Service.md](../docs/Development_Read_Service.md), the R206 rows in [Development_Changes](../project/Documents/Development_Changes.md) and the [release tracker](../project/Documents/Release_Tracker.md#current-development-release).
@@ -37,6 +38,10 @@ Archie, agreed.
 | `bcg-category-lab` with `MW_V4_LAB_URL` on a disposable lab at V158 (Byte, after making the test data-independent) | Pass on a fresh lab. Each code is still compared with the question 378 SQL; the fixed checks are now per-borrower ranges (SH-A `star` or `cash_cow`, SH-B and SH-D `dog` or `question_mark`, the no-loan borrower `null`). After `offline-walk-batch-lab` (4/4) it passed 3/3 again on that contaminated lab. An earlier version failed 3/3 on a contaminated lab (Chase, cohort ranking shift) |
 | CI `Development checks`, PR #432, run 47308113730 on `b0b43f5` | Lint and all e2e shards passed (Chromium 3, iPhone WebKit 3, iPad portrait 3, iPad landscape 3). `check` failed one unrelated unit test: `tests/unit/offline-dataset-coordinator.test.mjs` (R195 "a body cut off while it is read", exact `timers.includes(3000)`). Root cause (Byte): `apps/pwa/src/offline-dataset.ts:362` sets the hold to `Date.now()+3000` and `armHold` (:340) re-reads `Date.now()`, so a 1 ms tick on a slow runner records 2999. Fix: the test helper accepts 2901 to 3000 ms at that check, the three "no quiet retry" checks and the harness hold mapping. The file passes 75/75 locally and biome is clean |
 | Forge PROD pre-check, 4 December 2026, `loan_manager_prod` on `mw-credit-pg-20261017` as `codex-cloud-read` | `mw_app_prod` has SELECT on `reporting_borrower_matrix_v3` and `reporting_charge_payment_health_v1`; the `command-prod` login inherits `mw_app_prod`; full-view count 30 rows, 574 ms then 296 ms |
+| `Database migrations` run 47312400622 on `a40e561` (after PR #432 merged; main reset to `a40e561`) | Failed in rebuild (phase5): the write response omits `bcgCategory` while the read returns `null`. This workflow does not run on pull requests. No successful run with e2e evidence exists: run 47308113730 concluded failure because of the unit flake |
+| `Run-Phase5.ps1` at V96 after the correction (Byte) | 3/14 failed before, 14/14 pass after; `npm run lint` 0 errors; `npm run typecheck` pass; focused unit tests 65/65 |
+| Chase review of the correction | No defects: the category is carried over only for the same borrower id; an explicit `null` from a read replaces it; `PaymentLights.tsx` merges against the same key; the other `setRecord` calls are not server answers |
+| `Test-CI.ps1 -Group phase5` on this tree (Chase; the same five suites as `database.yml`) | Default 14/14, JournalOnly 85/85, AnchorOnly 4/4, ManagementOnly 30/30, SettingsOnly 4/4, exit 0. The other main-only groups (receiving, phase8, migrations) passed on `a40e561` in run 47312400622 and the correction changes none of their inputs |
 | Echo final UX check (local build, synthetic data; borrower detail via Borrowers and Collection, Collection detail pane; iPhone 17 Pro Max WebKit, iPad landscape WebKit, desktop Chromium) | Placement, hidden states, offline-held display and the forced action-button row OK. Finding BCG-UX-8 (Collection pane on iPhone: a long Thai name squeezed to 4 lines by the full label badge) fixed by Byte: at 480px and below, in `.collection-context` only the emoji shows, with the label kept in the DOM, `aria-label` and `title` (Unclassified keeps its text) |
 | Byte after the BCG-UX-8 fix | `npm run lint` 0 errors, `npm run typecheck` pass, focused unit tests 64 pass, R206 e2e case 5/5 projects pass with a new width check |
 | `offline-walk-batch-lab` (Byte) | 4/4 |
@@ -61,6 +66,14 @@ None. The owner confirmed the Thai labels on 4 December 2026.
 
 ## Remaining work
 Implementation, verification and release closure.
+
+## DEV deployment record (Forge, 4 December 2026 UTC)
+From `4f3ecac`. Image `mw-credit-app/api@sha256:9d7435fc…bbc6` (Cloud Build `433b1780`, `_MW_RELEASE=R206`). Terraform image-only plan 0/3/0 applied 10:00:11 to 10:00:48Z; re-plan clean. Activation `1796314851375829` to `1796378460374706`. Revisions: read `00117-qj7` to `00118-57z`, command `00134-jsg` to `00135-4gr`, chat `00086-6qd` to `00087-rl6`. Hosting `0b7680749ef43ac0` to `1fa8591aca97bb5f`.
+- Smoke: `/health` reports R206 `4f3ecac` on read, command and chat; build-version R206; borrower record 200 in 0.55 s with `details.bcgCategory` present; 0 ERROR, 5xx, 57014, 25P02 and 42501.
+- Rollback: `dev.activation.before-r206` and Hosting `0b7680749ef43ac0`. Evidence: `gs://mw-credit-operator-private-737787224638/promotion-packages/r206/`.
+
+## PROD promotion status
+Stopped before any PROD write: the `Database migrations` failure above (phase5) and the missing e2e evidence on a green run. PROD is prepared, not applied: image `mw-credit-app-prod/api@sha256:91937cba…6fbe` (build `e8ad77f3`), plan 0/3/0 image-only `b4f18de0…4f27`. It is rebuilt only if `services/` changes, and it did not.
 
 ## PROD promotion record (Forge)
 To be filled by Forge after DEV and PROD are applied and verified.

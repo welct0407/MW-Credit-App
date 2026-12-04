@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readBorrowerRecord,mutateBorrowerRecord} from '../../services/business/borrowers.mjs';
 import {bcgCategoryCode,readBcgCategories,BCG_STATEMENT_MS} from '../../services/business/bcg-category.mjs';
-const {bcgBadge,bcgLabels}=await import('../../apps/pwa/src/bcg-category.ts');
+const {bcgBadge,bcgLabels,keepBcgCategory,keepBcgDetails}=await import('../../apps/pwa/src/bcg-category.ts');
 
 // R206 (owner, 4 December 2026): the borrower's BCG category (Metabase question 378's quadrant) on the borrower page and
 // the Collection pane. The rule itself is proven on PostgreSQL (tests/integration/bcg-category-lab.test.mjs).
@@ -66,4 +66,19 @@ test('a borrower write never reads the category (no probe, no savepoint), nor in
  const result=await mutateBorrowerRecord(writer,'edit','B-1',{expectedVersion:'a'.repeat(64),fields},()=>{});
  assert.equal(result.ok,true,JSON.stringify(result));assert.equal('bcgCategory' in result.value.item.details,false);
  assert.equal(seen.some(sql=>/reporting_borrower_matrix_v3|SAVEPOINT bcg/.test(sql)),false);
+});
+test('a record answered without the field keeps the category known for the same borrower; null or a new code replaces it',()=>{
+ const known={id:'B-1',version:'a',details:{bcgCategory:'dog',outstandingPrincipal:'1.00'}};
+ // A write response (no matrix read) or a read whose view read failed: the badge stays.
+ const saved=keepBcgCategory({id:'B-1',version:'b',details:{outstandingPrincipal:'2.00'}},known);
+ assert.deepEqual(saved,{id:'B-1',version:'b',details:{outstandingPrincipal:'2.00',bcgCategory:'dog'}});
+ // An explicit null (outside the cohort) hides it; a new code replaces it; the answered record is returned as is.
+ const outside={id:'B-1',details:{bcgCategory:null}},moved={id:'B-1',details:{bcgCategory:'star'}};
+ assert.equal(keepBcgCategory(outside,known),outside);assert.equal(keepBcgCategory(moved,known),moved);
+ // Another borrower, no previous record, or a previous record without the field: nothing is carried.
+ const other={id:'B-2',details:{}};assert.equal(keepBcgCategory(other,known),other);assert.equal('bcgCategory' in keepBcgCategory(other,known).details,false);
+ const fresh={id:'B-1',details:{}};assert.equal(keepBcgCategory(fresh,null),fresh);assert.equal(keepBcgCategory(fresh,{id:'B-1',details:{}}),fresh);
+ // A previous explicit null is carried as null (still hidden); details-level, as the Collection pane holds them.
+ assert.deepEqual(keepBcgDetails({a:1},{bcgCategory:null}),{a:1,bcgCategory:null});assert.deepEqual(keepBcgDetails({a:1},{bcgCategory:'cash_cow'}),{a:1,bcgCategory:'cash_cow'});
+ assert.deepEqual(keepBcgDetails({a:1},undefined),{a:1});assert.equal(keepBcgDetails(null,{bcgCategory:'dog'}),null);
 });
