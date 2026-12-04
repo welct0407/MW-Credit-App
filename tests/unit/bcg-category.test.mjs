@@ -11,11 +11,12 @@ test('the quadrant code: the four quadrants, Unclassified and unknown text as un
  for(const text of ['star','Cash cow','Outside active cohort','','constructor','toString'])assert.equal(bcgCategoryCode(text),'unclassified',text);
  assert.equal(bcgCategoryCode(null),null);assert.equal(bcgCategoryCode(undefined),null);
 });
-test('the badge labels in English and Thai; nothing for null, omitted or unknown values',()=>{
+test('the badge labels in English and Thai (text only, R207: the icon names the code); nothing for null, omitted or unknown values',()=>{
  const en=Object.keys(bcgLabels).map(code=>bcgBadge(code,false)),th=Object.keys(bcgLabels).map(code=>bcgBadge(code,true));
- assert.deepEqual(en.map(badge=>[badge.emoji,badge.label]),[['⭐','Star'],['🐄','Cash Cow'],['❓','Question Mark'],['🐕','Dog'],['','Unclassified']]);
- // Echo BCG-UX-5: ดาวรุ่ง for Star (owner confirmation pending; one line in bcgLabels).
- assert.deepEqual(th.map(badge=>[badge.emoji,badge.label]),[['⭐','ดาวรุ่ง'],['🐄','วัวเงินสด'],['❓','เครื่องหมายคำถาม'],['🐕','สุนัข'],['','ยังไม่จัดกลุ่ม']]);
+ assert.deepEqual(en.map(badge=>[badge.category,badge.label]),[['star','Star'],['cash_cow','Cash Cow'],['question_mark','Question Mark'],['dog','Dog'],['unclassified','Unclassified']]);
+ // Echo BCG-UX-5: ดาวรุ่ง for Star (one line in bcgLabels).
+ assert.deepEqual(th.map(badge=>badge.label),['ดาวรุ่ง','วัวเงินสด','เครื่องหมายคำถาม','สุนัข','ยังไม่จัดกลุ่ม']);
+ for(const badge of [...en,...th])assert.doesNotMatch(badge.label+badge.name,/\p{Extended_Pictographic}/u,'no emoji: '+badge.label);
  assert.equal(bcgBadge('cash_cow',false).name,'BCG category: Cash Cow');assert.equal(bcgBadge('cash_cow',true).name,'กลุ่ม BCG: วัวเงินสด');
  for(const value of [null,undefined,'','Star','cow','constructor','toString',1,{},['star']])assert.equal(bcgBadge(value,false),null,String(value));
 });

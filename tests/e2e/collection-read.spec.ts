@@ -285,26 +285,40 @@ test.describe('R163 Collection receipts and the business date',()=>{
  // R206 (owner, 4 December 2026; Echo BCG-UX-1 to BCG-UX-7): the BCG category (details.bcgCategory) as a pill at the right
  // of the borrower name, on the name's line, never pushing the header wider than the screen (mobile-webkit in CI); none
  // for a record without the field. The labels are unit-tested in tests/unit/bcg-category.test.mjs.
- test('R206 the BCG category pill sits on the name line at its right end, the header does not overflow; kept without the field, hidden by null',async({page},info)=>{
+ // R207 (owner, 4 December 2026; Echo direction A): the inline icon replaces the emoji; pill 36px tall with a 24px icon on a
+ // phone, 40px with a 28px icon from 768px, and the 32px icon alone in the Collection pane at 480px and below.
+ test('R206 R207 the BCG category pill (icon and label) sits on the name line at its right end, the header does not overflow; kept without the field, hidden by null',async({page},info)=>{
   const {install}=serve();await page.clock.install({time:noon});await install(page);let details:any={outstandingPrincipal:'12500.00',paymentLights:[],bcgCategory:'cash_cow'};
   await page.route(commandOrigin+'/api/borrower-records/**',r=>r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,item:{id:'board-1',version:'a'.repeat(64),details}})}).catch(()=>{}));
   await openR199(page,info);
   const badge=page.locator('.collection-context .borrower-bcg-badge');
-  await expect(badge).toBeVisible();await expect(badge).toHaveText('🐄 Cash Cow');
+  await expect(badge).toBeVisible();await expect(badge).toHaveText('Cash Cow');
+  const icon=badge.locator('svg.bcg-icon[data-category="cash_cow"]');await expect(icon).toBeVisible();await expect(icon).toHaveAttribute('aria-hidden','true');
+  const size=async(locator:import('@playwright/test').Locator)=>{const box=(await locator.boundingBox())!;return [Math.round(box.width),Math.round(box.height)]};
   await expect(page.getByRole('img',{name:'BCG category: Cash Cow',exact:true})).toBeVisible();await expect(badge).toHaveAttribute('title','BCG category: Cash Cow');
   const name=(await page.locator('.collection-context .collection-name-link').boundingBox())!,pill=(await badge.boundingBox())!,context=(await page.locator('.collection-context').boundingBox())!;
   expect(pill.x).toBeGreaterThanOrEqual(name.x+name.width-1);expect(pill.y).toBeLessThan(name.y+name.height);expect(pill.y+pill.height).toBeGreaterThan(name.y);
   expect(pill.x+pill.width).toBeLessThanOrEqual(context.x+context.width+1);expect(pill.height).toBeGreaterThanOrEqual(26);
   expect(await badge.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
-  // BCG-UX-8: at 480px and below the pane shows the emoji alone, the label kept for the accessible name.
-  if(await page.evaluate(()=>innerWidth<=480)){expect(pill.width).toBeLessThan(48);await expect(badge.locator('.bcg-badge-label')).toHaveText(' Cash Cow')}else expect(pill.width).toBeGreaterThan(60);
+  // BCG-UX-8, R207: at 480px and below the pane shows the 32px icon alone, the label kept for the accessible name; wider, the
+  // pill with a near-black label (36px and a 24px icon below 768px, else 40px and 28px).
+  const narrow=await page.evaluate(()=>innerWidth<=480),wide=await page.evaluate(()=>innerWidth>=768);
+  if(narrow){expect(await size(badge)).toEqual([32,32]);expect(await size(icon)).toEqual([32,32]);await expect(badge.locator('.bcg-badge-label')).toHaveText('Cash Cow')}
+  else{expect(await size(icon)).toEqual(wide?[28,28]:[24,24]);expect((await size(badge))[1]).toBe(wide?40:36);expect(pill.width).toBeGreaterThan(60);await expect(badge.locator('.bcg-badge-label')).toHaveCSS('color','rgb(32, 33, 36)')}
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/r206-collection-bcg/${info.project.name}-en.png`,fullPage:true});
   // A record answered without the field (a write response, a failed view read) keeps the known category; an explicit null
   // (outside the cohort) hides it.
   const reopen=async(next:any)=>{details=next;await page.getByRole('button',{name:'Back to Collection',exact:true}).first().click();await page.locator('.collection-tile-main').first().click();await expect(numbers(page).nth(3).locator('dd')).toHaveText(next.outstandingPrincipal==='12500.00'?'฿12,500':'฿13,000')};
-  await reopen({outstandingPrincipal:'13000.00',paymentLights:[]});await expect(badge).toHaveText('🐄 Cash Cow');await expect(badge).toHaveAttribute('title','BCG category: Cash Cow');
+  await reopen({outstandingPrincipal:'13000.00',paymentLights:[]});await expect(badge).toHaveText('Cash Cow');await expect(badge).toHaveAttribute('title','BCG category: Cash Cow');
   await reopen({outstandingPrincipal:'12500.00',paymentLights:[],bcgCategory:null});await expect(badge).toHaveCount(0);
+  // The borrower page (opened from the name): the pill on the name line, 36px with a 24px icon on a phone, 40px and 28px
+  // from 768px; the dog icon.
+  await reopen({outstandingPrincipal:'13000.00',paymentLights:[],bcgCategory:'dog'});await page.locator('.collection-context .collection-name-link').click();
+  const page2=page.locator('.borrower-record .borrower-bcg-badge');await expect(page2).toHaveText('Dog');await expect(page2.locator('svg.bcg-icon[data-category="dog"]')).toBeVisible();
+  expect((await size(page2))[1]).toBe(wide?40:36);await expect(page2.locator('.bcg-badge-label')).toHaveCSS('color','rgb(32, 33, 36)');await expect(page2.locator('.bcg-badge-label')).toHaveCSS('font-size',wide?'16px':'15px');expect(await size(page2.locator('svg.bcg-icon'))).toEqual(wide?[28,28]:[24,24]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`test-results/r206-collection-bcg/${info.project.name}-borrower.png`});
  });
 });
 // R182 (COL-OVD-01, COL-TOP-01): the overdue tile text and the active Collection tab going to the top of the board.
