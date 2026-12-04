@@ -3,6 +3,7 @@ import {readTraversalCursor,encodeTraversalCursor} from '../api/offline-dataset-
 import {readBorrowerRecord,validBorrowerId} from './borrowers.mjs';
 import {readPaymentLights} from './payment-lights.mjs';
 import {readBcgCategories} from './bcg-category.mjs';
+import {readClosingAmounts} from './closing-amount.mjs';
 import {readLoanRecord} from './loans.mjs';
 import {readChargeRecord} from './charges.mjs';
 import {readPaymentRecord} from './payments.mjs';
@@ -124,16 +125,19 @@ const walkPaymentLights=(c,stamp)=>referenceRequest(stamp)?undefined:memoized(st
  * failure fence) on the request's own client before any batch, and handed to every borrower read, the reference request's
  * too (a batch client cannot hold the fence's savepoint). null: the field is left out. */
 const walkBcgCategories=(c,stamp)=>memoized(stamp,'bcgCategories',()=>readBcgCategories(c));
-/** The options of one borrower read: the lights (unless the reader reads its own) and the BCG categories. */
-const borrowerOptions=(lights,bcg)=>({...(lights!==undefined?{paymentLights:lights}:{}),bcgCategory:bcg});
+/** R208: the closing amounts of every borrower the same way (one grouped quote of all open loans, behind its fence). */
+const walkClosingAmounts=(c,stamp)=>memoized(stamp,'closingAmounts',()=>readClosingAmounts(c));
+/** The options of one borrower read: the lights (unless the reader reads its own), the BCG categories and the closing
+ * amounts. */
+const borrowerOptions=(lights,bcg,closing)=>({...(lights!==undefined?{paymentLights:lights}:{}),bcgCategory:bcg,closingAmount:closing});
 function details(key,table,read,limit=64){return async(c,_a,stamp,state)=>{
  const rows=await idRows(c,table,text(state),limit),batch=bulkReadClient(c);
  // R198: the versions of this page's payments and of the following pages this request may still pack (never more
  // than PAYMENT_VERSIONS_AHEAD ids), in one statement.
  const ahead=key==='payments'?Math.max(limit,Math.min(PAYMENT_VERSIONS_AHEAD,(offlineRequestMemo(stamp).get('pagesLeft')??1)*limit)):0;
  const version=key==='payments'?await paymentVersions(c,stamp,rows.slice(0,limit).map(row=>row.id),ahead>limit?async()=>(await idRows(c,table,text(state),ahead)).slice(0,ahead).map(row=>row.id):null):null;
- const lights=key==='borrowers'?await walkPaymentLights(c,stamp):undefined,bcg=key==='borrowers'?await walkBcgCategories(c,stamp):undefined;
- const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):key==='borrowers'?read(batch,row.id,false,borrowerOptions(lights,bcg)):read(batch,row.id)));
+ const lights=key==='borrowers'?await walkPaymentLights(c,stamp):undefined,bcg=key==='borrowers'?await walkBcgCategories(c,stamp):undefined,closing=key==='borrowers'?await walkClosingAmounts(c,stamp):undefined;
+ const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):key==='borrowers'?read(batch,row.id,false,borrowerOptions(lights,bcg,closing)):read(batch,row.id)));
  // Orphaned legacy records may be absent from the owning joined detail read.
  // Retain its unavailable result without poisoning unrelated source records.
  const items=values.filter(Boolean).map(item=>({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})}));
@@ -502,7 +506,9 @@ async function detailRows(client,stamp,key,read,ids,check=null){
  const lights=key==='borrowers'&&ids.length&&!referenceRequest(stamp)?await readPaymentLights(client,ids):undefined;
  // R206: and their BCG categories, once, behind the fence, before any batch (the reference request's too).
  const bcg=key==='borrowers'&&ids.length?await readBcgCategories(client,ids):null;
- for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):key==='borrowers'?read(batch,id,false,borrowerOptions(lights,bcg)):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
+ // R208: and their closing amounts, once, behind the fence, before any batch.
+ const closing=key==='borrowers'&&ids.length?await readClosingAmounts(client,ids):null;
+ for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):key==='borrowers'?read(batch,id,false,borrowerOptions(lights,bcg,closing)):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
  return [...(items.length?[upsert(key,items,undefined,'id')]:[]),...(missing.length?[removeRows(key,missing)]:[])];
 }
 async function allPages(read){const items=[];let cursor=null,first=null;for(let page=0;page<200;page++){const value=await read(cursor);first??=value;items.push(...(value.items??[]));cursor=value.nextCursor??null;if(!cursor)return {first,items}}throw Error('source_unavailable')}

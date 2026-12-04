@@ -2,6 +2,7 @@ import {expensePendingSql,rebatePendingSql,rebateRules} from './rebate-state.mjs
 import {UUID_V4} from '../lib/ids.mjs';
 import {PAYMENT_LIGHTS_READY,paymentLightsSql} from './payment-lights.mjs';
 import {BCG_CATEGORY_READY,readBcgCategoriesFenced} from './bcg-category.mjs';
+import {CLOSING_AMOUNT_READY,readClosingAmountsFenced,closingAmountOf} from './closing-amount.mjs';
 import {validIgGroupUrl,validIgGroupInviteLink} from '../api/collection-read-contract.mjs';
 export const borrowerFields=Object.freeze({name:'Borrower Name',description:'Description',communicationName:'Communication Name',instagramUsername:'Instagram Username',city:'City',workingLocation:'Working Location',address:'Address',hidden:'Hidden Flag',referrerId:'Ref Referrer',preferredReceivingAccountId:'Ref Preferred Receiving Cash Account',note:'Borrower Note'});
 // Optional inputs, in the canonical order after the fields (pwa_submit_operation_v2 appends each only when present).
@@ -38,13 +39,15 @@ const failure=(status,code,item)=>({ok:false,status,code,...(item?{item}:{})});
  * R206: details.bcgCategory (bcg-category.mjs) the same way. options.bcgCategory: a Map from readBcgCategories (this
  * borrower's code, null when absent) or null (the field left out); when not given, the record reads its own behind the
  * failure fence after the privilege probe (BCG_CATEGORY_READY), on the client it was given, which must then be a real
- * client inside a transaction (the borrower record route), never a bulkReadClient batch. */
+ * client inside a transaction (the borrower record route), never a bulkReadClient batch.
+ * R208: details.closingAmountToday (closing-amount.mjs) the same way. options.closingAmount: a Map from readClosingAmounts (no entry: no open loan, "0") or null (the fields left out);
+ * when not given, the record reads its own behind the fence after the privilege probe (CLOSING_AMOUNT_READY). */
 export async function readBorrowerRecord(client,id,lock=false,options={}){
- const row=(await client.query(`SELECT b."Row ID" AS id,${columns},${PAYMENT_LIGHTS_READY} AS "lightsReady",${Object.hasOwn(options,'bcgCategory')?'':`${BCG_CATEGORY_READY} AS "bcgReady",`}b."Creation Date"::text AS "createdDate",b."AI Collection Enabled" AS "aiCollectionEnabled",to_jsonb(b)?'Referral Rebate Rate' AS "termsPresent",(to_jsonb(b)->>'Referral Rebate Rate')::float8 AS "referralRebateRate",(to_jsonb(b)->>'Referral Rebate Cap')::float8 AS "referralRebateCap",to_jsonb(b)?'IG Group URL' AS "igPresent",to_jsonb(b)?'IG Group Invite Link' AS "invitePresent",to_jsonb(b)->>'IG Group URL' AS "igGroupUrl",to_jsonb(b)->>'IG Group Invite Link' AS "igGroupInviteLink",${versionSql} AS version FROM public."Borrowers" b WHERE b."Row ID"=$1${lock?' FOR UPDATE':''}`,[id])).rows[0];
+ const row=(await client.query(`SELECT b."Row ID" AS id,${columns},${PAYMENT_LIGHTS_READY} AS "lightsReady",${Object.hasOwn(options,'bcgCategory')?'':`${BCG_CATEGORY_READY} AS "bcgReady",`}${Object.hasOwn(options,'closingAmount')?'':`${CLOSING_AMOUNT_READY} AS "closingReady",`}b."Creation Date"::text AS "createdDate",b."AI Collection Enabled" AS "aiCollectionEnabled",to_jsonb(b)?'Referral Rebate Rate' AS "termsPresent",(to_jsonb(b)->>'Referral Rebate Rate')::float8 AS "referralRebateRate",(to_jsonb(b)->>'Referral Rebate Cap')::float8 AS "referralRebateCap",to_jsonb(b)?'IG Group URL' AS "igPresent",to_jsonb(b)?'IG Group Invite Link' AS "invitePresent",to_jsonb(b)->>'IG Group URL' AS "igGroupUrl",to_jsonb(b)->>'IG Group Invite Link' AS "igGroupInviteLink",${versionSql} AS version FROM public."Borrowers" b WHERE b."Row ID"=$1${lock?' FOR UPDATE':''}`,[id])).rows[0];
  if(!row)return null;
  // R120: before V135 the record has no terms (absent, not null), so a client never sends a term it could not show.
  // R153: the same for the group chat link before V148, so an edit never clears a link it could not show.
- const {termsPresent,igPresent,invitePresent,lightsReady,bcgReady,...record}=row;if(!termsPresent){delete record.referralRebateRate;delete record.referralRebateCap;}if(!igPresent)delete record.igGroupUrl;if(!invitePresent)delete record.igGroupInviteLink;
+ const {termsPresent,igPresent,invitePresent,lightsReady,bcgReady,closingReady,...record}=row;if(!termsPresent){delete record.referralRebateRate;delete record.referralRebateCap;}if(!igPresent)delete record.igGroupUrl;if(!invitePresent)delete record.igGroupInviteLink;
  const terms=termsPresent&&await hasTermsFunction(client);
 
  // R140 (V143): expensesOwedAmount and expensesOwedCount, the manual expenses pending payment whose payee is this borrower
@@ -81,6 +84,8 @@ export async function readBorrowerRecord(client,id,lock=false,options={}){
  else if(lightsReady)details.paymentLights=(await client.query(paymentLightsSql('h.borrower_id=$1'),[id])).rows.map(({date,status})=>({date,status}));
  const categories=Object.hasOwn(options,'bcgCategory')?options.bcgCategory:bcgReady===true?await readBcgCategoriesFenced(client,[id]):null;
  if(categories)details.bcgCategory=categories.get(id)??null;
+ const amounts=Object.hasOwn(options,'closingAmount')?options.closingAmount:closingReady===true?await readClosingAmountsFenced(client,[id]):null;
+ Object.assign(details,closingAmountOf(amounts,id));
  return {...record,details};
 }
 /** Owner rule (W5): every borrower has a name (create/update input, checked before any write) and a loan is created
@@ -103,7 +108,8 @@ export async function mutateBorrowerRecord(client,operation,id,input,markAttempt
  // client reads for lights), so it skips the payment lights query; the record returned after the write reads them. A create
  // keeps them: its replay answers with this read, which must be the same body as the original create's answer.
  // R206: never the BCG category in this path (bcgCategory:null, the field left out): no view read or savepoint in a write.
- const current=await readBorrowerRecord(client,id,true,operation==='create'?{bcgCategory:null}:{paymentLights:null,bcgCategory:null});
+ // R208: nor the closing amount (closingAmount:null).
+ const current=await readBorrowerRecord(client,id,true,operation==='create'?{bcgCategory:null,closingAmount:null}:{paymentLights:null,bcgCategory:null,closingAmount:null});
  if(operation==='create'&&current){const matches=Object.keys(fields).every(key=>current[key]===fields[key]);return matches?{ok:true,value:{item:current}}:failure(409,'record_conflict',current);}
  if(operation!=='create'&&!current)return failure(404,'not_found');
  if(current&&current.version!==input.expectedVersion)return failure(409,'record_conflict',current);
@@ -126,5 +132,5 @@ export async function mutateBorrowerRecord(client,operation,id,input,markAttempt
   else await client.query(`UPDATE public."Borrowers" SET ${writeColumns.map((column,i)=>`"${column}"=$${i+2}`).join(',')} WHERE "Row ID"=$1`,[id,...writeKeys.map(key=>fields[key])]);
   await client.query('RELEASE SAVEPOINT borrower_write');
  }catch(error){await client.query('ROLLBACK TO SAVEPOINT borrower_write');if(['23503','23514','23502'].includes(error.code))return failure(422,'record_requires_reconciliation');throw error;}
- return {ok:true,value:operation==='delete'?{deleted:true,id}:{item:await readBorrowerRecord(client,id,false,{bcgCategory:null})}};
+ return {ok:true,value:operation==='delete'?{deleted:true,id}:{item:await readBorrowerRecord(client,id,false,{bcgCategory:null,closingAmount:null})}};
 }
