@@ -1,6 +1,6 @@
 # Review page — technical design
 
-Part of the [Review page design](README.md), approved by the owner on 3 December 2026. Implemented and released in R202 (PROD switched on 3 Dec 2026; see the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md)). Facts come from a read-only study of the repository by Archie (architecture) and Forge (infrastructure); file references are as of that date. Nothing was read from a live system.
+Part of the [Review page design](README.md), approved by the owner on 3 December 2026. Implemented and released in R202 (PROD switched on 3 Dec 2026; see the [change note](https://github.com/welct0407/MW-Credit-App/blob/6f6bea99/Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md)). Facts come from a read-only study of the repository by Archie (architecture) and Forge (infrastructure); file references are as of that date. Nothing was read from a live system.
 
 ## Summary
 
@@ -157,7 +157,7 @@ Instagram behaviour must stay byte-identical with the switch off and on.
 
 ## Unverified facts to check first
 
-Resolved by Archie's contract (3 December 2026); the answers and evidence are in the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md) and are not repeated here. In short: the reviewer flag comes from the list read itself (no startup read), a DEV agent caller is assumed absent, the DEV reader works unchanged, the PROD notify worker may be off and nothing stale is sent, the bottom bar shows on detail pages, and only the replying reviewer gets an Instagram result note.
+Resolved by Archie's contract (3 December 2026); the answers and evidence are in the [change note](https://github.com/welct0407/MW-Credit-App/blob/6f6bea99/Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md) and are not repeated here. In short: the reviewer flag comes from the list read itself (no startup read), a DEV agent caller is assumed absent, the DEV reader works unchanged, the PROD notify worker may be off and nothing stale is sent, the bottom bar shows on detail pages, and only the replying reviewer gets an Instagram result note.
 
 | Fact | Why it matters |
 | --- | --- |
