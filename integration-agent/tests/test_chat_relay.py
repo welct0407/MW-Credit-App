@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import tempfile
 import threading
 import time
@@ -289,9 +290,23 @@ class ContractTests(unittest.TestCase):
 
     def start(self, upstream):
         self.upstream = upstream
-        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), relay.handler(
-            str(self.config_path), str(self.catalogue_path), keys=google_keys(), credentials=self.credentials, connect=upstream,
-            audit=lambda config, caller, outcome: self.audits.append(dict(outcome))))
+        # The relay answers first and audits and reports afterwards on its handler thread, so a test that reads
+        # self.audits as soon as the answer arrives can see the previous request's row or none. post() therefore waits
+        # until the handler has reported (its last step, after the audit) before returning.
+        self.handled, self.posted = threading.Condition(), 0
+        self.reported = 0
+        served = relay.handler(str(self.config_path), str(self.catalogue_path), keys=google_keys(), credentials=self.credentials,
+                               connect=upstream, audit=lambda config, caller, outcome: self.audits.append(dict(outcome)))
+        test = self
+
+        class Counted(served):
+            def report(self, outcome):
+                super().report(outcome)
+                with test.handled:
+                    test.reported += 1
+                    test.handled.notify_all()
+
+        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), Counted)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.addCleanup(lambda: (self.httpd.shutdown(), self.httpd.server_close()))
 
@@ -311,9 +326,32 @@ class ContractTests(unittest.TestCase):
         try:
             conn.request('POST', relay.PATH, body=raw, headers=sent)
             response = conn.getresponse()
-            return response.status, response.read(), response.getheader('content-type')
+            answer = response.status, response.read(), response.getheader('content-type')
         finally:
             conn.close()
+        self.posted += 1
+        with self.handled:
+            self.assertTrue(self.handled.wait_for(lambda: self.reported >= self.posted, timeout=10), 'the relay never reported the request')
+        return answer
+
+    def post_oversized(self):
+        """The relay decides on the Content-Length header and answers 413 without reading the body, then closes.
+
+        Sending a real oversized body races that close (the client can get a broken pipe or reset before it reads the
+        answer), so this sends the request line and headers only, then reads the answer.
+        """
+        token = sign(claims(DEV))
+        head = (f'POST {relay.PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n'
+                f'Authorization: Bearer {token}\r\nContent-Length: {relay.MAX_BYTES + 1}\r\n\r\n').encode()
+        with socket.create_connection(('127.0.0.1', self.httpd.server_address[1]), timeout=10) as conn:
+            conn.sendall(head)
+            response = http.client.HTTPResponse(conn)
+            response.begin()
+            answer = response.status, response.read()
+        self.posted += 1
+        with self.handled:
+            self.assertTrue(self.handled.wait_for(lambda: self.reported >= self.posted, timeout=10), 'the relay never reported the request')
+        return answer
 
     def test_healthz_reports_release_and_commit_without_upstream(self):
         # R144: the configuration's code_release/code_version unless serve() passed the startup identity.
@@ -424,7 +462,8 @@ class ContractTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 status, data, _ = self.post(body)
                 self.assertEqual((status, json.loads(data)['reason']), (400, reason))
-        self.assertEqual(self.post(b'x' * (relay.MAX_BYTES + 1))[0], 413)
+        status, data = self.post_oversized()
+        self.assertEqual((status, json.loads(data)['reason']), (413, 'too_large'))
         self.assertEqual(self.post(headers={'Content-Type': 'text/plain'})[0], 415)
         self.assertEqual((self.upstream.requests, self.exchange.count), ([], 0))
 
