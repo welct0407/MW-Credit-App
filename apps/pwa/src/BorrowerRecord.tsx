@@ -13,6 +13,7 @@ import {wholeBaht} from './display-money';
 import {useDomainDraft} from './domain-draft';
 import {useViewedSnapshot} from './useViewedSnapshot';
 import {PaymentLights} from './PaymentLights';
+import {BcgBadge} from './BcgBadge';
 import React from 'react';
 import {Suspense,useEffect,useId,useRef,useState} from 'react';
 // R129: the Referrers page opens in place from here and Back returns to this borrower (Echo NAV-1); loaded on first use.
@@ -207,7 +208,7 @@ export function BorrowerRecord({access,id,recovery,savedDraft,thai,onBack,onSave
  const reading=!!id&&!record&&!editing&&!unknown;
  // R131 LRP-BOR-4: Back (and swipe-back) stays available while the record is only being read; it waits only for a save or
  // a status check in flight (sending), which must settle before leaving.
- return <section className="borrower-record" aria-label={t('Borrower record','ข้อมูลผู้กู้')} aria-busy={busy}><div className="related-loans-heading"><HeaderBack navigationKey={id?"borrower-record":"borrower-new"} className="icon-action" aria-label={backLabel??t('Back to borrowers','กลับรายชื่อผู้กู้')} disabled={busy&&sending.current} onClick={onBack}><Icon name="back"/></HeaderBack><h2>{displayName??borrowerLabel(record?.name,record?.description,id?t('Borrower','ผู้กู้'):t('New borrower','ผู้กู้ใหม่'))}</h2>{(record||reading&&!error)&&!editing&&!unknown&&<div className="borrower-direct-actions record-captioned-actions">{(()=>{
+ return <section className="borrower-record" aria-label={t('Borrower record','ข้อมูลผู้กู้')} aria-busy={busy}><div className="related-loans-heading borrower-record-heading"><HeaderBack navigationKey={id?"borrower-record":"borrower-new"} className="icon-action" aria-label={backLabel??t('Back to borrowers','กลับรายชื่อผู้กู้')} disabled={busy&&sending.current} onClick={onBack}><Icon name="back"/></HeaderBack><h2>{displayName??borrowerLabel(record?.name,record?.description,id?t('Borrower','ผู้กู้'):t('New borrower','ผู้กู้ใหม่'))}</h2>{/* R206 (Echo BCG-UX-1, BCG-UX-6): the BCG category at the name line's right end; only with a record, never while reading, editing, unknown or on an error. */record&&!editing&&!unknown&&!error&&<BcgBadge category={record.details?.bcgCategory} thai={thai}/>}{(record||reading&&!error)&&!editing&&!unknown&&<div className="borrower-direct-actions record-captioned-actions">{(()=>{
   // R161 (owner, 15 November 2026): the chat button left of New loan, from the record: the group link, else the direct
   // message when AI collection is enabled and the Instagram Username gives a handle. Hidden while editing (the row is).
   const chat=record?chooseChat({url:record.igGroupUrl,inviteUrl:record.igGroupInviteLink,dmUrl:record.aiCollectionEnabled===true?igDmUrl(record.instagramUsername):null},chatDevice()):null,purpose=chat?chatPurpose(chat.kind,thai):'';

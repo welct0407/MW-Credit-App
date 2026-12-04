@@ -5,6 +5,7 @@
 | Item | Current value |
 | --- | --- |
 | New product work | **R206 — Open** |
+| R206 scope | Borrower's BCG Matrix category (Metabase question 378) at the top right of the shared borrower detail page, from Collection and Borrowers ([change note](../../Change%20Logs/CHANGE_NOTES_R206_BORROWER_BCG_BADGE_2026-12-04.md)) |
 | Next unused number | **R207**, only opened in the R206 closure pull request |
 | Current runtime baseline | [Environment inventory](Environment_Inventory.md) |
 
