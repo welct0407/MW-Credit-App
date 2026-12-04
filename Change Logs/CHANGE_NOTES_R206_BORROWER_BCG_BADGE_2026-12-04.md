@@ -3,6 +3,8 @@
 ## Purpose
 Owner request (4 December 2026, Asia/Bangkok): "add the BCG category logo into the collection borrower details and borrowers - borrower detail page, somewhere in the empty space on the right top of the page. It's already available in Metabase dashboard. Engage the team to work on it." Show the borrower's BCG Matrix category (Cash Cow, Dog, Star, Question Mark, as in Metabase question 378 from `reporting_borrower_matrix_v3`) at the top right of the shared borrower detail page (`BorrowerRecord` via `SharedBorrowerDetail`), reached from Collection and from Borrowers.
 
+Owner reply (4 December 2026, Asia/Bangkok): "Translation is fine. Push all the way to prod". This is the promotion authority: DEV first, then PROD. Scope: the business image carrying `services/business` and PWA Hosting; no SQL, migration, grant or Terraform change.
+
 Team: Archie (design), Byte (code), Chase (verification), Dewey (records), Echo (tests), Forge (infrastructure, only if deployment needs it).
 
 ## Changes
@@ -20,7 +22,7 @@ Archie, agreed.
 - Read: `readBorrowerRecord` in `services/business/borrowers.mjs` returns `details.bcgCategory`, served by `services/payment-command` (`/api/borrower-records/{id}` and `/api/offline-dataset`), following the R199 payment-lights pattern.
 - New `services/business/bcg-category.mjs`: a table-level privilege probe, and `readBcgCategories` evaluated once per request inside `SAVEPOINT bcg` with `SET LOCAL statement_timeout` of about 2 s. On error the request rolls back to the savepoint and the field is omitted.
 - Codes: `star`, `cash_cow`, `question_mark`, `dog`, `unclassified`; `null` when the borrower is outside the active cohort.
-- Labels live in the PWA: Star/ดาวรุ่ง (Echo BCG-UX-5), Cash Cow/วัวเงินสด, Question Mark/เครื่องหมายคำถาม, Dog/สุนัข, Unclassified/ยังไม่จัดกลุ่ม (⭐ 🐄 ❓ 🐕). The Thai labels are proposed and await owner confirmation.
+- Labels live in the PWA: Star/ดาวรุ่ง (Echo BCG-UX-5; owner-confirmed 4 December 2026), Cash Cow/วัวเงินสด, Question Mark/เครื่องหมายคำถาม, Dog/สุนัข, Unclassified/ยังไม่จัดกลุ่ม (⭐ 🐄 ❓ 🐕). 
 - Display: badge on the `BorrowerRecord` header (Collection and Borrowers) and on the Collection detail pane. Offline dataset shape v17.
 - Placement (Echo, BCG-UX-1 to 7): the badge sits at the right end of the borrower name line as a neutral pill with emoji and label. It is hidden when the category is null, loading, editing or in error, and is not tappable. Reviewed with synthetic data on iPhone 17 Pro Max WebKit, iPad portrait WebKit and desktop Chromium. Not separately reviewed: iPad landscape and the Collection entry.
 - No migration, table, column, grant, Terraform or IAM change. Not applicable roles: none, all six are active.
@@ -53,7 +55,10 @@ PROD promotion note: repeat the same privilege check on PROD and confirm zero 57
 Git baseline `bfe306d` (branch `claude/practical-noether-jgfcif`).
 
 ## Open questions
-- Owner to confirm the proposed Thai labels (Star ดาวรุ่ง, Cash Cow วัวเงินสด, Question Mark เครื่องหมายคำถาม, Dog สุนัข, Unclassified ยังไม่จัดกลุ่ม).
+None. The owner confirmed the Thai labels on 4 December 2026.
 
 ## Remaining work
 Implementation, verification and release closure.
+
+## PROD promotion record (Forge)
+To be filled by Forge after DEV and PROD are applied and verified.
