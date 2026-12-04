@@ -1,0 +1,59 @@
+# Change notes — R206 borrower BCG category on the borrower detail page, 4 December 2026
+
+## Purpose
+Owner request (4 December 2026, Asia/Bangkok): "add the BCG category logo into the collection borrower details and borrowers - borrower detail page, somewhere in the empty space on the right top of the page. It's already available in Metabase dashboard. Engage the team to work on it." Show the borrower's BCG Matrix category (Cash Cow, Dog, Star, Question Mark, as in Metabase question 378 from `reporting_borrower_matrix_v3`) at the top right of the shared borrower detail page (`BorrowerRecord` via `SharedBorrowerDetail`), reached from Collection and from Borrowers.
+
+Team: Archie (design), Byte (code), Chase (verification), Dewey (records), Echo (tests), Forge (infrastructure, only if deployment needs it).
+
+## Changes
+Byte, on baseline `bfe306d` (uncommitted).
+- New: `services/business/bcg-category.mjs`, `apps/pwa/src/BcgBadge.tsx`, `apps/pwa/src/bcg-category.ts` (label map), `tests/unit/bcg-category.test.mjs`, `tests/integration/bcg-category-lab.test.mjs`.
+- Changed: `services/business/borrowers.mjs`, `services/business/offline-dataset-chunks.mjs`, `services/business/offline-dataset-delta.mjs`, `apps/pwa/src/BorrowerRecord.tsx`, `apps/pwa/src/CollectionRecords.tsx`, `live-style.css`, `tests/e2e/collection-read.spec.ts` (R206 case); shape-v16 assertions now v17.
+- Read: the single read folds the privilege probe into its row query; the walk and delta read the view once per request on the real client before any batch; the mutation path never reads it.
+- Fence deviation from Archie: the read rolls back to `SAVEPOINT bcg` on success as well, then releases it, because `RELEASE` keeps `SET LOCAL` and the 2 s timeout would otherwise leak to the rest of the transaction. It rethrows `offline_read_cancelled`.
+- The borrower page action buttons now always sit on their own row.
+- Limitation: the read-only borrower heading in `live-main.tsx` (sessions without command access) does not show the badge, because the read service does not carry the field.
+- Records: [data dictionary](../project/Documents/Data%20Dictionary/systems/pwa/human-api.yaml) `bcg_category`, [Development_Read_Service.md](../docs/Development_Read_Service.md), the R206 rows in [Development_Changes](../project/Documents/Development_Changes.md) and the [release tracker](../project/Documents/Release_Tracker.md#current-development-release).
+
+## Design
+Archie, agreed.
+- Read: `readBorrowerRecord` in `services/business/borrowers.mjs` returns `details.bcgCategory`, served by `services/payment-command` (`/api/borrower-records/{id}` and `/api/offline-dataset`), following the R199 payment-lights pattern.
+- New `services/business/bcg-category.mjs`: a table-level privilege probe, and `readBcgCategories` evaluated once per request inside `SAVEPOINT bcg` with `SET LOCAL statement_timeout` of about 2 s. On error the request rolls back to the savepoint and the field is omitted.
+- Codes: `star`, `cash_cow`, `question_mark`, `dog`, `unclassified`; `null` when the borrower is outside the active cohort.
+- Labels live in the PWA: Star/ดาวรุ่ง (Echo BCG-UX-5), Cash Cow/วัวเงินสด, Question Mark/เครื่องหมายคำถาม, Dog/สุนัข, Unclassified/ยังไม่จัดกลุ่ม (⭐ 🐄 ❓ 🐕). The Thai labels are proposed and await owner confirmation.
+- Display: badge on the `BorrowerRecord` header (Collection and Borrowers) and on the Collection detail pane. Offline dataset shape v17.
+- Placement (Echo, BCG-UX-1 to 7): the badge sits at the right end of the borrower name line as a neutral pill with emoji and label. It is hidden when the category is null, loading, editing or in error, and is not tappable. Reviewed with synthetic data on iPhone 17 Pro Max WebKit, iPad portrait WebKit and desktop Chromium. Not separately reviewed: iPad landscape and the Collection entry.
+- No migration, table, column, grant, Terraform or IAM change. Not applicable roles: none, all six are active.
+
+## Checks
+| Command | Result |
+| --- | --- |
+| Forge DEV read-only check, 4 December 2026, project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, database `loan_manager_dev`, as `codex-cloud-read` | `has_table_privilege('mw_app_dev', ...)` SELECT true for `reporting_borrower_matrix_v3` and `reporting_charge_payment_health_v1`; the command identity inherits `mw_app_dev`; full-view SELECT 51 rows, 520 ms first and 294 ms repeat |
+| `npm run lint` (Byte) | 0 errors; 1 warning and 1 info in untouched files |
+| `npm run typecheck` (Byte) | Pass |
+| `npm test` (Byte) | 1544 pass, 1 skipped, 0 fail |
+| `bcg-category-lab` with `MW_V4_LAB_URL` on a disposable lab at V158 (Byte, after making the test data-independent) | Pass on a fresh lab. Each code is still compared with the question 378 SQL; the fixed checks are now per-borrower ranges (SH-A `star` or `cash_cow`, SH-B and SH-D `dog` or `question_mark`, the no-loan borrower `null`). After `offline-walk-batch-lab` (4/4) it passed 3/3 again on that contaminated lab. An earlier version failed 3/3 on a contaminated lab (Chase, cohort ranking shift) |
+| Echo final UX check (local build, synthetic data; borrower detail via Borrowers and Collection, Collection detail pane; iPhone 17 Pro Max WebKit, iPad landscape WebKit, desktop Chromium) | Placement, hidden states, offline-held display and the forced action-button row OK. Finding BCG-UX-8 (Collection pane on iPhone: a long Thai name squeezed to 4 lines by the full label badge) fixed by Byte: at 480px and below, in `.collection-context` only the emoji shows, with the label kept in the DOM, `aria-label` and `title` (Unclassified keeps its text) |
+| Byte after the BCG-UX-8 fix | `npm run lint` 0 errors, `npm run typecheck` pass, focused unit tests 64 pass, R206 e2e case 5/5 projects pass with a new width check |
+| `offline-walk-batch-lab` (Byte) | 4/4 |
+| e2e `-g R206` (Byte) | 5/5 projects, including mobile-webkit |
+| Chase adversarial review | Pass, no product defects. Fence correct (`store.mjs:167` READ ONLY transaction; the walk `borrower-read-store.mjs:51` and the delta use the request client, not a batch client; outside a transaction it fails safe and the field is omitted). The mutation path passes `bcgCategory: null`. Quadrant mapping matches question 378. Offline v17 is fed by the walk and the delta. PWA states and accessibility correct |
+| `payment-lights-lab` on baseline `bfe306d` and on this tree (Chase) | Pass, 1/1 each |
+
+PROD promotion note: repeat the same privilege check on PROD and confirm zero 57014 and 25P02 log entries after the image is deployed.
+
+## Not run
+- Full `npm run check` and the wide browser suite: the pull request's Development checks is the broad run.
+- iPad landscape and the Collection entry were not separately reviewed for placement (Echo).
+- CI does not run the node lab tests (`bcg-category-lab`, `offline-walk-batch-lab`, `payment-lights-lab` are skipped unless `MW_V4_LAB_URL` is set), so the lab evidence is local only.
+- Echo did not check the Thai labels on screen (the language switch failed in Echo's scratch test) or iPad portrait in the final round; iPad portrait was reviewed earlier. In iPad landscape split view, Delete wraps alone onto a second row; this was not compared with baseline.
+- No PROD check yet; it belongs to promotion.
+
+## Recovery
+Git baseline `bfe306d` (branch `claude/practical-noether-jgfcif`).
+
+## Open questions
+- Owner to confirm the proposed Thai labels (Star ดาวรุ่ง, Cash Cow วัวเงินสด, Question Mark เครื่องหมายคำถาม, Dog สุนัข, Unclassified ยังไม่จัดกลุ่ม).
+
+## Remaining work
+Implementation, verification and release closure.

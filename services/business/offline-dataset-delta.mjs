@@ -77,7 +77,9 @@ async function readSourceFingerprints(client,sources){
 // part-paid state, settlements); every installed bundle walks once so no saved row keeps the earlier shape.
 // R199: v16, the borrower records carry details.paymentLights (the recent payment status lights); every installed bundle
 // walks once so a saved borrower record gains the field.
-export const OFFLINE_DATASET_SHAPE='business-offline-v16';
+// R206: v17, the borrower records carry details.bcgCategory (the BCG Matrix category of Metabase question 378); every
+// installed bundle walks once so a saved borrower record gains the field.
+export const OFFLINE_DATASET_SHAPE='business-offline-v17';
 const SHAPE_STAMP='5a9e'+Number(OFFLINE_DATASET_SHAPE.slice(OFFLINE_DATASET_SHAPE.lastIndexOf('-v')+2)).toString(16).padStart(4,'0');
 /** The 64-hex version with the current shape stamped into its last 8 digits. */
 export const shapedVersion=hash=>hash.slice(0,56)+SHAPE_STAMP;
