@@ -59,8 +59,10 @@
 .live-shell .record-group-heading.collection-status-not_paid>span{color:#c62828}.live-shell .record-group-heading.collection-status-overdue>span{color:#7b1fa2}.live-shell .record-group-heading.collection-status-long_overdue>span{color:#37474f}.live-shell .record-group-heading.collection-status-partially_paid>span{color:#a05000}.live-shell .record-group-heading.collection-status-fully_paid>span{color:#237b39}
 /* R199 (Echo COL-NUM-2 to 5): the one definition of the Collection borrower's four numbers: 2x2 up to 600px, four across
    above; each label on top (up to two lines), the numbers of a row on one bottom line; a missing value (Unavailable) may wrap. */
-.collection-amounts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; margin: 12px 0; }
-@media (max-width: 600px) { .collection-amounts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* R208 (Echo): five numbers, three across above 600px (today's three, then the two balances); two across at 600px and
+   below, an odd last number on its own full row. */
+.collection-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; margin: 12px 0; }
+@media (max-width: 600px) { .collection-amounts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .collection-amounts > div:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 .collection-amounts > div { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; text-align: left; }
 .collection-amounts dt { font-size: 14px; color: #565656; line-height: 1.3; overflow-wrap: anywhere; }
 .collection-amounts dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

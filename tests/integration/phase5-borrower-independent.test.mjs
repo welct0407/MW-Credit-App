@@ -27,7 +27,9 @@ async function create(f=fields()){const id=randomUUID(),r=await store.borrowerRe
 async function assertReadMatchesWrite(read,write){assert.equal(read.status,200);const {asOf,businessDate,...business}=read.item;assert.match(asOf,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);assert.equal(new Date(asOf).toISOString(),asOf);const expectedDay=(await admin.query("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date::text AS day")).rows[0].day;assert.equal(businessDate,expectedDay);
  // R206: a write response omits details.bcgCategory by design (no matrix view read in the write path, borrowers.mjs);
  // the read carries it (null here: the synthetic borrower is outside the active cohort). Compared without it.
- assert.equal('bcgCategory' in write.details,false,'the write response has no BCG category');const {bcgCategory:_bcg,...details}=business.details;assert.deepEqual({...business,details},write)}
+ // R208: and details.closingAmountToday the same way (no quote read in the write path; "0" here, no open loan).
+ assert.equal('bcgCategory' in write.details,false,'the write response has no BCG category');assert.equal('closingAmountToday' in write.details,false,'the write response has no closing amount');
+ const {bcgCategory:_bcg,closingAmountToday:_closing,...details}=business.details;assert.deepEqual({...business,details},write)}
 async function fingerprint(id){return(await admin.query('SELECT to_jsonb(b) AS value FROM "Borrowers" b WHERE "Row ID"=$1',[id])).rows[0]?.value}
 
 test('B-C01 exact nullable and Unicode field roundtrip preserves immutable creation and AI fields',async()=>{

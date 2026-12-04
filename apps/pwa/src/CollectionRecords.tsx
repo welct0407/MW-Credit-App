@@ -21,6 +21,7 @@ import {borrowerCount,borrowerRange} from './borrower-count';
 import {PaymentHistory} from './PaymentHistory';
 import {PaymentLights,useBorrowerRecordDetails} from './PaymentLights';
 import {BcgBadge} from './BcgBadge';
+import {closingAmountText} from './closing-amount';
 import {SelectedCharges,type CommandAccess} from './SelectedCharges';
 import {LateChargeStepper,LateChargeSaving,LATE_STEP,lateAtFloor,lateNote,useLateChargeShortcut,type LatePending} from './LateChargeStepper';
 import {useOnline} from './online-status';
@@ -316,7 +317,11 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
   // missing or could not be read, an empty line while it loads); a missing value is the word Unavailable, allowed to wrap.
   const amount = (label: string, value: string | null, loading = false) => <div><dt>{label}</dt><dd className={loading ? 'collection-amount-loading' : value === null ? 'collection-amount-unavailable' : Number(value) === 0 ? 'zero-currency' : ''}>{loading ? '\u00a0' : money(value)}</dd></div>;
   const principal = typeof borrowerRecord.details?.outstandingPrincipal === 'string' ? borrowerRecord.details.outstandingPrincipal as string : null;
-  const amounts = (row: Summary) => <dl className="collection-amounts">{amount(t('Amount due', 'ยอดที่ต้องชำระ'), row.amountDue)}{amount(t('Collected today', 'รับชำระวันนี้'), row.amountCollected)}{amount(t('Remaining to collect', 'ยอดคงเหลือที่ต้องรับชำระ'), row.amountRemaining)}{commandAccess && amount(t('Outstanding principal', 'เงินต้นคงเหลือ'), principal, borrowerRecord.loading)}</dl>;
+  // R208 (owner, 4 December 2026; Echo): the fifth number, Closing amount today, the amount that closes all the borrower's
+  // open loans today (details.closingAmountToday; ฿0 without an open loan; Unavailable when missing or not read); with
+  // Outstanding principal on the second row above 600px.
+  const closing = closingAmountText(borrowerRecord.details);
+  const amounts = (row: Summary) => <dl className="collection-amounts">{amount(t('Amount due', 'ยอดที่ต้องชำระ'), row.amountDue)}{amount(t('Collected today', 'รับชำระวันนี้'), row.amountCollected)}{amount(t('Remaining to collect', 'ยอดคงเหลือที่ต้องรับชำระ'), row.amountRemaining)}{commandAccess && amount(t('Outstanding principal', 'เงินต้นคงเหลือ'), principal, borrowerRecord.loading)}{commandAccess && amount(t('Closing amount today', 'ยอดปิดวันนี้'), closing, borrowerRecord.loading)}</dl>;
 
   useContextRefresh(!!selected&&!paymentOpen&&!receiptRecord&&!selectedCharge&&!loanOpen&&!borrowerOpen,upcomingDetail?t('First upcoming details page / refresh','หน้าแรกของรายละเอียดล่วงหน้า / รีเฟรช'):t('First charges page / refresh','หน้าแรกยอดเรียกเก็บ / รีเฟรช'),()=>{if(upcomingDetail)void openUpcoming(upcomingDetail.dueDate,undefined,1,true);else if(selected)void loadCharges(selected)});
   // R118: the shortcut shows where Receive does, online only (LC-COL-2, LC-COL-4).

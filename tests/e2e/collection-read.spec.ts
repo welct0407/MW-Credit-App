@@ -234,18 +234,22 @@ test.describe('R163 Collection receipts and the business date',()=>{
  }
  const numbers=(page:import('@playwright/test').Page)=>page.locator('.collection-amounts > div');
  const lightsRegion=(page:import('@playwright/test').Page)=>page.getByRole('region',{name:'Recent payments',exact:true});
- test('R199 four numbers, Outstanding principal last, and the recent payment lights oldest first with dates and a legend',async({page},info)=>{
+ test('R199 R208 five numbers, Outstanding principal then Closing amount today, and the recent payment lights oldest first with dates and a legend',async({page},info)=>{
   const {install}=serve();await page.clock.install({time:noon});await install(page);const records:string[]=[];
   const lights=[{date:'2026-10-02',status:'on_time'},{date:'2026-10-03',status:'late'},{date:'2026-10-06',status:'overdue'}];
   await page.route(commandOrigin+'/api/borrower-records/**',r=>{records.push(new URL(r.request().url()).pathname);return r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,item:{id:'board-1',name:'ผู้กู้ตัวอย่าง',version:'a'.repeat(64),details:{outstandingPrincipal:'12500.00',paymentLights:lights}}})}).catch(()=>{})});
   await openR199(page,info);
-  await expect(numbers(page)).toHaveCount(4);
-  await expect(numbers(page).locator('dt')).toHaveText(['Amount due','Collected today','Remaining to collect','Outstanding principal']);
+  // R208: a fifth number, Closing amount today, after Outstanding principal (Unavailable: this record has no such field).
+  await expect(numbers(page)).toHaveCount(5);
+  await expect(numbers(page).locator('dt')).toHaveText(['Amount due','Collected today','Remaining to collect','Outstanding principal','Closing amount today']);
+  await expect(numbers(page).nth(4).locator('dd')).toHaveText('Unavailable');
   await expect(numbers(page).nth(3).locator('dd')).toHaveText('฿12,500');expect(records.length).toBeGreaterThan(0);expect(new Set(records)).toEqual(new Set(['/api/borrower-records/board-1']));
-  // Layout: four across above 600px, 2x2 at 600px and below; the numbers of a row share one bottom line, labels left aligned.
+  // Layout (R208): three across above 600px (today's three, then the two balances), two across at 600px and below with the
+  // fifth on its own row; the numbers of a row share one bottom line, labels left aligned.
   const boxes=await numbers(page).locator('dd').evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {x:r.x,bottom:Math.round(r.bottom)}}));
   const wide=await page.evaluate(()=>innerWidth>600);
-  if(wide)expect(new Set(boxes.map(box=>box.bottom)).size).toBe(1);else{expect(boxes[0].bottom).toBe(boxes[1].bottom);expect(boxes[2].bottom).toBe(boxes[3].bottom);expect(boxes[2].bottom).toBeGreaterThan(boxes[0].bottom);expect(Math.abs(boxes[0].x-boxes[2].x)).toBeLessThan(1)}
+  if(wide){expect(new Set(boxes.slice(0,3).map(box=>box.bottom)).size).toBe(1);expect(boxes[3].bottom).toBe(boxes[4].bottom);expect(boxes[3].bottom).toBeGreaterThan(boxes[0].bottom);expect(Math.abs(boxes[0].x-boxes[3].x)).toBeLessThan(1)}
+  else{expect(boxes[0].bottom).toBe(boxes[1].bottom);expect(boxes[2].bottom).toBe(boxes[3].bottom);expect(boxes[2].bottom).toBeGreaterThan(boxes[0].bottom);expect(boxes[4].bottom).toBeGreaterThan(boxes[2].bottom);expect(Math.abs(boxes[0].x-boxes[2].x)).toBeLessThan(1);expect(Math.abs(boxes[0].x-boxes[4].x)).toBeLessThan(1)}
   // The lights: under the numbers and above the chat summary and today's charges; one per date, oldest first.
   const region=lightsRegion(page);await expect(region).toBeVisible();await expect(region.getByRole('heading',{name:'Recent payments',level:4})).toBeVisible();
   const items=region.locator('ol.payment-lights > li');await expect(items).toHaveCount(3);
@@ -268,7 +272,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   const {install}=serve();await page.clock.install({time:noon});await install(page);
   await page.route(commandOrigin+'/api/borrower-records/**',r=>r.fulfill({status:503,contentType:'application/json',headers:cors,body:JSON.stringify({ok:false,code:'source_unavailable'})}).catch(()=>{}));
   await openR199(page,info);
-  await expect(numbers(page)).toHaveCount(4);await expect(numbers(page).nth(3).locator('dd')).toHaveText('Unavailable');await expect(numbers(page).nth(0).locator('dd')).toHaveText('฿20');
+  await expect(numbers(page)).toHaveCount(5);await expect(numbers(page).nth(3).locator('dd')).toHaveText('Unavailable');await expect(numbers(page).nth(4).locator('dd')).toHaveText('Unavailable');await expect(numbers(page).nth(0).locator('dd')).toHaveText('฿20');
   const region=lightsRegion(page);await expect(region).toContainText('Unavailable');await expect(region.locator('ol.payment-lights')).toHaveCount(0);
   await expect(page.locator('.collection-charge')).toHaveCount(1);
   await page.getByRole('button',{name:'Receive selected charges',exact:true}).click();
@@ -320,6 +324,31 @@ test.describe('R163 Collection receipts and the business date',()=>{
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/r206-collection-bcg/${info.project.name}-borrower.png`});
  });
+ // R208 (owner, 4 December 2026; Archie, Echo): Closing amount today (details.closingAmountToday), the amount that closes all
+ // the borrower's open loans today, right after Outstanding principal: ฿0 without an open loan, Unavailable for null or a
+ // record never read with the field; a record answered without the field keeps the known amount (as R206); the fifth
+ // number spans the row at 600px and below and shares the second row with Outstanding principal above.
+ test('R208 Closing amount today after Outstanding principal: the amount, ฿0, Unavailable for null, kept without the field, the layout',async({page},info)=>{
+  const {install}=serve();await page.clock.install({time:noon});await install(page);let details:any={outstandingPrincipal:'12500.00',paymentLights:[],closingAmountToday:'23450'};
+  await page.route(commandOrigin+'/api/borrower-records/**',r=>r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,item:{id:'board-1',version:'a'.repeat(64),details}})}).catch(()=>{}));
+  await openR199(page,info);
+  await expect(numbers(page)).toHaveCount(5);
+  await expect(numbers(page).locator('dt')).toHaveText(['Amount due','Collected today','Remaining to collect','Outstanding principal','Closing amount today']);
+  const closing=numbers(page).nth(4).locator('dd');await expect(closing).toHaveText('฿23,450');await expect(numbers(page).nth(3).locator('dd')).toHaveText('฿12,500');
+  const boxes=await numbers(page).evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),right:Math.round(r.right)}}));
+  const list=(await page.locator('.collection-amounts').boundingBox())!;
+  if(await page.evaluate(()=>innerWidth>600)){expect(boxes[3].y).toBe(boxes[4].y);expect(boxes[3].y).toBeGreaterThan(boxes[0].y);expect(boxes[4].x).toBe(boxes[1].x)}
+  else{expect(boxes[4].y).toBeGreaterThan(boxes[3].y);expect(boxes[4].x).toBe(boxes[0].x);expect(Math.abs(boxes[4].right-(list.x+list.width))).toBeLessThan(2)}
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`test-results/r208-collection-closing/${info.project.name}-en.png`,fullPage:true});
+  const reopen=async(next:any,principal:string)=>{details=next;await page.getByRole('button',{name:'Back to Collection',exact:true}).first().click();await page.locator('.collection-tile-main').first().click();await expect(numbers(page).nth(3).locator('dd')).toHaveText(principal)};
+  // Answered without the field (a write response or a failed quote read): the known amount stays.
+  await reopen({outstandingPrincipal:'13000.00',paymentLights:[]},'฿13,000');await expect(closing).toHaveText('฿23,450');
+  // No open loan: ฿0 in the zero style; then an explicit null: Unavailable.
+  await reopen({outstandingPrincipal:'12500.00',paymentLights:[],closingAmountToday:'0'},'฿12,500');await expect(closing).toHaveText('฿0');await expect(closing).toHaveClass(/zero-currency/);
+  await reopen({outstandingPrincipal:'13000.00',paymentLights:[],closingAmountToday:null},'฿13,000');await expect(closing).toHaveText('Unavailable');await expect(closing).toHaveClass(/collection-amount-unavailable/);
+  await chooseLanguagePreservingForm(page,'ไทย');await expect(page.locator('.collection-amounts > div').nth(4).locator('dt')).toHaveText('ยอดปิดวันนี้');
+ });
 });
 // R182 (COL-OVD-01, COL-TOP-01): the overdue tile text and the active Collection tab going to the top of the board.
 const r182Row=(id:string,name:string,status:string,extra:Record<string,unknown>={})=>({id,displayName:name,status,overdueDays:status.endsWith('overdue')?3:null,amountDue:'13.75',amountCollected:'3.25',amountRemaining:'10.50',prepaidToday:'0',prepaidOnly:false,...extra});
@@ -331,6 +360,18 @@ async function r182Shell(page:import('@playwright/test').Page,board:(u:URL)=>unk
   await r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)}).catch(()=>{})});
  await page.goto(base);await page.getByRole('button',{name:'Continue with Google'}).click();await page.getByRole('button',{name:'Collection',exact:true}).click();
 }
+// R208: without command access the pane keeps today's three numbers (no Outstanding principal, no Closing amount today)
+// and reads no borrower record.
+test('R208 without command access: three numbers, no Closing amount today, no borrower record read',async({page},info)=>{
+ if(info.project.name.startsWith('desktop'))await page.setViewportSize({width:1440,height:900});const records:string[]=[];
+ page.on('request',request=>{if(request.url().includes('/api/borrower-records/'))records.push(request.url())});
+ const row=r182Row('r208-1','Synthetic R208','partially_paid');
+ await r182Shell(page,()=>({items:[row],nextCursor:null}),()=>({borrower:row,items:[{id:'r208-charge',loanId:'r208-loan',loanDisplayKey:'Synthetic loan',chargeDate:'2026-10-07',paymentStatus:'รอชำระ',paymentDate:null,amountRemaining:'10.50',totalPaid:'0',receivedToday:'0'}],nextCursor:null}));
+ await page.locator('.collection-tile-main').first().click();await expect(page.locator('.collection-charge')).toHaveCount(1);
+ await expect(page.locator('.collection-amounts > div dt')).toHaveText(['Amount due','Collected today','Remaining to collect']);
+ await expect(page.getByText('Closing amount today',{exact:true})).toHaveCount(0);expect(records).toEqual([]);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
 test('R190 the Overdue and Long overdue tile text: status, days late, and when the borrower last paid; a missing value drops only its part',async({page},info)=>{
  if(info.project.name.startsWith('desktop'))await page.setViewportSize({width:1440,height:900});
  const items=[r182Row('o-12','Late one paid twelve','overdue',{overdueDays:1,sinceLastPaymentDays:12,neverPaid:false}),r182Row('o-yesterday','Late twenty paid yesterday','overdue',{overdueDays:20,sinceLastPaymentDays:1,neverPaid:false}),
