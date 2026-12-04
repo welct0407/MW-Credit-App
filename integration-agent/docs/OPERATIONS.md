@@ -225,6 +225,14 @@ R203 shortens the wait for an app answer: `review-app-watch` (`mw-review-app-wat
 
 Install order for the promotion (Forge): (1) hand-install `systemd/mw-review-app-watch.service` and `.timer` (root 0644) before the deploy, `systemd-analyze verify`, `daemon-reload`, not enabled (the shared receipt API helper lists the unit but installs service and path files only, as for R169); (2) `deploy-runtime.py` accepts live revision 48 to candidate 49 with an unchanged service set; (3) enable the timer; (4) set `review_app_watch_enabled` true with `config-only-change.py apply` (a tag such as `r203-review-watch`). Rollback: `config-only-change.py restore` of that tag, then stop and disable the timer; behaviour returns to R202. Cost: at most 17,280 short GETs a day while an item is open (about US$1.50 a month before the free tier), zero when nothing is open.
 
+## Review decision time (R205, revision 51)
+
+Revision 51 changes only what `closedAt` the Review page projection sends for a closed item (rules: [Partner review](PARTNER_REVIEW.md#review-decision-time-r205-revision-51)); the services, units, timers and settings are unchanged. Install order: the agent package first (`deploy-runtime.py` accepts live 50 to candidate 51), then the one-off data correction; either order is safe because the put never changes a stored `closed_at`.
+
+- **Data correction (PROD, once).** After target verification and a fresh verified backup, one transaction on `loan_manager_prod` sets `pwa_review_items.closed_at` to the reply time for the 22 stored closed rows (all answered on Instagram), only where the new time is not before `created_at` and is more than 2 minutes earlier than the stored one, and only for closed non-hold rows. It changes no other column and creates no decision, post or notification. Dry-run count, update count and the saved 22-row undo export (outside Git) must agree; a second run changes nothing. Undo: the same statement with the saved previous values. The result is recorded once in the [R205 change note](../../Change%20Logs/CHANGE_NOTES_R205_REVIEW_DECISION_TIME_2026-12-04.md).
+- **Expected effect.** Done re-orders and re-groups by the true day; the 28 November items leave the 7-day Done list from about 5 December and the 30-day delete counts from the true time.
+- **Rollback.** `deploy-runtime.py rollback` to the previous commit; stored corrected values stay (they are the true times).
+
 ## Review app monitoring (R204, revision 50)
 
 Numbers for the `mw-agent` dashboard row "Review app · answers from the Review page"; nothing here decides anything and a failure writing them never fails the cycle or the watcher. Exact thresholds and field names: the [operating reference](../../project/Documents/Resource_Monitoring.md#review-app-r204).

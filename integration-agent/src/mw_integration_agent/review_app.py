@@ -384,7 +384,75 @@ def review_item(run,review,live,now):
             except Exception:result[key]=''
         payload['result']=result
     return {'id':review['id'],'kind':kind,'state':'open' if is_open else 'closed','createdAt':stamp(review['created_at']),
-            'expiresAt':stamp(review['expires_at']),'closedAt':None if is_open else stamp(now),'payload':payload}
+            'expiresAt':stamp(review['expires_at']),'closedAt':None if is_open else stamp(closed_time(run,review,now)),'payload':payload}
+
+
+# R205: when a closed review was decided. The service keeps the first closedAt it stores, so an item it first sees already
+# closed (the backfill at switch-on, a closure during an outage) must carry the true time, not the time of the push.
+
+def seconds(value):
+    """A stored time as epoch seconds: REAL in the SQLite journals, timestamptz on PostgreSQL. None when there is none."""
+    if value is None or isinstance(value,bool):return None
+    if isinstance(value,datetime):return value.timestamp()
+    return float(value)
+
+
+def reply_times(run,now):
+    """{message_id: event_timestamp} of the Instagram replies that decided the reviews being composed, read once per run
+    from the ingress journal (read only)."""
+    cached=getattr(run,'app_reply_times',None)
+    if cached is not None:return cached
+    from .state import connect as state_connect
+    ids=[row['decision_message'] for row in run.db.execute(
+        "SELECT DISTINCT decision_message FROM partner_reviews WHERE decision_message IS NOT NULL AND state<>'PENDING' AND created_at>=?",(now-DONE_SECONDS,))
+         if not row['decision_message'].startswith('app:')]
+    times={};run.app_reply_times=times  # an unreadable journal is not asked again in this run
+    if ids:
+        source=state_connect(Path(run.config['state_directory'])/'instagram-ingress.db',run.config,readonly=True)
+        try:
+            for start in range(0,len(ids),200):
+                part=ids[start:start+200]
+                for row in source.execute('SELECT message_id,event_timestamp FROM messages WHERE message_id IN ('+','.join('?'*len(part))+')',tuple(part)):
+                    times[row['message_id']]=seconds(row['event_timestamp'])
+        finally:source.close()
+    return times
+
+
+def closed_time(run,review,now):
+    """The epoch second a closed review was decided, from what the agent already holds; the first source that answers wins:
+    1 expired: expires_at; 2 answered on Instagram: the reply's event time; 3 pending when this run started (or created
+    in it): now; 4 superseded: the job's first reconsideration at or after the review (never after expires_at), else the
+    job's next review; 5 the earliest delivered result notice; 6 created_at. Clamped to created_at..now. A source that
+    cannot be read falls through to the next one; nothing here fails the item."""
+    created=float(review['created_at'])
+    def expired():return review['expires_at'] if review['state']=='EXPIRED' else None
+    def instagram():
+        message=review['decision_message']
+        return reply_times(run,now).get(message) if message and not message.startswith('app:') else None
+    def this_run():
+        states=getattr(run,'states',None)
+        return now if states is not None and states.get(review['id'],'PENDING')=='PENDING' else None
+    def superseded():
+        if review['state']!='SUPERSEDED':return None
+        job=review['job_id'].split(':superseded:')[0]
+        try:
+            row=run.db.execute('SELECT min(created_at) AS t FROM receipt_reconsiderations WHERE job_id=? AND created_at>=?',(job,created)).fetchone()
+            at=seconds(row['t']) if row else None
+        except Exception:at=None
+        if at is not None:return min(at,float(review['expires_at']))
+        row=run.db.execute('SELECT min(created_at) AS t FROM partner_reviews WHERE job_id=? AND created_at>? AND id<>?',(job,created,review['id'])).fetchone()
+        return row['t'] if row else None
+    def notice():
+        prefix='review-result:'+review['id']+':'
+        row=run.notices.db.execute('SELECT min(accepted_at) AS t FROM partner_notices WHERE substr(event_key,1,?)=? AND accepted_at IS NOT NULL',(len(prefix),prefix)).fetchone()
+        return row['t'] if row else None
+    at=None
+    for source in (expired,instagram,this_run,superseded,notice):
+        try:at=seconds(source())
+        except Exception:at=None  # an unreadable source: the next rule
+        if at is not None:break
+    try:return min(max(created if at is None else at,created),now)
+    except Exception:return now
 
 
 def hold_item(run,job,live,now):
