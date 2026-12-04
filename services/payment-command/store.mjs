@@ -102,18 +102,33 @@ async function readCloseRebate(client,loanId,calculation,businessDate){
 }
 /** Loan Close calculation refusals (loan_close_calculation_v83, P0001) that mean the loan cannot close as it stands. */
 const CLOSE_UNAVAILABLE=['Loan Close requires an open auto-enabled daily-interest loan','Loan Close requires valid loan date, principal and daily interest','Loan charge components require reconciliation before closing','Loan has no outstanding principal to close','Principal already due exceeds outstanding loan principal','Multiple charges today require reconciliation before closing','Final receipt must be a positive whole-baht amount'];
+const TODAY="(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date";
+/**
+ * R209 (V159): the one closing quote of a loan today (Bangkok), for the Close loan preview and the agent's quote route; null for
+ * an unknown loan. Never raises for a loan it can read: a loan that cannot close is {eligible:false, reason}. On a database
+ * before V159 (the historical-head suites) the Loan Close calculation as before: rule A, its refusals 'reconcile'.
+ */
+export async function readClosingQuote(client,id){
+  if((await client.query("SELECT to_regprocedure('public.loan_closing_quote_v1(text,date)') IS NOT NULL AS \"closingQuote\"")).rows[0]?.closingQuote===true)
+    return (await client.query(`SELECT public.loan_closing_quote_v1($1,${TODAY}) AS value`,[id])).rows[0]?.value??null;
+  if(!(await client.query('SELECT 1 FROM public."Loans" WHERE "Row ID"=$1',[id])).rowCount)return null;
+  try{return {...(await client.query(`SELECT public.loan_close_calculation_v83($1,${TODAY}) AS value`,[id])).rows[0].value,eligible:true,rule:'A',reason:null,basis:null}}
+  catch(error){if(error.code==='P0001'&&CLOSE_UNAVAILABLE.includes(error.message))return {eligible:false,rule:'A',reason:'reconcile'};throw error}
+}
+/** R209: the reasons a loan cannot close (V159); 422 with the reason, under the code the close preview always refused with. */
+export const CLOSE_REFUSALS=['defaulted','closed','type','date','terms','reconcile','nothing'];
+const refusal=quote=>({...failure(422,'record_requires_reconciliation'),reason:CLOSE_REFUSALS.includes(quote?.reason)?quote.reason:'reconcile'});
 /**
  * R128: the Loan Close quote an Instagram-approved close is planned and posted against (the agent's quote route): the close
  * preview's figures for today (Bangkok) without the accounts and plan, the R118 parts and the referral rebate. Read only.
  */
 export async function readLoanCloseQuote(client,id){
-  const loan=(await client.query('SELECT "Ref Borrowers" AS "borrowerId" FROM public."Loans" WHERE "Row ID"=$1',[id])).rows[0];
-  if(!loan)return failure(404,'not_found');
-  let calculation;try{calculation=(await client.query("SELECT public.loan_close_calculation_v83($1,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date) value",[id])).rows[0].value;}catch(error){
-    if(error.code==='P0001'&&CLOSE_UNAVAILABLE.includes(error.message))return failure(422,'record_requires_reconciliation');throw error;
-  }
-  const {sourceVersion,businessDate,amount,planHash}=calculation,rebate=await readCloseRebate(client,id,calculation,businessDate);
-  return {ok:true,value:{loanId:id,borrowerId:loan.borrowerId,sourceVersion,businessDate,amount,planHash,...closeSummary(calculation),
+  const quote=await readClosingQuote(client,id);
+  if(!quote)return failure(404,'not_found');
+  // R209: the agent close stays on the Loan Close (rule A, the v83 calculation verbatim); B, C and D are closed in the app.
+  if(quote.eligible!==true||quote.rule!=='A')return refusal(quote.eligible===true?{reason:'type'}:quote);
+  const {sourceVersion,businessDate,amount,planHash}=quote,rebate=await readCloseRebate(client,id,quote,businessDate);
+  return {ok:true,value:{loanId:id,borrowerId:quote.borrowerId,sourceVersion,businessDate,amount,planHash,...closeSummary(quote),
     rebate:rebate&&{amount:rebate.amount,hasOpenLoan:rebate.hasOpenLoan,previousPath:rebate.previousPath,referrer:rebate.referrer,owedBefore:rebate.owedBefore,
       offset:rebate.offset&&{covered:rebate.offset.covered,payable:rebate.offset.payable}}}};
 }
@@ -273,14 +288,15 @@ function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAda
       if(!ownerTesting)return failure(403,'access_denied');
       if(!validBorrowerId(id))return failure(400,'invalid_request');
       return run(principal,async client=>{
-        if(!(await client.query('SELECT 1 FROM public."Loans" WHERE "Row ID"=$1',[id])).rowCount)return failure(404,'not_found');
-        let calculation;try{calculation=(await client.query("SELECT public.loan_close_calculation_v83($1,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date) value",[id])).rows[0].value;}catch(error){
-          if(error.code==='P0001'&&CLOSE_UNAVAILABLE.includes(error.message))return failure(422,'record_requires_reconciliation');throw error;
-        }
+        const quote=await readClosingQuote(client,id);
+        if(!quote)return failure(404,'not_found');
+        if(quote.eligible!==true)return refusal(quote);
         const accounts=(await client.query(`SELECT a."Row ID" id,a."Account Label" label FROM public."Cash Accounts" a JOIN public."Cash Holders" h ON h."Row ID"=a."Ref Cash Holder" WHERE a."Active" IS TRUE AND h."Active" IS TRUE ORDER BY a."Sort Order",a."Row ID" COLLATE "C"`)).rows;
-        const {sourceVersion,businessDate,amount,planHash}=calculation;
-        const rebate=await readCloseRebate(client,id,calculation,businessDate);
-        return {ok:true,value:{sourceVersion,businessDate,amount,planHash,...closeSummary(calculation),accounts,rebate,plan:{borrowerId:calculation.borrowerId,amountReceived:amount,allocations:calculation.allocations,allocationMethod:'Loan Close',targetChargeId:calculation.targetChargeId,targetLoanId:id,cashAccountId:null,paymentDate:businessDate,paymentMethod:null}}};
+        const {sourceVersion,businessDate,amount,planHash}=quote,standard=quote.rule==='A';
+        const rebate=await readCloseRebate(client,id,quote,businessDate);
+        // R209: rule A is the Loan Close payment; B and C post a Selected Charges payment over the plan (no target charge or loan).
+        return {ok:true,value:{sourceVersion,businessDate,amount,planHash,...closeSummary(quote),rule:quote.rule,basis:quote.basis??null,closingCharge:quote.closingCharge??null,accounts,rebate,
+          plan:{borrowerId:quote.borrowerId,amountReceived:amount,allocations:quote.allocations,allocationMethod:standard?'Loan Close':'Selected Charges',targetChargeId:standard?quote.targetChargeId:null,targetLoanId:standard?id:null,cashAccountId:null,paymentDate:businessDate,paymentMethod:null}}};
       },true);
     },
     // R136 (V138): the rollover preview (quote, the original loan's terms, Lisa's accounts); 404 for an unknown loan.

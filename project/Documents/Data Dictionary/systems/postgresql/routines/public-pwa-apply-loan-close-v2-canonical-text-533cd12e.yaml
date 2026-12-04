@@ -7,8 +7,8 @@
   "scope": "production"
 "verification":
   "status": "documented"
-  "source": "outputs/dictionary-r131-20261105/production-postgresql-observations.json"
-  "coverage": "catalog metadata"
+  "source": "database/migrations/V159__standard_closing_quote.sql"
+  "coverage": "R209 (V159, not yet applied) definition taken from the migration source and the regenerated database/current/public-functions.sql, reviewed and tested on a disposable cluster, not captured; a PROD capture refreshes it after promotion."
   "previous_record":
     "commit": "0f2fc4461cb7c8a6fab82a9339a174589f1a01de"
     "path": "Documents/Data Dictionary/systems/postgresql/routines/public-pwa-apply-loan-close-v2-canonical-text-533cd12e.yaml"
@@ -37,6 +37,7 @@
        -- R111: the projected rebate, the chosen path and, for an offset, the referrer's plan.
        rebate jsonb;path text:=coalesce(i->>'rebatePath','expense');forward jsonb;covered numeric:=0;offset_id text;offset_plan jsonb;expense public."Business Expenses"%ROWTYPE;
        owed numeric:=0; -- R129: the referrer's pending rebates before this close
+       quote jsonb;ids text; -- R209: the closing quote and, for rules B and C, the Selected Charges ids
       BEGIN
        IF (current_database() NOT IN ('loan_manager_dev','payment_rehearsal','loan_manager_prod') OR current_user<>CASE current_database() WHEN 'loan_manager_prod' THEN 'mw_app_prod_journal_owner' ELSE 'mw_app_dev_journal_owner' END) OR e#>>'{command,operation}'<>'loan.close' THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Governed operation required';END IF;
        SELECT "Ref Borrowers" INTO parent FROM public."Loans" WHERE "Row ID"=target;
@@ -47,10 +48,16 @@
        IF public.pwa_loan_version_v2(target) IS DISTINCT FROM e#>>'{command,expectedVersion}' THEN RAISE EXCEPTION USING ERRCODE='P5B01';END IF;
        IF (i->>'paymentDate')::date IS DISTINCT FROM day THEN RAISE EXCEPTION USING ERRCODE='P5B08';END IF;
        IF NOT EXISTS(SELECT 1 FROM public."Cash Accounts" ca JOIN public."Cash Holders" ch ON ch."Row ID"=ca."Ref Cash Holder" WHERE ca."Row ID"=i->>'cashAccountId' AND ca."Active" IS TRUE AND ch."Active" IS TRUE) THEN RAISE EXCEPTION USING ERRCODE='P5B07';END IF;
+       -- R209 (V159): the closing quote; rule A (an auto daily-interest loan) keeps the Loan Close calculation below, rules B
+       -- and C close on the quote; a defaulted loan (D) or any other refusal is ineligible.
+       quote:=public.loan_closing_quote_v1(target,day);
+       IF quote IS NULL OR quote->>'rule' IS NULL OR quote->>'rule'='D' OR (quote->>'rule'<>'A' AND (quote->>'eligible')::boolean IS NOT TRUE) THEN RAISE EXCEPTION USING ERRCODE='P5B06';END IF;
+       IF quote->>'rule'<>'A' THEN calculation:=quote;ELSE
        BEGIN calculation:=public.loan_close_calculation_v83(target,day);
        EXCEPTION WHEN SQLSTATE 'P0001' THEN GET STACKED DIAGNOSTICS message=MESSAGE_TEXT;
         IF message=ANY(ARRAY['Loan Close requires an open auto-enabled daily-interest loan','Loan Close requires valid loan date, principal and daily interest','Loan charge components require reconciliation before closing','Loan has no outstanding principal to close','Principal already due exceeds outstanding loan principal','Multiple charges today require reconciliation before closing','Final receipt must be a positive whole-baht amount']) THEN RAISE EXCEPTION USING ERRCODE='P5B06';ELSE RAISE;END IF;
        END;
+       END IF;
        IF calculation->>'planHash' IS DISTINCT FROM i->>'expectedPlanHash' OR calculation->>'amount' IS DISTINCT FROM i->>'expectedAmount' THEN RAISE EXCEPTION USING ERRCODE='P5B09';END IF;
        IF EXISTS(SELECT 1 FROM jsonb_array_elements(calculation->'allocations') line WHERE line->>'principal'!~'^(0|[1-9][0-9]*)$' OR line->>'interest'!~'^(0|[1-9][0-9]*)$' OR coalesce(line->>'lateCharge','0')!~'^(0|[1-9][0-9]*)$' /* R118 */ OR line->>'chargeDate' IS NULL) THEN RAISE EXCEPTION USING ERRCODE='P5B06';END IF;
        -- R111: the rebate this close creates, and for a chosen offset on a referrer with an open loan the pay-forward plan
@@ -74,8 +81,20 @@
          IF offset_plan->>'cashAccountId' IS NULL THEN RAISE EXCEPTION USING ERRCODE='P5B07';END IF;
         END IF;
        END IF;
+       IF quote->>'rule'<>'A' THEN
+        -- R209 rules B and C: the closing charge of the principal not yet on a charge (and C's remaining schedule interest),
+        -- then the plan: Selected Charges over the quote's lines, no target, so never the Loan Close calculation.
+        IF jsonb_typeof(quote->'closingCharge')='object' THEN
+         INSERT INTO public."Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due","Notes")
+          VALUES(quote#>>'{closingCharge,chargeId}',target,day,(quote#>>'{closingCharge,principal}')::numeric::money,(quote#>>'{closingCharge,interest}')::numeric::money,
+           'Final charge prepared by Loan Close'||CASE WHEN quote#>>'{basis,kind}'='schedule' THEN ' ('||(quote#>>'{basis,remaining}')||' instalments not yet charged)' ELSE ' (interest billed to date)' END);
+        END IF;
+        SELECT string_agg(value->>'chargeId',' , ' ORDER BY (value->>'chargeId') COLLATE "C") INTO ids FROM jsonb_array_elements(quote->'allocations');
+        plan:=jsonb_build_object('borrowerId',parent,'amountReceived',calculation->>'amount','allocations',calculation->'allocations','allocationMethod','Selected Charges','targetChargeId',NULL,'targetLoanId',NULL,'cashAccountId',i->>'cashAccountId','paymentDate',day::text,'paymentMethod',i->>'paymentMethod');
+       ELSE
        PERFORM public.apply_loan_close_calculation_v83(target,day,i->>'expectedPlanHash');
        plan:=jsonb_build_object('borrowerId',parent,'amountReceived',calculation->>'amount','allocations',calculation->'allocations','allocationMethod','Loan Close','targetChargeId',calculation->>'targetChargeId','targetLoanId',target,'cashAccountId',i->>'cashAccountId','paymentDate',day::text,'paymentMethod',i->>'paymentMethod');
+       END IF;
        result_value:=jsonb_build_object('operation','loan.close','targetType','loan','targetId',target,'paymentId',payment,'plan',plan,'predecessorRequestId',NULL,'sourceCreatedBy',a->>'loginEmail');
        -- R111: the stored choice and outcome (a re-close preview defaults to path); absent when the close creates no rebate.
        IF rebate IS NOT NULL THEN
@@ -93,12 +112,14 @@
         PERFORM set_config('pwa.rebate_offset',payment,true);
         SET CONSTRAINTS public.referral_loan_closed DEFERRED;
        END IF;
-       INSERT INTO public."Payments"("Row ID","Ref Borrower","Payment Date","Amount Received","Payment Method","Allocation Method","Ref Target Charge","Ref Target Loan","Ref Received By Cash Account","Notes","Uploaded Receipt","Created By","Status","Bank Reference","Created At")
-       VALUES(payment,parent,day,(calculation->>'amount')::numeric::money,i->>'paymentMethod','Loan Close',calculation->>'targetChargeId',target,i->>'cashAccountId',i->>'notes',e#>>'{receipt,storageReference}',a->>'loginEmail','Processing',
+       INSERT INTO public."Payments"("Row ID","Ref Borrower","Payment Date","Amount Received","Payment Method","Allocation Method","Selected Charge IDs","Ref Target Charge","Ref Target Loan","Ref Received By Cash Account","Notes","Uploaded Receipt","Created By","Status","Bank Reference","Created At")
+       VALUES(payment,parent,day,(calculation->>'amount')::numeric::money,i->>'paymentMethod',CASE WHEN quote->>'rule'='A' THEN 'Loan Close' ELSE 'Selected Charges' END,ids,CASE WHEN quote->>'rule'='A' THEN calculation->>'targetChargeId' END,CASE WHEN quote->>'rule'='A' THEN target END,i->>'cashAccountId',i->>'notes',e#>>'{receipt,storageReference}',a->>'loginEmail','Processing',
         -- R128: the slip's reference and transfer time on the business day (the receipt evidence link verifies both).
         i->>'bankReference',CASE WHEN i ? 'transferTime' THEN ((i->>'paymentDate')||' '||(i->>'transferTime')||':00')::timestamp END);
        SELECT * INTO actual FROM public."Payments" WHERE "Row ID"=payment;
-       IF NOT FOUND OR actual."Status" IS DISTINCT FROM 'Posted' OR actual."Amount Received"::numeric IS DISTINCT FROM (calculation->>'amount')::numeric THEN RAISE EXCEPTION 'Close receipt differs from immutable plan';END IF;
+       IF NOT FOUND OR actual."Status" IS DISTINCT FROM 'Posted' OR actual."Amount Received"::numeric IS DISTINCT FROM (calculation->>'amount')::numeric
+        -- R209: a Selected Charges close must have closed the loan with this payment.
+        OR (quote->>'rule'<>'A' AND NOT EXISTS(SELECT 1 FROM public."Loans" WHERE "Row ID"=target AND "Loan Status"='ปิดยอดแล้ว' AND "Ref Closing Payment"=payment)) THEN RAISE EXCEPTION 'Close receipt differs from immutable plan';END IF;
        -- R111: run the deferred referral trigger now (its own function; nothing disabled), so the rebate and any offset are made
        -- and verified inside this command; at commit it finds the rebate and returns.
        IF rebate IS NOT NULL THEN
@@ -115,7 +136,8 @@
         END IF;
        END IF;
        RETURN result_value;
-      END $function$
+      END 
+      $function$
     "owner": "postgres"
     "language": "plpgsql"
     "volatility": "v"

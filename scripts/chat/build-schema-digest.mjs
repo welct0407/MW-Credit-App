@@ -99,6 +99,7 @@ export const ALLOWED=new Map([
 export const EXCLUDED_PREFIXES=Object.freeze(["public.pwa_", "public.vc_refresh_", "public.r051_", "agent_audit.", "assessment_lab."]);
 export const EXCLUDED_NAMES=Object.freeze({
  "apply_loan_close_calculation_v83":"posts the loan close",
+ "loan_closing_quote_v1":"R209 (V159): the Close loan preview and the Collection closing amount, executable by the application role only; the chat answers a payoff with loan_close_calculation_v83",
  "apply_principal_daily_interest":"rewrites a Loans row during a principal payment",
  "close_payment_loans":"closes loans after a payment",
  "create_first_day_charge":"inserts the first-day charge",

@@ -130,16 +130,20 @@ test('T2 full loss, charges kept: open at 0 principal, collectable charges, no n
  assert.equal((await loanRow('R109-T2')).loss,'10000.00');
 });
 
-test('T3 partial loss: outstanding and daily interest fall, the next charge is lower, one posting a day, Loan Close uses the reduced figures',async()=>{
+test('T3 partial loss: outstanding and daily interest fall, the next charge is lower, one posting a day, the Loan Close calculation uses the reduced figures, Close loan refuses it',async()=>{
  await exampleLoan('R109-T3');
  await applied('loan.default','R109-T3',lossInputs('4000',true));
  assert.deepEqual((await pairs('R109-T3')).map(row=>[row.id,row.p,row.i]),[[posting('R109-T3',today),'4000.00','-4000.00']]);
  assert.deepEqual(await loanRow('R109-T3'),{defaulted:false,status:'ยังไม่ปิดยอด',closeDate:null,closedBy:null,loss:'4000.00',tpr:'4000.00',outstanding:'6000.00',cdi:'180.00',edia:'180.00',tir:'-4000.00'});
  // T3c: Loan Close preview on the day of the loss: principal 6000, unpaid 1800 plus one day at 180 since the latest charge.
- const preview=await store.loanClosePreview(principal,'R109-T3');assert.equal(preview.status,200,JSON.stringify(preview));
- assert.deepEqual([preview.principalAmount,preview.interestAmount,preview.amount],['6000.00','1980.00','7980']);
- assert.ok(!preview.plan.allocations.some(line=>line.chargeId.startsWith('df10:')),'the posting is never a close line');
- assert.ok(!preview.plan.targetChargeId.startsWith('df10:'),'nor the target charge');
+ // R209 (owner, 4 December 2026): a loan with a loss posted is not closable (V159 rule D); the preview refuses it, while the
+ // Loan Close calculation the chat and Pay ahead read keeps the reduced figures.
+ const refused=await store.loanClosePreview(principal,'R109-T3');assert.deepEqual([refused.status,refused.code,refused.reason],[422,'record_requires_reconciliation','defaulted'],JSON.stringify(refused));
+ const calculation=(await admin.query('SELECT public.loan_close_calculation_v83($1,$2::date) AS v',['R109-T3',today])).rows[0].v;
+ const part=key=>calculation.allocations.reduce((sum,line)=>sum+Number(line[key]),0).toFixed(2);
+ assert.deepEqual([part('principal'),part('interest'),calculation.amount],['6000.00','1980.00','7980']);
+ assert.ok(!calculation.allocations.some(line=>line.chargeId.startsWith('df10:')),'the posting is never a close line');
+ assert.ok(!calculation.targetChargeId.startsWith('df10:'),'nor the target charge');
  // T3r: a second posting on the same day is refused and changes nothing.
  const requestId=randomUUID();
  await rejected('record_requires_reconciliation','loan.default','R109-T3',lossInputs('1000',true),requestId);

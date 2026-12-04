@@ -11708,6 +11708,16 @@
       "lookup": []
     },
     {
+      "file": "systems/postgresql/routines/public-loan-closing-quote-v1-p-loan-text-p-day-date-cea26bde.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.loan_closing_quote_v1(p_loan text, p_day date)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
       "file": "systems/postgresql/routines/public-loan-rollover-calculation-v1-p-loan-text-p-day-date-p-penalty-numeric-197e2446.yaml",
       "system": "postgresql",
       "component": "loan_manager_prod",

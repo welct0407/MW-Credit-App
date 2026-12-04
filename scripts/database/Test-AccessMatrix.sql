@@ -130,6 +130,8 @@ INSERT INTO am_expected_routines VALUES
   ('mw_app_dev','pwa_rebate_offset_plan_v1(text,numeric,date)'),
   -- V138 (R136): the rollover quote (the preview read; the journal owner inherits it).
   ('mw_app_dev','loan_rollover_calculation_v1(text,date,numeric)'),
+  -- V159 (R209): the one closing quote (the preview read and the Collection amount; the journal owner inherits it).
+  ('mw_app_dev','loan_closing_quote_v1(text,date)'),
   ('mw_app_dev','pwa_payment_version_v2(text)'),
   -- V157 (R198): the batch version read of the offline dataset.
   ('mw_app_dev','pwa_payment_versions_v1(text[])'),

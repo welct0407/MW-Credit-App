@@ -221,5 +221,7 @@ END $$;
 \ir Test-DevTestPartner.sql
 -- V158 (R202): the review items under the DEV command login (put, reviewer read, answer slot, waiting list, outcome, refusals, the notification event, checks), rolled back.
 \ir Test-ReviewItems.sql
+-- V159 (R209): the one closing quote (rule A equals v83, B billed interest, C remaining schedule, D refused; loan.close on B and C, rebate paths, replay, stale plan, a forced failure rolled back), rolled back.
+\ir Test-ClosingQuote.sql
 -- Last: the migration-owned grant matrix (DB-CI-05 / DB-ACCESS-02).
 \ir Test-AccessMatrix.sql

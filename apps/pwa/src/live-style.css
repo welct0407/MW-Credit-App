@@ -613,6 +613,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .form-sticky-actions{display:flex;gap:8px}.form-sticky-actions>button{min-height:44px}
 @media(max-width:1050px){.borrower-record:has(>form>.form-sticky-actions){overflow:visible}.live-shell :is(.list-panel,.detail-panel,.standalone-records):has(.form-sticky-actions){overflow:clip}.form-sticky-actions{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:3;display:flex;gap:8px;margin:12px -8px 0;padding:8px;background:#fff;border-top:1px solid #ccc}.form-sticky-actions>button{flex:1;min-height:44px}}
 .close-summary{padding:12px;border:1px solid #ccc;border-radius:8px;background:#f7f8f9}
+.close-summary .close-basis{font-size:14px;line-height:1.5;margin:-4px 0 12px;color:#5f6368}
 .close-summary dl{display:flex;flex-wrap:wrap;gap:16px 32px;margin:0}.close-summary dd{margin:4px 0;font-weight:600}.close-summary dl>div:last-child dd{font-size:1.3em}
 .dashboard-secondary>h3,.live-shell .dashboard-section .dashboard-secondary>h3{font-size:1.15rem;font-weight:600;margin-top:1.5rem}
 /* R116: the Monthly Forecast basis note (realized and projected profit are before principal write-offs). */

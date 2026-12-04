@@ -10,16 +10,17 @@ const {closingAmountText,keepClosingAmount}=await import('../../apps/pwa/src/clo
 const client=({ready=true,rows=[],fail=null}={})=>{const seen=[];return {seen,query:async(sql,params)=>{seen.push({sql,params});
  if(/to_jsonb\(b\)\?'Referral Rebate Rate'/.test(sql))return {rows:[{id:'B-1',termsPresent:false,lightsReady:false,bcgReady:false,...(/AS "closingReady"/.test(sql)?{closingReady:ready}:{})}]};
  if(/"Total Amount Loaned"/.test(sql))return {rows:[{outstandingPrincipal:'5000.00',referrerUnpaidAmount:'0.00'}]};
- if(/loan_rollover_calculation_v1\(text,date,numeric\)'\),'EXECUTE'\) END AS ready$/.test(sql))return {rows:[{ready}]};
+ if(/loan_closing_quote_v1\(text,date\)'\),'EXECUTE'\) END AS ready$/.test(sql))return {rows:[{ready}]};
  if(/FROM public\."Loans" l CROSS JOIN LATERAL/.test(sql)){if(fail)throw fail;return {rows}}
  return {rows:[]}}}};
 const statements=seen=>seen.map(({sql})=>sql).filter(sql=>/SAVEPOINT|statement_timeout|FROM public\."Loans" l CROSS JOIN LATERAL/.test(sql)).map(sql=>/Loans/.test(sql)?'READ':sql);
-test('the grouped statement: open loans, the quote only for daily interest, the fallback otherwise, one row per borrower',()=>{
+test('the grouped statement (R209): open loans, the one closing quote of each, defaulted loans left out, one row per borrower',()=>{
  const all=closingAmountSql(false),listed=closingAmountSql(true);
- assert.match(all,/l\."Loan Status"='ยังไม่ปิดยอด'/);assert.match(all,/WHEN l\."Loan Type"='ดอกเบี้ยรายวัน' THEN public\.loan_rollover_calculation_v1\(l\."Row ID",\(CURRENT_TIMESTAMP AT TIME ZONE 'Asia\/Bangkok'\)::date,0\) END/);
- assert.match(all,/WHEN \(q\.quote->>'eligible'\)='true' THEN \(q\.quote->>'settlement'\)::numeric ELSE \(greatest\(0,l\."Principal Amount"/);
- assert.match(all,/NOT starts_with\(c\."Row ID",'df10:'\)/);assert.match(all,/GROUP BY x\."borrowerId"$/);assert.match(all,/^SELECT x\."borrowerId",round\(sum\(x\.amount\)\)::text AS amount FROM/);
- assert.doesNotMatch(all,/\$1/);assert.match(listed,/AND l\."Ref Borrowers"=ANY\(\$1::text\[\]\)\) x GROUP BY/);
+ assert.match(all,/l\."Loan Status"='ยังไม่ปิดยอด'/);assert.match(all,/SELECT public\.loan_closing_quote_v1\(l\."Row ID",\(CURRENT_TIMESTAMP AT TIME ZONE 'Asia\/Bangkok'\)::date\) AS quote/);
+ assert.match(all,/\(q\.quote->>'amount'\)::numeric AS amount/);assert.match(all,/WHERE x\.rule IS DISTINCT FROM 'D' GROUP BY x\."borrowerId"$/);
+ assert.doesNotMatch(all,/loan_rollover_calculation_v1|df10|settlement/,'no fallback of its own: the quote decides');
+ assert.match(all,/^SELECT x\."borrowerId",round\(sum\(x\.amount\)\)::text AS amount FROM/);
+ assert.doesNotMatch(all,/\$1/);assert.match(listed,/AND l\."Ref Borrowers"=ANY\(\$1::text\[\]\)\) x\n WHERE x\.rule/);
 });
 test('the batch read probes, then reads once behind the fence with the batch budget; null without EXECUTE or on failure; a cancellation is rethrown',async()=>{
  const denied=client({ready:false});assert.equal(await readClosingAmounts(denied),null);assert.equal(denied.seen.length,1);
@@ -30,9 +31,9 @@ test('the batch read probes, then reads once behind the fence with the batch bud
  assert.deepEqual(statements(all.seen),['SAVEPOINT closing_amount',`SET LOCAL statement_timeout='${CLOSING_AMOUNT_BATCH_STATEMENT_MS}ms'`,'READ','ROLLBACK TO SAVEPOINT closing_amount','RELEASE SAVEPOINT closing_amount']);
  const {BUDGET}=await import('../../services/lib/budget.mjs');
  assert.equal(CLOSING_AMOUNT_STATEMENT_MS,2000);assert.equal(CLOSING_AMOUNT_BATCH_STATEMENT_MS,6000);
- assert.ok(CLOSING_AMOUNT_BATCH_STATEMENT_MS<BUDGET.statementMs.command&&BUDGET.statementMs.command<BUDGET.queryMs.command);assert.deepEqual(all.seen.find(({sql})=>/loan_rollover_calculation_v1\(l/.test(sql)).params,[]);
+ assert.ok(CLOSING_AMOUNT_BATCH_STATEMENT_MS<BUDGET.statementMs.command&&BUDGET.statementMs.command<BUDGET.queryMs.command);assert.deepEqual(all.seen.find(({sql})=>/loan_closing_quote_v1\(l/.test(sql)).params,[]);
  const listed=client({rows:[{borrowerId:'A',amount:'300'}]});assert.deepEqual([...await readClosingAmounts(listed,['A','Z'])],[['A','300']]);
- assert.deepEqual(listed.seen.find(({sql})=>/loan_rollover_calculation_v1\(l/.test(sql)).params,[['A','Z']]);
+ assert.deepEqual(listed.seen.find(({sql})=>/loan_closing_quote_v1\(l/.test(sql)).params,[['A','Z']]);
  const failing=client({fail:Object.assign(Error('canceling statement due to statement timeout'),{code:'57014'})});
  assert.equal(await readClosingAmounts(failing),null,'a failure is never thrown');
  assert.deepEqual(statements(failing.seen).slice(-2),['ROLLBACK TO SAVEPOINT closing_amount','RELEASE SAVEPOINT closing_amount']);
@@ -50,7 +51,7 @@ test('the borrower record reads its own amount after the probe, takes a Map hand
  const own=client({rows:[{borrowerId:'B-1',amount:'10600'}]}),record=await readBorrowerRecord(own,'B-1');
  assert.equal(record.details.closingAmountToday,'10600');assert.equal('closingReady' in record,false);
  assert.ok(own.seen.some(({sql})=>sql===`SET LOCAL statement_timeout='${CLOSING_AMOUNT_STATEMENT_MS}ms'`),'one borrower: the 2 s budget');
- assert.deepEqual(own.seen.find(({sql})=>/loan_rollover_calculation_v1\(l/.test(sql)).params,[['B-1']]);
+ assert.deepEqual(own.seen.find(({sql})=>/loan_closing_quote_v1\(l/.test(sql)).params,[['B-1']]);
  assert.equal((await readBorrowerRecord(client({rows:[]}),'B-1')).details.closingAmountToday,'0','no open loan: "0"');
  assert.equal('closingAmountToday' in (await readBorrowerRecord(client({ready:false}),'B-1')).details,false,'no EXECUTE: left out');
  const failed=await readBorrowerRecord(client({fail:Object.assign(Error('boom'),{code:'XX000'})}),'B-1');
@@ -71,7 +72,7 @@ test('a borrower write never reads the amount (no probe, no savepoint), nor in t
  for(const [operation,input] of [['edit',{expectedVersion:'a'.repeat(64),fields}],['create',{fields}]]){
   seen.length=0;const result=await mutateBorrowerRecord(writer,operation,operation==='create'?'11111111-1111-4111-8111-111111111111':'B-1',input,()=>{});
   assert.equal(result.ok,operation==='edit',JSON.stringify(result));if(result.ok)assert.equal('closingAmountToday' in result.value.item.details,false);
-  assert.equal(seen.some(sql=>/loan_rollover_calculation_v1|SAVEPOINT closing_amount/.test(sql)),false,operation);
+  assert.equal(seen.some(sql=>/loan_closing_quote_v1|SAVEPOINT closing_amount/.test(sql)),false,operation);
  }
 });
 test('the PWA text: an amount, Unavailable for null or absent; a record without the field keeps the known amount',()=>{

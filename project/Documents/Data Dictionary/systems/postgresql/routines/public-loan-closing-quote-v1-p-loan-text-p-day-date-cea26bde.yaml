@@ -1,0 +1,125 @@
+"format": 1
+"identity":
+  "system": "postgresql"
+  "component": "loan_manager_prod"
+  "kind": "routine"
+  "name": "public.loan_closing_quote_v1(p_loan text, p_day date)"
+  "scope": "production"
+"verification":
+  "status": "documented"
+  "source": "database/migrations/V159__standard_closing_quote.sql"
+  "coverage": "R209 (V159, not yet applied) definition taken from the migration source and the regenerated database/current/public-functions.sql, reviewed and tested on a disposable cluster, not captured; a PROD capture refreshes it after promotion."
+"content":
+  "definition":
+    "schema": "public"
+    "name": "loan_closing_quote_v1"
+    "arguments": "p_loan text, p_day date"
+    "kind": "f"
+    "arguments_with_defaults": "p_loan text, p_day date"
+    "result": "jsonb"
+    "definition": |
+      CREATE OR REPLACE FUNCTION public.loan_closing_quote_v1(p_loan text, p_day date)
+       RETURNS jsonb
+       LANGUAGE plpgsql
+       STABLE
+       SET search_path TO 'pg_catalog', 'public'
+      AS $function$
+      DECLARE l public."Loans"%ROWTYPE; rule text; reason text; plain numeric; v jsonb; message text; instalment boolean;
+       outstanding numeric; unpaid numeric:=0; unpaid_principal numeric:=0; missing numeric; latest date; remaining integer:=0; raw_interest numeric;
+       interest numeric:=0; lines jsonb; target text; n integer:=1; closing jsonb:='null'::jsonb; settlement numeric; context jsonb; basis jsonb;
+       base jsonb;
+      BEGIN
+       SELECT * INTO l FROM public."Loans" WHERE "Row ID"=p_loan;
+       IF NOT FOUND THEN RETURN NULL; END IF;
+       instalment:=l."Loan Type"='ผ่อนชำระรายวัน';
+       -- The plain amount of a loan the quote refuses: the principal not yet repaid and the unpaid interest and late charge of
+       -- its charges of any date (a charge's principal is in the principal not yet repaid); df10: postings excluded.
+       plain:=greatest(0,coalesce(l."Principal Amount"::numeric,0)-coalesce((SELECT sum(r."Principal Paid"::numeric) FROM public."Repayments" r WHERE r."Ref Loans"=p_loan),0))
+        +coalesce((SELECT sum(greatest(0,coalesce(c."Interest Due"::numeric,0)-p.i)+greatest(0,coalesce(c."Late Charge Due"::numeric,0)-p.lt))
+         FROM public."Charges" c LEFT JOIN LATERAL (SELECT coalesce(sum(r."Interest Paid"::numeric),0) i,coalesce(sum(r."Late Charge Paid"::numeric),0) lt FROM public."Repayments" r WHERE r."Ref Charges"=c."Row ID") p ON true
+         WHERE c."Ref Loans"=p_loan AND NOT starts_with(c."Row ID",'df10:')),0);
+       base:=jsonb_build_object('eligible',false,'loanId',p_loan,'borrowerId',l."Ref Borrowers",'type',l."Loan Type",'businessDate',p_day::text,'sourceVersion',public.pwa_loan_version_v2(p_loan),'amount',trim_scale(plain)::text,
+        'allocations','[]'::jsonb,'closingCharge',NULL,'mutation',NULL,'planHash',NULL,'basis',NULL);
+       rule:=CASE
+        WHEN coalesce(l."Defaulted",false) OR coalesce(l."Default Loss Amount"::numeric,0)<>0
+         OR EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"=p_loan AND starts_with("Row ID",'df10:')) THEN 'D'
+        WHEN l."Loan Type"='ดอกเบี้ยรายวัน' AND coalesce(l."Auto Charge Enabled",false) THEN 'A'
+        WHEN l."Loan Type"='ดอกเบี้ยรายวัน' THEN 'B'
+        WHEN instalment THEN 'C' END;
+       reason:=CASE
+        WHEN rule='D' THEN 'defaulted'
+        WHEN l."Loan Status" IS DISTINCT FROM 'ยังไม่ปิดยอด' THEN 'closed'
+        WHEN rule IS NULL THEN 'type'
+        WHEN p_day IS NULL OR l."Loan Date" IS NULL OR p_day<l."Loan Date" THEN 'date' END;
+       IF reason IS NOT NULL THEN RETURN base||jsonb_build_object('rule',rule,'reason',reason); END IF;
+       -- A: the Loan Close calculation verbatim (its planHash covers its own context); basis outside it.
+       IF rule='A' THEN
+        BEGIN v:=public.loan_close_calculation_v83(p_loan,p_day);
+        EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS message=MESSAGE_TEXT;
+         RETURN base||jsonb_build_object('rule','A','reason',CASE WHEN message='Loan has no outstanding principal to close' THEN 'nothing' ELSE 'reconcile' END);
+        END;
+        RETURN v||jsonb_build_object('eligible',true,'reason',NULL,'rule','A','loanId',p_loan,'type',l."Loan Type",
+         'closingCharge',CASE WHEN v#>>'{mutation,kind}'='insert' THEN jsonb_build_object('chargeId',v#>>'{mutation,chargeId}','principal',v#>>'{mutation,principal}','interest',v#>>'{mutation,interest}') END,
+         'basis',jsonb_build_object('kind','accrued'));
+       END IF;
+       -- B and C: the loan's terms and its recorded charges (as the rollover quote).
+       IF l."Principal Amount" IS NULL OR l."Principal Amount"::numeric<=0
+        OR (instalment AND (l."Due Date" IS NULL OR l."Due Date"<l."Loan Date" OR l."Daily Payment Amount" IS NULL OR l."Daily Payment Amount"::numeric<=0)) THEN
+        RETURN base||jsonb_build_object('rule',rule,'reason','terms'); END IF;
+       IF EXISTS(SELECT 1 FROM public."Charges" c LEFT JOIN LATERAL(SELECT coalesce(sum(r."Principal Paid"::numeric),0) p,coalesce(sum(r."Interest Paid"::numeric),0) i,coalesce(sum(r."Late Charge Paid"::numeric),0) lt
+          FROM public."Repayments" r WHERE r."Ref Charges"=c."Row ID") paid ON true WHERE c."Ref Loans"=p_loan
+          AND (c."Principal Due" IS NULL OR c."Interest Due" IS NULL OR c."Principal Due"::numeric<paid.p OR c."Interest Due"::numeric<paid.i OR coalesce(c."Late Charge Due"::numeric,0)<paid.lt)) THEN
+        RETURN base||jsonb_build_object('rule',rule,'reason','reconcile'); END IF;
+       SELECT l."Principal Amount"::numeric-coalesce(sum("Principal Paid"::numeric),0) INTO outstanding FROM public."Repayments" WHERE "Ref Loans"=p_loan;
+       WITH paid AS(SELECT r."Ref Charges" id,sum(r."Principal Paid"::numeric) p,sum(r."Interest Paid"::numeric) i,sum(r."Late Charge Paid"::numeric) lt FROM public."Repayments" r WHERE r."Ref Loans"=p_loan GROUP BY r."Ref Charges"),
+       rem AS(SELECT c."Row ID" id,c."Charge Date" charge_day,c."Principal Due"::numeric-coalesce(paid.p,0) p,
+        starts_with(c."Row ID",'fd6:') OR starts_with(c."Row ID",'cg8:') OR (position(':' IN c."Row ID")=0 AND c."Row ID"!~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') AS schedule,c."Interest Due"::numeric-coalesce(paid.i,0) i,coalesce(c."Late Charge Due"::numeric,0)-coalesce(paid.lt,0) lt
+        FROM public."Charges" c LEFT JOIN paid ON paid.id=c."Row ID" WHERE c."Ref Loans"=p_loan)
+       SELECT coalesce(sum(p+i+lt),0),coalesce(sum(p),0),max(charge_day) FILTER(WHERE schedule),
+        coalesce(jsonb_agg(jsonb_build_object('chargeId',id,'principal',trim_scale(p)::text,'interest',trim_scale(i)::text,'lateCharge',trim_scale(lt)::text,'expectedPrincipalRemaining',trim_scale(p)::text,
+         'expectedInterestRemaining',trim_scale(i)::text,'expectedLateChargeRemaining',trim_scale(lt)::text,'chargeDate',charge_day::text) ORDER BY id COLLATE "C") FILTER(WHERE p+i+lt>0),'[]'::jsonb)
+       INTO unpaid,unpaid_principal,latest,lines FROM rem;
+       missing:=outstanding-unpaid_principal;
+       IF missing<0 THEN RETURN base||jsonb_build_object('rule',rule,'reason','reconcile'); END IF;
+       IF instalment THEN
+        -- C: the days of the schedule not yet charged (V138: never negative; a loan without a schedule charge needs reconciliation).
+        IF latest IS NULL THEN RETURN base||jsonb_build_object('rule',rule,'reason','reconcile'); END IF;
+        remaining:=greatest(0,l."Due Date"-latest);
+        raw_interest:=l."Daily Payment Amount"::numeric*remaining-missing;
+        interest:=greatest(0,raw_interest);
+        basis:=jsonb_build_object('kind','schedule','remaining',remaining);
+       ELSE
+        basis:=jsonb_build_object('kind','billed');
+       END IF;
+       IF missing+interest>0 THEN
+        target:='lc7:'||length(p_loan)||':'||p_loan||':'||p_day::text;
+        WHILE EXISTS(SELECT 1 FROM public."Charges" WHERE "Row ID"=CASE WHEN n=1 THEN target ELSE target||':'||n END) LOOP n:=n+1; END LOOP;
+        IF n>1 THEN target:=target||':'||n; END IF;
+        closing:=jsonb_build_object('chargeId',target,'principal',trim_scale(missing)::text,'interest',trim_scale(interest)::text);
+        SELECT jsonb_agg(x ORDER BY (x->>'chargeId') COLLATE "C") INTO lines FROM (SELECT x FROM jsonb_array_elements(lines) x UNION ALL
+         SELECT jsonb_build_object('chargeId',target,'principal',trim_scale(missing)::text,'interest',trim_scale(interest)::text,'lateCharge','0','expectedPrincipalRemaining',trim_scale(missing)::text,
+          'expectedInterestRemaining',trim_scale(interest)::text,'expectedLateChargeRemaining','0','chargeDate',p_day::text)) s;
+       END IF;
+       settlement:=unpaid+missing+interest;
+       IF settlement<=0 THEN RETURN base||jsonb_build_object('rule',rule,'reason','nothing'); END IF;
+       IF settlement<>trunc(settlement) OR EXISTS(SELECT 1 FROM jsonb_array_elements(lines) x WHERE x->>'principal'!~'^(0|[1-9][0-9]*)$' OR x->>'interest'!~'^(0|[1-9][0-9]*)$' OR coalesce(x->>'lateCharge','0')!~'^(0|[1-9][0-9]*)$') THEN
+        RETURN base||jsonb_build_object('rule',rule,'reason','reconcile'); END IF;
+       context:=jsonb_build_object('eligible',true,'rule',rule,'loanId',p_loan,'borrowerId',l."Ref Borrowers",'type',l."Loan Type",'businessDate',p_day::text,'sourceVersion',public.pwa_loan_version_v2(p_loan),
+        'amount',trim_scale(settlement)::text,'allocations',lines,'closingCharge',closing,'mutation',NULL);
+       RETURN context||jsonb_build_object('planHash',encode(sha256(convert_to(context::text,'UTF8')),'hex'),'reason',NULL,'basis',basis);
+      END 
+      $function$
+    "owner": "postgres"
+    "language": "plpgsql"
+    "volatility": "s"
+    "strict": false
+    "security_definer": false
+    "leakproof": false
+    "parallel": "u"
+    "cost": 100.0
+    "rows": 0.0
+    "settings":
+    - "search_path=pg_catalog, public"
+    "acl": "{postgres=X/postgres,mw_app_prod=X/postgres}"
+    "comment": "R209: the one closing quote of a loan on a day, for the Close loan button and the Collection closing amount. D defaulted (not closable); A auto daily interest = loan_close_calculation_v83 verbatim (interest accrued); B auto-charges-off daily interest = unpaid charges + the principal not yet on a charge (interest billed); C instalment = the rollover formula with no penalty (remaining schedule). {eligible:false, reason, amount} when the loan cannot close. Read only."
+    "extension": null
