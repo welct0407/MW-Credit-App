@@ -4,7 +4,7 @@ Part of the [Review page design](README.md), approved by the owner on 3 December
 
 Codes such as `RV-OPT-01` are Echo's review recommendations. **Must** items are part of this design. **Should** items are expected unless implementation finds a reason not to.
 
-Echo's implementation review (RV-IMPL-01 to 11) is done and its fixes are in the [change note](../../../../Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md). Still deferred: custom pinch zoom in the image viewer, per-type labels in the Notifications history, and per-line check icons apart from the warning line. Polling continues while a closed item is still approved or posting.
+Echo's implementation review (RV-IMPL-01 to 11) is done and its fixes are in the [change note](https://github.com/welct0407/MW-Credit-App/blob/6f6bea99/Change%20Logs/CHANGE_NOTES_R202_REVIEW_PAGE_2026-12-03.md). Still deferred: custom pinch zoom in the image viewer, per-type labels in the Notifications history, and per-line check icons apart from the warning line. Polling continues while a closed item is still approved or posting.
 
 ## Principles
 
