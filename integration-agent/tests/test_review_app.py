@@ -600,6 +600,145 @@ class AppCycleTests(unittest.TestCase):
         self.assertEqual({n[0].split(':')[0] for n in notices_off},{'review','review-result','receipt-held'})
 
 
+class ClosedTimeTests(unittest.TestCase):
+    """R205: closedAt is when the review was decided, from what the agent holds, not when the item was pushed."""
+    def setUp(self):
+        AppCycleTests.setUp(self)  # the same patched cycle and command service
+        self.created=float(int(time.time()))-7200;self.now=self.created+7000
+        self.lab=Lab(self,created=self.created)
+        self.lab.j.db.execute('UPDATE partner_reviews SET created_at=?,expires_at=?',(self.created,self.created+3600));self.lab.j.db.commit()
+
+    def close(self,state,message=None,detail='',partner='p',job=None):
+        self.lab.j.db.execute('UPDATE partner_reviews SET state=?,decision_message=?,detail=?,deciding_partner=?,job_id=coalesce(?,job_id) WHERE id=?',
+                              (state,message,detail,partner,job,self.lab.key));self.lab.j.db.commit()
+
+    def reply(self,message,at):
+        ingress=IngressJournal(self.lab.root/'instagram-ingress.db')
+        ingress.db.execute("INSERT INTO messages(message_id,sender_id,event_timestamp,text,captured_at,status,reply_to) VALUES (?,'456',?,'yes',?,'CAPTURED_NO_PROCESSING','sent-p')",(message,at,at+1))
+        ingress.db.commit();ingress.close()
+
+    def result_notice(self,state,*accepted):
+        notices=NoticeJournal(self.lab.root/'partner-notices.db')
+        for partner,at in zip((P,Q),accepted):
+            notices.reserve('review-result:'+self.lab.key+':'+state,partner,'s','b')
+            notices.db.execute('UPDATE partner_notices SET accepted_at=? WHERE event_key=? AND partner_id=?',(at,'review-result:'+self.lab.key+':'+state,partner['id']))
+        notices.db.commit();notices.close()
+
+    def at(self,now=None,pending=False):
+        """closed_time in a new run; pending: the review was still PENDING when the run started."""
+        run=Run(self.lab.config,self.lab.j,lambda *_:{});self.addCleanup(run.close)
+        if pending:run.states[self.lab.key]='PENDING'
+        return review_app.closed_time(run,dict(self.lab.review()),self.now if now is None else now)-self.created
+
+    def test_expired_is_the_expiry_time(self):
+        self.close('EXPIRED',partner=None);self.assertEqual(self.at(),3600)
+        self.assertEqual(self.at(pending=True),3600,'also in the run that expires it')
+
+    def test_instagram_answer_is_the_reply_time_whatever_state_followed(self):
+        self.reply('ig-1',self.created+125.5);self.result_notice('POSTED',self.created+900)
+        for state,detail in (('APPROVED',''),('REJECTED',''),('POSTED',''),('STALE','APPROVING_PARTNER_CHANGED'),('MANUAL_REQUIRED',''),('UNKNOWN',''),
+                             ('APPROVED','option:1'),('SUPERSEDED','REVIEWER_REQUESTED_RECHECK')):
+            with self.subTest(state=state,detail=detail):
+                self.close(state,'ig-1',detail,job='job:superseded:'+self.lab.key if state=='SUPERSEDED' else 'job')
+                self.assertEqual(self.at(),125.5);self.assertEqual(self.at(pending=True),125.5,'the reply time, not the run that read it')
+
+    def test_app_answer_in_the_deciding_run_is_now_and_seen_later_is_the_result_notice(self):
+        self.close('POSTED','app:'+REQUEST)
+        self.assertEqual(self.at(pending=True),7000)
+        run=Run(self.lab.config,self.lab.j,lambda *_:{});self.addCleanup(run.close);del run.states[self.lab.key]
+        self.assertEqual(review_app.closed_time(run,dict(self.lab.review()),self.now)-self.created,7000,'created and closed in this run')
+        self.result_notice('POSTED',self.created+410,self.created+405.5)
+        self.assertEqual(self.at(),405.5,'the earliest delivered result notice');self.assertEqual(self.at(pending=True),7000)
+
+    def test_automatic_policy_is_the_result_notice_and_no_source_is_created_at(self):
+        from mw_integration_agent.review_cycle import AUTO_POLICY
+        self.close('POSTED',detail=AUTO_POLICY,partner=None)
+        self.assertEqual(self.at(),0,'no source: created_at, a lower bound')
+        notices=NoticeJournal(self.lab.root/'partner-notices.db')
+        notices.reserve('review-result:'+self.lab.key+':POSTED',P,'s','b');notices.reserve('review-result:'+self.lab.key+'x:POSTED',Q,'s','b')
+        notices.db.execute("UPDATE partner_notices SET accepted_at=? WHERE event_key LIKE 'review-result:%x:POSTED'",(self.created+5,));notices.db.commit();notices.close()
+        self.assertEqual(self.at(),0,'a notice not yet delivered, or another review\'s, is no source')
+        self.result_notice('POSTED',self.created+33,self.created+31)
+        self.assertEqual(self.at(),31)
+
+    def test_superseded_is_the_reconsideration_or_the_next_review(self):
+        db=self.lab.j.db
+        self.close('SUPERSEDED',job='job:superseded:'+self.lab.key,partner=None)
+        self.assertEqual(self.at(),0,'no reconsideration table and no later review')
+        db.execute('INSERT INTO partner_reviews(id,job_id,proposal,created_at,expires_at) VALUES (?,?,?,?,?)',('n'*64,'job','{}',self.created+70,self.created+9000));db.commit()
+        self.assertEqual(self.at(),70,'the job\'s next review')
+        db.execute("UPDATE partner_reviews SET state='SUPERSEDED',job_id=? WHERE id=?",('job:superseded:'+'n'*64,'n'*64))
+        db.execute('INSERT INTO partner_reviews(id,job_id,proposal,created_at,expires_at) VALUES (?,?,?,?,?)',('m'*64,'job',"{}",self.created+300,self.created+9000))
+        db.execute('INSERT INTO partner_reviews(id,job_id,proposal,created_at,expires_at) VALUES (?,?,?,?,?)',('o'*64,'job2:superseded:x',"{}",self.created+10,self.created+9000));db.commit()
+        self.assertEqual(self.at(),70,'a next review that was itself superseded since still counts; another job\'s does not')
+        db.execute('UPDATE partner_reviews SET created_at=? WHERE id IN (?,?)',(self.created+4000,'n'*64,'m'*64));db.commit()
+        self.assertEqual(self.at(),3600,'a next review after the expiry: never later than expires_at')
+        db.execute('UPDATE partner_reviews SET created_at=? WHERE id=?',(self.created+70,'n'*64));db.commit()
+        db.execute('CREATE TABLE receipt_reconsiderations (id INTEGER PRIMARY KEY,job_id TEXT NOT NULL,created_at REAL NOT NULL,previous TEXT NOT NULL)')
+        for job,at in (('job',self.created-10),('other',self.created+20),('job',self.created+64),('job',self.created+50.5)):
+            db.execute("INSERT INTO receipt_reconsiderations(job_id,created_at,previous) VALUES (?,?,'{}')",(job,at))
+        db.commit();self.assertEqual(self.at(),50.5,'the first reconsideration of this job at or after the review')
+        db.execute('DELETE FROM receipt_reconsiderations WHERE created_at>?',(self.created,))
+        db.execute("INSERT INTO receipt_reconsiderations(job_id,created_at,previous) VALUES ('job',?,'{}')",(self.created+5000,));db.commit()
+        self.assertEqual(self.at(),3600,'reconsidered after it had expired: never later than expires_at')
+
+    def test_an_unreadable_source_falls_through_and_never_fails(self):
+        self.close('POSTED','ig-gone');self.result_notice('POSTED',self.created+88)
+        self.assertEqual(self.at(),88,'the reply row is missing: the next rule')
+        self.reply('ig-gone',self.created+40);self.assertEqual(self.at(),40)
+        run=Run(self.lab.config,self.lab.j,lambda *_:{});self.addCleanup(run.close)
+        with patch('mw_integration_agent.state.connect',side_effect=RuntimeError('ingress unreadable')) as connect:
+            for _ in range(3):self.assertEqual(review_app.closed_time(run,dict(self.lab.review()),self.now)-self.created,88)
+            self.assertEqual(connect.call_count,1,'asked once per run')
+        class Failing:
+            def __init__(self,db):self.db=db;self.asked=0
+            def execute(self,sql,*args):
+                if 'DISTINCT decision_message' in sql:self.asked+=1;raise RuntimeError('journal query failed')
+                return self.db.execute(sql,*args)
+            def __getattr__(self,name):return getattr(self.db,name)
+        run=Run(self.lab.config,self.lab.j,lambda *_:{});self.addCleanup(run.close);failing=run.db=Failing(run.db)
+        for _ in range(3):self.assertEqual(review_app.closed_time(run,dict(self.lab.review()),self.now)-self.created,88,'the next rule')
+        self.assertEqual(failing.asked,1,'a failing id query is tried once per run, not once per item')
+        # Every lookup broken: created_at; a broken row: now. Never an exception.
+        broken=type('Broken',(),{'config':self.lab.config,'states':{self.lab.key:'POSTED'},'db':None,'notices':None})()
+        review=dict(self.lab.review())
+        self.assertEqual(review_app.closed_time(broken,dict(review,decision_message=None,state='SUPERSEDED'),self.now),self.created)
+        self.assertEqual(review_app.closed_time(broken,dict(review,expires_at='x',state='EXPIRED',decision_message=None),self.now),self.created)
+
+    def test_clamped_between_created_and_now(self):
+        self.close('POSTED','ig-early');self.reply('ig-early',self.created-500)
+        self.assertEqual(self.at(),0,'a source before created_at')
+        self.close('POSTED','ig-late');self.reply('ig-late',self.created+9999)
+        self.assertEqual(self.at(),7000,'a source after now')
+        self.close('EXPIRED',partner=None);self.assertEqual(self.at(now=self.created+100),100,'an expiry still ahead of the clock')
+
+    def test_an_item_first_seen_closed_carries_its_true_time_and_one_closing_now_carries_now(self):
+        lab=self.lab;item=lambda:next(i for i in self.api.puts[-1]['items'] if i['id']==lab.key)
+        self.close('REJECTED','ig-1');self.reply('ig-1',self.created+125.5)
+        before=int(time.time());lab.cycle()
+        self.assertEqual((item()['state'],item()['closedAt']),('closed',review_app.stamp(self.created+125)))  # floor, as the correction's list
+        self.assertNotEqual(item()['closedAt'][:13],review_app.stamp(before)[:13])
+        # Composed again at another time: the same digest, and nothing is sent while the service knows it.
+        run=Run(lab.config,lab.j,lambda *_:{});self.addCleanup(run.close)
+        a=review_app.compose(run,now=time.time())[0];b=review_app.compose(run,now=time.time()+3600)[0]
+        self.assertEqual([(i['sha'],i['closedAt']) for i in a],[(i['sha'],i['closedAt']) for i in b])
+        puts=len(self.api.puts);lab.cycle();self.assertEqual(len(self.api.puts),puts)
+        # A review that is open in the service and answered in the app closes in this run: now.
+        other=Lab(self);self.api.known.clear();other.cycle()
+        self.assertIsNone(self.api.puts[-1]['items'][0]['closedAt'])
+        self.api.decision(other.key,'reject');before=int(time.time());other.cycle();after=int(time.time())
+        closed=next(i for i in self.api.puts[-1]['items'] if i['id']==other.key)
+        self.assertEqual(closed['state'],'closed');self.assertIn(closed['closedAt'],{review_app.stamp(t) for t in range(before,after+1)})
+
+    def test_holds_are_unchanged(self):
+        lab=Lab(self,hold='AMOUNT_UNREADABLE');lab.cycle()
+        held=next(i for i in self.api.puts[-1]['items'] if i['id']==lab.hold_key())
+        self.assertEqual((held['state'],held['closedAt'],held['expiresAt']),('open',None,None))
+        with patch('mw_integration_agent.review_app.closed_time',side_effect=AssertionError('not for holds or open items')):
+            run=Run(lab.config,lab.j,lambda *_:{});self.addCleanup(run.close)
+            self.assertEqual([i['closedAt'] for i in review_app.compose(run)[0]],[None,None])
+
+
 class WatchTests(unittest.TestCase):
     """R203 review-app-watch: one read of the waiting answers while an answerable item is open, then the receipt wake."""
     NOW=1796270000.0

@@ -164,6 +164,7 @@ Owner approval of 3 December 2026 (the [Review page design](../../project/Docume
 - **Approving posts nothing by itself**: the review only moves to APPROVED; posting stays with the execution step. Its `app:` branch skips the Instagram-request match (an app answer has no request to match) and keeps every current-reviewer check, so a Reviewer removed or disabled before posting still stops it.
 - **Projection**: every pending review with a request notice, every review no longer pending that was created in the last 6 days, and every held receipt, composed read-only with the Instagram request, alert and result wording in English and Thai (notice up to 120 characters; payload at most 31,744 bytes, else `REVIEW_APP_ITEM_TOO_LARGE` and the item is left out). Every review that is no longer pending is projected as closed, with its result status. A stored open item the agent no longer composes is sent in the closed list with a status (`RESOLVED`, `CLEARED` or `DESIGNATED`); a hold cleared from the app carries only the channel (`app`), since the actor comes from the app's decision slot, while one cleared on Instagram names the Reviewer.
 - **Warning lines**: an item's facts carry `warnLines`, the request lines the PWA shows with the warning icon (today only the sender note; there is no separate overpayment check line, the Lump Sum effect shows in the approval line).
+- **Decision time (R205, revision 51)**: see [Review decision time](#review-decision-time-r205-revision-51).
 - **Monitoring (R204, revision 50)**: the receipt cycle records the app answers it applied (`accepted`, `refused`, pickup seconds) in its job record and writes `state/review-app-status.json` after every projection pass that runs to its end; the watcher writes `state/review-app-watch.json`. Numbers for Grafana only; nothing decides on them. See [Operations](OPERATIONS.md#review-app-monitoring-r204-revision-50).
 - **Audit**: no new audit events. Failures are isolated per step and per item (`review-app-answers`, `review-app-items`, `review-app-answer`, `review-app-compose`, `review-app-closed`) and appear in the run's failures like any other step; one failing item does not stop the others.
 
@@ -183,3 +184,19 @@ Each signed command and each per-proposal resend have durable identities. Retrie
 ## R053 shared receipt transport (disabled candidate)
 
 The [shared receipt-payment adapter](SHARED_RECEIPT_PAYMENT_API.md) is implemented with an explicit future cutoff and remains disabled. It changes only the posting transport after the existing approval/automatic checks. Current production continues through AppSheet. Persisted legacy uncertainty never changes route; a new API uncertainty uses status/readback only.
+
+## Review decision time (R205, revision 51)
+
+The `closedAt` an item carries is the time of the decision, not the time of the push. The put stores the first value it receives and never changes it, so the agent must send the true time the first time it sees a closed review. `review_app.closed_time(run, review, now)` picks the first source that applies:
+
+| Case | Time |
+| --- | --- |
+| `EXPIRED` | the review's `expires_at` |
+| Answered on Instagram (decision message set and not `app:`), whatever state followed | the reply's `event_timestamp` from the ingress messages |
+| Pending when this run started and closed now (the app answer, automatic approval, a stale or superseded request seen live) | the run's time |
+| `SUPERSEDED` | the first reconsideration of the job at or after the review's `created_at` (not after `expires_at`), else the next review's `created_at` |
+| Other, with a delivered result notice | the earliest accepted time of its result notices |
+| No source | `created_at` |
+
+The result is clamped between `created_at` and now; a source that cannot be read falls through to the next rule and never fails the item. An open item sends none, holds are unchanged (a hold is closed by SQL in the cycle it left review) and `closedAt` is outside the payload digest, so the change causes no extra pushes. The 22 PROD rows stored before the fix were corrected once by a guarded data change; see [Operations](OPERATIONS.md#review-decision-time-r205-revision-51) and the [R205 change note](../../Change%20Logs/CHANGE_NOTES_R205_REVIEW_DECISION_TIME_2026-12-04.md).
+

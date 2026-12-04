@@ -2155,7 +2155,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_catalogue_knows_the_service_disabled_and_implemented(self):
         catalogue = json.loads((ROOT / 'service-catalogue.json').read_text(encoding='utf-8'))
         validate_catalogue(catalogue)
-        self.assertEqual((catalogue['revision'], catalogue['services']['group_chat_summary']), (50, {'enabled': False, 'implemented': True}))  # R204 (50) and R203 (49) change no service; R203 (49) changes no service; R202 (48) adds review_app only; R175 (47), R174 (46), R173 (45), R171 (44), R170 (43), R169 (42), R168 (41), R166 (40) and R165 (39) change no service
+        self.assertEqual((catalogue['revision'], catalogue['services']['group_chat_summary']), (51, {'enabled': False, 'implemented': True}))  # R205 (51), R204 (50) and R203 (49) change no service; R203 (49) changes no service; R202 (48) adds review_app only; R175 (47), R174 (46), R173 (45), R171 (44), R170 (43), R169 (42), R168 (41), R166 (40) and R165 (39) change no service
 
 
 class UnitFileTests(unittest.TestCase):
