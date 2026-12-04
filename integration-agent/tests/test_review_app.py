@@ -667,6 +667,13 @@ class ClosedTimeTests(unittest.TestCase):
         self.assertEqual(self.at(),0,'no reconsideration table and no later review')
         db.execute('INSERT INTO partner_reviews(id,job_id,proposal,created_at,expires_at) VALUES (?,?,?,?,?)',('n'*64,'job','{}',self.created+70,self.created+9000));db.commit()
         self.assertEqual(self.at(),70,'the job\'s next review')
+        db.execute("UPDATE partner_reviews SET state='SUPERSEDED',job_id=? WHERE id=?",('job:superseded:'+'n'*64,'n'*64))
+        db.execute('INSERT INTO partner_reviews(id,job_id,proposal,created_at,expires_at) VALUES (?,?,?,?,?)',('m'*64,'job',"{}",self.created+300,self.created+9000))
+        db.execute('INSERT INTO partner_reviews(id,job_id,proposal,created_at,expires_at) VALUES (?,?,?,?,?)',('o'*64,'job2:superseded:x',"{}",self.created+10,self.created+9000));db.commit()
+        self.assertEqual(self.at(),70,'a next review that was itself superseded since still counts; another job\'s does not')
+        db.execute('UPDATE partner_reviews SET created_at=? WHERE id IN (?,?)',(self.created+4000,'n'*64,'m'*64));db.commit()
+        self.assertEqual(self.at(),3600,'a next review after the expiry: never later than expires_at')
+        db.execute('UPDATE partner_reviews SET created_at=? WHERE id=?',(self.created+70,'n'*64));db.commit()
         db.execute('CREATE TABLE receipt_reconsiderations (id INTEGER PRIMARY KEY,job_id TEXT NOT NULL,created_at REAL NOT NULL,previous TEXT NOT NULL)')
         for job,at in (('job',self.created-10),('other',self.created+20),('job',self.created+64),('job',self.created+50.5)):
             db.execute("INSERT INTO receipt_reconsiderations(job_id,created_at,previous) VALUES (?,?,'{}')",(job,at))
@@ -683,6 +690,15 @@ class ClosedTimeTests(unittest.TestCase):
         with patch('mw_integration_agent.state.connect',side_effect=RuntimeError('ingress unreadable')) as connect:
             for _ in range(3):self.assertEqual(review_app.closed_time(run,dict(self.lab.review()),self.now)-self.created,88)
             self.assertEqual(connect.call_count,1,'asked once per run')
+        class Failing:
+            def __init__(self,db):self.db=db;self.asked=0
+            def execute(self,sql,*args):
+                if 'DISTINCT decision_message' in sql:self.asked+=1;raise RuntimeError('journal query failed')
+                return self.db.execute(sql,*args)
+            def __getattr__(self,name):return getattr(self.db,name)
+        run=Run(self.lab.config,self.lab.j,lambda *_:{});self.addCleanup(run.close);failing=run.db=Failing(run.db)
+        for _ in range(3):self.assertEqual(review_app.closed_time(run,dict(self.lab.review()),self.now)-self.created,88,'the next rule')
+        self.assertEqual(failing.asked,1,'a failing id query is tried once per run, not once per item')
         # Every lookup broken: created_at; a broken row: now. Never an exception.
         broken=type('Broken',(),{'config':self.lab.config,'states':{self.lab.key:'POSTED'},'db':None,'notices':None})()
         review=dict(self.lab.review())

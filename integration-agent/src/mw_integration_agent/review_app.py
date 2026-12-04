@@ -403,10 +403,10 @@ def reply_times(run,now):
     cached=getattr(run,'app_reply_times',None)
     if cached is not None:return cached
     from .state import connect as state_connect
+    times={};run.app_reply_times=times  # set first: a failing query or an unreadable journal is not asked again in this run
     ids=[row['decision_message'] for row in run.db.execute(
         "SELECT DISTINCT decision_message FROM partner_reviews WHERE decision_message IS NOT NULL AND state<>'PENDING' AND created_at>=?",(now-DONE_SECONDS,))
          if not row['decision_message'].startswith('app:')]
-    times={};run.app_reply_times=times  # an unreadable journal is not asked again in this run
     if ids:
         source=state_connect(Path(run.config['state_directory'])/'instagram-ingress.db',run.config,readonly=True)
         try:
@@ -421,8 +421,8 @@ def reply_times(run,now):
 def closed_time(run,review,now):
     """The epoch second a closed review was decided, from what the agent already holds; the first source that answers wins:
     1 expired: expires_at; 2 answered on Instagram: the reply's event time; 3 pending when this run started (or created
-    in it): now; 4 superseded: the job's first reconsideration at or after the review (never after expires_at), else the
-    job's next review; 5 the earliest delivered result notice; 6 created_at. Clamped to created_at..now. A source that
+    in it): now; 4 superseded: the job's first reconsideration at or after the review, else the job's next review (itself
+    superseded or not), never after expires_at; 5 the earliest delivered result notice; 6 created_at. Clamped to created_at..now. A source that
     cannot be read falls through to the next one; nothing here fails the item."""
     created=float(review['created_at'])
     def expired():return review['expires_at'] if review['state']=='EXPIRED' else None
@@ -439,9 +439,12 @@ def closed_time(run,review,now):
             row=run.db.execute('SELECT min(created_at) AS t FROM receipt_reconsiderations WHERE job_id=? AND created_at>=?',(job,created)).fetchone()
             at=seconds(row['t']) if row else None
         except Exception:at=None
-        if at is not None:return min(at,float(review['expires_at']))
-        row=run.db.execute('SELECT min(created_at) AS t FROM partner_reviews WHERE job_id=? AND created_at>? AND id<>?',(job,created,review['id'])).fetchone()
-        return row['t'] if row else None
+        if at is None:  # the next review of the job, also one that was itself superseded since (renamed <job>:superseded:<id>)
+            renamed=job+':superseded:'
+            row=run.db.execute('SELECT min(created_at) AS t FROM partner_reviews WHERE (job_id=? OR substr(job_id,1,?)=?) AND created_at>? AND id<>?',
+                               (job,len(renamed),renamed,created,review['id'])).fetchone()
+            at=seconds(row['t']) if row else None
+        return None if at is None else min(at,float(review['expires_at']))
     def notice():
         prefix='review-result:'+review['id']+':'
         row=run.notices.db.execute('SELECT min(accepted_at) AS t FROM partner_notices WHERE substr(event_key,1,?)=? AND accepted_at IS NOT NULL',(len(prefix),prefix)).fetchone()
