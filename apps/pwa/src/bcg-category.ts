@@ -16,3 +16,18 @@ export function bcgBadge(value: unknown, thai: boolean): { emoji: string; label:
   const { emoji, en, th } = bcgLabels[value as BcgCategory], label = thai ? th : en;
   return { emoji, label, name: (thai ? 'กลุ่ม BCG: ' : 'BCG category: ') + label };
 }
+/** R206 (orchestrator, after the phase5 rebuild): a borrower record answered without the field (a write response, which
+ * never reads the matrix view, or a read whose view read failed) keeps the category already known for the same borrower;
+ * an explicit null (outside the cohort) or a new code replaces it. details: the record details as answered; previous:
+ * the details held for the same borrower id (undefined for another borrower or none). */
+export function keepBcgDetails<T>(details: T, previous: unknown): T {
+  if (!details || typeof details !== 'object' || Object.hasOwn(details, 'bcgCategory')) return details;
+  if (!previous || typeof previous !== 'object' || !Object.hasOwn(previous, 'bcgCategory')) return details;
+  return { ...details, bcgCategory: (previous as { bcgCategory: unknown }).bcgCategory };
+}
+/** The same for a whole borrower record: only when the previous record is the same borrower (id). */
+export function keepBcgCategory<T extends { id?: unknown; details?: unknown }>(record: T, previous: { id?: unknown; details?: unknown } | null | undefined): T {
+  if (!record || !previous || previous.id !== record.id || !record.details) return record;
+  const details = keepBcgDetails(record.details, previous.details);
+  return details === record.details ? record : { ...record, details };
+}

@@ -3,6 +3,7 @@ import {Icon} from './Icon';
 import {displayDate} from './display-date';
 import {readCachedJson,subscribeOfflineDataset} from './read-cache';
 import type {CommandAccess} from './SelectedCharges';
+import {keepBcgDetails} from './bcg-category';
 import {paymentLightClass,paymentLightDateParts,paymentLightIcon,paymentLightsState,paymentLightWords,type PaymentLightStatus} from './payment-lights';
 
 /** R199 (owner, 3 December 2026; Echo LT-1 to LT-8): the recent payment status lights, one per each of the latest seven
@@ -35,7 +36,8 @@ export function useBorrowerRecordDetails(access:CommandAccess|undefined,id:strin
  useEffect(()=>{
   if(!access||!id){setState({key:'',details:undefined});return}
   const path='/api/borrower-records/'+encodeURIComponent(id),controller=new AbortController();let active=true,shown=false;
-  const show=(details:any)=>{if(active){shown=true;setState({key:id,details:details&&typeof details==='object'?details:null})}};
+  // R206: details answered without bcgCategory keep the category known for this borrower (keepBcgDetails).
+  const show=(details:any)=>{if(active){shown=true;setState(current=>({key:id,details:details&&typeof details==='object'?keepBcgDetails(details,current.key===id?current.details:undefined):null}))}};
   setState(current=>current.key===id?current:{key:id,details:undefined});
   const stop=subscribeOfflineDataset<any>(access,path,data=>{if(data?.item)show(data.item.details)});
   readCachedJson<any>(access,path,{signal:controller.signal,onCached:data=>{if(data?.item)show(data.item.details)}}).then(({response,data})=>{if(response.ok&&data?.item)show(data.item.details);else if(active&&!shown)show(null)},()=>{if(active&&!shown)show(null)});
