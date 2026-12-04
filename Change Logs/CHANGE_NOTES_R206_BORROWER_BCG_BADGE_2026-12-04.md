@@ -35,6 +35,8 @@ Archie, agreed.
 | `npm run typecheck` (Byte) | Pass |
 | `npm test` (Byte) | 1544 pass, 1 skipped, 0 fail |
 | `bcg-category-lab` with `MW_V4_LAB_URL` on a disposable lab at V158 (Byte, after making the test data-independent) | Pass on a fresh lab. Each code is still compared with the question 378 SQL; the fixed checks are now per-borrower ranges (SH-A `star` or `cash_cow`, SH-B and SH-D `dog` or `question_mark`, the no-loan borrower `null`). After `offline-walk-batch-lab` (4/4) it passed 3/3 again on that contaminated lab. An earlier version failed 3/3 on a contaminated lab (Chase, cohort ranking shift) |
+| CI `Development checks`, PR #432, run 47308113730 on `b0b43f5` | Lint and all e2e shards passed (Chromium 3, iPhone WebKit 3, iPad portrait 3, iPad landscape 3). `check` failed one unrelated unit test: `tests/unit/offline-dataset-coordinator.test.mjs` (R195 "a body cut off while it is read", exact `timers.includes(3000)`). Root cause (Byte): `apps/pwa/src/offline-dataset.ts:362` sets the hold to `Date.now()+3000` and `armHold` (:340) re-reads `Date.now()`, so a 1 ms tick on a slow runner records 2999. Fix: the test helper accepts 2901 to 3000 ms at that check, the three "no quiet retry" checks and the harness hold mapping. The file passes 75/75 locally and biome is clean |
+| Forge PROD pre-check, 4 December 2026, `loan_manager_prod` on `mw-credit-pg-20261017` as `codex-cloud-read` | `mw_app_prod` has SELECT on `reporting_borrower_matrix_v3` and `reporting_charge_payment_health_v1`; the `command-prod` login inherits `mw_app_prod`; full-view count 30 rows, 574 ms then 296 ms |
 | Echo final UX check (local build, synthetic data; borrower detail via Borrowers and Collection, Collection detail pane; iPhone 17 Pro Max WebKit, iPad landscape WebKit, desktop Chromium) | Placement, hidden states, offline-held display and the forced action-button row OK. Finding BCG-UX-8 (Collection pane on iPhone: a long Thai name squeezed to 4 lines by the full label badge) fixed by Byte: at 480px and below, in `.collection-context` only the emoji shows, with the label kept in the DOM, `aria-label` and `title` (Unclassified keeps its text) |
 | Byte after the BCG-UX-8 fix | `npm run lint` 0 errors, `npm run typecheck` pass, focused unit tests 64 pass, R206 e2e case 5/5 projects pass with a new width check |
 | `offline-walk-batch-lab` (Byte) | 4/4 |
@@ -42,7 +44,7 @@ Archie, agreed.
 | Chase adversarial review | Pass, no product defects. Fence correct (`store.mjs:167` READ ONLY transaction; the walk `borrower-read-store.mjs:51` and the delta use the request client, not a batch client; outside a transaction it fails safe and the field is omitted). The mutation path passes `bcgCategory: null`. Quadrant mapping matches question 378. Offline v17 is fed by the walk and the delta. PWA states and accessibility correct |
 | `payment-lights-lab` on baseline `bfe306d` and on this tree (Chase) | Pass, 1/1 each |
 
-PROD promotion note: repeat the same privilege check on PROD and confirm zero 57014 and 25P02 log entries after the image is deployed.
+PROD promotion note: the privilege pre-check is recorded above; after the image is deployed, confirm zero 57014 and 25P02 log entries after the image is deployed.
 
 ## Not run
 - Full `npm run check` and the wide browser suite: the pull request's Development checks is the broad run.

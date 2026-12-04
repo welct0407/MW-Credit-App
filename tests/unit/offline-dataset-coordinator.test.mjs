@@ -106,7 +106,7 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
  let pollTimer=null;
  // R195: the 25 s request timers are also kept, so a test can fire them (fireTimeout) as a frozen page does, late; it first
  // waits until only the stalled request is in flight (a timer of a finished request aborts nothing).
- const trackedTimeout=(callback,delay)=>{timers.push(delay);const handle=setTimeout(callback,delay===3000?hold:delay);if(delay===25000)requestTimers.push({callback,handle});if(delay===30000)pollTimer={callback,handle};return handle};
+ const trackedTimeout=(callback,delay)=>{timers.push(delay);const handle=setTimeout(callback,quietHold(delay)?hold:delay);if(delay===25000)requestTimers.push({callback,handle});if(delay===30000)pollTimer={callback,handle};return handle};
  // R196: a cleared request timer can no longer fire (fireTimeout fires only the timers still armed).
  const trackedClear=handle=>{const index=requestTimers.findIndex(timer=>timer.handle===handle);if(index>=0)requestTimers.splice(index,1);clearTimeout(handle)};
  let offset=clockOffset;
@@ -123,6 +123,9 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
  const visibility=value=>{document.visibilityState=value;document.dispatchEvent(new Event('visibilitychange'))};
  return {exports:sandbox.exports,navigator,document,device:device.exports,hide:()=>visibility('hidden'),show:()=>visibility('visible'),poll:()=>{const pending=pollTimer;pollTimer=null;if(pending){clearTimeout(pending.handle);pending.callback()}},advance:ms=>{offset+=ms},releaseStall:()=>{for(const release of stallGates.splice(0))release()},fireTimeout:()=>{for(const {callback} of requestTimers.splice(0))callback()},pendingTimeouts:()=>requestTimers.length,maxWalks:()=>maxWalks,reconcileSlot:sandbox.exports.reconcileSlot,reconciles,clientEvents,requests,repo,events,stop,state,timers,maxInflight:()=>maxInflight,window,diagnostics:()=>sandbox.exports.datasetDiagnostics(repo.scopeName),subscribe:listener=>sandbox.exports.subscribeOfflinePreparation(listener)};
 }
+// The quiet-retry hold is armed as due-Date.now() (armHold), so a clock tick between setting and arming it gives 2999 ms
+// on a slow runner (CI on b0b43f5); no other timer of the coordinator falls in this range.
+const quietHold=delay=>delay>2900&&delay<=3000;
 const settled=async h=>{await until(()=>h.state().state==='ready'&&!h.state().domainsPending&&h.state().lastChecked!==null)};
 
 test('an unchanged check is one records request carrying every domain version, plus notifications',async()=>{
@@ -846,7 +849,7 @@ test('R195 UX-R195-01 a phone request cut off in the background: no failure, the
   for(let index=1;index<progress.length;index++)assert.ok(progress[index]>=progress[index-1]||progress[index]===100,'progress '+progress.join(','));
   assert.equal(h.diagnostics().recentCycles.length,cycles+1,'one cycle: the return joined it');
   const records=h.diagnostics().domains.records;assert.equal(records.interruptions,1);assert.equal(records.failures,0);
-  assert.equal(h.timers.includes(3000),false,'no quiet-retry hold');assert.equal(h.timers.some(delay=>delay>=29000&&delay<=31000&&delay!==30000),false,'no back-off');
+  assert.equal(h.timers.some(quietHold),false,'no quiet-retry hold');assert.equal(h.timers.some(delay=>delay>=29000&&delay<=31000&&delay!==30000),false,'no back-off');
  }finally{h.stop()}
 });
 test('R195 repeated lock and unlock: 3 suspensions in a row per domain, the quiet retry is intact, then the normal path',async()=>{
@@ -948,7 +951,7 @@ test('R195 UX-R195-01 a long walk cut off five times with a successful chunk bet
   }
   stall.active=false;await settled(h);stop();
   assert.equal(retryEvents(h).length,5,'five suspensions and no quiet retry: '+retryEvents(h).map(event=>event.message).join(', '));assert.equal(suspendedEvents(h).length,5);
-  assert.equal(failedEvents(h).length,0);assert.deepEqual([...failedSeen],['']);assert.equal(h.timers.includes(3000),false,'the quiet retry is intact');
+  assert.equal(failedEvents(h).length,0);assert.deepEqual([...failedSeen],['']);assert.equal(h.timers.some(quietHold),false,'the quiet retry is intact');
   assert.equal(h.diagnostics().domains.records.interruptions,5);assert.equal(h.diagnostics().domains.records.failures,0);
   assert.deepEqual(h.repo.rows.get('dataset:records').data.items.map(item=>item.id),Array.from({length:9},(_,index)=>'records-'+index));
  }finally{stop();h.stop()}
@@ -965,13 +968,13 @@ test('R195 a body cut off while it is read: a suspension on a phone hidden durin
  let release;const badBody={domain:'collection',active:true,gate:new Promise(resolve=>{release=resolve})},h=harness({walks:{collection:1},badBody});try{
   await until(()=>asked(h,'collection').length===1&&h.state().activity==='collection');
   h.hide();release();await until(()=>suspendedEvents(h).length===1);
-  assert.equal(retryEvents(h).length,1);assert.equal(h.state().failedDomains,'');assert.equal(h.diagnostics().domains.collection.failures,0);assert.equal(h.timers.includes(3000),false,'no quiet retry');
+  assert.equal(retryEvents(h).length,1);assert.equal(h.state().failedDomains,'');assert.equal(h.diagnostics().domains.collection.failures,0);assert.equal(h.timers.some(quietHold),false,'no quiet retry');
   h.show();await settled(h);assert.equal(failedEvents(h).length,0);assert.equal(h.repo.rows.get('dataset:collection').data.items[0].id,'collection-0');
  }finally{h.stop()}
  const visible=harness({walks:{collection:1},badBody:{domain:'collection',active:true,gate:Promise.resolve()}});try{
   await settled(visible);
   assert.equal(retryEvents(visible).length,1);assert.match(retryEvents(visible)[0].message,/^200 invalid_json \d+ms$/);assert.equal(suspendedEvents(visible).length,0);
-  assert.equal(visible.diagnostics().domains.collection.failures,1);assert.ok(visible.timers.includes(3000),'the R163 quiet retry, as before');
+  assert.equal(visible.diagnostics().domains.collection.failures,1);assert.ok(visible.timers.some(quietHold),'the R163 quiet retry, as before');
  }finally{visible.stop()}
 });
 // Chase on 3404772: a flagged area that stays stale must not hold the slot's normal pass back once its tries are used.
