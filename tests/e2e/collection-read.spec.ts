@@ -285,7 +285,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
  // R206 (owner, 4 December 2026; Echo BCG-UX-1 to BCG-UX-7): the BCG category (details.bcgCategory) as a pill at the right
  // of the borrower name, on the name's line, never pushing the header wider than the screen (mobile-webkit in CI); none
  // for a record without the field. The labels are unit-tested in tests/unit/bcg-category.test.mjs.
- test('R206 the BCG category pill sits on the name line at its right end, the header does not overflow; none without the field',async({page},info)=>{
+ test('R206 the BCG category pill sits on the name line at its right end, the header does not overflow; kept without the field, hidden by null',async({page},info)=>{
   const {install}=serve();await page.clock.install({time:noon});await install(page);let details:any={outstandingPrincipal:'12500.00',paymentLights:[],bcgCategory:'cash_cow'};
   await page.route(commandOrigin+'/api/borrower-records/**',r=>r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,item:{id:'board-1',version:'a'.repeat(64),details}})}).catch(()=>{}));
   await openR199(page,info);
@@ -300,8 +300,11 @@ test.describe('R163 Collection receipts and the business date',()=>{
   if(await page.evaluate(()=>innerWidth<=480)){expect(pill.width).toBeLessThan(48);await expect(badge.locator('.bcg-badge-label')).toHaveText(' Cash Cow')}else expect(pill.width).toBeGreaterThan(60);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/r206-collection-bcg/${info.project.name}-en.png`,fullPage:true});
-  details={outstandingPrincipal:'12500.00',paymentLights:[]};await page.getByRole('button',{name:'Back to Collection',exact:true}).first().click();await page.locator('.collection-tile-main').first().click();
-  await expect(numbers(page).nth(3).locator('dd')).toHaveText('฿12,500');await expect(badge).toHaveCount(0);
+  // A record answered without the field (a write response, a failed view read) keeps the known category; an explicit null
+  // (outside the cohort) hides it.
+  const reopen=async(next:any)=>{details=next;await page.getByRole('button',{name:'Back to Collection',exact:true}).first().click();await page.locator('.collection-tile-main').first().click();await expect(numbers(page).nth(3).locator('dd')).toHaveText(next.outstandingPrincipal==='12500.00'?'฿12,500':'฿13,000')};
+  await reopen({outstandingPrincipal:'13000.00',paymentLights:[]});await expect(badge).toHaveText('🐄 Cash Cow');await expect(badge).toHaveAttribute('title','BCG category: Cash Cow');
+  await reopen({outstandingPrincipal:'12500.00',paymentLights:[],bcgCategory:null});await expect(badge).toHaveCount(0);
  });
 });
 // R182 (COL-OVD-01, COL-TOP-01): the overdue tile text and the active Collection tab going to the top of the board.
