@@ -26,6 +26,7 @@ Byte, on baseline `ee62081`.
 | `npm run typecheck` (Byte) | Pass |
 | Focused unit tests (Byte) | 27/27 |
 | e2e `-g R206` (Byte) | 5/5 projects |
+| CI `Development checks`, PR #435, run 47326200269 on `4f4e68d` | All jobs green except e2e iPad landscape l1: `collection-chat-seen-sync.spec.ts:139` (`errors==[]`) failed both attempts. Chase: a pre-existing race, also failing on main `ee62081` under repeats (3/12 on this tree): `reopen()` reloads while the Collection pane's `/upcoming` and receipts fetches (or the offline-dataset management fetch) are in flight, and WebKit reports the aborted fetch as a "due to access control checks" pageerror. Fix (Byte, tests only, no error filtering): a helper in `tests/e2e/fixtures/test.ts` waits until the page has no fetch or XHR in flight before a reload; used by `reopen()` in `collection-chat-seen-sync.spec.ts` and for the same race in `collection-chat-summary.spec.ts`. Results: seen-sync 10/10 on tablet-webkit-landscape and 4/4 on the other projects; the chat-summary case 5/5; lint and e2e typecheck clean |
 | Chase static review | No defects: the icons are identical to the approved SVGs; no emoji is left in the app or tests except the Metabase SQL copy in `bcg-category-lab` |
 | Echo UX check on iPhone 17 Pro Max, iPad portrait and iPad landscape WebKit | Matches the canvas. BCG-UX-8 improved (a long Thai name takes 2 lines instead of 4). Finding BCG-A-1 (minor: a lone Unclassified dashed ring in the Collection pane may read as an empty control) accepted as owner-approved design |
 

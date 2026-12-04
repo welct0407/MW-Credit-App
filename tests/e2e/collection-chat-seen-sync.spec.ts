@@ -1,5 +1,5 @@
 import {chooseLanguagePreservingForm,routeSyntheticPreferences} from './live-controls';
-import {test,expect,stacked,type BrowserContext,type Page,type Route} from './fixtures/test';
+import {test,expect,stacked,settleReads,trackReads,type BrowserContext,type Page,type Route} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 // R149: the "new group chat summary" list mark agrees across one user's devices. Two browser contexts (two devices) sign
 // in as the same mocked user against one shared mocked server: the read API answers the list with the user's stored
@@ -61,7 +61,8 @@ async function start(page:Page,desktop:boolean){
  if(desktop)await page.setViewportSize({width:1440,height:900});
  await page.clock.setFixedTime(new Date(NOW));await page.goto(base);await enter(page);
 }
-const reopen=async(page:Page)=>{await page.reload();await enter(page)};
+// The page's reads settle first: WebKit reports a read the reload aborts as a page error ("access control checks").
+const reopen=async(page:Page)=>{await settleReads(page);await page.reload();await enter(page)};
 /** Open the borrower's card and wait for this version of the summary (the card rendering it is what counts as seen; a
  * saved earlier version may show first), then return to the list where the record replaces it (1050px and narrower). */
 async function show(page:Page,id:string,version:string){
@@ -76,7 +77,7 @@ test('one user, two devices: seen on one clears the mark on the other; a newer s
  const desktop=info.project.name.startsWith('desktop'),shared=sharedServer(),{state}=shared;
  const options={viewport,userAgent,deviceScaleFactor,hasTouch,timezoneId,...(browserName==='firefox'?{}:{isMobile})};
  const errors:string[]=[];
- const device=async(name:string,context:BrowserContext,existing?:Page)=>{await shared.attach(context,name);const opened=existing??await context.newPage();opened.on('pageerror',error=>errors.push(name+': '+error.message));return opened};
+ const device=async(name:string,context:BrowserContext,existing?:Page)=>{await shared.attach(context,name);const opened=existing??await context.newPage();trackReads(opened);opened.on('pageerror',error=>errors.push(name+': '+error.message));return opened};
  const contextB=await browser.newContext(options),contextC=await browser.newContext(options);
  try{
   // Device A: the mark is there; opening the card sends one request and clears it.
