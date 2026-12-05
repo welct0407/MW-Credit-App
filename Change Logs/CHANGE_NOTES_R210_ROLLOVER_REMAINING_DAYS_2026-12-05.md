@@ -77,7 +77,7 @@ Git baseline `1a792f1` (R209 released). Item 1 is forward-only SQL (functions): 
 - None open. Owner authority is given (see Authority).
 
 ## Remaining work
-- Owner acceptance of R210 and of R206 and R207 (pending); R208 and R209 were accepted on 5 December 2026.
+- Acceptance: R210, R206 and R207 are owner-accepted in PROD on 6 December 2026 ("Accept all") (with R195 to R205, R211 and R212); R208 and R209 were accepted on 5 December 2026.
 - Refresh the data dictionary records of V160 and V161 (`borrowers.yaml`, the rollover, submit and version routine records, marked not yet captured) from a PROD capture; the capture needs the Cloud SQL tunnel and was not run in this closure.
 - A device look at the AI settings page; a sender that reads the flag is a later owner decision.
 - Known limitations: a manual charge with a non-UUID id and no colon would count as a schedule charge (no code path creates one); a null AI Collection shows off on the AI settings page.
