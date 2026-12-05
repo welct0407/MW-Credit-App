@@ -2071,9 +2071,11 @@ BEGIN
   daily:=l."Daily Payment Amount"::numeric;
   SELECT l."Principal Amount"::numeric-coalesce(sum("Principal Paid"::numeric),0) INTO outstanding FROM public."Repayments" WHERE "Ref Loans"=p_loan;
   WITH paid AS(SELECT r."Ref Charges" id,sum(r."Principal Paid"::numeric) p,sum(r."Interest Paid"::numeric) i,sum(r."Late Charge Paid"::numeric) lt FROM public."Repayments" r WHERE r."Ref Loans"=p_loan GROUP BY r."Ref Charges"),
-  rem AS(SELECT c."Row ID" id,c."Charge Date" charge_day,c."Principal Due"::numeric-coalesce(paid.p,0) p,c."Interest Due"::numeric-coalesce(paid.i,0) i,c."Late Charge Due"::numeric-coalesce(paid.lt,0) lt
+  rem AS(SELECT c."Row ID" id,c."Charge Date" charge_day,c."Principal Due"::numeric-coalesce(paid.p,0) p,
+   /* R210: a schedule charge (fd6:, cg8:, or a legacy AppSheet id: no ':' and not a UUID); a manual charge never moves the schedule */
+   starts_with(c."Row ID",'fd6:') OR starts_with(c."Row ID",'cg8:') OR (position(':' IN c."Row ID")=0 AND c."Row ID"!~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') AS schedule,c."Interest Due"::numeric-coalesce(paid.i,0) i,c."Late Charge Due"::numeric-coalesce(paid.lt,0) lt
    FROM public."Charges" c LEFT JOIN paid ON paid.id=c."Row ID" WHERE c."Ref Loans"=p_loan)
-  SELECT coalesce(sum(p+i+lt),0),coalesce(sum(p),0),max(charge_day),
+  SELECT coalesce(sum(p+i+lt),0),coalesce(sum(p),0),max(charge_day) FILTER(WHERE schedule),
    coalesce(jsonb_agg(jsonb_build_object('chargeId',id,'principal',trim_scale(p)::text,'interest',trim_scale(i)::text,'lateCharge',trim_scale(lt)::text,'expectedPrincipalRemaining',trim_scale(p)::text,
     'expectedInterestRemaining',trim_scale(i)::text,'expectedLateChargeRemaining',trim_scale(lt)::text,'chargeDate',charge_day::text) ORDER BY id COLLATE "C") FILTER(WHERE p+i+lt>0),'[]'::jsonb)
   INTO unpaid,unpaid_principal,latest,lines FROM rem;
