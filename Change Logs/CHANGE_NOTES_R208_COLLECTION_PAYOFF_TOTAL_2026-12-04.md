@@ -58,7 +58,7 @@ Git baseline `6839e58`; the release baseline is R207 `259fc7ea`. DEV: `dev.activ
 None yet.
 
 ## Remaining work
-- Owner acceptance of R206, R207 and R208 (pending).
+- Owner acceptance of R208: done on 5 December 2026 ("R208 and R209 accepted in prod"). Owner acceptance of R206 and R207 is still pending.
 - Known limitations: the Close loan page still cannot price auto-off and instalment loans (422); the Thai label was not checked on screen; the node lab tests are not run by CI; no authenticated PROD read was made.
 
 ## Closure prune (Dewey, 4 December 2026)
