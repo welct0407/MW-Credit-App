@@ -1311,4 +1311,7 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .borrower-ai-settings .ai-settings-row.inactive .ai-settings-name>span{color:#5f6368}
 .borrower-ai-settings .ai-settings-line{margin:2px 0 0;font-size:13px;font-weight:400;color:#63676b}
 .borrower-ai-settings .ai-settings-error{color:#c62828}
+/* R210-AIM-18: table-layout:fixed takes its widths from the columns (the header row is visually hidden): 76px, then 76px plus the 16px right padding, as the heading grid. AIM-21: a passing notice, not the permanent note. */
+.borrower-ai-settings .ai-settings-col{width:76px}.borrower-ai-settings .ai-settings-col-last{width:92px}
+.borrower-ai-settings .ai-settings-notice{color:#8a4b00}
 .borrower-ai-settings .ai-settings-check:not(#_){min-height:44px;padding:4px 10px;margin-left:4px}

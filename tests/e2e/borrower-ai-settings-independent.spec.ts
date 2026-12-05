@@ -55,7 +55,13 @@ test('R210 AI settings: Borrowers list groups and order, a switch per flag, one 
  const geometry=await toggle(page,'AI Messages','SYNTHETIC Active').evaluate(e=>{const r=e.getBoundingClientRect(),track=e.querySelector('.switch-track')!.getBoundingClientRect(),line=e.closest('tr')!.getBoundingClientRect();return {height:r.height,width:r.width,track:[track.width,track.height],row:line.height,trackOff:getComputedStyle(e.querySelector('.switch-track')!).backgroundColor}});
  expect(geometry.height).toBeGreaterThanOrEqual(44);expect(geometry.width).toBeGreaterThanOrEqual(44);expect(geometry.track).toEqual([51,31]);expect(geometry.row).toBeGreaterThanOrEqual(52);expect(geometry.trackOff).toBe('rgb(138, 143, 148)');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
- await toggle(page,'AI Messages','SYNTHETIC Active').click();
+ // AIM-18: every switch (and the dash) is centred under its column label in the group heading.
+ const offsets=await page.locator('.ai-settings-group').evaluateAll(groups=>groups.flatMap(group=>{const heads=[...group.querySelectorAll('.ai-settings-heading .ai-settings-column')].map(e=>{const r=e.getBoundingClientRect();return r.left+r.width/2});return [...group.querySelectorAll('tbody tr')].flatMap(tr=>[...tr.querySelectorAll('td')].map((td,i)=>{const r=(td.querySelector('.switch')??td.firstElementChild??td).getBoundingClientRect();return Math.abs(r.left+r.width/2-heads[i])}))}));
+ expect(offsets).toHaveLength(6);for(const offset of offsets)expect(offset).toBeLessThanOrEqual(3);
+ // AIM-20: a record read before V161 has no AI Messages switch yet.
+ await expect(row(page,'SYNTHETIC Before V161').getByRole('img',{name:'Not available yet',exact:true})).toHaveAttribute('title','Not available yet');
+ // Two taps in the same tick start one change (the synchronous guard).
+ await toggle(page,'AI Messages','SYNTHETIC Active').evaluate(e=>{(e as HTMLButtonElement).click();(e as HTMLButtonElement).click()});
  await expect.poll(()=>s.posts.length).toBe(1);const sent=s.posts[0];
  expect(sent).toMatchObject({operation:'borrower.update',targetId:'B-active',expectedVersion:v('a'),predecessorRequestId:null,receiptId:null});
  expect(Object.keys(sent.inputs)).toEqual([...coreKeys,'aiMessagesEnabled']);expect(sent.inputs.aiMessagesEnabled).toBe(true);expect(sent.inputs.name).toBe('SYNTHETIC Active');
@@ -74,6 +80,7 @@ test('R210 AI settings: a conflict reverts, re-reads the borrower and asks for a
  await open(page,s);
  await toggle(page,'AI Messages','SYNTHETIC Active').click();await expect.poll(()=>s.posts.length).toBe(1);
  await expect(row(page,'SYNTHETIC Active')).toContainText('Changed elsewhere; reloaded. Tap again if needed.');
+ await expect(row(page,'SYNTHETIC Active').locator('.ai-settings-notice')).toHaveCSS('color','rgb(138, 75, 0)');
  await expect(toggle(page,'AI Messages','SYNTHETIC Active')).toHaveAttribute('aria-checked','false');await expect(toggle(page,'AI Collection','SYNTHETIC Active')).toHaveAttribute('aria-checked','false');
  await expect(toggle(page,'AI Messages','SYNTHETIC Active')).toBeEnabled();await expect.poll(()=>pending(page)).toEqual([]);expect(s.posts).toHaveLength(1);
  mode='refused';await toggle(page,'AI Messages','SYNTHETIC Inactive').click();await expect.poll(()=>s.posts.length).toBe(2);
@@ -99,6 +106,9 @@ test('R210 AI settings offline: the change waits on this device, locks the row, 
  await expect(page.locator('.borrower-ai-settings [role=status].visually-hidden')).toHaveText('AI Collection off for SYNTHETIC Active');
  await expect(row(page,'SYNTHETIC Active')).not.toContainText('Waiting to sync');await expect(toggle(page,'AI Collection','SYNTHETIC Active')).toBeEnabled();
  await expect(toggle(page,'AI Collection','SYNTHETIC Active')).toHaveAttribute('aria-checked','false');await expect.poll(()=>pending(page)).toEqual([]);
+ // AIM-19: a waiting row without Instagram shows both lines, the sync line first.
+ await context.setOffline(true);await toggle(page,'AI Collection','SYNTHETIC Before V161').click();
+ await expect(row(page,'SYNTHETIC Before V161').locator('.ai-settings-line')).toHaveText(['Waiting to sync','No Instagram']);
 });
 
 test('R210 AI settings without command access is view only',async({page})=>{

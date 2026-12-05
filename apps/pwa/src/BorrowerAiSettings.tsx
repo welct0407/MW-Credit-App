@@ -26,7 +26,7 @@ export function BorrowerAiSettings({access,thai,onBack}:{access:CommandAccess;th
  const [rows,setRows]=useState<AiSettingsRow[]|null>(null),[loading,setLoading]=useState(true),[failed,setFailed]=useState(false);
  const [pending,setPending]=useState<Map<string,PendingState[]>>(()=>new Map()),[local,setLocal]=useState<Record<string,Local>>({});
  const [query,setQuery]=useState(''),[announcement,setAnnouncement]=useState('');
- const generation=useRef(0),active=useRef(true),watching=useRef(new Map<string,Watch>()),handled=useRef(new Set<string>()),settling=useRef(new Set<string>()),rowsRef=useRef<AiSettingsRow[]|null>(null);
+ const generation=useRef(0),active=useRef(true),watching=useRef(new Map<string,Watch>()),handled=useRef(new Set<string>()),settling=useRef(new Set<string>()),toggling=useRef(new Set<string>()),rowsRef=useRef<AiSettingsRow[]|null>(null);
  const patch=(id:string,next:Partial<Local>|((prior:Local)=>Local))=>{if(active.current)setLocal(prior=>({...prior,[id]:typeof next==='function'?next(prior[id]??{}):{...(prior[id]??{}),...next}}))};
  const flagName=(flag:AiFlag)=>flag==='aiCollectionEnabled'?'AI Collection':t('AI Messages','ข้อความ AI');
  const nameOf=(row:AiSettingsRow)=>row.name??t('Unnamed borrower','ไม่ระบุชื่อผู้กู้');
@@ -84,7 +84,10 @@ export function BorrowerAiSettings({access,thai,onBack}:{access:CommandAccess;th
   }finally{settling.current.delete(requestId)}
  }
  async function toggle(row:AiSettingsRow,flag:AiFlag,value:boolean){
-  const id=row.id,name=nameOf(row);if(readOnly||local[id]?.busy||(pending.get(id)?.length??0)>0)return;
+  const id=row.id,name=nameOf(row);
+  // R210-AIM-22 (Chase): a synchronous guard, so two taps before the next render start one change, not two.
+  if(readOnly||toggling.current.has(id)||local[id]?.busy||(pending.get(id)?.length??0)>0)return;
+  toggling.current.add(id);try{
   patch(id,{busy:{flag,value},error:undefined,notice:undefined});
   let record=local[id]?.override?.record??row.record;
   // D4: online, the record is read first, so the command carries its current fields and version.
@@ -100,20 +103,24 @@ export function BorrowerAiSettings({access,thai,onBack}:{access:CommandAccess;th
   watching.current.set(command.requestId,{id,flag,value,name,direct:true});await readPending();
   let result:SavedSyncResult;try{result=await syncSavedRequest(access,command.requestId,{fresh:true})}catch{result={kind:'queued'}}
   await settle(command.requestId,result);
+  }finally{toggling.current.delete(id)}
  }
  async function check(requestId:string,id:string){patch(id,{error:undefined});let result:SavedSyncResult;try{result=await syncSavedRequest(access,requestId)}catch{result={kind:'queued'}}if(watching.current.has(requestId))await settle(requestId,result,true);else void readPending()}
  const visible=rows?filterAiSettingsRows(rows,query):[];
  const groupTitle=(key:string)=>key==='active'?t('Active borrowers','ผู้กู้ที่มีสัญญา'):key==='inactive'?t('Inactive borrowers','ผู้กู้ที่ไม่มีสัญญา'):t('Loan status unavailable','ไม่มีข้อมูลสถานะสัญญา');
-  const status=(row:AiSettingsRow)=>{const entry=local[row.id]??{},saved=pending.get(row.id)??[],blocked=saved.find(item=>item.state==='blocked'),unknown=saved.find(item=>item.state==='unknown');
+  // AIM-19: the row's sync or error line first, then the permanent "No Instagram" note when it applies.
+  const status=(row:AiSettingsRow)=>{const line=syncLine(row),noInstagram=!String(row.record?.instagramUsername??'').trim();
+  return line||noInstagram?<>{line}{noInstagram&&<p className="ai-settings-line">{t('No Instagram','ไม่มี Instagram')}</p>}</>:null};
+  const syncLine=(row:AiSettingsRow)=>{const entry=local[row.id]??{},saved=pending.get(row.id)??[],blocked=saved.find(item=>item.state==='blocked'),unknown=saved.find(item=>item.state==='unknown');
   if(entry.error)return <p role="alert" className="ai-settings-line ai-settings-error">{entry.error}</p>;
-  if(entry.notice)return <p className="ai-settings-line">{entry.notice}</p>;
+  if(entry.notice)return <p className="ai-settings-line ai-settings-notice">{entry.notice}</p>;
   if(blocked)return <p role="alert" className="ai-settings-line ai-settings-error">{savedRejectionMessage({code:blocked.code,data:blocked.outcome},thai,blocked.operation)}</p>;
   if(unknown&&!entry.busy)return <p className="ai-settings-line">{t('Outcome unknown','ยังไม่ทราบผล')} <button type="button" className="secondary-button ai-settings-check" disabled={!online||!!access.offlineOnly} onClick={()=>void check(unknown.requestId,row.id)}>{t('Check','ตรวจสอบ')}</button></p>;
   if(saved.length&&!entry.busy)return <p className="ai-settings-line">{t('Waiting to sync','รอซิงค์')}</p>;
-  if(!String(row.record?.instagramUsername??'').trim())return <p className="ai-settings-line">{t('No Instagram','ไม่มี Instagram')}</p>;
   return null};
  const cell=(row:AiSettingsRow,flag:AiFlag)=>{const entry=local[row.id]??{},saved=pending.get(row.id),record=entry.override?.record??row.record,value=entry.busy?.flag===flag?entry.busy.value:shownFlag(record,saved,flag);
-  if(value===undefined)return <td className="ai-settings-cell">—</td>;
+  // AIM-20: a record read before V161 carries no AI Messages flag yet.
+  if(value===undefined){const unavailable=t('Not available yet','ยังไม่พร้อมใช้งาน');return <td className="ai-settings-cell"><span role="img" title={unavailable} aria-label={unavailable}>—</span></td>}
   return <td className="ai-settings-cell"><Switch checked={value} busy={entry.busy?.flag===flag} disabled={readOnly||!!entry.busy||(saved?.length??0)>0} aria-label={(flag==='aiCollectionEnabled'?'AI Collection':t('AI Messages','ข้อความ AI'))+', '+nameOf(row)} onChange={next=>void toggle(row,flag,next)}/></td>};
  return <section className="standalone-records borrower-ai-settings" aria-labelledby={headingId}>
   <div className="related-loans-heading root-record-heading"><HeaderBack navigationKey="borrower-ai-settings" className="icon-action" aria-label={t('Back to borrowers','กลับรายชื่อผู้กู้')} onClick={onBack}><Icon name="back"/></HeaderBack><h2 id={headingId}>{t('AI settings','ตั้งค่า AI')}</h2></div>
@@ -125,7 +132,7 @@ export function BorrowerAiSettings({access,thai,onBack}:{access:CommandAccess;th
   :aiSettingsGroups(visible).map(group=><div key={group.key} className="ai-settings-group">
    {/* AIM-04: the group heading carries the column labels on its line (shown); the table's own header row is for assistive technology. */}
    <div className={'record-group-heading ai-settings-heading group-'+group.key}><h3 id={headingId+group.key}>{groupTitle(group.key)} <strong>{group.rows.length}</strong></h3><span className="ai-settings-column" aria-hidden="true">AI Collection</span><span className="ai-settings-column" aria-hidden="true">{t('AI Messages','ข้อความ AI')}</span></div>
-   <table className="ai-settings-table" aria-labelledby={headingId+group.key}><thead className="visually-hidden"><tr><th scope="col">{t('Borrower','ผู้กู้')}</th><th scope="col">AI Collection</th><th scope="col">{t('AI Messages','ข้อความ AI')}</th></tr></thead><tbody>
+   <table className="ai-settings-table" aria-labelledby={headingId+group.key}>{/* AIM-18: the hidden header row sets no widths; the columns do (as the heading grid above). */}<colgroup><col/><col className="ai-settings-col"/><col className="ai-settings-col-last"/></colgroup><thead className="visually-hidden"><tr><th scope="col">{t('Borrower','ผู้กู้')}</th><th scope="col">AI Collection</th><th scope="col">{t('AI Messages','ข้อความ AI')}</th></tr></thead><tbody>
     {group.rows.map(row=><tr key={row.id} data-record-id={row.id} aria-busy={!!local[row.id]?.busy||undefined} className={'ai-settings-row'+(group.key==='inactive'?' inactive':'')}><th scope="row" className="ai-settings-name"><span>{nameOf(row)}</span>{status(row)}</th>{cell(row,'aiCollectionEnabled')}{cell(row,'aiMessagesEnabled')}</tr>)}
    </tbody></table>
   </div>)}
