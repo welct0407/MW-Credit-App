@@ -28,7 +28,7 @@ Archie's design, orchestrator-accepted.
 - Candidates: the Collection amount due.
 - Likelihood: the R199 lights, `(sum + 1) / (n + 2)`; expected amount = due x likelihood.
 - Accounts: active "Cash Accounts" with Bank Name SCB or TTB.
-- Rule order: rule 2 is hard (the same bank on the two days before gives the other); then overdue to SCB; then a 60/40 SCB/TTB expected-amount target (orchestrator default, the owner may change it); `single_account` fallback when only one bank has an active account.
+- Rule order: rule 2 is hard (the same bank on the two days before gives the other); then overdue to SCB; then a 60/40 SCB/TTB expected-amount target (owner confirmed on 5 December 2026: "keep 60% SCB target, go ahead"); `single_account` fallback when only one bank has an active account.
 - Read field `details.proposedPaymentAccount`; offline dataset shape v20.
 - UI: sixth item "Proposed account / บัญชีที่แนะนำ" after the five numbers, command access only; "No proposal today" in grey when null.
 
@@ -50,7 +50,8 @@ Facts (Forge): DEV and PROD each have exactly one active SCB account ("Dad SCB")
 | Chase adversarial review | No blocking defects. Six-day simulation (14 borrowers): rules 2, 3 and 4 held every day; rule 1 held on expected amounts |
 | Echo UI check (iPhone 17 Pro Max WebKit, iPad landscape WebKit, desktop Chromium) | R211-PAY-UX-1 grid pass; R211-PAY-UX-2 long labels wrap and push the row's values down, acceptable for real labels like "Dad SCB"; R211-PAY-UX-3 the grey "No proposal today" is distinct from Unavailable |
 | `npm run check:docs`, dictionary `index` and `validate` (Dewey) | 0 failures, 0 warnings; dictionary validate passes |
-| Development checks (CI) | Pending |
+| CI round 1: PR #443 on `0c14da5`, run 47511880922 plus the database run | Three failures, all addressed in `2c1e4274`. phase8: the trigger count in `ledger-owner-operator-independent.test.mjs` went from 22 to 23 (passes locally). iPad portrait p1: the R211 e2e Thai step raced the harness language flip-back, so the step was removed (the R211 cases pass 3/3 locally on four device profiles). check: `offline-dataset-coordinator` R195 UX-R195-01 timing failure, not R211 code, passes 75/75 locally and reruns with the push |
+| CI round 2 on `2c1e4274` | Pending |
 | DEV deploy and read-back (Forge) | Pending |
 | PROD promotion and read-back (Forge) | Pending |
 
@@ -63,7 +64,7 @@ Facts (Forge): DEV and PROD each have exactly one active SCB account ("Dad SCB")
 Git baseline `dbe9cfe` (R211 opened on `bf941a4`). Forward-only SQL: the PWA hides the line when the field is absent; a later migration may restore the V120 body of `generate_due_charges` and drop the function and table. Pre-promotion verified backup per the release workflow.
 
 ## Open questions
-- The 60/40 SCB/TTB target is the orchestrator's default; the owner may change it.
+- None open. Owner decision (5 December 2026): "keep 60% SCB target, go ahead" closes the 60/40 SCB/TTB target.
 
 ## Remaining work
 Known limitations:
@@ -71,6 +72,34 @@ Known limitations:
 - R211-C-2: with very few borrowers, rule 2 can make SCB < TTB.
 - R211-C-5: no hourly top-up, so charges created after 00:05 show "No proposal today".
 
+- R211-UX-1: Thai is not checked on screen in e2e (the step raced the harness language flip-back and was removed, as R208-UX-11); Echo checked it on desktop.
+
 Fixed (Byte): R211-C-3 the proposal function's search_path is now `pg_catalog, public, pg_temp`, pinned by the V162 self-check and a test assertion; R211-C-4 the proposal block in `generate_due_charges` also catches `query_canceled` with a WARNING (the jobs pool has a 100 s statement timeout; no SET LOCAL added), so a cancelled or timed-out proposal keeps the charges and the journal. `database/current/public-functions.sql` regenerated.
 
 Still to do: owner acceptance, DEV and PROD deploy records (Forge), PROD capture to refresh the V162 dictionary records, closure records.
+
+## DEV deployment record (Forge, 5 December 2026 UTC)
+Commit `2c1e4274` (PR #443 head; CI 47513241616, 47513237265). Targets verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, `loan_manager_dev`, site `mw-credit-app-dev-737787224638`.
+- Backup `dev-refresh-5945d979ad934e2192a1e49c6e3f2b8e` at V161 (sha256 `04604b7a…5f25`, 44 tables, isolated restore passed, fingerprints matched, observed 11:27:27Z).
+- `mw_changes_owner_dev` window opened 11:30:35Z. V162 was installed by `Invoke-Flyway.ps1 -Environment development migrate` at 11:30:47Z (7.9 s, checksum 828346023).
+- Deviation: the post-migrate application-role reconcile then failed with 42501 on `pwa_notification_deliveries` (owned by the notify owner). The reconcile needs the standard DEV owner set, as R209 and R210 used. The other five owners (notify, jobs, ledger, journal, chat) were opened at 11:34:17Z and the no-op migrate was rerun: reconcile applied, 0 violations. Both windows were restored at 11:42:10Z. `validate` passed.
+- Read-back:
+  - History 162 rows, all successful.
+  - `pwa_payment_account_proposals` is owned by postgres, with SELECT for `mw_app_dev` only.
+  - `pwa_propose_payment_accounts_v1(date)` is owned by postgres, SECURITY DEFINER, `search_path=pg_catalog, public, pg_temp`, with EXECUTE for `mw_jobs_owner_dev` only (`mw_app_dev` has none).
+  - `generate_due_charges` calls the proposal; its owner and access list are unchanged.
+  - Both `zzzzzzz_` triggers are ENABLE ALWAYS.
+  - The six owners' `postgres` memberships are back to inherit, set and admin false. The table has 0 rows.
+- Proposal probe: as postgres (the function's definer) inside BEGIN ... ROLLBACK for 5 December, not on the jobs owner's path (that would need another SET window).
+  - 43 rows inserted, all SCB, reason overdue (every DEV candidate has an older unpaid charge).
+  - Expected amount 86,924.50 (100% SCB); every bank is SCB or TTB; the account matches the bank's row.
+  - A rerun inserted 0. After the rollback the table has 0 rows. The job was not run.
+- Image `mw-credit-app/api@sha256:b11a8aa745ceb9d0ff4f297f3cf24f440629b3f53f24578fa149757068275724` (build `5420f045`, `cloudbuild-command.yaml`, `_MW_RELEASE=R211`, from a `git archive` of `2c1e4274`). The Terraform image-only plan (0/3/0, read, command, chat) was applied 11:45:28 to 11:46:04Z and the re-plan is clean. The activation was published.
+- Revisions: read `00122-mvl`, command `00139-swx`, chat `00091-nm9`. Notify `00037-995` and jobs `00037-26m` are unchanged (`2f10e437`).
+- Hosting `9ad7acad5a2e43b2` to `3d528f2fbc191ea9` (release `1796471263468000`) at 11:47:43Z. `.env.live-dev` was written from the live R210 bundle (Firebase fields hash-matched to Secret Manager) and deleted after the build; the bundle settings are identical to live R210 DEV.
+- Smoke:
+  - `/health` reports R211 `2c1e4274` on read, command and chat.
+  - build-version is R211 on web.app and dev-lm; `sw.js` is no-store.
+  - The command identity can SELECT the table and there are no rows for today, so the borrower record's `details.proposedPaymentAccount` is null today. This was checked through the service query, not an authenticated call.
+  - Cloud Run since 11:30Z: 0 ERROR, 5xx, 42501, 57014 and 25P02.
+- Rollback: `dev.activation.before-r211` (`11149498…`, R210) and Hosting `9ad7acad5a2e43b2`. V162 stays (an older image never reads the table); restore from the V161 backup only if needed. Evidence: `promotion-packages/r211/` (private, mirrored to `gs://mw-credit-operator-private-737787224638/promotion-packages/r211/`).
