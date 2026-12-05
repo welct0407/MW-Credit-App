@@ -24,4 +24,13 @@ The lab-manifest suites; the pull request's agent CI runs them.
 None.
 
 ## Remaining work
-PROD application through `agent-state-admin.py migrate` and its record.
+None for the agent part. Muse rechecks its queries (business record).
+
+## PROD application record (Forge, 5 December 2026 UTC)
+Authority: owner, 5 December 2026, "Push all the way to prod" (relayed by the orchestrator). Target verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, database `mw_agent`. There is no DEV agent database, so there is no DEV step.
+- Before: `deployment.schema_history` at V15; `mw_agent_dashboard` read no runtime table.
+- Backup: `scripts/backup-agent-database.py` through the IAP tunnel (snapshot-consistent dump, writers not paused), `mw_agent-before-r212-v16.dump` sha256 `5704244fdce6d17c847472e786bb3f2b47cee1cc0f9eb6cbb1bfba84ecfe4fd4`, restored into a disposable PG18 lab with 28 table fingerprints equal (339,709 rows); kept at `gs://mw-credit-operator-private-737787224638/promotion-packages/r212/` with its `.sha256` and `mw_agent-before-r212.json`, read back by hash.
+- V16: `agent-state-admin.py migrate` from the package commit `6e21adaf` 17:13:16Z to 17:13:42Z, installed 17:13:41Z (sha256 `6d7a2593…`), only V16 applied, as postgres with a temporary operator file removed at once (the R177 V15 route). No package deploy: the runtime code is unchanged, the deployed package does not ship V16, and `install`/`activate` accept a database ahead of the package.
+- Read-back: history at V16; `mw_agent_dashboard` has `USAGE` on `runtime` and `SELECT` on the three tables only (3 of 23 runtime tables), no write privilege and no `CREATE`; its only member is `mw_grafana_reader`. As `mw_grafana_reader` (read-only session): `partner_reviews` 698, `receipt_jobs` 1,614, `conversation_poll_messages` 5,659 rows; `runtime.receipt_reconsiderations` still refused. No new Cloud SQL errors on `mw_agent` after the apply other than this check's deliberate refusal.
+- Note only: `mw_agent_dashboard` also holds CONNECT on `loan_manager_prod` (pre-existing, unchanged by R212).
+- Full release record: the [R212 PROD promotion record](../../Change%20Logs/CHANGE_NOTES_R212_MESSAGING_TOOL_READS_2026-12-05.md#prod-promotion-record-forge-5-december-2026-utc).
