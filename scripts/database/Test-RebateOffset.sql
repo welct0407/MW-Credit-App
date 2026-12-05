@@ -729,8 +729,9 @@ END $$;
 -- record nothing; the column check refuses a bad value written directly; the version hashes the link and equals the Node
 -- mirror (services/business/borrowers.mjs versionSql, pasted below).
 INSERT INTO public."Borrowers"("Row ID","Borrower Name") VALUES ('RO-IGU','SYNTHETIC IG GROUP LINK');
--- The Node mirror as services/business/borrowers.mjs builds it now (R154 adds the invite link; the mirror is the current text).
-CREATE FUNCTION pg_temp.ro_ig_mirror(id text) RETURNS text LANGUAGE sql AS $f$ SELECT encode(sha256(convert_to((jsonb_build_object('id',b."Row ID",'createdDate',b."Creation Date",'aiCollectionEnabled',b."AI Collection Enabled",'name',b."Borrower Name",'description',b."Description",'communicationName',b."Communication Name",'instagramUsername',b."Instagram Username",'city',b."City",'workingLocation',b."Working Location",'address',b."Address",'hidden',b."Hidden Flag",'referrerId',b."Ref Referrer",'preferredReceivingAccountId',b."Ref Preferred Receiving Cash Account",'note',b."Borrower Note")||CASE WHEN to_jsonb(b)?'Referral Rebate Rate' THEN jsonb_build_object('referralRebateRate',to_jsonb(b)->'Referral Rebate Rate','referralRebateCap',to_jsonb(b)->'Referral Rebate Cap') ELSE '{}'::jsonb END||CASE WHEN to_jsonb(b)?'IG Group URL' THEN jsonb_build_object('igGroupUrl',to_jsonb(b)->'IG Group URL') ELSE '{}'::jsonb END||CASE WHEN to_jsonb(b)?'IG Group Invite Link' THEN jsonb_build_object('igGroupInviteLink',to_jsonb(b)->'IG Group Invite Link') ELSE '{}'::jsonb END)::text,'UTF8')),'hex') FROM public."Borrowers" b WHERE b."Row ID"=id $f$;
+-- The Node mirror as services/business/borrowers.mjs builds it now (R154 adds the invite link, R210 the AI Messages flag; the
+-- mirror is the current text).
+CREATE FUNCTION pg_temp.ro_ig_mirror(id text) RETURNS text LANGUAGE sql AS $f$ SELECT encode(sha256(convert_to((jsonb_build_object('id',b."Row ID",'createdDate',b."Creation Date",'aiCollectionEnabled',b."AI Collection Enabled",'name',b."Borrower Name",'description',b."Description",'communicationName',b."Communication Name",'instagramUsername',b."Instagram Username",'city',b."City",'workingLocation',b."Working Location",'address',b."Address",'hidden',b."Hidden Flag",'referrerId',b."Ref Referrer",'preferredReceivingAccountId',b."Ref Preferred Receiving Cash Account",'note',b."Borrower Note")||CASE WHEN to_jsonb(b)?'Referral Rebate Rate' THEN jsonb_build_object('referralRebateRate',to_jsonb(b)->'Referral Rebate Rate','referralRebateCap',to_jsonb(b)->'Referral Rebate Cap') ELSE '{}'::jsonb END||CASE WHEN to_jsonb(b)?'IG Group URL' THEN jsonb_build_object('igGroupUrl',to_jsonb(b)->'IG Group URL') ELSE '{}'::jsonb END||CASE WHEN to_jsonb(b)?'IG Group Invite Link' THEN jsonb_build_object('igGroupInviteLink',to_jsonb(b)->'IG Group Invite Link') ELSE '{}'::jsonb END||CASE WHEN to_jsonb(b)?'AI Messages Enabled' THEN jsonb_build_object('aiMessagesEnabled',to_jsonb(b)->'AI Messages Enabled') ELSE '{}'::jsonb END)::text,'UTF8')),'hex') FROM public."Borrowers" b WHERE b."Row ID"=id $f$;
 SELECT set_config('ro.ig_v0',public.pwa_borrower_version_v2('RO-IGU'),true),
  set_config('ro.ig_set',pg_temp.ro_borrower('f4444444-4444-4444-8444-444444444441','RO-IGU',',"igGroupUrl":"https://www.instagram.com/direct/t/100000000000001/"'),true),
  set_config('ro.ig_bad',(SELECT string_agg(pg_temp.ro_borrower('f5555555-5555-4555-8555-5555555555'||lpad(n::text,2,'0'),'RO-IGU',x),E'\x1f' ORDER BY n) FROM (VALUES
@@ -867,6 +868,85 @@ DO $$ BEGIN
  BEGIN UPDATE public."Borrowers" SET "IG Group Invite Link"='' WHERE "Row ID"='RO-IGI'; RAISE EXCEPTION 'FAILED: a blank invite link stored'; EXCEPTION WHEN check_violation THEN NULL; END;
  BEGIN UPDATE public."Borrowers" SET "IG Group Invite Link"='https://ig.me/j/'||repeat('a',256) WHERE "Row ID"='RO-IGI'; RAISE EXCEPTION 'FAILED: a 256-character invite tail stored'; EXCEPTION WHEN check_violation THEN NULL; END;
  UPDATE public."Borrowers" SET "IG Group Invite Link"='https://ig.me/j/'||repeat('a',255) WHERE "Row ID"='RO-IGI';
+END $$;
+-- 8. R210 V161: the borrower's AI Messages flag ("AI Messages Enabled" boolean NOT NULL DEFAULT false, input
+-- aiMessagesEnabled last, after igGroupInviteLink; a JSON boolean, null refused). Through borrower.update and borrower.create as
+-- the command user: an existing borrower reads false; one flag sent alone (the AI settings page) writes it and keeps the other
+-- flag and both links; an update without the key keeps it; a stale version is source_conflict; a replayed request id applies
+-- once; invalid values and a wrong key order are invalid canonical operations that record nothing; the version hashes the
+-- flag and equals the Node mirror. Invented links only.
+INSERT INTO public."Borrowers"("Row ID","Borrower Name","IG Group URL","IG Group Invite Link") VALUES ('RO-AIM','SYNTHETIC AI MESSAGES','https://www.instagram.com/direct/t/100000000000009/','https://ig.me/j/AiMessages0001/');
+DO $$ BEGIN
+ PERFORM pg_temp.ro_assert((SELECT "AI Messages Enabled" IS FALSE FROM public."Borrowers" WHERE "Row ID"='RO-AIM'),'AIM: a new row defaults to false');
+ PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Borrowers" WHERE "AI Messages Enabled" IS DISTINCT FROM false),'AIM: every borrower reads false before a change');
+END $$;
+SELECT set_config('ro.aim_v0',public.pwa_borrower_version_v2('RO-AIM'),true),
+ set_config('ro.aim_c0',(SELECT coalesce("AI Collection Enabled"::text,'null') FROM public."Borrowers" WHERE "Row ID"='RO-AIM'),true),
+ set_config('ro.aim_set',pg_temp.ro_borrower('fa000000-0000-4000-8000-000000000001','RO-AIM',',"aiMessagesEnabled":true'),true),
+ set_config('ro.aim_stale',pg_temp.ro_borrower('fa000000-0000-4000-8000-000000000002','RO-AIM',',"aiMessagesEnabled":false'),true),
+ set_config('ro.aim_bad',(SELECT string_agg(pg_temp.ro_borrower('fb000000-0000-4000-8000-0000000000'||lpad(n::text,2,'0'),'RO-AIM',x),E'\x1f' ORDER BY n) FROM (VALUES
+   (1,',"aiMessagesEnabled":null'),(2,',"aiMessagesEnabled":"true"'),(3,',"aiMessagesEnabled":1'),(4,',"aiMessagesEnabled":{}'),
+   (5,',"aiMessagesEnabled":true,"igGroupInviteLink":null'),(6,',"aiMessagesEnabled":true,"aiCollectionEnabled":false'),(7,',"aiMessagesEnabled":[true]')) v(n,x)),true);
+SET SESSION AUTHORIZATION "mw-credit-app-command-dev@clever-oasis-508610-n7.iam";
+DO $$
+DECLARE r jsonb;again jsonb;c text;
+BEGIN
+ r:=public.pwa_submit_operation_v2(current_setting('ro.aim_set'));
+ IF r->'originalOutcome'->>'status' IS DISTINCT FROM 'applied' THEN RAISE EXCEPTION 'FAILED: the AI Messages flag through borrower.update must apply: %',r; END IF;
+ -- The same request again (a replay after an unknown outcome) answers the recorded outcome and writes nothing more.
+ again:=public.pwa_submit_operation_v2(current_setting('ro.aim_set'));
+ IF again->'originalOutcome' IS DISTINCT FROM r->'originalOutcome' THEN RAISE EXCEPTION 'FAILED: a replay must answer the recorded outcome: % then %',r,again; END IF;
+ r:=public.pwa_submit_operation_v2(current_setting('ro.aim_stale'));
+ IF r->'originalOutcome'->>'code' IS DISTINCT FROM 'source_conflict' THEN RAISE EXCEPTION 'FAILED: a flag change on the earlier version must be source_conflict: %',r; END IF;
+ FOREACH c IN ARRAY string_to_array(current_setting('ro.aim_bad'),E'\x1f') LOOP
+  BEGIN PERFORM public.pwa_submit_operation_v2(c); RAISE EXCEPTION 'FAILED: invalid AI Messages input accepted: %',c;
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
+ END LOOP;
+END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN
+ PERFORM pg_temp.ro_assert((SELECT "AI Messages Enabled" IS TRUE AND coalesce("AI Collection Enabled"::text,'null')=current_setting('ro.aim_c0')
+   AND "IG Group URL"='https://www.instagram.com/direct/t/100000000000009/' AND "IG Group Invite Link"='https://ig.me/j/AiMessages0001/' FROM public."Borrowers" WHERE "Row ID"='RO-AIM'),'AIM: the flag alone is written; the other flag and both links are kept');
+ PERFORM pg_temp.ro_assert((SELECT canonical_json LIKE '%"note":null,"aiMessagesEnabled":true}}%' FROM public.pwa_payment_commands WHERE request_id='fa000000-0000-4000-8000-000000000001'),'AIM: the canonical text has the flag last, as a JSON boolean');
+ PERFORM pg_temp.ro_assert((SELECT count(*)=1 FROM public.pwa_payment_commands WHERE request_id='fa000000-0000-4000-8000-000000000001'),'AIM: the replayed request is journalled once');
+ PERFORM pg_temp.ro_assert((SELECT outcome='rejected' FROM public.pwa_payment_commands WHERE request_id='fa000000-0000-4000-8000-000000000002'),'AIM: the stale change is recorded as rejected');
+ PERFORM pg_temp.ro_assert(public.pwa_borrower_version_v2('RO-AIM') IS DISTINCT FROM current_setting('ro.aim_v0'),'AIM: the flag is part of the borrower version');
+ PERFORM pg_temp.ro_assert(public.pwa_borrower_version_v2('RO-AIM')=pg_temp.ro_ig_mirror('RO-AIM'),'AIM: the Node mirror equals pwa_borrower_version_v2 (flag set)');
+ PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands WHERE request_id::text LIKE 'fb000000-%'),'AIM: invalid inputs record nothing');
+END $$;
+-- AI Collection alone keeps AI Messages; an update without either key keeps both; AI Messages off alone keeps AI Collection.
+SELECT set_config('ro.aim_collection',pg_temp.ro_borrower('fa000000-0000-4000-8000-000000000003','RO-AIM',',"aiCollectionEnabled":false'),true);
+SET SESSION AUTHORIZATION "mw-credit-app-command-dev@clever-oasis-508610-n7.iam";
+DO $$ DECLARE r jsonb:=public.pwa_submit_operation_v2(current_setting('ro.aim_collection'));
+BEGIN IF r->'originalOutcome'->>'status' IS DISTINCT FROM 'applied' THEN RAISE EXCEPTION 'FAILED: AI Collection alone must apply: %',r; END IF; END $$;
+RESET SESSION AUTHORIZATION;
+SELECT set_config('ro.aim_plain',pg_temp.ro_borrower('fa000000-0000-4000-8000-000000000004','RO-AIM',''),true);
+SET SESSION AUTHORIZATION "mw-credit-app-command-dev@clever-oasis-508610-n7.iam";
+DO $$ DECLARE r jsonb:=public.pwa_submit_operation_v2(current_setting('ro.aim_plain'));
+BEGIN IF r->'originalOutcome'->>'status' IS DISTINCT FROM 'applied' THEN RAISE EXCEPTION 'FAILED: an update without the flags must apply: %',r; END IF; END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN PERFORM pg_temp.ro_assert((SELECT "AI Messages Enabled" IS TRUE AND "AI Collection Enabled" IS FALSE FROM public."Borrowers" WHERE "Row ID"='RO-AIM'),'AIM: AI Collection alone and an update without the keys keep AI Messages'); END $$;
+SELECT set_config('ro.aim_off',pg_temp.ro_borrower('fa000000-0000-4000-8000-000000000005','RO-AIM',',"aiMessagesEnabled":false'),true),
+ set_config('ro.aim_create','{"contractVersion":2,"requestId":"fa000000-0000-4000-8000-000000000006","actor":{"issuer":"https://ro.invalid","subject":"ro-owner","partnerId":"RO-ACT","loginEmail":"ro-actor@example.invalid"},"command":{"schemaVersion":1,"operation":"borrower.create","targetType":"borrower","targetId":"fc000000-0000-4000-8000-000000000001","expectedVersion":null,"predecessorRequestId":null,"inputs":{"name":"SYNTHETIC AIM CREATE ON","description":null,"communicationName":null,"instagramUsername":null,"city":null,"workingLocation":null,"address":null,"hidden":false,"referrerId":null,"preferredReceivingAccountId":null,"note":null,"aiCollectionEnabled":false,"aiMessagesEnabled":true}},"receipt":null}',true),
+ set_config('ro.aim_create_plain','{"contractVersion":2,"requestId":"fa000000-0000-4000-8000-000000000007","actor":{"issuer":"https://ro.invalid","subject":"ro-owner","partnerId":"RO-ACT","loginEmail":"ro-actor@example.invalid"},"command":{"schemaVersion":1,"operation":"borrower.create","targetType":"borrower","targetId":"fc000000-0000-4000-8000-000000000002","expectedVersion":null,"predecessorRequestId":null,"inputs":{"name":"SYNTHETIC AIM CREATE DEFAULT","description":null,"communicationName":null,"instagramUsername":null,"city":null,"workingLocation":null,"address":null,"hidden":false,"referrerId":null,"preferredReceivingAccountId":null,"note":null}},"receipt":null}',true);
+SET SESSION AUTHORIZATION "mw-credit-app-command-dev@clever-oasis-508610-n7.iam";
+DO $$
+DECLARE r jsonb;
+BEGIN
+ r:=public.pwa_submit_operation_v2(current_setting('ro.aim_off'));
+ IF r->'originalOutcome'->>'status' IS DISTINCT FROM 'applied' THEN RAISE EXCEPTION 'FAILED: AI Messages off alone must apply: %',r; END IF;
+ r:=public.pwa_submit_operation_v2(current_setting('ro.aim_create'));
+ IF r->'originalOutcome'->>'status' IS DISTINCT FROM 'applied' THEN RAISE EXCEPTION 'FAILED: borrower.create with the flag must apply: %',r; END IF;
+ r:=public.pwa_submit_operation_v2(current_setting('ro.aim_create_plain'));
+ IF r->'originalOutcome'->>'status' IS DISTINCT FROM 'applied' THEN RAISE EXCEPTION 'FAILED: borrower.create without the flag must apply: %',r; END IF;
+END $$;
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN
+ PERFORM pg_temp.ro_assert((SELECT "AI Messages Enabled" IS FALSE AND "AI Collection Enabled" IS FALSE FROM public."Borrowers" WHERE "Row ID"='RO-AIM'),'AIM: AI Messages off alone keeps AI Collection');
+ PERFORM pg_temp.ro_assert((SELECT "AI Messages Enabled" IS TRUE AND "AI Collection Enabled" IS FALSE FROM public."Borrowers" WHERE "Row ID"='fc000000-0000-4000-8000-000000000001'),'AIM: borrower.create writes the flag');
+ PERFORM pg_temp.ro_assert((SELECT "AI Messages Enabled" IS FALSE AND "AI Collection Enabled" IS TRUE FROM public."Borrowers" WHERE "Row ID"='fc000000-0000-4000-8000-000000000002'),'AIM: borrower.create without the flag writes false (AI Collection keeps its default)');
+ PERFORM pg_temp.ro_assert((SELECT bool_and(public.pwa_borrower_version_v2(id)=pg_temp.ro_ig_mirror(id)) FROM unnest(ARRAY['RO-AIM','fc000000-0000-4000-8000-000000000001','fc000000-0000-4000-8000-000000000002','RO-IGI','RO-RTD']) id),'AIM: the Node mirror equals pwa_borrower_version_v2 (off, created on, created default, links, defaults)');
+ BEGIN UPDATE public."Borrowers" SET "AI Messages Enabled"=NULL WHERE "Row ID"='RO-AIM'; RAISE EXCEPTION 'FAILED: a null flag stored'; EXCEPTION WHEN not_null_violation THEN NULL; END;
 END $$;
 SELECT 'Rebate offset regressions passed' AS result;
 ROLLBACK;

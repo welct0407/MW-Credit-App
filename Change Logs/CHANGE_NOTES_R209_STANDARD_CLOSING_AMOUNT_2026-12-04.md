@@ -61,7 +61,7 @@ Git baseline `c2868b2`; the release baseline is R208 `112b1a0c`. The service ima
 - Whether to apply the same schedule-charge rule to the V138 instalment rollover quote (see Not run); offered as R210.
 
 ## Remaining work
-- Owner acceptance of R206, R207, R208 and R209 (pending).
+- Owner acceptance of R208 and R209: done on 5 December 2026 ("R208 and R209 accepted in prod"). Owner acceptance of R206 and R207 is still pending.
 - Known limitations: the Instagram quote route accepts rule A only; the PROD quote was not compared with v83 read-only (the read identity cannot execute it; DEV matched 50/50); no close, payment, notification or job was run in PROD; the node lab tests are not run by CI; the V138 rollover remaining-days issue is open.
 
 ## Closure prune (Dewey, 4 December 2026)

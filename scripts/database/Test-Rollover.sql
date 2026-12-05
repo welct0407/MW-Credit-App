@@ -20,7 +20,7 @@ ALTER FUNCTION public.pwa_capture_notification_v1() SET application_name='mw_pwa
 INSERT INTO public."Partners"("Row ID","Partner Role") VALUES('RL-FUND','A');
 INSERT INTO public."Partners"("Row ID","Partner Name","Partner Role","Login Email","Language Preference") VALUES('RL-ACT','Synthetic rollover actor','A','rl-actor@example.invalid','English');
 INSERT INTO public."Cash Pool Contributions"("Row ID","Ref Partner","Contribution Date","Transaction Type","Amount") VALUES('RL-CAP','RL-FUND',pg_temp.rl_t(-400),'Contribution',5000000::money);
-INSERT INTO public."Borrowers"("Row ID","Borrower Name","Description","Ref Referrer") SELECT 'RL-B'||n,'SYNTHETIC ROLLOVER '||n,'Rollover '||n,NULL FROM generate_series(1,20) n;
+INSERT INTO public."Borrowers"("Row ID","Borrower Name","Description","Ref Referrer") SELECT 'RL-B'||n,'SYNTHETIC ROLLOVER '||n,'Rollover '||n,NULL FROM generate_series(1,21) n;
 INSERT INTO public."Borrowers"("Row ID","Borrower Name") VALUES('RL-REF','SYNTHETIC ROLLOVER REFERRER');
 UPDATE public."Borrowers" SET "Ref Referrer"='RL-REF' WHERE "Row ID" IN ('RL-B12','RL-B19');
 
@@ -71,6 +71,7 @@ SELECT pg_temp.rl_inst('RL-O19','RL-B19',-18,19,19);   -- 12 referred O, D = yes
 SELECT pg_temp.rl_daily('RL-D20','RL-B20',-12,0,0);    -- 8  O' cash below zero with the default terms
 SELECT pg_temp.rl_inst('RL-O21','RL-B17',0,1,1);       -- 19 rollover on O's own loan date (only its first-day charge exists)
 SELECT pg_temp.rl_daily('RL-D22','RL-B18',0,0,0);      -- 19 O' rolled over on its own loan date
+SELECT pg_temp.rl_inst('RL-O23','RL-B21',-10,11,0);     -- 20 due T+14, charged through today, none paid; then a manual charge at T+3 (R210)
 -- The referrer's open loan (daily interest 10, a charge today), which takes the rebate offsets.
 INSERT INTO public."Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Type","Current Daily Interest","Loan Status","Auto Charge Enabled","Interest Payment Interval","Defaulted")
  VALUES('CI-LISA','RL-REFL','RL-REF',pg_temp.rl_t(-3),1000::money,'ดอกเบี้ยรายวัน',10::money,'ยังไม่ปิดยอด',false,1,false);
@@ -120,6 +121,25 @@ BEGIN
   AND jsonb_array_length(q->'allocations')=2,'11: O on yesterday with today''s charge unpaid: 500 + 2400 + 600 + 2000 = 5500');
  PERFORM pg_temp.rl_assert(pg_temp.rl_q('RL-O15',0,2000)->>'reason'='reconcile','15: an overpaid charge is refused');
  PERFORM pg_temp.rl_assert(pg_temp.rl_q('RL-O1',-18,2000)->>'reason'='date','the rollover day is never before the loan date');
+END $$;
+
+-- 20 (R210, V160): a manual charge dated after today (charge.create, a UUID) never moves the schedule: 11 unpaid charges
+-- (4,400 principal, 2,100 interest), 5,600 principal not charged and 14 x 500 less it (1,400), 13,500; the manual charge
+-- adds its 100 and the 14 remaining days stay. The daily-interest quotes (8 to 10 above) are unchanged by V160 (the
+-- daily branch is not patched; the R210 rehearsal compared them byte for byte before and after the migration).
+DO $$
+DECLARE q jsonb; before jsonb;
+BEGIN
+ before:=pg_temp.rl_q('RL-O23',0,0);
+ PERFORM pg_temp.rl_assert(before->>'settlement'='13500' AND (before->>'unchargedDays')::int=14 AND before->>'missingPrincipal'='5600' AND before->>'remainingInterest'='1400'
+  AND before->>'latestChargeDate'=pg_temp.rl_t(0)::text,'20: due in 14 days, nothing paid: 6,500 + 5,600 + 1,400 = 13,500');
+ INSERT INTO public."Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due","Notes") VALUES('5e2a9c41-7b3d-4f1e-a6c8-2d9e0f1b3a23','RL-O23',pg_temp.rl_t(3),0::money,100::money,'synthetic manual extra charge');
+ q:=pg_temp.rl_q('RL-O23',0,0);
+ PERFORM pg_temp.rl_assert(q->>'settlement'=((before->>'settlement')::numeric+100)::text AND (q->>'unchargedDays')::int=14 AND q->>'remainingInterest'='1400'
+  AND q->>'latestChargeDate'=pg_temp.rl_t(0)::text AND q->'closingCharge'=before->'closingCharge' AND q->>'planHash'<>before->>'planHash'
+  AND EXISTS(SELECT 1 FROM jsonb_array_elements(q->'allocations') a WHERE a->>'chargeId'='5e2a9c41-7b3d-4f1e-a6c8-2d9e0f1b3a23' AND a->>'interest'='100' AND a->>'principal'='0'),
+  '20: a future-dated manual charge adds its 100 (13,600) and leaves the 14 remaining days');
+ PERFORM pg_temp.rl_assert(q->>'settlement'=public.loan_closing_quote_v1('RL-O23',pg_temp.rl_t(0))->>'amount','20: the rollover with no penalty equals the closing quote (V159 rule C)');
 END $$;
 
 -- loan.rollover as the canonical operation text (inputs in the server's fixed order).

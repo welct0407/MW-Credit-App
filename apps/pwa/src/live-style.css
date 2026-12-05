@@ -1282,3 +1282,36 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 /* R206 (Echo BCG-UX-8), R207: at 480px and below the Collection pane keeps the name room: the 32px icon alone, no pill
    (the label stays in the DOM; the badge's aria-label and title name it). */
 @media(max-width:480px){.collection-context .borrower-bcg-badge{height:32px;padding:0;gap:0;border:0;border-radius:50%;background:transparent}.collection-context .borrower-bcg-badge>.bcg-icon{width:32px;height:32px}.collection-context .borrower-bcg-badge>.bcg-badge-label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}}
+/* R210 (Echo AIM-09): a two-state switch (button role=switch): a 51x31 track in a hit area of at least 44x44, a white
+   27px thumb, on #713c00, off #8a8f94; the busy spinner sits in the thumb. */
+.switch:not(#_){display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:51px;min-height:44px;padding:0;margin:0;border:0;border-radius:16px;background:transparent;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.switch-track{position:relative;display:block;width:51px;height:31px;border-radius:16px;background:#8a8f94}
+.switch[aria-checked=true] .switch-track{background:#713c00}
+.switch-thumb{position:absolute;top:2px;left:2px;display:flex;align-items:center;justify-content:center;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0000004d}
+.switch[aria-checked=true] .switch-thumb{transform:translateX(20px)}
+.switch-spinner{display:block;width:14px;height:14px;border:2px solid #c4c8cc;border-top-color:#303030;border-radius:50%}
+@media(prefers-reduced-motion:no-preference){.switch-track,.switch-thumb{transition:background-color 150ms ease,transform 150ms ease}.switch-spinner{animation:collection-spin .8s linear infinite}}
+.switch:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.switch:disabled:not(#_){opacity:.45;cursor:not-allowed}
+/* R210 (AIM-10): an AI flag in the borrower form: the text left, the switch right. */
+.borrower-record form>label:has(>.switch){display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+/* R210 (AIM-02 to AIM-06): Borrowers > AI settings. */
+.borrower-ai-settings .ai-settings-search{display:block;margin:12px 16px;font-size:14px;color:#666}
+.borrower-ai-settings .ai-settings-search input{display:block;width:100%;margin-top:4px;font-size:16px;min-height:44px}
+.borrower-ai-settings>.field-help,.borrower-ai-settings>.live-empty{margin:8px 16px}
+.borrower-ai-settings .ai-settings-heading{display:grid;grid-template-columns:minmax(0,1fr) 76px 76px;align-items:center;gap:0}
+.borrower-ai-settings .ai-settings-heading>h3{margin:0;font-size:inherit;font-weight:inherit;overflow-wrap:anywhere}
+.borrower-ai-settings .ai-settings-heading>h3>strong{font-size:.8em;font-weight:400;color:#4a4f54;background:#ffffffb3;border-radius:10px;padding:1px 7px}
+.borrower-ai-settings .ai-settings-column{font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.borrower-ai-settings .ai-settings-table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff}
+.borrower-ai-settings .ai-settings-table td,.borrower-ai-settings .ai-settings-table tbody th{height:52px;padding:4px 0;border-bottom:1px solid #d8dde2;vertical-align:middle}
+.borrower-ai-settings .ai-settings-table td{width:76px;text-align:center}
+.borrower-ai-settings .ai-settings-table td:last-child{width:92px;padding-right:16px}
+.borrower-ai-settings .ai-settings-name{padding-left:16px;text-align:left;font-weight:600;overflow-wrap:anywhere}
+.borrower-ai-settings .ai-settings-row.inactive .ai-settings-name>span{color:#5f6368}
+.borrower-ai-settings .ai-settings-line{margin:2px 0 0;font-size:13px;font-weight:400;color:#63676b}
+.borrower-ai-settings .ai-settings-error{color:#c62828}
+/* R210-AIM-18: table-layout:fixed takes its widths from the columns (the header row is visually hidden): 76px, then 76px plus the 16px right padding, as the heading grid. AIM-21: a passing notice, not the permanent note. */
+.borrower-ai-settings .ai-settings-col{width:76px}.borrower-ai-settings .ai-settings-col-last{width:92px}
+.borrower-ai-settings .ai-settings-notice{color:#8a4b00}
+.borrower-ai-settings .ai-settings-check:not(#_){min-height:44px;padding:4px 10px;margin-left:4px}

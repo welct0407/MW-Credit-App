@@ -81,7 +81,9 @@ async function readSourceFingerprints(client,sources){
 // installed bundle walks once so a saved borrower record gains the field.
 // R208: v18, the borrower records carry details.closingAmountToday (the amount that closes all open loans today); every
 // installed bundle walks once so a saved borrower record gains the field.
-export const OFFLINE_DATASET_SHAPE='business-offline-v18';
+// R210: v19, the borrower records carry aiMessagesEnabled (V161 changes every borrower version, not the xmin fingerprints, as
+// V149 did); every installed bundle walks once so a saved borrower record gains the field and its new version.
+export const OFFLINE_DATASET_SHAPE='business-offline-v19';
 const SHAPE_STAMP='5a9e'+Number(OFFLINE_DATASET_SHAPE.slice(OFFLINE_DATASET_SHAPE.lastIndexOf('-v')+2)).toString(16).padStart(4,'0');
 /** The 64-hex version with the current shape stamped into its last 8 digits. */
 export const shapedVersion=hash=>hash.slice(0,56)+SHAPE_STAMP;

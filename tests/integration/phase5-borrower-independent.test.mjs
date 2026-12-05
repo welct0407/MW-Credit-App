@@ -178,6 +178,32 @@ test('R154 the group invite link: absent before the column; with it a create, ke
  const after=(await store.borrowerRecord(principal,before.id)).item;assert.equal(Object.hasOwn(after,'igGroupInviteLink'),false);assert.equal(after.version,before.version);
 });
 
+// R210 (V161): the AI Messages flag through the Node borrower record path, as R154: the column is added here with the
+// exact V161 statement, used and dropped; the real V161 command path (pwa_submit_operation_v2, the version hash, replay)
+// is covered in Test-RebateOffset.sql. Synthetic rows only.
+test('R210 AI Messages: absent before the column; with it false by default, set alone, kept by other edits; null refused; stale conflicts',async()=>{
+ const before=await create();assert.equal(Object.hasOwn(before,'aiMessagesEnabled'),false,'before V161 the record carries no AI Messages flag');
+ await admin.query('ALTER TABLE public."Borrowers" ADD COLUMN "AI Messages Enabled" boolean NOT NULL DEFAULT false');
+ try{
+  const old=(await store.borrowerRecord(principal,before.id)).item;assert.equal(old.aiMessagesEnabled,false,'an existing borrower is false');assert.notEqual(old.version,before.version,'the flag is part of the version');
+  const f=fields(),id=randomUUID(),created=await store.borrowerRecord(principal,id,'create',{fields:{...f,aiCollectionEnabled:true}});assert.equal(created.status,200,JSON.stringify(created));
+  assert.equal(created.item.aiMessagesEnabled,false,'a create without the key is false');assert.equal(created.item.aiCollectionEnabled,true);
+  const on=await store.borrowerRecord(principal,id,'edit',{expectedVersion:created.item.version,fields:{...f,aiMessagesEnabled:true}});assert.equal(on.status,200,JSON.stringify(on));
+  assert.equal(on.item.aiMessagesEnabled,true);assert.equal(on.item.aiCollectionEnabled,true,'AI Collection is kept');assert.notEqual(on.item.version,created.item.version);
+  const collectionOff=await store.borrowerRecord(principal,id,'edit',{expectedVersion:on.item.version,fields:{...f,aiCollectionEnabled:false}});assert.equal(collectionOff.status,200);
+  assert.equal(collectionOff.item.aiMessagesEnabled,true,'an edit without the key keeps AI Messages');assert.equal(collectionOff.item.aiCollectionEnabled,false);
+  const kept=await store.borrowerRecord(principal,id,'edit',{expectedVersion:collectionOff.item.version,fields:f});assert.equal(kept.status,200);assert.equal(kept.item.aiMessagesEnabled,true);assert.equal(kept.item.version,collectionOff.item.version);
+  const original=await fingerprint(id);
+  for(const bad of [null,'true',1,0,{},[true]])assert.throws(()=>canonicalBorrowerFields({...f,aiMessagesEnabled:bad}),/invalid_request/,JSON.stringify(bad));
+  for(const bad of [null,'true',1])assert.equal((await store.borrowerRecord(principal,id,'edit',{expectedVersion:kept.item.version,fields:{...f,aiMessagesEnabled:bad}})).status,400,JSON.stringify(bad));
+  const stale=await store.borrowerRecord(principal,id,'edit',{expectedVersion:on.item.version,fields:{...f,aiMessagesEnabled:false}});assert.equal(stale.status,409,'an edit on an earlier version conflicts');
+  assert.deepEqual(await fingerprint(id),original,'refused and stale edits write nothing');
+  const createdOn=await store.borrowerRecord(principal,randomUUID(),'create',{fields:{...fields(),aiMessagesEnabled:true}});assert.equal(createdOn.status,200);assert.equal(createdOn.item.aiMessagesEnabled,true);
+  await assert.rejects(admin.query('UPDATE "Borrowers" SET "AI Messages Enabled"=NULL WHERE "Row ID"=$1',[id]),error=>error.code==='23502');
+ }finally{await admin.query('ALTER TABLE public."Borrowers" DROP COLUMN IF EXISTS "AI Messages Enabled"')}
+ const after=(await store.borrowerRecord(principal,before.id)).item;assert.equal(Object.hasOwn(after,'aiMessagesEnabled'),false);assert.equal(after.version,before.version);
+});
+
 // R189 (owner, 28 November 2026): the unpaid charges of a borrower whose open loans all have auto charge disabled (NULL
 // counts as disabled): current (Charge Date up to today, Bangkok) and total (future-dated recorded charges included),
 // from Amount Remaining. Any auto-charged open loan, or no open loan, gives null for both. Synthetic rows only.

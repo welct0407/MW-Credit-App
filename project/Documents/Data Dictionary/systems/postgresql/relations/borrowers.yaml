@@ -7,8 +7,9 @@
   "scope": "production"
 "verification":
   "status": "documented"
-  "source": "outputs/dictionary-r154-20261114/production-postgresql-observations.json"
-  "coverage": "catalog metadata"
+  "source": "database/migrations/V161__borrower_ai_messages_enabled.sql"
+  "coverage": "R210 (V161, not yet applied) column and constraint taken from the migration source, tested on a disposable\
+    \ cluster, not captured; a PROD capture refreshes it after promotion."
   "previous_record":
     "commit": "2fc76d31ed592244afee120191d5692c8265fc4f"
     "path": "Documents/Data Dictionary/systems/postgresql/relations/borrowers.yaml"
@@ -553,7 +554,43 @@
       "comment": "R154: invite link of this borrower's Instagram group chat (https://ig.me/j/...), set by the owner; the collection\
         \ group chat summary card opens it on a phone (it opens the group in the Instagram app). Anyone holding it can join\
         \ the group; reset it in Instagram if it leaks. Null = none. Display only."
+    "AI Messages Enabled":
+      "schema": "public"
+      "relation": "Borrowers"
+      "name": "AI Messages Enabled"
+      "ordinal": 29
+      "data_type": "boolean"
+      "type_schema": "pg_catalog"
+      "type_name": "bool"
+      "not_null": true
+      "identity": ""
+      "generated": ""
+      "dimensions": 0
+      "storage": "x"
+      "compression": ""
+      "default_expression": "false"
+      "collation": null
+      "acl": null
+      "comment": "R210: the owner chose this borrower for automated Instagram messages (no sender reads it yet). Set by the\
+        \ owner in the PWA (Edit borrower, Borrowers > AI settings). Default false. Separate from AI Collection Enabled."
   "constraints":
+    "Borrowers_AI Messages Enabled_not_null":
+      "schema": "public"
+      "relation": "Borrowers"
+      "name": "Borrowers_AI Messages Enabled_not_null"
+      "kind": "n"
+      "definition": "NOT NULL \"AI Messages Enabled\""
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 29
+      "referenced_column_numbers": null
+      "referenced_relation": null
+      "update_action": " "
+      "delete_action": " "
+      "match_type": " "
+      "comment": null
     "Borrowers_Payment Request Cash Account_fkey":
       "schema": "public"
       "relation": "Borrowers"
