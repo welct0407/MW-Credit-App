@@ -6,6 +6,7 @@ Agent part of R212: the owner's Instagram messaging tool reads where each booked
 ## Changes
 - New: `database/migrations/V16__dashboard_receipt_origin_reads.sql`. `mw_agent_dashboard` gets `USAGE` on schema `runtime` and `SELECT` on `runtime.partner_reviews`, `runtime.receipt_jobs` and `runtime.conversation_poll_messages`. No table, column, trigger, data, service, unit, switch or catalogue change; the runtime code is unchanged.
 - Tests: `tests/test_state_migration_postgres.py` (V16 check; the V15 check's closed-table list) and `tests/test_audit_retention_postgres.py` (pinned lists end at V16).
+- Owner decision of 6 December 2026 (records only, no agent change): the owner's external messaging tool (Meta Muse), outside this runtime, sends group messages to borrowers (payment acknowledgments after an agent booking from a group slip, and a daily amount message), only to borrowers whose `"Borrowers"."AI Messages Enabled"` is true and who have an `"IG Group URL"` or `"IG Group Invite Link"`. Owner's words: "Use AI Messages switch as eligible borrowers" and "Send to group where borrower flag is on as per question 1". [AGENTS.md](../AGENTS.md#safety-and-authority) is reworded: the agent's own group sends stay untested and unauthorized, and the browser-automation prohibition is unchanged.
 - Records: [PostgreSQL operations](../docs/POSTGRESQL_OPERATIONS.md#slip-origin-reads-for-the-dashboard-role-agent-v16-r212).
 
 ## Checks
@@ -24,7 +25,7 @@ The lab-manifest suites; the pull request's agent CI runs them.
 None.
 
 ## Remaining work
-None for the agent part. Muse rechecks its queries (business record).
+None for the agent part. Muse rechecks its queries (business record). Owner-accepted in PROD on 6 December 2026 ("Accept all", R195 to R207, R210, R211 and R212; recorded in the R212 closure pull request).
 
 ## PROD application record (Forge, 5 December 2026 UTC)
 Authority: owner, 5 December 2026, "Push all the way to prod" (relayed by the orchestrator). Target verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, database `mw_agent`. There is no DEV agent database, so there is no DEV step.

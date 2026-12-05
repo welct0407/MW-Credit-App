@@ -41,7 +41,7 @@ Git baseline `de978fb` (R211 closure). Promotion restore points and rollback pin
 ## Remaining work
 - Muse rechecks the three queries (the reads work for both logins; see the PROD record).
 - The acknowledgment task prompt for Muse, once its reads are rechecked.
-- Owner acceptance of R212.
+- Acceptance: R212 is owner-accepted in PROD on 6 December 2026 ("Accept all"), with R195 to R207, R210 and R211.
 
 ## Closure prune (Forge, 5 December 2026)
 Deleted in the R212 closure pull request; Git keeps them, and every inbound link now points at commit `6e21adaf`:

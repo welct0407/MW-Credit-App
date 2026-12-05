@@ -4,7 +4,7 @@ This directory (`integration-agent/`) is the Linux-native integration-agent runt
 
 ## Safety and authority
 
-- Instagram browser automation is prohibited by the owner following an account restriction. Use official API access only; do not replace missing group API capabilities with browser automation. Group sends remain untested and unauthorized.
+- Instagram browser automation is prohibited by the owner following an account restriction. Use official API access only; do not replace missing group API capabilities with browser automation. This agent's own group sends remain untested and unauthorized. By owner decision of 6 December 2026, group messages to borrowers are sent by the owner's external messaging tool, outside this runtime, only to borrowers whose `"Borrowers"."AI Messages Enabled"` is true and who have an `"IG Group URL"` or `"IG Group Invite Link"`.
 
 - Default deny: no production integration, webhook, sending, financial write, scheduled job, or partner operation is enabled until the owner explicitly authorizes that capability.
 - Treat the Windows MW-Partner-Operations repository as a dated source reference. Its private state, credentials, browser profiles, journals, queues, task definitions, and activation flags are not source code and must never be copied automatically.

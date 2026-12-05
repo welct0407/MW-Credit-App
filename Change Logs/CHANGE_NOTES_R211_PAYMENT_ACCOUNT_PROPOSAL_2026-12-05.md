@@ -76,7 +76,7 @@ Known limitations:
 
 Fixed (Byte): R211-C-3 the proposal function's search_path is now `pg_catalog, public, pg_temp`, pinned by the V162 self-check and a test assertion; R211-C-4 the proposal block in `generate_due_charges` also catches `query_canceled` with a WARNING (the jobs pool has a 100 s statement timeout; no SET LOCAL added), so a cancelled or timed-out proposal keeps the charges and the journal. `database/current/public-functions.sql` regenerated.
 
-- Owner acceptance of R211 and of R206, R207 and R210 (pending).
+- Acceptance: R211, R206, R207 and R210 are owner-accepted in PROD on 6 December 2026 ("Accept all") (with R195 to R205 and R212).
 - Observe the first real proposals after the 00:05 Bangkok run on 6 December (17:05Z, 5 December).
 - Refresh the data dictionary records of V162 (the `pwa_payment_account_proposals` relation, `pwa_propose_payment_accounts_v1`, `generate_due_charges`, marked not yet captured) from a PROD capture; Forge did not run one in this closure.
 
