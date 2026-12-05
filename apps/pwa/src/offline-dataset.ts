@@ -873,6 +873,11 @@ export function isOfflineDatasetCursor(path:string){try{return (parsed(path).sea
 function sumAmounts(values:any[]){if(values.some(value=>value==null||!/^[-]?\d+(?:\.\d+)?$/.test(String(value))))return null;const scale=Math.max(0,...values.map(value=>(String(value).split('.')[1]??'').length));const total=values.reduce((sum:bigint,value:any)=>{const text=String(value),negative=text.startsWith('-'),[whole,fraction='']=text.replace(/^-/,'').split('.');return sum+(negative?-1n:1n)*BigInt(whole+fraction.padEnd(scale,'0'))},0n);const sign=total<0n?'-':'',digits=(total<0n?-total:total).toString().padStart(scale+1,'0');return sign+(scale?digits.slice(0,-scale)+'.'+digits.slice(-scale):digits)}
 const rowIdentity=(row:any)=>row.id??row.eventId??row.month??(row.dueDate?row.borrowerId+':'+row.dueDate:null);
 const compare=(a:any,b:any)=>String(a??'')<String(b??'')?-1:String(a??'')>String(b??'')?1:0;
+/** The Borrowers list order (the server's /api/borrowers order): active, inactive, status unavailable; then the creation
+ * date (none last) and the row id. R210: shared by the AI settings read. */
+const borrowerListOrder=(a:any,b:any)=>(a.hasActiveLoan===true?0:a.hasActiveLoan===false?1:2)-(b.hasActiveLoan===true?0:b.hasActiveLoan===false?1:2)||(a.createdDate==null?1:0)-(b.createdDate==null?1:0)||compare(a.createdDate,b.createdDate)||compare(a.id,b.id);
+/** R210 D3: the local path of the Borrowers > AI settings read (readOfflineDataset, subscribeOfflineDataset); never fetched. */
+export const BORROWER_AI_SETTINGS_PATH='/local/borrower-ai-settings';
 const matches=(row:any,q:string)=>!q||[row.name,row.description,row.borrowerName,row.borrowerDescription,row.borrowerDisplayName,row.displayName,row.label].some(value=>String(value??'').toLocaleLowerCase().includes(q.toLocaleLowerCase()));
 async function serverCursorIndex(rows:any[],url:URL,bundle:any,cursor:string){
  if(cursor.length>16384||!/^[A-Za-z0-9_-]+$/.test(cursor))return -1;
@@ -936,7 +941,11 @@ export async function readOfflineDataset(access:Access,path:string):Promise<any|
   if(route==='/api/expense-options')return data.expenseOptions;
   const records:any={'borrower-records':data.borrowers,'loan-records':data.loans,'charge-records':data.charges,'payment-records':data.payments,'expense-records':data.expenses};
   if(id&&records[parts[1]]&&!tail){const item=records[parts[1]].find((row:any)=>row.id===id);return item?{item}:null}
-  if(route==='/api/borrowers')return page(filtered(data.borrowerList??[]).sort((a:any,b:any)=>(a.hasActiveLoan===true?0:a.hasActiveLoan===false?1:2)-(b.hasActiveLoan===true?0:b.hasActiveLoan===false?1:2)||(a.createdDate==null?1:0)-(b.createdDate==null?1:0)||compare(a.createdDate,b.createdDate)||compare(a.id,b.id)),url,bundle,{...envelope,order:'active-inactive-unknown,created-date-asc-null-last,row-id-asc'});
+  if(route==='/api/borrowers')return page(filtered(data.borrowerList??[]).sort(borrowerListOrder),url,bundle,{...envelope,order:'active-inactive-unknown,created-date-asc-null-last,row-id-asc'});
+  // R210 D3: the Borrowers > AI settings page, a local read only (no server route): every borrower row of the main list
+  // (hidden borrowers left out, the same groups and order, by construction the same rows and sort) joined by id with its
+  // borrower record (the flags, the fields and the version a toggle sends). A row whose record is missing keeps record null.
+  if(route===BORROWER_AI_SETTINGS_PATH){const records=new Map((data.borrowers??[]).map((row:any)=>[row.id,row]));return {...envelope,items:[...(data.borrowerList??[])].sort(borrowerListOrder).map((row:any)=>({id:row.id,name:row.borrowerDisplayName??row.name??null,hasActiveLoan:row.hasActiveLoan??null,record:records.get(row.id)??null}))}}
   if(parts[1]==='borrowers'&&id&&!tail){const item=data.borrowerList?.find((row:any)=>row.id===id);return item?{...envelope,item}:null}
   if(parts[1]==='borrowers'&&tail==='loans'){
    const rank=(row:any)=>row.status==='ยังไม่ปิดยอด'?0:row.status==='ปิดยอดแล้ว'?1:2;

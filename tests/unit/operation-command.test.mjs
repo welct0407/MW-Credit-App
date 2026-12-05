@@ -117,3 +117,25 @@ test('R154 borrower igGroupInviteLink: optional, right after igGroupUrl, ig.me/j
  assert.equal(pick({inviteUrl:invite},'computer'),invite,'computer: any valid link');assert.equal(pick({url:other,inviteUrl:invite},'computer'),other);assert.equal(pick({url:other,inviteUrl:invite},'phone'),invite);
  assert.equal(pick({url:'javascript:alert(1)',inviteUrl:'https://ig.me/m/x'},'phone'),null);assert.equal(pick({},'computer'),null);
 });
+
+// R210 (V161): the AI Messages flag. Optional, last (right after igGroupInviteLink), a JSON boolean only (null refused: the
+// column is NOT NULL); absent stays absent, so an update without it keeps the stored flag.
+test('R210 borrower aiMessagesEnabled: optional, last in the SQL order, boolean only (null refused), absent stays absent',async()=>{
+ assert.equal(Object.hasOwn(canonicalOperation(command).inputs,'aiMessagesEnabled'),false,'absent stays absent');
+ for(const flag of [true,false]){
+  const inputs={aiMessagesEnabled:flag,igGroupInviteLink:null,igGroupUrl:null,referralRebateCap:150,...fields,aiCollectionEnabled:true,referralRebateRate:5},canonical=canonicalOperation({...command,inputs});
+  assert.deepEqual(Object.keys(canonical.inputs).slice(-6),['aiCollectionEnabled','referralRebateRate','referralRebateCap','igGroupUrl','igGroupInviteLink','aiMessagesEnabled'],'the SQL order: last, after igGroupInviteLink');
+  assert.ok(operationIdentity({...command,inputs},actor).canonicalJson.endsWith('"igGroupInviteLink":null,"aiMessagesEnabled":'+flag+'}},"receipt":null}'),'a JSON boolean, never a string');
+  // The AI settings page sends the eleven fields and only the changed flag: it follows note directly.
+  const alone=canonicalOperation({...command,operation:'borrower.update',expectedVersion:'a'.repeat(64),inputs:{aiMessagesEnabled:flag,...fields}});
+  assert.deepEqual(Object.keys(alone.inputs).slice(-2),['note','aiMessagesEnabled'],'alone after note');assert.equal(alone.inputs.aiMessagesEnabled,flag);
+  assert.notEqual(operationIdentity({...command,inputs:{...fields,aiMessagesEnabled:flag}},actor).payloadSha256,operationIdentity(command,actor).payloadSha256);
+ }
+ for(const flag of [null,'true','false',0,1,{},[]])assert.throws(()=>canonicalOperation({...command,inputs:{...fields,aiMessagesEnabled:flag}}),/invalid_request/,JSON.stringify(flag));
+ assert.throws(()=>canonicalOperation({...command,inputs:{...fields,aiMessagesEnabled:undefined}}),/invalid_request/,'a present undefined key is not a boolean');
+ // The migration writes the same order and refuses null (one text with this contract).
+ const {readFileSync}=await import('node:fs'),migration=readFileSync(new URL('../../database/migrations/V161__borrower_ai_messages_enabled.sql',import.meta.url),'utf8');
+ assert.match(migration,/ELSIF k='aiMessagesEnabled' THEN IF jsonb_typeof\(i->k\) IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'boolean';END IF;/);
+ assert.match(migration,/CASE WHEN i\?'igGroupInviteLink' THEN ARRAY\['igGroupInviteLink'\] ELSE ARRAY\[\]::text\[\] END\|\|CASE WHEN i\?'aiMessagesEnabled' THEN ARRAY\['aiMessagesEnabled'\]/);
+ assert.match(migration,/ADD COLUMN "AI Messages Enabled" boolean NOT NULL DEFAULT false;/);
+});
