@@ -225,6 +225,11 @@ class FreshCentralMigrationTests(unittest.TestCase):
         self.assertEqual([p.name for p in self.files][14], 'V15__receipt_ftr_daily.sql')
         check_receipt_ftr_daily(self, self.agent, self.server)
 
+    def test_v16_dashboard_receipt_origin_reads(self):
+        # R212: the owner's messaging tool reads slip origin through the Grafana login (a dashboard member).
+        self.assertEqual([p.name for p in self.files][15], 'V16__dashboard_receipt_origin_reads.sql')
+        check_dashboard_receipt_origin_reads(self, self.agent, self.server)
+
 
 def check_receipt_ftr_daily(case, agent, server):
     """V15: one outcome per job (first rule wins), excluded jobs and in-progress ones outside the %, NULL % on a day of
@@ -284,14 +289,56 @@ def check_receipt_ftr_daily(case, agent, server):
         settings = conn.execute("""SELECT s.setconfig FROM pg_db_role_setting s JOIN pg_roles r ON r.oid=s.setrole
             JOIN pg_database d ON d.oid=s.setdatabase WHERE r.rolname='mw_agent_dashboard' AND d.datname='mw_agent'""").fetchone()[0]
         case.assertEqual(sorted(settings), ['default_transaction_read_only=on', 'statement_timeout=10s'])
-        for table in ('runtime.receipt_jobs', 'runtime.partner_reviews', 'runtime.receipt_reconsiderations'):
+        # V16 (R212) lets the dashboard read receipt_jobs and partner_reviews (check_dashboard_receipt_origin_reads); every
+        # other runtime table stays closed to it.
+        for table in ('runtime.receipt_reconsiderations', 'runtime.partner_notices', 'runtime.ingress_messages'):
             with case.subTest(table=table), case.assertRaises(psycopg.errors.InsufficientPrivilege):
                 conn.execute('SELECT 1 FROM ' + table + ' LIMIT 1')
 
 
+def check_dashboard_receipt_origin_reads(case, agent, server):
+    """V16: a login through mw_agent_dashboard (as the Grafana login mw_grafana_reader) reads the three slip-origin tables,
+    joins a posted review to its poll outcome, cannot write to them and reads no other runtime table."""
+    login = 'mw_v16_dashboard_probe'
+    with psycopg.connect(**{**agent, 'autocommit': True}) as conn:
+        def cleanup():
+            with psycopg.connect(**{**agent, 'autocommit': True}) as c:
+                c.execute("DELETE FROM runtime.partner_reviews WHERE id='v16-review'")
+                c.execute("DELETE FROM runtime.receipt_jobs WHERE id='v16-job'")
+                c.execute("DELETE FROM runtime.conversation_poll_messages WHERE message_id='v16-message'")
+            with psycopg.connect(**server, autocommit=True) as c:
+                c.execute('DROP ROLE IF EXISTS ' + login)
+        case.addCleanup(cleanup)
+        conn.execute("INSERT INTO runtime.receipt_jobs(id,message_id,sender_id,url,status,detail,created_at,source) "
+                     "VALUES ('v16-job','v16-message','s','','REVIEW_REQUESTED','',0,'{\"kind\":\"poll\"}')")
+        conn.execute("INSERT INTO runtime.partner_reviews(id,job_id,proposal,state,created_at,expires_at) VALUES ('v16-review','v16-job','{}','POSTED',0,0)")
+        conn.execute("INSERT INTO runtime.conversation_poll_messages(message_id,conversation_id,event_time,captured_at,outcome) "
+                     "VALUES ('v16-message','v16-group',0,0,'BORROWER')")
+        conn.execute('CREATE ROLE ' + login + ' LOGIN')
+        conn.execute('GRANT mw_agent_dashboard TO ' + login)
+        grants = conn.execute("""SELECT table_name,string_agg(privilege_type,',' ORDER BY privilege_type) FROM information_schema.role_table_grants
+            WHERE table_schema='runtime' AND grantee='mw_agent_dashboard' GROUP BY table_name ORDER BY table_name""").fetchall()
+        case.assertEqual(grants, [('conversation_poll_messages', 'SELECT'), ('partner_reviews', 'SELECT'), ('receipt_jobs', 'SELECT')])
+    with psycopg.connect(**{**agent, 'user': login, 'autocommit': False}) as conn:
+        row = conn.execute("""SELECT r.state, j.source::json->>'kind', m.outcome FROM runtime.partner_reviews r
+            JOIN runtime.receipt_jobs j ON j.id=r.job_id LEFT JOIN runtime.conversation_poll_messages m ON m.message_id=j.message_id
+            WHERE r.id='v16-review'""").fetchone()
+        case.assertEqual(tuple(row), ('POSTED', 'poll', 'BORROWER'))
+        conn.rollback()
+        for statement in ("UPDATE runtime.partner_reviews SET state='REJECTED' WHERE id='v16-review'",
+                          "DELETE FROM runtime.receipt_jobs WHERE id='v16-job'"):
+            with case.subTest(statement=statement), case.assertRaises((psycopg.errors.InsufficientPrivilege, psycopg.errors.ReadOnlySqlTransaction)):
+                conn.execute(statement)
+            conn.rollback()
+        for table in ('runtime.receipt_reconsiderations', 'runtime.partner_notices', 'runtime.receipt_payment_links'):
+            with case.subTest(table=table), case.assertRaises(psycopg.errors.InsufficientPrivilege):
+                conn.execute('SELECT 1 FROM ' + table + ' LIMIT 1')
+            conn.rollback()
+
+
 @unittest.skipUnless(os.environ.get('MW_AGENT_FRESH_PG_DSN'), 'empty disposable PostgreSQL server required')
 class IncrementalV13Tests(unittest.TestCase):
-    """V13 on a server already at V12 (the production path): V13 (then V14, V15) applies, existing rows get '[]', nothing else moves."""
+    """V13 on a server already at V12 (the production path): V13 (then V14 to V16) applies, existing rows get '[]', nothing else moves."""
 
     def test_v13_applies_on_top_of_v12_and_existing_rows_get_an_empty_list(self):
         server = {**conninfo_to_dict(os.environ['MW_AGENT_FRESH_PG_DSN']), 'dbname': 'postgres'}
@@ -322,7 +369,7 @@ class IncrementalV13Tests(unittest.TestCase):
                          "VALUES ('group-waiting',100,90,%s,2,700,'MODEL_TIMEOUT'),('group-idle',NULL,50,%s,0,0,NULL)", (digest, digest))
             before = conn.execute('SELECT conversation_id,changed_at,last_text_at,subjects_sha256,summarised_source_sha256,summarised_at,attempts,next_attempt_at,last_error '
                                   'FROM runtime.group_chat_summary_state ORDER BY conversation_id').fetchall()
-            self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], ['V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql'])
+            self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], ['V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql', 'V16__dashboard_receipt_origin_reads.sql'])
             self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], [])
             self.assertEqual(conn.execute('SELECT conversation_id,member_borrower_ids FROM runtime.group_chat_summary_state ORDER BY conversation_id').fetchall(),
                              [('group-idle', '[]'), ('group-waiting', '[]')])
@@ -371,12 +418,12 @@ class IncrementalV6Tests(unittest.TestCase):
             self.assertIsNone(conn.execute("SELECT to_regclass('runtime.service_heartbeats')").fetchone()[0])
             self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], ['V6__service_heartbeats.sql', 'V7__notice_accepted_at.sql',
                                                                                   'V8__conversation_messages.sql', 'V9__recent_question_usage.sql', 'V10__recent_question_usage_match.sql',
-                                                                                  'V11__drop_conversation_journal.sql', 'V12__group_chat_summary_state.sql', 'V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql'])
+                                                                                  'V11__drop_conversation_journal.sql', 'V12__group_chat_summary_state.sql', 'V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql', 'V16__dashboard_receipt_origin_reads.sql'])
             self.assertIsNotNone(conn.execute("SELECT to_regclass('runtime.service_heartbeats')").fetchone()[0])
             self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], [])
-            self.assertEqual([row[1] for row in history(conn)][-11:], ['V5__audit_retention_identity.sql', 'V6__service_heartbeats.sql',
+            self.assertEqual([row[1] for row in history(conn)][-12:], ['V5__audit_retention_identity.sql', 'V6__service_heartbeats.sql',
                                                                        'V7__notice_accepted_at.sql', 'V8__conversation_messages.sql', 'V9__recent_question_usage.sql',
-                                                                       'V10__recent_question_usage_match.sql', 'V11__drop_conversation_journal.sql', 'V12__group_chat_summary_state.sql', 'V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql'])
+                                                                       'V10__recent_question_usage_match.sql', 'V11__drop_conversation_journal.sql', 'V12__group_chat_summary_state.sql', 'V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql', 'V16__dashboard_receipt_origin_reads.sql'])
 
 
 def check_recent_questions(case, agent, server):
@@ -514,7 +561,7 @@ class IncrementalV8Tests(unittest.TestCase):
             self.assertEqual(state_migration.migrate(conn, directory)['applied'], ['V8__conversation_messages.sql'])
             assert_conversation_messages(self, conn)  # V8 as it was, before V11 dropped the table
             self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], ['V9__recent_question_usage.sql', 'V10__recent_question_usage_match.sql',
-                                                                                  'V11__drop_conversation_journal.sql', 'V12__group_chat_summary_state.sql', 'V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql'])
+                                                                                  'V11__drop_conversation_journal.sql', 'V12__group_chat_summary_state.sql', 'V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql', 'V16__dashboard_receipt_origin_reads.sql'])
             self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], [])
             assert_conversation_journal_dropped(self, conn)
 
@@ -584,7 +631,7 @@ class IncrementalV11Tests(unittest.TestCase):
                     conn.execute("INSERT INTO runtime.partner_notices(stream,id,event_key,partner_id,partner,subject,body) "
                                  "VALUES (%s,'n1','e','p','{}','s','b')", (stream,))
                 events = conn.execute('SELECT count(*) FROM audit.events').fetchone()[0]
-                self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], ['V11__drop_conversation_journal.sql', 'V12__group_chat_summary_state.sql', 'V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql'])
+                self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], ['V11__drop_conversation_journal.sql', 'V12__group_chat_summary_state.sql', 'V13__group_chat_summary_members.sql', 'V14__audit_event_kind_index.sql', 'V15__receipt_ftr_daily.sql', 'V16__dashboard_receipt_origin_reads.sql'])
                 self.assertEqual(state_migration.migrate(conn, MIGRATIONS)['applied'], [])
                 assert_conversation_journal_dropped(self, conn)
                 self.assertEqual([tuple(r) for r in conn.execute('SELECT stream,id FROM runtime.partner_notices')], [('receipt', 'n1')])
