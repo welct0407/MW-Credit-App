@@ -3,7 +3,8 @@ export function applicationDatabaseRoles(database){if(!['loan_manager_dev','paym
 // V97 (R078): the change log and its identity sequence are written only by mw_changes_owner_<env>'s definer.
 // V137 (R129): rebate settlements are written only by the journal owner's rebate-settlement command.
 // V155 (R184): so are their allocations (pwa_rebate_settlement_allocations).
-const readonly=new Set(['pwa_payment_commands','r005_cash_cutover_sources','r008_cash_account_cutover','pwa_row_changes','pwa_row_changes_seq_seq','pwa_rebate_settlements','pwa_rebate_settlement_allocations']);
+// V162 (R211): the payment account proposals are written only by the daily charge job's definer (insert-only).
+const readonly=new Set(['pwa_payment_commands','r005_cash_cutover_sources','r008_cash_account_cutover','pwa_row_changes','pwa_row_changes_seq_seq','pwa_rebate_settlements','pwa_rebate_settlement_allocations','pwa_payment_account_proposals']);
 // V93 (DB-ACCESS-08): once sync_cash_ledger is the ledger owner's SECURITY DEFINER, the capability reads
 // "Cash Ledger" only (governed writes stay with the journal owner's migration-owned grant). Before V93 the
 // invoker-rights projection still needs the capability's own DML, so the rule follows the catalog state.

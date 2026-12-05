@@ -226,7 +226,7 @@ class FreshCentralMigrationTests(unittest.TestCase):
         check_receipt_ftr_daily(self, self.agent, self.server)
 
     def test_v16_dashboard_receipt_origin_reads(self):
-        # R211: the owner's messaging tool reads slip origin through the Grafana login (a dashboard member).
+        # R212: the owner's messaging tool reads slip origin through the Grafana login (a dashboard member).
         self.assertEqual([p.name for p in self.files][15], 'V16__dashboard_receipt_origin_reads.sql')
         check_dashboard_receipt_origin_reads(self, self.agent, self.server)
 
@@ -289,7 +289,7 @@ def check_receipt_ftr_daily(case, agent, server):
         settings = conn.execute("""SELECT s.setconfig FROM pg_db_role_setting s JOIN pg_roles r ON r.oid=s.setrole
             JOIN pg_database d ON d.oid=s.setdatabase WHERE r.rolname='mw_agent_dashboard' AND d.datname='mw_agent'""").fetchone()[0]
         case.assertEqual(sorted(settings), ['default_transaction_read_only=on', 'statement_timeout=10s'])
-        # V16 (R211) lets the dashboard read receipt_jobs and partner_reviews (check_dashboard_receipt_origin_reads); every
+        # V16 (R212) lets the dashboard read receipt_jobs and partner_reviews (check_dashboard_receipt_origin_reads); every
         # other runtime table stays closed to it.
         for table in ('runtime.receipt_reconsiderations', 'runtime.partner_notices', 'runtime.ingress_messages'):
             with case.subTest(table=table), case.assertRaises(psycopg.errors.InsufficientPrivilege):

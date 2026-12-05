@@ -1,4 +1,4 @@
--- V162 (R211): table-level SELECT on public."Borrowers" for the PROD Metabase reporting login metabase_borrower_reader.
+-- V163 (R212): table-level SELECT on public."Borrowers" for the PROD Metabase reporting login metabase_borrower_reader.
 --
 -- Owner decision of 5 December 2026: the owner's Instagram messaging tool (Meta Muse) reads each borrower's group chat
 -- link ("IG Group URL", "IG Group Invite Link") with the existing reporting credential mw-metabase-reporting-password.
@@ -23,9 +23,9 @@ BEGIN
  IF NOT has_table_privilege('metabase_borrower_reader','public."Borrowers"','SELECT')
     OR NOT has_column_privilege('metabase_borrower_reader','public."Borrowers"','IG Group URL','SELECT')
     OR NOT has_column_privilege('metabase_borrower_reader','public."Borrowers"','IG Group Invite Link','SELECT') THEN
-  RAISE EXCEPTION 'V162: metabase_borrower_reader cannot read public."Borrowers"';
+  RAISE EXCEPTION 'V163: metabase_borrower_reader cannot read public."Borrowers"';
  END IF;
  IF has_table_privilege('metabase_borrower_reader','public."Borrowers"','INSERT,UPDATE,DELETE,TRUNCATE') THEN
-  RAISE EXCEPTION 'V162: metabase_borrower_reader holds a write privilege on public."Borrowers"';
+  RAISE EXCEPTION 'V163: metabase_borrower_reader holds a write privilege on public."Borrowers"';
  END IF;
 END $selfcheck$;

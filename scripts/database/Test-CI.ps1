@@ -37,8 +37,8 @@ if (-not $IsWindows -and (Test-Selected 'migrations')) {
     if ($LASTEXITCODE) { throw 'V145 paid date order upgrade checks failed' }
     & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 154 --pre-sql scripts/database/Test-RebateSettlement-Before.sql --sql scripts/database/Test-RebateSettlementUpgrade.sql --sql-only
     if ($LASTEXITCODE) { throw 'V155 rebate settlement upgrade checks failed' }
-    & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 161 --pre-sql scripts/database/Test-ReportingReaderBorrowers-Before.sql --sql scripts/database/Test-ReportingReaderBorrowers.sql --sql-only
-    if ($LASTEXITCODE) { throw 'V162 reporting reader Borrowers checks failed' }
+    & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 162 --pre-sql scripts/database/Test-ReportingReaderBorrowers-Before.sql --sql scripts/database/Test-ReportingReaderBorrowers.sql --sql-only
+    if ($LASTEXITCODE) { throw 'V163 reporting reader Borrowers checks failed' }
 }
 
 if ($IsWindows -and (Test-Selected 'migrations')) {
@@ -69,7 +69,7 @@ if ($IsWindows -and (Test-Selected 'migrations')) {
 
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 154 -PreMigrationSqlFile scripts/database/Test-RebateSettlement-Before.sql -TestSqlFile scripts/database/Test-RebateSettlementUpgrade.sql
 
-& "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 161 -PreMigrationSqlFile scripts/database/Test-ReportingReaderBorrowers-Before.sql -TestSqlFile scripts/database/Test-ReportingReaderBorrowers.sql
+& "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 162 -PreMigrationSqlFile scripts/database/Test-ReportingReaderBorrowers-Before.sql -TestSqlFile scripts/database/Test-ReportingReaderBorrowers.sql
 }
 
 if (Test-Selected 'receiving') {

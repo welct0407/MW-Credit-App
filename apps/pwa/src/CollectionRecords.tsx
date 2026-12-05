@@ -22,6 +22,7 @@ import {PaymentHistory} from './PaymentHistory';
 import {PaymentLights,useBorrowerRecordDetails} from './PaymentLights';
 import {BcgBadge} from './BcgBadge';
 import {closingAmountText} from './closing-amount';
+import {proposedAccountView} from './proposed-account';
 import {SelectedCharges,type CommandAccess} from './SelectedCharges';
 import {LateChargeStepper,LateChargeSaving,LATE_STEP,lateAtFloor,lateNote,useLateChargeShortcut,type LatePending} from './LateChargeStepper';
 import {useOnline} from './online-status';
@@ -321,7 +322,12 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
   // open loans today (details.closingAmountToday; ฿0 without an open loan; Unavailable when missing or not read); with
   // Outstanding principal on the second row above 600px.
   const closing = closingAmountText(borrowerRecord.details);
-  const amounts = (row: Summary) => <dl className="collection-amounts">{amount(t('Amount due', 'ยอดที่ต้องชำระ'), row.amountDue)}{amount(t('Collected today', 'รับชำระวันนี้'), row.amountCollected)}{amount(t('Remaining to collect', 'ยอดคงเหลือที่ต้องรับชำระ'), row.amountRemaining)}{commandAccess && amount(t('Outstanding principal', 'เงินต้นคงเหลือ'), principal, borrowerRecord.loading)}{commandAccess && amount(t('Closing amount today', 'ยอดปิดวันนี้'), closing, borrowerRecord.loading)}</dl>;
+  // R211 (owner, 5 December 2026; Echo R211-PAY-UX-1 to 6): the sixth item, Proposed account, the SCB or TTB account the
+  // daily charge run proposes for today's transfer (details.proposedPaymentAccount): the account label as text (never
+  // money), No proposal today in grey for null, Unavailable when missing or not read, blank while loading.
+  const proposal = proposedAccountView(borrowerRecord.details);
+  const proposed = (loading: boolean) => <div className="collection-proposed-account"><dt>{t('Proposed account', 'บัญชีที่แนะนำ')}</dt><dd className={loading ? 'collection-amount-loading' : proposal.kind === 'unavailable' ? 'collection-amount-unavailable' : proposal.kind === 'none' ? 'collection-proposal-none' : ''}>{loading ? '\u00a0' : proposal.kind === 'account' ? proposal.label : proposal.kind === 'none' ? t('No proposal today', 'ไม่มีบัญชีเสนอวันนี้') : t('Unavailable', 'ไม่มีข้อมูล')}</dd></div>;
+  const amounts = (row: Summary) => <dl className="collection-amounts">{amount(t('Amount due', 'ยอดที่ต้องชำระ'), row.amountDue)}{amount(t('Collected today', 'รับชำระวันนี้'), row.amountCollected)}{amount(t('Remaining to collect', 'ยอดคงเหลือที่ต้องรับชำระ'), row.amountRemaining)}{commandAccess && amount(t('Outstanding principal', 'เงินต้นคงเหลือ'), principal, borrowerRecord.loading)}{commandAccess && amount(t('Closing amount today', 'ยอดปิดวันนี้'), closing, borrowerRecord.loading)}{commandAccess && proposed(borrowerRecord.loading)}</dl>;
 
   useContextRefresh(!!selected&&!paymentOpen&&!receiptRecord&&!selectedCharge&&!loanOpen&&!borrowerOpen,upcomingDetail?t('First upcoming details page / refresh','หน้าแรกของรายละเอียดล่วงหน้า / รีเฟรช'):t('First charges page / refresh','หน้าแรกยอดเรียกเก็บ / รีเฟรช'),()=>{if(upcomingDetail)void openUpcoming(upcomingDetail.dueDate,undefined,1,true);else if(selected)void loadCharges(selected)});
   // R118: the shortcut shows where Receive does, online only (LC-COL-2, LC-COL-4).

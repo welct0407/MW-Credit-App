@@ -1,12 +1,12 @@
-# Change notes — R211 agent V16 slip origin reads for the dashboard role, 5 December 2026
+# Change notes — R212 agent V16 slip origin reads for the dashboard role, 5 December 2026
 
 ## Purpose
-Agent part of R211: the owner's Instagram messaging tool reads where each booked slip came from through the existing Grafana login. Owner decision of 5 December 2026, "Follow Muse's suggestion to grant a bigger scope of access on these two accounts", then "Push all the way to prod". The full record is the [R211 change note](../../Change%20Logs/CHANGE_NOTES_R211_MESSAGING_TOOL_READS_2026-12-05.md).
+Agent part of R212: the owner's Instagram messaging tool reads where each booked slip came from through the existing Grafana login. Owner decision of 5 December 2026, "Follow Muse's suggestion to grant a bigger scope of access on these two accounts", then "Push all the way to prod". The full record is the [R212 change note](../../Change%20Logs/CHANGE_NOTES_R212_MESSAGING_TOOL_READS_2026-12-05.md).
 
 ## Changes
 - New: `database/migrations/V16__dashboard_receipt_origin_reads.sql`. `mw_agent_dashboard` gets `USAGE` on schema `runtime` and `SELECT` on `runtime.partner_reviews`, `runtime.receipt_jobs` and `runtime.conversation_poll_messages`. No table, column, trigger, data, service, unit, switch or catalogue change; the runtime code is unchanged.
 - Tests: `tests/test_state_migration_postgres.py` (V16 check; the V15 check's closed-table list) and `tests/test_audit_retention_postgres.py` (pinned lists end at V16).
-- Records: [PostgreSQL operations](../docs/POSTGRESQL_OPERATIONS.md#slip-origin-reads-for-the-dashboard-role-agent-v16-r211).
+- Records: [PostgreSQL operations](../docs/POSTGRESQL_OPERATIONS.md#slip-origin-reads-for-the-dashboard-role-agent-v16-r212).
 
 ## Checks
 | Command | Result |
