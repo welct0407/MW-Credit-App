@@ -416,6 +416,7 @@
   "editable_settings":
     "borrower_ai": "Owner-selected new borrower AI Collection Enabled default true. Existing true/false/null values and old\
       \ canonical replay are preserved; omission by legacy inputs does not overwrite existing flags."
+    "borrower_ai_messages_r210": "R210 (V161): Borrowers > AI settings (navigation key borrower-ai-settings, page BorrowerAiSettings.tsx), opened by an owner-only button next to Add borrower, lists the borrowers grouped Active and Inactive as the Borrowers page does, in a table of name, AI Collection switch and AI Messages switch (shared Switch component). Each toggle is a borrower.update carrying only that flag, sent through the saved-request queue: online it reads the borrower first, offline it is queued with the row locked, a conflict reverts the switch and re-reads. Edit borrower shows both flags as switches (left off, right on) instead of checkboxes, and Borrower details shows AI Messages as Yes or No next to AI Collection. New borrowers default to AI Messages off. No bulk toggle by design."
     "partner_flags": "Editable Instagram collection flag remains nullable/off by unchanged default; AI Reviewer defaults false.\
       \ Existing authorized role/capability checks remain."
     "partner_email": "Delivery Email accepts any valid address and starts blank on new partner; Login Email retains authentication\

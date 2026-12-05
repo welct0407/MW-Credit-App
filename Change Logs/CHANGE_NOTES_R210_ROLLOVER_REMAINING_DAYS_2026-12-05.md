@@ -23,16 +23,19 @@ Item 1, rollover remaining days (Byte, commit `314168fba`, not pushed; baseline 
 - Behaviour change (Chase): a loan with only manual charges now returns `reconcile`, where V138 quoted it from the manual charge's date; this matches V159 and is a safe refusal.
 - Limitation (Chase): a manual charge with a non-UUID id and no `:` would count as a schedule charge; no code path creates one, and PROD data was not checked.
 
-Item 2, borrower AI Messages flag and AI settings page (Archie design, Byte, Echo, Dewey; skeleton, to be completed with Byte's change list):
-- Planned: migration V161, `"Borrowers"."AI Messages Enabled" boolean NOT NULL DEFAULT false`; optional command input `aiMessagesEnabled`; the borrower version hash includes the flag; offline dataset shape v19.
-- Planned PWA: AI settings sub-page under Borrowers (navigationKey `borrower-ai-settings`), opened by a button next to Add borrower, listing borrowers grouped Active and Inactive as on the main page, a table of name with AI Collection and AI Messages switches; both flags become switches in the edit form and show Yes or No in the details.
-- No bulk toggle, by design.
-- No automated Instagram sender exists: the flag is stored only and nothing reads it yet.
+Item 2, borrower AI Messages flag and AI settings page (Archie design D1 to D7, Byte commit `100542eb`, Echo UX, Dewey records; not pushed):
+- New: `database/migrations/V161__borrower_ai_messages_enabled.sql`: column `"Borrowers"."AI Messages Enabled"` boolean NOT NULL DEFAULT false with an `R210:` comment (no backfill, index, check or grant). Two routines are replaced in place by counted text patches (its header holds the method and the self-check): `pwa_submit_operation_v2` takes the optional input `aiMessagesEnabled` (last in canonical order, boolean only, null refused; create writes it or false, update keeps the stored value when absent) and `pwa_borrower_version_v2` appends `aiMessagesEnabled` to the hash (every borrower version changes once; an older expected version gets `source_conflict` and re-reads).
+- Changed (read and command mirror): `services/business/borrowers.mjs` (optional field; the version and record read work with or without the column), `services/business/offline-dataset-delta.mjs`; offline dataset shape v19 (`business-offline-v19`, hash `5a9e0013`).
+- Changed (PWA): new page `apps/pwa/src/BorrowerAiSettings.tsx` (Borrowers > AI settings, navigation key `borrower-ai-settings`, local read path `/local/borrower-ai-settings`, helper `borrower-ai-settings.ts`), opened by an owner-only button next to Add borrower; borrowers grouped Active and Inactive as on the Borrowers page, one switch per flag per borrower. Each toggle is a `borrower.update` with only that flag, through the saved-request queue (online read first; offline queued with the row locked; a conflict reverts the switch and re-reads). New shared `Switch.tsx`; `BorrowerRecord.tsx` shows both flags as switches in edit mode (not checkboxes) and AI Messages as Yes or No next to AI Collection in details; `live-main.tsx`, `live-style.css`, `offline-dataset.ts`.
+- Regenerated: `database/current/public-functions.sql` and `services/chat/assets/schema-digest.json` at 161. `services/agent-conversations/native-manifest.json` is intentionally unchanged (generated from the old AppSheet schema; the V135, V148 and V149 columns are not in it either).
+- Tests added or changed (Byte): `Test-RebateOffset.sql` section 8, unit tests (`borrower-ai-settings`, `operation-command`, `offline-dataset-delta`, `collection-read`), the borrower integration test, e2e `borrower-ai-settings-independent.spec.ts` and the existing borrower and back-consumers specs.
+- Records (Dewey): [database/README.md](../database/README.md) (V161), the `Borrowers` relation record (column and NOT NULL constraint), the `pwa_submit_operation_v2` and `pwa_borrower_version_v2` routine records, `pwa/human-api.yaml` and `pwa/application.yaml` in the [data dictionary](../project/Documents/Data%20Dictionary/README.md) (index and validate run), the [PWA data model overview](../project/Documents/PWA_Data_Model_Overview.md) and [docs/Development_Read_Service.md](../docs/Development_Read_Service.md). The dictionary records are taken from the migration source and are marked not yet captured; a PROD capture refreshes them after promotion. The solution design page does not describe borrower flags and is unchanged. The release tracker, Development Changes and Environment Inventory change at closure.
+- Behaviour: new borrowers default to AI Messages off; existing borrowers read false. No bulk toggle, by design. No automated Instagram sender exists, so the flag is stored only and nothing reads it yet.
 
 ## Design
 Item 1: the V159 rule applied to `loan_rollover_calculation_v1`; no table, column, trigger or grant change. Self-check: both `loan_close_calculation_v83` forms, `apply_loan_close_calculation_v83`, `loan_closing_quote_v1` and the rollover apply are byte-identical. Preflight: V159 applied. Rollback: a later migration restores the V138 body; rollovers already recorded stay ordinary charges and payments.
 
-Item 2: Archie design decisions D1 to D7 and Echo's UX codes R210-AIM-01 to R210-AIM-17 to be recorded here from their output. One additive boolean column (V161) with a default of false, so existing borrowers are unchanged; no trigger, grant or data change planned.
+Item 2: Archie's design D1 to D7 (the column, the optional command input, the version hash, offline shape v19, the AI settings page, the switches, no bulk toggle) and Echo's UX codes R210-AIM-01 to R210-AIM-17 (Echo's results to be added). One additive boolean column (V161) with a default of false, so existing borrowers are unchanged; no trigger, grant or data change. The flag is separate from `AI Collection Enabled`, which keeps its meaning. Rollback: a later migration restores the V149 bodies of the two routines; the column stays (false reads as not chosen).
 
 ## Checks
 | Command | Result |
@@ -47,7 +50,17 @@ Item 2: Archie design decisions D1 to D7 and Echo's UX codes R210-AIM-01 to R210
 | `Update-PublicFunctions.ps1` with `MW_WRITE_PUBLIC_FUNCTIONS=1` (Dewey; PostgreSQL 18.6 rebuild) | Wrote `database/current/public-functions.sql`; 4 added and 2 removed lines, only the rollover quote |
 | `npm run check:docs`, dictionary `index` and `validate` (Dewey) | 0 failures, 0 warnings; validate passes |
 | Chase review (probe on the V160-patched lab, in a rolled-back transaction) | Pass, no defects. `pwa_apply_loan_rollover_v1` calls `loan_rollover_calculation_v1` itself and compares planHash and settlement (P5B01 on mismatch), so preview and apply agree. Overdue instalment (Due -2, schedule through today-6): unchargedDays 4, settlement 15,500, V138 behaviour unchanged. Schedule charges beyond today (legacy-id charge at today+5): unchargedDays 15, rollover settlement 10,100 equals `loan_closing_quote_v1`. Patch safety: two boundaries counted once, the R210 marker blocks a re-run, the self-check covers owner, ACL, comment, five byte-identical routines and the shared rule literal. Chase did not run the full Rollover suite (Byte's pass reused) |
-| Item 2 checks (V161, PWA, e2e, CI, DEV and PROD verification) | Pending |
+| Byte: lint; typecheck | Pass |
+| Byte: focused unit tests | 67/67 pass |
+| Byte: chat schema digest test | 4/4 pass; digest and `public-functions.sql` `--check` match |
+| Byte: `npm test` | 1559 pass, 1 skipped |
+| Byte: `Test-MigrationsCloud.py` (161 migrations, SQL batch including `Test-RebateOffset`) | Pass |
+| Byte: borrower integration test on a V96 throwaway cluster | 14/14 pass |
+| Byte: new e2e spec, desktop-chromium | 4/4 pass |
+| Byte: e2e mobile-webkit | 142 pass, 1 skipped, 1 failure (the R209 loan flake, outside this batch); re-run 4/4 pass |
+| Chase review of item 2 | Pending |
+| Echo UX review of item 2 (R210-AIM-01 to R210-AIM-17) | Pending |
+| Item 2 CI, DEV and PROD verification | Pending |
 | CI, DEV and PROD verification, item 1 | Pending (authority now given; not started) |
 
 ## Not run
