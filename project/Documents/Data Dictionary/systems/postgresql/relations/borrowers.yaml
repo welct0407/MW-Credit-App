@@ -8,7 +8,7 @@
 "verification":
   "status": "documented"
   "source": "database/migrations/V161__borrower_ai_messages_enabled.sql"
-  "coverage": "R210 (V161, not yet applied) column and constraint taken from the migration source, tested on a disposable\
+  "coverage": "R210 (V161, applied to DEV and PROD on 5 December 2026) column and constraint taken from the migration source, tested on a disposable\
     \ cluster, not captured; a PROD capture refreshes it after promotion."
   "previous_record":
     "commit": "2fc76d31ed592244afee120191d5692c8265fc4f"

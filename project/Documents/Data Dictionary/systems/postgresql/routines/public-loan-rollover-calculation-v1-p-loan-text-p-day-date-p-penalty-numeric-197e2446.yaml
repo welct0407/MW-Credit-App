@@ -8,7 +8,7 @@
 "verification":
   "status": "documented"
   "source": "database/migrations/V160__rollover_schedule_charges.sql"
-  "coverage": "R210 (V160, not yet applied) definition taken from the migration source and the regenerated database/current/public-functions.sql, reviewed and tested on a disposable cluster, not captured; a PROD capture refreshes it after promotion."
+  "coverage": "R210 (V160, applied to DEV and PROD on 5 December 2026) definition taken from the migration source and the regenerated database/current/public-functions.sql, reviewed and tested on a disposable cluster, not captured; a PROD capture refreshes it after promotion."
 "content":
   "definition":
     "schema": "public"
