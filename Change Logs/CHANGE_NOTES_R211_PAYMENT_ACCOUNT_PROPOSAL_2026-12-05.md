@@ -51,14 +51,14 @@ Facts (Forge): DEV and PROD each have exactly one active SCB account ("Dad SCB")
 | Echo UI check (iPhone 17 Pro Max WebKit, iPad landscape WebKit, desktop Chromium) | R211-PAY-UX-1 grid pass; R211-PAY-UX-2 long labels wrap and push the row's values down, acceptable for real labels like "Dad SCB"; R211-PAY-UX-3 the grey "No proposal today" is distinct from Unavailable |
 | `npm run check:docs`, dictionary `index` and `validate` (Dewey) | 0 failures, 0 warnings; dictionary validate passes |
 | CI round 1: PR #443 on `0c14da5`, run 47511880922 plus the database run | Three failures, all addressed in `2c1e4274`. phase8: the trigger count in `ledger-owner-operator-independent.test.mjs` went from 22 to 23 (passes locally). iPad portrait p1: the R211 e2e Thai step raced the harness language flip-back, so the step was removed (the R211 cases pass 3/3 locally on four device profiles). check: `offline-dataset-coordinator` R195 UX-R195-01 timing failure, not R211 code, passes 75/75 locally and reruns with the push |
-| CI round 2 on `2c1e4274` | Pending |
-| DEV deploy and read-back (Forge) | Pending |
-| PROD promotion and read-back (Forge) | Pending |
+| CI round 2 on the pull request (#443): `Development checks` 47513241616 and `Database migrations` 47513237265 (head `2c1e4274`) | All success; merged as `abfebc26` (tree equal to the tested `2c1e4274` plus the records commit `dcee43cf`) |
+| DEV deployment and read-only verification | Done; see the DEV deployment record below |
+| PROD promotion and read-only verification | Done; see the PROD promotion record below |
 
 ## Not run
 - Echo did not cover an Unavailable screenshot or Thai on iPhone and iPad.
 - Full `npm run check` and the wide browser suite: the pull request's Development checks is the broad run.
-- No PROD run yet; the proposal has not run against live data.
+- No authenticated PROD read, payment, notification or job; the proposal was not run in PROD or on the DEV jobs path (a DEV probe as postgres in a rolled-back transaction inserted 43 rows). The first real proposals come from the 00:05 Bangkok run on 6 December (17:05Z, 5 December).
 
 ## Recovery
 Git baseline `dbe9cfe` (R211 opened on `bf941a4`). Forward-only SQL: the PWA hides the line when the field is absent; a later migration may restore the V120 body of `generate_due_charges` and drop the function and table. Pre-promotion verified backup per the release workflow.
@@ -76,7 +76,14 @@ Known limitations:
 
 Fixed (Byte): R211-C-3 the proposal function's search_path is now `pg_catalog, public, pg_temp`, pinned by the V162 self-check and a test assertion; R211-C-4 the proposal block in `generate_due_charges` also catches `query_canceled` with a WARNING (the jobs pool has a 100 s statement timeout; no SET LOCAL added), so a cancelled or timed-out proposal keeps the charges and the journal. `database/current/public-functions.sql` regenerated.
 
-Still to do: owner acceptance, DEV and PROD deploy records (Forge), PROD capture to refresh the V162 dictionary records, closure records.
+- Owner acceptance of R211 and of R206, R207 and R210 (pending).
+- Observe the first real proposals after the 00:05 Bangkok run on 6 December (17:05Z, 5 December).
+- Refresh the data dictionary records of V162 (the `pwa_payment_account_proposals` relation, `pwa_propose_payment_accounts_v1`, `generate_due_charges`, marked not yet captured) from a PROD capture; Forge did not run one in this closure.
+
+## Closure prune (Dewey, 5 December 2026)
+Deleted in the R211 closure pull request; Git keeps them, and every inbound link now points at commit `abfebc26`:
+- `Change Logs/CHANGE_NOTES_R208_COLLECTION_PAYOFF_TOTAL_2026-12-04.md` (outside the retention window: R211, R210 and R209 are the three most recent Released). It cited no `project/outputs` evidence, so nothing else is deleted.
+- The R208 follow-up row of `project/Documents/Development_Changes.md` (the R211 Open row became the R212 Open row and an R211 follow-up row).
 
 ## DEV deployment record (Forge, 5 December 2026 UTC)
 Commit `2c1e4274` (PR #443 head; CI 47513241616, 47513237265). Targets verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, `loan_manager_dev`, site `mw-credit-app-dev-737787224638`.
@@ -103,3 +110,28 @@ Commit `2c1e4274` (PR #443 head; CI 47513241616, 47513237265). Targets verified:
   - The command identity can SELECT the table and there are no rows for today, so the borrower record's `details.proposedPaymentAccount` is null today. This was checked through the service query, not an authenticated call.
   - Cloud Run since 11:30Z: 0 ERROR, 5xx, 42501, 57014 and 25P02.
 - Rollback: `dev.activation.before-r211` (`11149498…`, R210) and Hosting `9ad7acad5a2e43b2`. V162 stays (an older image never reads the table); restore from the V161 backup only if needed. Evidence: `promotion-packages/r211/` (private, mirrored to `gs://mw-credit-operator-private-737787224638/promotion-packages/r211/`).
+
+## PROD promotion record (Forge, 5 December 2026 UTC)
+Owner instruction: "Push all the way to prod". Package `abfebc26` (main merge of PR #443; tree equal to the tested `2c1e4274` plus the records commit `dcee43cf`), baseline R210 `80988120`. Targets verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, `loan_manager_prod`, site `mw-credit-prod-737787224638`.
+- Backup `prod-promotion-9c338906781b4d4faf955699ce7c0e16` at V161 (sha256 `fb0a2037…8f48`, 44 tables, restore passed, fingerprints matched), observed 11:54:12Z.
+- CONNECT preflight 11:57:13Z (`4876c34c…58ee`, 18 retained roles, 0 DEV sessions). `check`: only [162] pending, 0 writes.
+- `mw_changes_owner_prod` window 11:58:12 to 11:59:42Z, restored. PROD has no application-role reconcile step, so no other owner was opened.
+- `apply` 11:58:12 to 11:59:29Z: V162 installed at 11:58:50Z (7.0 s, checksum 828346023). The release file was on `abfebc26` from the start.
+- Read-back:
+  - History 162 rows, all successful.
+  - The table and `pwa_propose_payment_accounts_v1` are owned by postgres. Table SELECT goes to `mw_app_prod` only (no `mw_integration_agent`). The function is SECURITY DEFINER, `search_path=pg_catalog, public, pg_temp`, EXECUTE for `mw_jobs_owner_prod` only.
+  - `generate_due_charges` calls the proposal; its owner and access list are unchanged.
+  - Both `zzzzzzz_` triggers are ENABLE ALWAYS. Both routine bodies match DEV (md5). The six owners' `postgres` memberships are inherit, set and admin false. The table has 0 rows.
+  - The proposal was not run (it would need an extra window); the first real run is 00:05 Bangkok (17:05Z).
+- Image `mw-credit-app-prod/api@sha256:639b6748528f0f55359ea119e1e99bb5e530bdaa820223ad0ae4f189479f289a` (build `e276aa28`, `cloudbuild-business.yaml`, `_MW_RELEASE=R211`, `git archive` of `abfebc26`).
+- Runner `--check` (generic kind, owner windows `mw_changes_owner_prod`) passed before and after. Terraform 0/3/0 (read, command, chat image only; plan sha256 `2e27c1ce…`) applied 12:02:13 to 12:02:48Z; re-plan clean; activation published. Revisions: read `00087-tnl`, command `00093-k5j`, chat `00071-26c`. Notify `00035-4kk` and jobs `00035-6m7` are unchanged (`dcb12e71`).
+- Hosting `ade306ac830d2d66` to `8e539a0094ab378b` (release `1796472279676000`), receipt `R211-prod-receipt.json` (sha256 `9ca2dca8…`).
+- Verification (read-only):
+  - `/health` reports R211 `abfebc26` on read, command and chat.
+  - build-version is R211 on lm.mw-credit.com and web.app; `sw.js` is no-store; an unauthenticated borrowers request gets 401.
+  - 0 ERROR, 5xx, 42501, 57014, 25P02 and P5B* since 11:58Z.
+  - No payment, notification or job.
+- Tag: `R211` (annotated tag object `df67f28a6608133d7eeacd2d98512cae43a60714` on `abfebc26c839e3a56bef2cfc2b775d1ab4a29944`), Release tag workflow run 47517823945, success. A `check_only` run, 47517804445, preceded it.
+- Component versions: PWA, read, command, chat and schema (V162) R211; notify and jobs R202; agent R205; Grafana R204. `drift --env all`: 0 drift, 11 unverified (credentialed or unobserved facts, as R210).
+- Rollback: `production.activation.before-r211` (`6c766be5…`, R210) and Hosting `ade306ac830d2d66`. V162 stays (an older image never reads the table; `generate_due_charges` keeps generating charges if the proposal fails); restore from the backup only if needed.
+- Evidence: `promotion-packages/r211/` and `promotion-receipts/R211-prod-receipt.json`. Private material outside Git: `/root/.mw-private/MW-Credit-App/promotion-packages/r211/`, mirrored to `gs://mw-credit-operator-private-737787224638/promotion-packages/r211/`.

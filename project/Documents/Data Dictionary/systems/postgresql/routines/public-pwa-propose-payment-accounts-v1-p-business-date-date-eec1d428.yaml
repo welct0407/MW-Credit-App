@@ -8,7 +8,7 @@
 "verification":
   "status": "documented"
   "source": "database/migrations/V162__payment_account_proposals.sql"
-  "coverage": "R211 (V162, not yet applied) definition taken from the migration source, reviewed and tested on a disposable\
+  "coverage": "R211 (V162, applied to DEV and PROD on 5 December 2026) definition taken from the migration source, reviewed and tested on a disposable\
     \ cluster, not captured; a PROD capture refreshes it after promotion."
 "content":
   "definition":
