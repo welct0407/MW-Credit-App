@@ -30,7 +30,9 @@ const COMMENT_LIMIT=200;
 // R165: the group chat summary refresh requests (V150), likewise.
 // R202: the review items (V158), the agent's projection for the Review page, likewise (its routines are pwa_ writers,
 // excluded by prefix).
-const EXCLUDED_RELATIONS=/^public\.(?:pwa_chat_|pwa_job_runs$|pwa_group_chat_summaries$|pwa_group_chat_seen$|pwa_group_chat_refresh_requests$|pwa_review_items$)/;
+// R211: the payment account proposals (V162), read by the application role only (its routine is a pwa_ writer, excluded
+// by prefix).
+const EXCLUDED_RELATIONS=/^public\.(?:pwa_chat_|pwa_job_runs$|pwa_group_chat_summaries$|pwa_group_chat_seen$|pwa_group_chat_refresh_requests$|pwa_review_items$|pwa_payment_account_proposals$)/;
 
 // Owner (R085), Archie's classification, verbatim from the agent builder.
 export const ALLOWED=new Map([

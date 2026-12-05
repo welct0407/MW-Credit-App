@@ -67,6 +67,11 @@
 .collection-amounts dt { font-size: 14px; color: #565656; line-height: 1.3; overflow-wrap: anywhere; }
 .collection-amounts dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .collection-amounts dd.collection-amount-unavailable { white-space: normal; overflow-wrap: anywhere; }
+/* R211 (Echo R211-PAY-UX-1 to 6): a sixth item, Proposed account, after Closing amount today: six fill 3+3 above 600px and
+   2+2+2 at 600px and below. Its value is an account name, not money: it wraps, normal weight, no tabular figures; No
+   proposal today in grey. */
+.collection-amounts > div.collection-proposed-account dd { white-space: normal; overflow-wrap: anywhere; font-weight: 400; font-variant-numeric: normal; }
+.collection-amounts dd.collection-proposal-none { color: #565656; }
 .collection-charge dt { font-size: 14px; color: #565656; }
 /* R199 (Echo LT-1 to LT-8, COL-LT-1): the recent payment lights, oldest first, display only. */
 .payment-lights-section { margin: 4px 0 12px; min-width: 0; }

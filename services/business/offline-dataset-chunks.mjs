@@ -4,6 +4,7 @@ import {readBorrowerRecord,validBorrowerId} from './borrowers.mjs';
 import {readPaymentLights} from './payment-lights.mjs';
 import {readBcgCategories} from './bcg-category.mjs';
 import {readClosingAmounts} from './closing-amount.mjs';
+import {readProposedAccounts} from './proposed-account.mjs';
 import {readLoanRecord} from './loans.mjs';
 import {readChargeRecord} from './charges.mjs';
 import {readPaymentRecord} from './payments.mjs';
@@ -127,17 +128,19 @@ const walkPaymentLights=(c,stamp)=>referenceRequest(stamp)?undefined:memoized(st
 const walkBcgCategories=(c,stamp)=>memoized(stamp,'bcgCategories',()=>readBcgCategories(c));
 /** R208: the closing amounts of every borrower the same way (one grouped quote of all open loans, behind its fence). */
 const walkClosingAmounts=(c,stamp)=>memoized(stamp,'closingAmounts',()=>readClosingAmounts(c));
-/** The options of one borrower read: the lights (unless the reader reads its own), the BCG categories and the closing
- * amounts. */
-const borrowerOptions=(lights,bcg,closing)=>({...(lights!==undefined?{paymentLights:lights}:{}),bcgCategory:bcg,closingAmount:closing});
+/** R211: today's proposed payment accounts of every borrower the same way (one read of the day's rows, behind its fence). */
+const walkProposedAccounts=(c,stamp)=>memoized(stamp,'proposedAccounts',()=>readProposedAccounts(c));
+/** The options of one borrower read: the lights (unless the reader reads its own), the BCG categories, the closing
+ * amounts and (R211) the proposed payment accounts. */
+const borrowerOptions=(lights,bcg,closing,proposal)=>({...(lights!==undefined?{paymentLights:lights}:{}),bcgCategory:bcg,closingAmount:closing,proposedAccount:proposal});
 function details(key,table,read,limit=64){return async(c,_a,stamp,state)=>{
  const rows=await idRows(c,table,text(state),limit),batch=bulkReadClient(c);
  // R198: the versions of this page's payments and of the following pages this request may still pack (never more
  // than PAYMENT_VERSIONS_AHEAD ids), in one statement.
  const ahead=key==='payments'?Math.max(limit,Math.min(PAYMENT_VERSIONS_AHEAD,(offlineRequestMemo(stamp).get('pagesLeft')??1)*limit)):0;
  const version=key==='payments'?await paymentVersions(c,stamp,rows.slice(0,limit).map(row=>row.id),ahead>limit?async()=>(await idRows(c,table,text(state),ahead)).slice(0,ahead).map(row=>row.id):null):null;
- const lights=key==='borrowers'?await walkPaymentLights(c,stamp):undefined,bcg=key==='borrowers'?await walkBcgCategories(c,stamp):undefined,closing=key==='borrowers'?await walkClosingAmounts(c,stamp):undefined;
- const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):key==='borrowers'?read(batch,row.id,false,borrowerOptions(lights,bcg,closing)):read(batch,row.id)));
+ const lights=key==='borrowers'?await walkPaymentLights(c,stamp):undefined,bcg=key==='borrowers'?await walkBcgCategories(c,stamp):undefined,closing=key==='borrowers'?await walkClosingAmounts(c,stamp):undefined,proposal=key==='borrowers'?await walkProposedAccounts(c,stamp):undefined;
+ const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):key==='borrowers'?read(batch,row.id,false,borrowerOptions(lights,bcg,closing,proposal)):read(batch,row.id)));
  // Orphaned legacy records may be absent from the owning joined detail read.
  // Retain its unavailable result without poisoning unrelated source records.
  const items=values.filter(Boolean).map(item=>({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})}));
@@ -483,6 +486,8 @@ export async function resolveRecordsScope(client,changes,refuse=noRefusal){
   // A command journal row affects the payment it posted or revised (pwa_payment_version_v2 revision head). R197: also
   // the settlement payment of a loan.rollover (result_json settlement.paymentId), whose record reads its original
   // outcome through that link (readPaymentRecord).
+  // R211 (V162): a payment account proposal is logged under its borrower (the change-log key); a gone borrower walks.
+  pwa_payment_account_proposals:`${row('"Row ID"','"Row ID"')} FROM public."Borrowers" WHERE "Row ID"=ANY($1::text[])`,
   pwa_payment_commands:`${row('j.request_id::text','p."Ref Borrower"','p."Row ID"','NULL::text',orphan)} FROM public.pwa_payment_commands j ${paymentJoin}ANY(ARRAY[j.payment_id,j.result_json->>'paymentId',j.result_json#>>'{settlement,paymentId}',j.canonical_json::jsonb#>>'{command,targetId}']) WHERE j.request_id::text=ANY($1::text[])`,
  };
  for(const [table,set] of keys){
@@ -508,7 +513,9 @@ async function detailRows(client,stamp,key,read,ids,check=null){
  const bcg=key==='borrowers'&&ids.length?await readBcgCategories(client,ids):null;
  // R208: and their closing amounts, once, behind the fence, before any batch.
  const closing=key==='borrowers'&&ids.length?await readClosingAmounts(client,ids):null;
- for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):key==='borrowers'?read(batch,id,false,borrowerOptions(lights,bcg,closing)):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
+ // R211: and their proposed payment accounts, once, behind the fence, before any batch.
+ const proposal=key==='borrowers'&&ids.length?await readProposedAccounts(client,ids):null;
+ for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):key==='borrowers'?read(batch,id,false,borrowerOptions(lights,bcg,closing,proposal)):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
  return [...(items.length?[upsert(key,items,undefined,'id')]:[]),...(missing.length?[removeRows(key,missing)]:[])];
 }
 async function allPages(read){const items=[];let cursor=null,first=null;for(let page=0;page<200;page++){const value=await read(cursor);first??=value;items.push(...(value.items??[]));cursor=value.nextCursor??null;if(!cursor)return {first,items}}throw Error('source_unavailable')}
