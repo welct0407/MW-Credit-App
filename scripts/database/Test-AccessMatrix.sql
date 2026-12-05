@@ -56,6 +56,9 @@ INSERT INTO am_expected_tables VALUES
   -- notify owner reads them (eligibility, content and the event insert).
   ('mw_app_dev','public.pwa_review_items','DELETE,INSERT,SELECT,UPDATE'),
   ('mw_notify_owner_dev','public.pwa_review_items','SELECT'),
+  -- V162 (R211): the application role reads the payment account proposals (the borrower record); only the jobs owner's
+  -- definer writes them.
+  ('mw_app_dev','public.pwa_payment_account_proposals','SELECT'),
   ('mw_business_audit_owner','agent_audit.exports','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
   ('mw_business_audit_owner','agent_audit.row_changes','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
   ('mw_jobs_owner_dev','public.pwa_job_runs','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
@@ -122,6 +125,8 @@ INSERT INTO am_expected_routines VALUES
   ('mw_app_dev','pwa_waiting_review_decisions_v1()'),
   ('mw_app_dev','pwa_complete_review_decision_v1(text)'),
   ('mw_app_dev','pwa_notify_review_requested_v1(text)'),
+  -- V162 (R211): the payment account proposal, the daily charge job's definer (generate_due_charges runs as the jobs owner).
+  ('mw_jobs_owner_dev','pwa_propose_payment_accounts_v1(date)'),
   -- V137 (R129): the rebate state reads and the settlement version.
   ('mw_app_dev','pwa_rebate_pending_v1(text)'),
   ('mw_app_dev','pwa_rebates_owed_v1(text)'),
