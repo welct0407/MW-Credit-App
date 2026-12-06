@@ -17,11 +17,39 @@ from .receipt_archive import encoded
 class NotSent(ConfigurationError):
     """The command never reached the API's business path (AGT-SEND-03).
 
-    Only three faults qualify: the identity token could not be fetched or was
+    Only four faults qualify: the identity token could not be fetched or was
     invalid (no request was built), HTTP 401 (answered before the service touches
-    its pool) and HTTP 403 (answered only after ROLLBACK with no commit started).
+    its pool), HTTP 403 (answered only after ROLLBACK with no commit started) and,
+    since R214, the command service's own pre-COMMIT 503 on a write (see `unavailable`).
     Everything else after the POST may have left the host stays uncertain.
     """
+
+
+# R214 (6 Dec 2026 incident): the command service answers 503 {"error":"receipt_unavailable"} (or close_unavailable on
+# loan-closes) only while no COMMIT started, so the write was rolled back; with a COMMIT started it answers
+# *_outcome_unknown. Only that exact answer to a POST without a request id is NotSent: any other 503 body (Cloud Run or
+# the front end), another key, content type or size, the other route's code and every GET 503 (the quote GET also
+# answers close_unavailable) stay uncertain.
+UNAVAILABLE = {'receipt-payments': 'receipt_unavailable', 'loan-closes': 'close_unavailable'}
+UNAVAILABLE_LIMIT = 1024
+
+
+def unavailable(error, method, request, route):
+    """True only for the command service's exact pre-COMMIT 503 to a write; any doubt (or read fault) is False."""
+    code = UNAVAILABLE.get(route)
+    if error.code != 503 or method != 'POST' or request is not None or code is None:
+        return False
+    try:
+        if error.headers is None or error.headers.get_content_type() != 'application/json':
+            return False
+        raw = error.read(UNAVAILABLE_LIMIT + 1)
+        if not isinstance(raw, bytes) or len(raw) > UNAVAILABLE_LIMIT:
+            return False
+        # Pairs, not a dict: a duplicated key cannot hide behind the last value.
+        body = json.loads(raw, object_pairs_hook=lambda pairs: ('object', pairs))
+    except Exception:
+        return False
+    return body == ('object', [('error', code)])
 
 
 def validate(config):
@@ -150,6 +178,15 @@ def call(config, method, request=None, body=None, route='receipt-payments', answ
         if error.code in (401, 403):
             raise NotSent('RECEIPT_API_NOT_SENT_' + str(error.code)) from None
         if error.code not in answered:
+            try:
+                not_sent = unavailable(error, method, request, route)
+            finally:
+                try:
+                    error.close()
+                except Exception:
+                    pass
+            if not_sent:
+                raise NotSent('RECEIPT_API_NOT_SENT_503') from None
             raise ConfigurationError('RECEIPT_API_OUTCOME_UNCERTAIN') from None
         response = error
     with response:

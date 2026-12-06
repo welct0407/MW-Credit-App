@@ -52,6 +52,72 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(receipt_api.NotSent,'^RECEIPT_API_NOT_SENT_TOKEN$'):
                     receipt_api.call(config,'POST',body={'command':{}})
 
+    def test_r214_only_the_exact_pre_commit_503_to_a_write_is_not_sent(self):
+        # R214 (6 Dec 2026): the command service's 503 {"error":"receipt_unavailable"} (close_unavailable on loan-closes) is
+        # answered only while no COMMIT started; every other 503, body, content type, size or method stays uncertain.
+        import io
+        import http.client
+        import urllib.error
+        origin='https://mw-credit-app-command-dev-737787224638.asia-southeast1.run.app'
+        config=dict(receipt_payment_api_enabled=True,receipt_environment='dev',database_name='loan_manager_dev',receipt_archive_enabled=True,
+                    receipt_payment_api_cutoff='2026-01-01T00:00:00+00:00',receipt_payment_api_origin=origin,receipt_payment_api_audience=origin)
+        request='1da49312-d7f1-4948-85a6-b3bf3e61035c'
+        def http_error(body,code=503,content_type='application/json'):
+            headers=http.client.HTTPMessage()
+            if content_type is not None:headers['Content-Type']=content_type
+            return urllib.error.HTTPError(origin,code,'err',headers,io.BytesIO(body))
+        class Opener:
+            def __init__(self,outcome):self.outcome=outcome;self.requests=[]
+            def open(self,req,timeout=None):
+                self.requests.append(req);raise self.outcome
+        receipt,close=b'{"error":"receipt_unavailable"}',b'{"error":"close_unavailable"}'
+        not_sent=[(http_error(receipt),'POST',None,'receipt-payments'),(http_error(close),'POST',None,'loan-closes'),
+                  (http_error(b' { "error" : "receipt_unavailable" }\n'),'POST',None,'receipt-payments'),
+                  (http_error(receipt,content_type='application/json; charset=utf-8'),'POST',None,'receipt-payments')]
+        uncertain=[(http_error(b'{"error":"receipt_outcome_unknown"}'),'POST',None,'receipt-payments'),
+                   (http_error(b'{"error":"close_outcome_unknown"}'),'POST',None,'loan-closes'),
+                   (http_error(b'<html><body>Service Unavailable</body></html>',content_type='text/html'),'POST',None,'receipt-payments'),
+                   (http_error(b'<html>503</html>'),'POST',None,'receipt-payments'),
+                   (http_error(b'upstream connect error',content_type='text/plain'),'POST',None,'receipt-payments'),
+                   (http_error(receipt,content_type=None),'POST',None,'receipt-payments'),
+                   (http_error(receipt,content_type='text/plain'),'POST',None,'receipt-payments'),
+                   (http_error(b'{"error":"receipt_unavailable","detail":"x"}'),'POST',None,'receipt-payments'),
+                   (http_error(b'{"error":"receipt_unavailable","error":"receipt_unavailable"}'),'POST',None,'receipt-payments'),
+                   (http_error(b'{"error":"x","error":"receipt_unavailable"}'),'POST',None,'receipt-payments'),
+                   (http_error(b'[["error","receipt_unavailable"]]'),'POST',None,'receipt-payments'),
+                   (http_error(b'{"error":"receipt_unavailable"}'+b' '*1024),'POST',None,'receipt-payments'),
+                   (http_error(b'{}'),'POST',None,'receipt-payments'),
+                   (http_error(b''),'POST',None,'receipt-payments'),
+                   (http_error(close),'POST',None,'receipt-payments'),
+                   (http_error(receipt),'POST',None,'loan-closes'),
+                   (http_error(receipt),'POST',None,'group-chat-summaries'),
+                   (http_error(receipt),'GET',request,'receipt-payments'),
+                   (http_error(close),'GET',request,'loan-closes'),
+                   (http_error(receipt,code=500),'POST',None,'receipt-payments'),
+                   (http_error(receipt,code=502),'POST',None,'receipt-payments'),
+                   (http_error(receipt,code=504),'POST',None,'receipt-payments'),
+                   (http_error(receipt,code=409),'POST',None,'receipt-payments'),
+                   (http_error(receipt,code=429),'POST',None,'receipt-payments')]
+        token=patch('mw_integration_agent.receipt_api.identity_token',return_value='a.b.c')
+        for i,(error,method,req,route) in enumerate(not_sent+uncertain):
+            expected='RECEIPT_API_NOT_SENT_503' if i<len(not_sent) else 'RECEIPT_API_OUTCOME_UNCERTAIN'
+            with self.subTest(case=i,route=route,method=method,code=error.code),token,patch('mw_integration_agent.receipt_api.http_opener',return_value=Opener(error)):
+                with self.assertRaisesRegex(ValueError,'^'+expected+'$') as raised:
+                    receipt_api.call(config,method,request=req,body={'command':{}} if method=='POST' else None,route=route)
+                self.assertEqual(isinstance(raised.exception,receipt_api.NotSent),i<len(not_sent))
+        # The quote GET also answers 503 close_unavailable: it is LOAN_CLOSE_QUOTE_UNAVAILABLE, never NotSent.
+        with token,patch('mw_integration_agent.receipt_api.http_opener',return_value=Opener(http_error(close))):
+            with self.assertRaisesRegex(ValueError,'^LOAN_CLOSE_QUOTE_UNAVAILABLE$') as raised:
+                receipt_api.close_quote(config,'L-1')
+            self.assertNotIsInstance(raised.exception,receipt_api.NotSent)
+        # A body that fails while being read stays uncertain.
+        class Broken(io.BytesIO):
+            def read(self,*_):raise TimeoutError()
+        headers=http.client.HTTPMessage();headers['Content-Type']='application/json'
+        with token,patch('mw_integration_agent.receipt_api.http_opener',return_value=Opener(urllib.error.HTTPError(origin,503,'err',headers,Broken()))):
+            with self.assertRaisesRegex(ValueError,'^RECEIPT_API_OUTCOME_UNCERTAIN$'):
+                receipt_api.call(config,'POST',body={'command':{}})
+
     def test_catalogue_disabled_rejects_an_enabled_valid_api_configuration(self):
         from pathlib import Path
         from mw_integration_agent.receipt_run import controls
