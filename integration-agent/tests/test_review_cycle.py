@@ -178,6 +178,132 @@ class CycleTests(unittest.TestCase):
         self.run_cycle()
         self.assertEqual(self.j.db.execute('SELECT state FROM partner_reviews').fetchone()[0],'POSTED')
         self.assertTrue(self.submit.call_args.args[0]['_receipt_automatic'])
+
+    # R214 (6 Dec 2026 incident): the command service's exact pre-COMMIT 503 is NotSent, and an UNKNOWN review whose key the
+    # service never saw closes as already recorded once the same payment was recorded by hand.
+    def recorded_by_hand(self,count=1,**change):
+        """The real duplicate guard over `count` Payments rows with the slip's facts (changed by `change`)."""
+        from mw_integration_agent.payment_match import check
+        r=self.proposal['receipt']
+        row=dict({'status':'Posted','borrower':'b','amount':r['amount'],'date':r['date'],'account':'a','reference':r['reference']},**change)
+        self.check.side_effect=check
+        return patch('mw_integration_agent.payment_match.read_query',return_value=[dict(row) for _ in range(count)])
+
+    def result_notices(self,state):
+        notices=NoticeJournal(self.root/'partner-notices.db')
+        try:return notices.db.execute('SELECT count(*) FROM partner_notices WHERE event_key=?',('review-result:'+self.key+':'+state,)).fetchone()[0]
+        finally:notices.close()
+
+    def test_r214_pre_commit_503_retries_after_a_minute_then_fifteen_under_the_same_request_id(self):
+        import time
+        from mw_integration_agent.review_cycle import NOT_SENT_503_RETRY_SECONDS
+        self.assertEqual(NOT_SENT_503_RETRY_SECONDS,60)
+        marker=self.auto_review()
+        self.submit.side_effect=receipt_api.NotSent('RECEIPT_API_NOT_SENT_503')
+        before=time.time();result=self.run_cycle();after=time.time()
+        self.assertIn({'stage':'submit','exception':'RECEIPT_API_NOT_SENT_503'},result['failures'])
+        self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id,detail FROM partner_reviews').fetchone()),('APPROVED',None,marker))
+        job=self.j.db.execute('SELECT retry_after,detail FROM receipt_jobs').fetchone()
+        self.assertEqual(job['detail'],'RECEIPT_API_NOT_SENT_503');self.assertTrue(before+60<=job['retry_after']<=after+60)
+        self.status.assert_not_called();self.readback.assert_not_called()
+        self.run_cycle();self.assertEqual(self.submit.call_count,1)  # inside the minute: no second submit
+        # A repeat (the job already names the 503) waits the 15 minutes.
+        self.j.db.execute('UPDATE receipt_jobs SET retry_after=0');self.j.db.commit()
+        before=time.time();self.run_cycle()
+        self.assertEqual(self.submit.call_count,2)
+        self.assertGreaterEqual(self.j.db.execute('SELECT retry_after FROM receipt_jobs').fetchone()[0],before+900)
+        self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id,detail FROM partner_reviews').fetchone()),('APPROVED',None,marker))
+        # Then it posts under the same deterministic request id, still as the automatic payment.
+        self.j.db.execute('UPDATE receipt_jobs SET retry_after=0');self.j.db.commit()
+        self.submit.side_effect=None
+        self.submit.return_value={'kind':'recorded','reviewId':self.key,'financialMatch':True,'originalOutcome':{'status':'posted','paymentId':'pwa:'+receipt_api.request_id('dev',self.key)}}
+        self.run_cycle()
+        self.assertEqual(self.submit.call_count,3)
+        self.assertEqual({c.args[1]['command']['requestId'] for c in self.submit.call_args_list},{receipt_api.request_id('dev',self.key)})
+        self.assertTrue(self.submit.call_args.args[0]['_receipt_automatic'])
+        self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id FROM partner_reviews').fetchone()),('POSTED','pwa:'+receipt_api.request_id('dev',self.key)))
+
+    def test_r214_another_not_sent_after_a_503_keeps_fifteen_minutes(self):
+        import time
+        self.submit.side_effect=receipt_api.NotSent('RECEIPT_API_NOT_SENT_401')
+        before=time.time();self.run_cycle()
+        self.assertGreaterEqual(self.j.db.execute('SELECT retry_after FROM receipt_jobs').fetchone()[0],before+900)
+        self.j.db.execute('UPDATE receipt_jobs SET retry_after=0');self.j.db.commit()
+        self.submit.side_effect=receipt_api.NotSent('RECEIPT_API_NOT_SENT_503')
+        before=time.time();self.run_cycle();after=time.time()
+        self.assertTrue(before+60<=self.j.db.execute('SELECT retry_after FROM receipt_jobs').fetchone()[0]<=after+60,'a first 503 after another fault')
+
+    def test_r214_payment_recorded_by_hand_between_attempts_is_stale_without_a_second_submit(self):
+        self.auto_review()
+        self.submit.side_effect=receipt_api.NotSent('RECEIPT_API_NOT_SENT_503')
+        self.run_cycle()
+        self.j.db.execute('UPDATE receipt_jobs SET retry_after=0');self.j.db.commit()
+        with self.recorded_by_hand():self.run_cycle()
+        self.assertEqual(self.submit.call_count,1)
+        self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id,detail FROM partner_reviews').fetchone()),('STALE',None,'PAYMENT_ALREADY_RECORDED'))
+        self.assertEqual(self.result_notices('STALE'),1)
+
+    def test_r214_unknown_unresolved_with_the_payment_recorded_by_hand_is_stale_and_keeps_its_key(self):
+        self.auto_review()
+        key='pwa:'+receipt_api.request_id('dev',self.key)
+        self.submit.side_effect=TimeoutError()
+        self.run_cycle()
+        self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id FROM partner_reviews').fetchone()),('UNKNOWN',key))
+        self.assertEqual(self.result_notices('UNKNOWN'),1)
+        with self.recorded_by_hand():self.run_cycle()
+        self.assertEqual(self.submit.call_count,1);self.readback.assert_not_called()
+        self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id,detail FROM partner_reviews').fetchone()),('STALE',key,'PAYMENT_ALREADY_RECORDED'))
+        self.assertEqual(self.result_notices('STALE'),1)
+        notices=NoticeJournal(self.root/'partner-notices.db')
+        try:body=notices.db.execute('SELECT body FROM partner_notices WHERE event_key=?',('review-result:'+self.key+':STALE',)).fetchone()[0]
+        finally:notices.close()
+        self.assertIn("A payment with this bank reference is already recorded. Don't record it again.",body)
+        # Settled: later cycles neither reconcile nor send, and the notice is not reserved again.
+        with self.recorded_by_hand():self.run_cycle()
+        self.assertEqual(self.status.call_count,2);self.assertEqual(self.submit.call_count,1);self.assertEqual(self.result_notices('STALE'),1)
+
+    def test_r214_unknown_stays_unknown_without_an_exact_match_or_an_exact_unresolved_answer(self):
+        from mw_integration_agent.config import ConfigurationError
+        key='pwa:'+receipt_api.request_id('dev',self.key)
+        unresolved={'kind':'unresolved'}
+        # (case, Payments rows, row change, status answer): POSSIBLE_EXISTING_PAYMENT_REVIEW, no payment, or another answer.
+        cases=[('no payment',0,{},unresolved),
+               ('different account',1,{'account':'other'},unresolved),
+               ('different amount',1,{'amount':'99.00'},unresolved),
+               ('different borrower',1,{'borrower':'other'},unresolved),
+               ('not posted',1,{'status':'Voided'},unresolved),
+               ('two payments',2,{},unresolved),
+               ('not exactly unresolved',1,{},{'kind':'unresolved','reviewId':self.key}),
+               ('recorded but not posted',1,{},{'kind':'recorded','reviewId':self.key,'financialMatch':False,'originalOutcome':{'status':'posted','paymentId':key}}),
+               ('status outage',1,{},ConfigurationError('RECEIPT_API_OUTCOME_UNCERTAIN'))]
+        self.readback.return_value=False
+        for name,count,change,answer in cases:
+            with self.subTest(case=name):
+                self.j.db.execute("UPDATE partner_reviews SET state='UNKNOWN',payment_id=?",(key,));self.j.db.commit()
+                self.status.reset_mock(side_effect=True,return_value=True)
+                if isinstance(answer,Exception):self.status.side_effect=answer
+                else:self.status.return_value=answer
+                with self.recorded_by_hand(count,**change):self.run_cycle()
+                self.status.assert_called_once()
+                self.submit.assert_not_called()
+                self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id FROM partner_reviews').fetchone()),('UNKNOWN',key))
+
+    def test_r214_igr_and_close_reviews_stay_unknown_with_a_matching_payment(self):
+        self.readback.return_value=False
+        self.j.db.execute("UPDATE partner_reviews SET state='UNKNOWN',payment_id=?",('igr:'+self.key[:48],));self.j.db.commit()
+        with self.recorded_by_hand():self.run_cycle()
+        self.status.assert_not_called();self.submit.assert_not_called()
+        self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id FROM partner_reviews').fetchone()),('UNKNOWN','igr:'+self.key[:48]))
+        close=dict(self.proposal,action='Loan Close',loan_id='L-1',close={'amount':'100','planHash':'a'*64,'sourceVersion':'b'*64})
+        key='pwa:'+receipt_api.close_request_id('dev',self.key)
+        self.j.db.execute("UPDATE partner_reviews SET state='UNKNOWN',payment_id=?,proposal=?",(key,json.dumps(close)));self.j.db.commit()
+        with self.recorded_by_hand(),patch('mw_integration_agent.receipt_api.close_status',return_value={'kind':'unresolved'}) as close_status, \
+             patch('mw_integration_agent.receipt_api.submit_close') as submit_close:
+            self.run_cycle()
+            close_status.assert_called_once();submit_close.assert_not_called()
+        self.submit.assert_not_called()
+        self.assertEqual(tuple(self.j.db.execute('SELECT state,payment_id FROM partner_reviews').fetchone()),('UNKNOWN',key))
+
     def test_unknown_never_retries_add(self):
         self.submit.side_effect=TimeoutError();self.readback.return_value=False
         self.run_cycle();self.run_cycle();self.assertEqual(self.submit.call_count,1)

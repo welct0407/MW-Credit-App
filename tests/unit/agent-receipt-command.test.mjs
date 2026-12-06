@@ -183,3 +183,34 @@ test('R128 close routes: quote, close and status under the route-local workload 
   assert.equal((await post()).status,404);assert.equal(calls.length,count,'policy off: no SQL');
  }finally{await new Promise(r=>server.close(r));}
 });
+// R214 (6 Dec 2026): the agent treats only the exact 503 {"error":"receipt_unavailable"} (close_unavailable) to a write as
+// not sent (receipt_api.unavailable). Pinned here: that answer comes only from a fault before COMMIT started (the
+// transaction rolled back); a COMMIT fault answers *_outcome_unknown; the status and quote GETs share the *_unavailable codes.
+test('R214 contract pin: a pre-COMMIT fault is 503 *_unavailable as application/json; a COMMIT fault is *_outcome_unknown',async()=>{
+ const policy={environment:'dev',audience:'https://command.invalid',callerEmail:'agent@example.invalid',callerSubject:actor.subject,automaticPartnerId:'auto',reviewerPartnerIds:['reviewer']};
+ let failAt=null;const calls=[];
+ const busy=Object.assign(Error('Analytics refresh is busy; sync and retry'),{code:'P0001'});
+ const pool={connect:async()=>({query:async(sql)=>{calls.push(sql);
+  if(failAt&&sql.includes(failAt))throw busy;
+  if(sql.includes('FROM public."Partners"'))return{rows:[{id:'reviewer',email:actor.loginEmail,reviewer:true,enabled:true,matches:'1'}]};
+  if(sql.includes('pwa_submit_agent'))return{rows:[{value:{kind:'recorded',reviewId,financialMatch:true,originalOutcome:{status:'posted',paymentId:'pwa:'+requestId}}}]};
+  if(sql.includes('pwa_submit_operation_v2'))return{rows:[{value:{kind:'recorded',originalOutcome:{status:'applied',code:null,result:{operation:'loan.close',targetId:'L-1',paymentId:'pwa:'+closeId}}}}]};
+  return{rows:[]};},release(){}})};
+ const handler=createAgentReceiptHandler({next:(_req,res)=>{res.writeHead(401);res.end();},policy,pool,guardConnection:async()=>{},afterCommit:async()=>{},
+  verifyOidc:async()=>({aud:policy.audience,iss:'https://accounts.google.com',email:policy.callerEmail,sub:actor.subject,email_verified:true,exp:Date.now()/1000+60,iat:Date.now()/1000})});
+ const server=createServer(handler);await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+ const request=(path,body)=>fetch(origin+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer test','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+ const answer=async(response,status,text)=>{assert.equal(response.status,status);assert.equal(response.headers.get('content-type'),'application/json');assert.equal(await response.text(),text);};
+ try{
+  const receipt=()=>request('/internal/agent/receipt-payments',{command,actorPartnerId:'reviewer'});
+  const close=()=>request('/internal/agent/loan-closes',{command:closeCommand,actorPartnerId:'reviewer'});
+  failAt='pwa_submit_agent_receipt_v1';await answer(await receipt(),503,'{"error":"receipt_unavailable"}');assert.ok(calls.includes('ROLLBACK'));
+  failAt='pwa_submit_operation_v2';await answer(await close(),503,'{"error":"close_unavailable"}');
+  failAt='COMMIT';await answer(await receipt(),503,'{"error":"receipt_outcome_unknown"}');await answer(await close(),503,'{"error":"close_outcome_unknown"}');
+  // The GETs answer the same *_unavailable codes (why the agent requires a POST without a request id).
+  failAt='pwa_agent_receipt_status_v1';await answer(await request('/internal/agent/receipt-payments/'+requestId),503,'{"error":"receipt_unavailable"}');
+  failAt='pwa_operation_status_v2';await answer(await request('/internal/agent/loan-closes/'+closeId),503,'{"error":"close_unavailable"}');
+  failAt='BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';await answer(await request('/internal/agent/loan-closes/quote/L-1'),503,'{"error":"close_unavailable"}');
+  failAt=null;assert.equal((await receipt()).status,200);
+ }finally{await new Promise(r=>server.close(r));}
+});

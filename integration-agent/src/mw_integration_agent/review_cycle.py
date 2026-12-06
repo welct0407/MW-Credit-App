@@ -23,6 +23,10 @@ from .receipt_identity import provenance,receipt_borrower
 
 AUTO_POLICY='OWNER_AUTHORIZED_AUTO_PAYMENT'
 NOT_SENT_RETRY_SECONDS=900  # AGT-SEND-03: a persistent 401/403 or token fault re-submits every 15 minutes, not every cycle
+# R214: the command service's pre-COMMIT 503 (a busy analytics refresh, a pool fault) is usually brief: the first one
+# re-submits after a minute, a repeat (the job's detail already names it) after the 15 minutes above.
+NOT_SENT_503='RECEIPT_API_NOT_SENT_503'
+NOT_SENT_503_RETRY_SECONDS=60
 NOTICE_CAP=6  # bounded transport work per notify pass; failures keep the 300 s deferral
 SAME_OUTCOME='FACTS_CHANGED_SAME_OUTCOME'
 LOAN_CLOSE='LOAN_CLOSE_REQUIRED'
@@ -296,6 +300,14 @@ class Run:
                     verified_api=api_result is None or receipt_api.posted(api_result,key)
                     if verified_api and readback(config,key,proposal):
                         with db:db.execute("UPDATE partner_reviews SET state='POSTED',payment_id=? WHERE id=?",(key,review['id']))
+                    elif api_result=={'kind':'unresolved'}:
+                        # R214: the service holds nothing under this key and exactly one Posted payment with the slip's
+                        # reference, borrower, amount, date and account exists (recorded by hand): the review is closed as
+                        # already recorded, its key kept. Nothing is ever sent from here; any other answer stays UNKNOWN.
+                        try:check(config,proposal['receipt'],proposal['borrower'])
+                        except ReceiptInvalid as exc:
+                            if str(exc)=='PAYMENT_ALREADY_RECORDED':
+                                with db:db.execute("UPDATE partner_reviews SET state='STALE',detail='PAYMENT_ALREADY_RECORDED' WHERE id=? AND state='UNKNOWN'",(review['id'],))
                     continue
                 # A saved dispatch identity is never reassigned, even if a stale state
                 # was manually reset. Reconcile its existing attempt on the next cycle.
@@ -422,9 +434,11 @@ class Run:
                     # Nothing reached the API's business path: release the claim so the next cycle
                     # re-submits under the same deterministic requestId (AGT-SEND-03). `detail` is
                     # left alone because it carries the automatic-payment policy marker.
+                    # R214: a first pre-COMMIT 503 retries after a minute, a repeat (or any other NotSent) after 15.
+                    delay=NOT_SENT_503_RETRY_SECONDS if str(exc)==NOT_SENT_503 and not (job and job['detail']==NOT_SENT_503) else NOT_SENT_RETRY_SECONDS
                     with db:
                         db.execute("UPDATE partner_reviews SET state='APPROVED',payment_id=NULL WHERE id=? AND state='POSTING'",(review['id'],))
-                        db.execute('UPDATE receipt_jobs SET retry_after=?,detail=? WHERE id=?',(time.time()+NOT_SENT_RETRY_SECONDS,str(exc),review['job_id']))
+                        db.execute('UPDATE receipt_jobs SET retry_after=?,detail=? WHERE id=?',(time.time()+delay,str(exc),review['job_id']))
                     failures.append({'stage':'submit','exception':str(exc)})
                     continue
                 except Exception as exc:

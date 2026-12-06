@@ -51,7 +51,7 @@ Status values: 0 Down, 1 Healthy, 2 Degraded, 3 Paused, 4 Unknown. If paused or 
 | `oldest_pending_seconds` | Age of oldest PENDING/VALIDATED job; 0 when the observed queue is empty |
 | `stalled_jobs` | PENDING/VALIDATED over 10 min; REVIEW_REQUESTED with no review over 5 min; APPROVED over 10 min |
 | `unnotified_holds` | REVIEW over 5 min with no accepted IG or sent email hold notice to any reviewer |
-| `unconfirmed_postings` | POSTING or UNKNOWN; reconciliation only, never repeat Add |
+| `unconfirmed_postings` | POSTING or UNKNOWN; reconciliation only, never repeat Add. An UNKNOWN review whose status is `unresolved` clears itself (STALE, `PAYMENT_ALREADY_RECORDED`) only when the Payments read finds exactly one matching Posted payment (R214); otherwise it stays counted and is never cleared manually |
 | `undelivered_reviews` | PENDING over 5 min without an accepted IG or sent informational fallback |
 | `overdue_reviews` | PENDING over 2 hours, even if notified; proposals expire after 24 hours |
 | `failed_notifications` | Unresolved Partner result deliveries over 5 min; counts each undelivered recipient, or 1 for a missing result event; results held for an opted-out Partner (`PARTNER_DISABLED`, or `IG_PREFLIGHT_FAILED` with an opted-out snapshot) and operator-acknowledged exhausted results excluded |
