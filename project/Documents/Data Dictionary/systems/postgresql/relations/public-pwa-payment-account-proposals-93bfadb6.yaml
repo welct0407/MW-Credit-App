@@ -9,7 +9,7 @@
   "status": "documented"
   "source": "database/migrations/V162__payment_account_proposals.sql"
   "coverage": "R211 (V162, applied to DEV and PROD on 5 December 2026) definition taken from the migration source, reviewed and tested on a disposable\
-    \ cluster, not captured; a PROD capture refreshes it after promotion."
+    \ cluster, not captured; a PROD capture refreshes it after promotion. R213 (V164, Open, not yet applied) adds table SELECT for the PROD Metabase reporting login metabase_borrower_reader (read-only, for the owner's messaging tool); the acl below lists that grant once V164 is applied in PROD and captured."
 "content":
   "definition":
     "schema": "public"
