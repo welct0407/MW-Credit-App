@@ -9,7 +9,7 @@
   "status": "documented"
   "source": "database/migrations/V162__payment_account_proposals.sql"
   "coverage": "R211 (V162, applied to DEV and PROD on 5 December 2026) definition taken from the migration source, reviewed and tested on a disposable\
-    \ cluster, not captured; a PROD capture refreshes it after promotion. R213 (V164, Open, not yet applied) adds table SELECT for the PROD Metabase reporting login metabase_borrower_reader (read-only, for the owner's messaging tool); the acl below lists that grant once V164 is applied in PROD and captured."
+    \ cluster, not captured; a PROD capture refreshes it after promotion. R213 (V164, applied to PROD on 6 December 2026) adds table SELECT for the PROD Metabase reporting login metabase_borrower_reader (read-only, for the owner's messaging tool); the PROD read-back confirmed SELECT true and INSERT, UPDATE, DELETE and TRUNCATE false, and the acl below lists the grant."
 "content":
   "definition":
     "schema": "public"
@@ -22,7 +22,7 @@
     "persistence": "p"
     "is_partition": false
     "options": null
-    "acl": "{postgres=arwdDxtm/postgres,mw_app_prod=r/postgres}"
+    "acl": "{postgres=arwdDxtm/postgres,mw_app_prod=r/postgres,metabase_borrower_reader=r/postgres}"
     "comment": "R211: the account (SCB or TTB) proposed to each borrower with an amount due, per business date, written by\
       \ pwa_propose_payment_accounts_v1 during the daily charge generation. Insert-only. Display hint: nothing financial reads\
       \ it."
