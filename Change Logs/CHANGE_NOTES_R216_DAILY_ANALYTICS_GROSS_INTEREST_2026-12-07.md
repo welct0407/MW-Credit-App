@@ -17,12 +17,21 @@ Authority: owner instruction of 7 December 2026, "Go with option 1 and push to p
 ## Checks
 | Command | Result |
 | --- | --- |
-| Upgrade route and tests (Byte) | Pending |
+| `python3 scripts/database/Test-MigrationsCloud.py` (all test SQL, concurrency suites, public-functions check, checksum tamper) | Pass on `c17b70a`, 7 December 2026 |
+| Upgrade routes `--pre-target 164` (`Test-GrossInterest-Before` and `Test-GrossInterest-After`), `--pre-target 131` and `--pre-target 9` | Pass on `88c9280`, whose V165 is identical to that of `c17b70a` |
+| `tests/integration/Run-R053OperatorIndependent.ps1 -LedgerOwner` | Pass |
+| `node --test tests/unit/chat-schema-digest.test.mjs tests/unit/business-hosting-delivery.test.mjs` | 142 of 142 pass |
+| Verify-AnalyticsSnapshots and Verify-DailyCashSnapshots on a restated fixture | 6 of 6 dates match; the Net Profit check passes |
+| Chase adversarial review | PASS, no defect |
 | CI on the package | Pending |
-| `npm run check:docs` | Pending (closure batch) |
+| `npm run check:docs` | 0 failures, 0 warnings on this batch; repeated in the closure batch |
+
+Echo was not applicable (no UI change). The app's management analytics profit charts read the same column, so they now show gross interest with no code change.
 
 ## Not run
-Pending; to be filled when checks complete.
+- `Run-Phase8 -R053`: it pins V87 and V89 and never reaches V165.
+- The lab clusters used C collation; CI uses en_US.
+- The wide Playwright suite was left to CI (the pull request's `Development checks`).
 
 ## Recovery
 Git baseline `75c77b4` (R215 closure). V165 is forward-only: the restated values are derivable again from the Repayments ledger, and the previous values (gross including write-offs) are recoverable by the refresh before the fix. Restore from the pre-promotion backup only if needed (reference to be filled).
@@ -33,6 +42,7 @@ None.
 ## Remaining work
 - Owner acceptance of R216 is pending.
 - Metabase description text above is applied only after the owner approves report edits.
+- Forge, at promotion: read the PROD owner of `refresh_daily_analytics_scoped` read-only and open an owner window if the runner cannot use that role; apply away from the 00:05 Bangkok job.
 
 ## DEV deployment record
 Pending (Forge).
