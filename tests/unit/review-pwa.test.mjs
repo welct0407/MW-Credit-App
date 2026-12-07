@@ -100,8 +100,10 @@ test('R215 mineState: what my own answer did, for open and closed items',()=>{
  assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted',by:null})})),'none');
  assert.equal(review.decidedBy(closed({decided:null,decision:waiting({state:'accepted'})})).mine,true,'decidedBy itself is unchanged (doneLine uses it)');
  // Fix round C-M2: no green while the result is not confirmed or my answer was not applied.
- for(const status of ['UNKNOWN','STALE','MANUAL_REQUIRED','EXPIRED'])assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted'}),result:{status}})),'none',status);
- for(const status of ['POSTED','APPROVED','POSTING','REJECTED'])assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted'}),result:{status}})),'mine-applied',status);
+ // An allow-list, so a replaced request, no result and a status added later fail safe.
+ for(const status of ['UNKNOWN','STALE','MANUAL_REQUIRED','EXPIRED','SUPERSEDED','SOMETHING_NEW',''])assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted'}),result:{status}})),'none',status);
+ assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted'}),result:null})),'none','no result');
+ for(const status of ['POSTED','APPROVED','POSTING','REJECTED','CLEARED','DESIGNATED','RESOLVED'])assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted'}),result:{status}})),'mine-applied',status);
  assert.deepEqual(review.NOT_USED,{en:'Your answer was not used.',th:'คำตอบของคุณไม่ถูกนำไปใช้'});
 });
 

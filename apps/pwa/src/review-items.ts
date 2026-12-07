@@ -70,13 +70,14 @@ export function mineState(item:ReviewItem):MineState{
  if(slot.mine===true&&slot.state==='refused')return 'mine-unused';
  if(open&&awaitingResult(item))return slot.mine===true?'mine-waiting':'other-waiting';
  // Closed: green only when the agent says the answer counted was mine. It names the app and the same person as my slot (a
- // hold cleared in the app names the channel only; the slot names the person), and the result is not one that left my answer
- // unconfirmed or unapplied (not confirmed, record it yourself, expired).
+ // hold cleared in the app names the channel only; the slot names the person), and the result is one of the APPLIED ones below (an allow-list,
+ // so not confirmed, record it yourself, expired, replaced, no result or a status added later stay without green).
  const decided=item.decided,agentNamesMe=decided?.channel==='app'&&slot.mine===true&&!!slot.by&&(decided.partnerId?decided.partnerId===slot.by.partnerId:item.kind==='hold');
- if(!open&&agentNamesMe&&(slot.state==='waiting'||slot.state==='accepted')&&!NOT_APPLIED.includes(item.result?.status??''))return 'mine-applied';
+ if(!open&&agentNamesMe&&(slot.state==='waiting'||slot.state==='accepted')&&APPLIED.includes(item.result?.status??''))return 'mine-applied';
  return 'none';
 }
-const NOT_APPLIED=['UNKNOWN','STALE','MANUAL_REQUIRED','EXPIRED'];
+/** The results that show my answer was applied (or is being recorded). Any other status, none, or one added later: no green. */
+const APPLIED=['POSTED','APPROVED','POSTING','REJECTED','CLEARED','DESIGNATED','RESOLVED'];
 /** R215: the list is read again every LIST_POLL_MS while it shows a row this user answered and this device first saw waiting
  * under two minutes ago, so the row leaves "being applied" soon after the agent finished (otherwise up to 30 seconds). The
  * two minutes run on the device's own clock from that first sight (`seen`, kept by waitingSeen), never against the server's
