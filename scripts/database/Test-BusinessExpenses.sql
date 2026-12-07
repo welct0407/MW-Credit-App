@@ -77,7 +77,9 @@ DO $$ DECLARE a numeric:=public.partner_net_profit('EX15-A'); b numeric:=public.
  PERFORM pg_temp.exp_assert(public.partner_net_profit('EX15-A')-a=1 AND public.partner_net_profit('EX15-B')-b=0,'Price(0) rounds each repayment partner profit');
 END $$;
 SELECT public.refresh_daily_analytics(current_date-5,current_date);
+-- R216 (V165): "Interest Received" is gross, so "Net Profit" also subtracts the date's principal write-offs.
 SELECT pg_temp.exp_assert(NOT EXISTS(SELECT 1 FROM "Daily Analytics" d WHERE "Net Profit" IS DISTINCT FROM "Interest Received"-"Business Expenses"
+  -coalesce((SELECT w."Principal Write-offs" FROM public.reporting_income_daily w WHERE w."Date"=d."Snapshot Date"),0)::money
  OR "Net Unsettled Profit EOD" IS DISTINCT FROM "Unsettled Profit EOD"-coalesce((SELECT sum("Amount") FROM "Business Expenses" e WHERE e."Expense Date"<=d."Snapshot Date"),0::money)),'daily net reconciliation');
 -- Reserve all except 1000, then prove pending reservation and exact remaining limit.
 INSERT INTO "Settlements"("Row ID","Ref Partner","Amount","Status","Settlement Date","Ref Paid From Cash Account")

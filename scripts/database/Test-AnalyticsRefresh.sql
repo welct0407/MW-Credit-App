@@ -70,5 +70,51 @@ SELECT pg_temp.check_ok("Partner Settlements"=0 AND "Partner A Settlements"=0
  FROM "Daily Analytics" WHERE "Snapshot Date"=current_date;
 SELECT pg_temp.check_ok("Money Out"=0,'Settlement reversal updates account snapshot through existing trigger')
  FROM "Cash Account Daily Analytics" WHERE "Snapshot Date"=current_date AND "Ref Cash Account"='CI-LISA';
+-- R216 (V165): "Interest Received" is gross interest plus late charge, without principal write-offs; every other column
+-- is what the V164 body gives. pg_temp.da_v164 is the current body with only that expression put back (raw interest).
+-- Today gains a df10: default of 40, a legacy random-id loss pair of 30 (no Ref Payment, charge 30/-30, one repayment)
+-- and two shapes that stay income: a loan-close (lc7:) row 15/-15 and a lump-sum (ls2:) row 12/-12.
+DO $$
+DECLARE definition text:=pg_get_functiondef('public.refresh_daily_analytics_scoped(date,date,text[])'::regprocedure);
+BEGIN
+ IF (length(definition)-length(replace(definition,'coalesce(gross,0)::money','')))/length('coalesce(gross,0)::money')<>1 THEN
+  RAISE EXCEPTION 'R216: the refresh does not write the gross interest once'; END IF;
+ definition:=replace(replace(definition,'coalesce(gross,0)::money','interest::money'),
+  'FUNCTION public.refresh_daily_analytics_scoped(','FUNCTION pg_temp.da_v164(');
+ EXECUTE definition;
+END $$;
+INSERT INTO "Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Type","Loan Status","Auto Charge Enabled","Current Daily Interest")
+ VALUES ('CI-LISA','DA11-DF','DA11-B',current_date-2,40::money,'ดอกเบี้ยรายวัน','ยังไม่ปิดยอด',false,0::money),
+        ('CI-LISA','DA11-LG','DA11-B',current_date-2,100::money,'ดอกเบี้ยรายวัน','ยังไม่ปิดยอด',false,0::money);
+UPDATE "Loans" SET "Auto Charge Enabled"=true WHERE "Row ID"='DA11-DF';
+UPDATE "Loans" SET "Defaulted"=true,"Close Date"=current_date,"Closed By"='synthetic@example.invalid' WHERE "Row ID"='DA11-DF';
+INSERT INTO "Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") VALUES
+ ('Da11LegacyPairChargeAb','DA11-LG',current_date,30::money,(-30)::money),
+ ('lc7:5:DA11-LG:'||current_date::text,'DA11-LG',current_date,15::money,(-15)::money),
+ ('ls2:DA11-P:DA11-LG','DA11-LG',current_date,12::money,(-12)::money);
+INSERT INTO "Repayments"("Row ID","Payment Date","Principal Paid","Interest Paid","Notes","Ref Loans","Ref Charges","Created By") VALUES
+ ('Da11LegacyPairRepayAbC',current_date,30::money,(-30)::money,'Loan default - outstanding principal recorded as loss; zero cash','DA11-LG','Da11LegacyPairChargeAb','synthetic'),
+ ('DA11-R-lc7',current_date,15::money,(-15)::money,'loan close shape','DA11-LG','lc7:5:DA11-LG:'||current_date::text,'synthetic'),
+ ('DA11-R-ls2',current_date,12::money,(-12)::money,'lump-sum shape','DA11-LG','ls2:DA11-P:DA11-LG','synthetic');
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT pg_temp.check_ok((SELECT count(*)=1 AND sum("Principal Paid"::numeric)=40 AND sum("Interest Paid"::numeric)=-40 FROM "Repayments"
+ WHERE "Ref Loans"='DA11-DF' AND starts_with("Row ID",'df10:') AND "Payment Date"=current_date),'R216 fixture: one df10: pair of 40 today');
+SELECT pg_temp.check_ok(refresh_daily_analytics(current_date-2,current_date)=3,'R216: three rows refreshed');
+CREATE TEMP TABLE r216_gross ON COMMIT DROP AS SELECT * FROM "Daily Analytics";
+SELECT pg_temp.check_ok(pg_temp.da_v164(current_date-2,current_date,NULL)=3,'R216: three rows with the V164 expression');
+CREATE TEMP TABLE r216_raw ON COMMIT DROP AS SELECT * FROM "Daily Analytics";
+-- Today: gross 20-15-12=-7; write-offs 40+30=70; raw -77. Net Profit, Principal Returned (10+40+30+15+12), Outstanding
+-- Principal EOD, Unsettled Profit EOD and the partner columns keep the raw (V164) values.
+SELECT pg_temp.check_ok(g."Interest Received"=(-7)::money AND r."Interest Received"=(-77)::money
+ AND g."Net Profit"=(-77)::money AND g."Net Profit"=g."Interest Received"-g."Business Expenses"-70::money
+ AND g."Principal Returned"=107::money AND g."Repayments Count"=5,
+ 'R216: today gross -7 (lc7:/ls2: shapes stay income, df10: and the legacy pair do not); Net Profit still subtracts 70')
+ FROM r216_gross g JOIN r216_raw r USING("Snapshot Date") WHERE "Snapshot Date"=current_date;
+SELECT pg_temp.check_ok(NOT EXISTS(
+  SELECT 1 FROM r216_gross g JOIN r216_raw r USING("Snapshot Date")
+  WHERE (to_jsonb(g)-'Interest Received'-'Generated At') IS DISTINCT FROM (to_jsonb(r)-'Interest Received'-'Generated At')
+   OR g."Interest Received"-r."Interest Received" IS DISTINCT FROM CASE WHEN "Snapshot Date"=current_date THEN 70::money ELSE 0::money END)
+ AND (SELECT count(*)=3 FROM r216_gross),
+ 'R216: only Interest Received differs from the V164 expression, by the write-offs of the date (Net Profit, Unsettled Profit EOD, partner columns, Principal Returned, Outstanding Principal EOD unchanged)');
 SELECT 'Analytics refresh regressions passed';
 ROLLBACK;

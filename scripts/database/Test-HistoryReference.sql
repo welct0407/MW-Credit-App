@@ -3,6 +3,7 @@
 -- R051: aggregate dated charge payments once per snapshot date, then join.
 -- Preserve the V37 formulas, null handling, signed default losses and date bounds.
 -- V62 custom planning remains scoped to this function. No source/permission change.
+-- R216 (V165): "Interest Received" is gross, excluding principal write-offs (an unconditional charge join here).
 CREATE OR REPLACE FUNCTION pg_temp.refresh_daily_analytics_reference(p_from date,p_to date)
 RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public SET plan_cache_mode=force_custom_plan AS $$
 DECLARE refreshed_days integer;
@@ -27,8 +28,12 @@ BEGIN
    LEFT JOIN public."Partners" p ON p."Row ID"=c."Ref Partner"
  ), repayment_days AS MATERIALIZED (
    SELECT "Payment Date" AS d,sum("Principal Paid"::numeric) AS principal,
-     sum("Interest Paid"::numeric) AS interest,count(*) AS repayments
-   FROM public."Repayments" GROUP BY "Payment Date"
+     sum("Interest Paid"::numeric) AS interest,count(*) AS repayments,
+     -- R216 (V165): "Interest Received" is gross interest plus late charge, without principal write-offs.
+     sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) FILTER(WHERE NOT loss_pair) AS gross
+   FROM (SELECT x.*,public.is_principal_writeoff(x."Row ID",x."Ref Payment",x."Principal Paid"::numeric,x."Interest Paid"::numeric,x."Ref Charges",
+      c."Principal Due"::numeric,c."Interest Due"::numeric,(SELECT count(*) FROM public."Repayments" n WHERE n."Ref Charges"=c."Row ID")) AS loss_pair
+    FROM public."Repayments" x LEFT JOIN public."Charges" c ON c."Row ID"=x."Ref Charges") repayments GROUP BY "Payment Date"
  ), profit_days AS MATERIALIZED (
    SELECT r.d,CASE WHEN c.pool>0 THEN r.interest*coalesce(c.ab,0)/c.pool ELSE 0 END AS profit
    FROM repayment_days r CROSS JOIN LATERAL (
@@ -97,7 +102,7 @@ BEGIN
    FROM saved_accounts GROUP BY 1
  ), metrics AS (
    SELECT dates.d,l.issued,l.loans,l.issued_eod,l.active,l.borrowers,
-     r.principal,r.interest,r.repayments,r.returned_eod,c.pending,p.pool,
+     r.principal,r.interest,r.gross,r.repayments,r.returned_eod,c.pending,p.pool,
      coalesce((SELECT sum(profit) FROM profit_days WHERE d<=dates.d),0)
        -coalesce((SELECT sum("Amount"::numeric) FROM public."Settlements"
           WHERE "Status"='Completed' AND "Transfer Date"<=dates.d),0) AS unsettled
@@ -113,6 +118,7 @@ BEGIN
    CROSS JOIN LATERAL (
      SELECT coalesce(sum(principal) FILTER(WHERE d=dates.d),0) AS principal,
        coalesce(sum(interest) FILTER(WHERE d=dates.d),0) AS interest,
+       coalesce(sum(gross) FILTER(WHERE d=dates.d),0) AS gross,
        coalesce(sum(repayments) FILTER(WHERE d=dates.d),0) AS repayments,
        coalesce(sum(principal),0) AS returned_eod
      FROM repayment_days WHERE d<=dates.d
@@ -130,7 +136,7 @@ BEGIN
    "Total Cash Pool EOD","Available Cash EOD","Unsettled Profit EOD","Business Expenses","Net Profit","Net Unsettled Profit EOD",
    "Capital Contributed","Capital Withdrawn","Partner Settlements","Partner A Net Profit","Partner B Net Profit","Partner A Settlements","Partner B Settlements","Cash Money In","Cash Money Out","Cash Opening Balance","Cash Balance EOD","Cash Available From","Cash Balance Status")
  SELECT 'da11:'||metrics.d::text,metrics.d,statement_timestamp() AT TIME ZONE 'Asia/Bangkok',3,
-   issued::money,loans::integer,principal::money,interest::money,repayments::integer,
+   issued::money,loans::integer,principal::money,gross::money,repayments::integer,
    (issued_eod-returned_eod)::money,active::integer,borrowers::integer,pending::money,
    pool::money,(pool+returned_eod-issued_eod)::money,unsettled::money,
    coalesce((SELECT sum("Amount") FROM public."Business Expenses" WHERE "Expense Date"=metrics.d),0::money),

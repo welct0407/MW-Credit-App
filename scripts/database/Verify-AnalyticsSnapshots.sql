@@ -5,7 +5,10 @@ WITH expected AS (
  coalesce((SELECT sum("Principal Amount"::numeric) FROM "Loans" WHERE "Loan Date"=a."Snapshot Date"),0) AS issued,
  (SELECT count(*) FROM "Loans" WHERE "Loan Date"=a."Snapshot Date") AS issued_count,
  coalesce((SELECT sum("Principal Paid"::numeric) FROM "Repayments" WHERE "Payment Date"=a."Snapshot Date"),0) AS returned,
- coalesce((SELECT sum("Interest Paid"::numeric) FROM "Repayments" WHERE "Payment Date"=a."Snapshot Date"),0) AS interest,
+ -- R216 (V165): gross interest plus late charge, without principal write-offs (public.is_principal_writeoff).
+ coalesce((SELECT sum(r."Interest Paid"::numeric+r."Late Charge Paid"::numeric) FROM "Repayments" r LEFT JOIN "Charges" c ON c."Row ID"=r."Ref Charges"
+  WHERE r."Payment Date"=a."Snapshot Date" AND NOT public.is_principal_writeoff(r."Row ID",r."Ref Payment",r."Principal Paid"::numeric,r."Interest Paid"::numeric,
+   r."Ref Charges",c."Principal Due"::numeric,c."Interest Due"::numeric,(SELECT count(*) FROM "Repayments" n WHERE n."Ref Charges"=c."Row ID"))),0) AS interest,
  (SELECT count(*) FROM "Repayments" WHERE "Payment Date"=a."Snapshot Date") AS receipt_count,
  coalesce((SELECT sum("Principal Amount"::numeric) FROM "Loans" WHERE "Loan Date"<=a."Snapshot Date"),0)
  - coalesce((SELECT sum("Principal Paid"::numeric) FROM "Repayments" WHERE "Payment Date"<=a."Snapshot Date"),0) AS outstanding,

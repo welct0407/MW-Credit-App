@@ -9094,8 +9094,10 @@ BEGIN
    LEFT JOIN public."Partners" p ON p."Row ID"=c."Ref Partner"
  ), repayment_days AS MATERIALIZED (
    SELECT "Payment Date" AS d,sum("Principal Paid"::numeric) AS principal,
-     sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) AS interest,count(*) AS repayments -- R118: profit is interest plus late charge
-   FROM public."Repayments" GROUP BY "Payment Date"
+     sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) AS interest,count(*) AS repayments, -- R118: profit is interest plus late charge
+     -- R216 (V165): "Interest Received" is gross, without principal write-offs (V130's predicate and charge lookup).
+     sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) FILTER(WHERE NOT loss_pair) AS gross
+   FROM (SELECT wx."Payment Date",wx."Principal Paid",wx."Interest Paid",wx."Late Charge Paid",public.is_principal_writeoff(wx."Row ID",wx."Ref Payment",wx."Principal Paid"::numeric,wx."Interest Paid"::numeric,wx."Ref Charges",wc.principal,wc.interest,wc.repayments) AS loss_pair FROM public."Repayments" wx LEFT JOIN LATERAL (SELECT c."Principal Due"::numeric AS principal,c."Interest Due"::numeric AS interest,(SELECT count(*) FROM public."Repayments" n WHERE n."Ref Charges"=c."Row ID") AS repayments FROM public."Charges" c WHERE c."Row ID"=wx."Ref Charges" AND wx."Ref Payment" IS NULL AND wx."Principal Paid"::numeric>0 AND wx."Interest Paid"::numeric=-wx."Principal Paid"::numeric) wc ON true) repayments GROUP BY "Payment Date"
  ), profit_days AS MATERIALIZED (
    SELECT r.d,CASE WHEN c.pool>0 THEN r.interest*coalesce(c.ab,0)/c.pool ELSE 0 END AS profit
    FROM repayment_days r CROSS JOIN LATERAL (
@@ -9199,7 +9201,7 @@ BEGIN
    FROM all_accounts GROUP BY 1
  ), metrics AS (
    SELECT dates.d,l.issued,l.loans,l.issued_eod,l.active,l.borrowers,
-     r.principal,r.interest,r.repayments,r.returned_eod,c.pending,p.pool,
+     r.principal,r.interest,r.gross,r.repayments,r.returned_eod,c.pending,p.pool,
      coalesce((SELECT sum(profit) FROM profit_days WHERE d<=dates.d),0)
        -coalesce((SELECT sum("Amount"::numeric) FROM public."Settlements"
           WHERE "Status"='Completed' AND "Transfer Date"<=dates.d),0) AS unsettled
@@ -9215,6 +9217,7 @@ BEGIN
    CROSS JOIN LATERAL (
      SELECT coalesce(sum(principal) FILTER(WHERE d=dates.d),0) AS principal,
        coalesce(sum(interest) FILTER(WHERE d=dates.d),0) AS interest,
+       sum(gross) FILTER(WHERE d=dates.d) AS gross,
        coalesce(sum(repayments) FILTER(WHERE d=dates.d),0) AS repayments,
        coalesce(sum(principal),0) AS returned_eod
      FROM repayment_days WHERE d<=dates.d
@@ -9234,7 +9237,7 @@ BEGIN
    "Total Cash Pool EOD","Available Cash EOD","Unsettled Profit EOD","Business Expenses","Net Profit","Net Unsettled Profit EOD",
    "Capital Contributed","Capital Withdrawn","Partner Settlements","Partner A Net Profit","Partner B Net Profit","Partner A Settlements","Partner B Settlements","Cash Money In","Cash Money Out","Cash Opening Balance","Cash Balance EOD","Cash Available From","Cash Balance Status")
  SELECT 'da11:'||metrics.d::text,metrics.d,statement_timestamp() AT TIME ZONE 'Asia/Bangkok',3,
-   issued::money,loans::integer,principal::money,interest::money,repayments::integer,
+   issued::money,loans::integer,principal::money,coalesce(gross,0)::money,repayments::integer,
    (issued_eod-returned_eod)::money,active::integer,borrowers::integer,pending::money,
    pool::money,(pool+returned_eod-issued_eod)::money,unsettled::money,
    coalesce((SELECT sum("Amount") FROM public."Business Expenses" WHERE "Expense Date"=metrics.d),0::money),

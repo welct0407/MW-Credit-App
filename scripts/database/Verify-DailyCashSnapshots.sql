@@ -30,8 +30,9 @@ WITH checks AS (
  UNION ALL SELECT 'Partner daily inputs match existing governed allocation',NOT EXISTS(
   SELECT 1 FROM public."Daily Analytics" a JOIN public.reporting_income_daily v ON a."Snapshot Date"=v."Date"
   WHERE a."Partner A Net Profit" IS DISTINCT FROM v."Partner A Net Profit" OR a."Partner B Net Profit" IS DISTINCT FROM v."Partner B Net Profit")
- UNION ALL SELECT 'Daily net profit equals interest less dated expenses',NOT EXISTS(
+ UNION ALL SELECT 'Daily net profit equals gross interest less dated expenses and write-offs (R216)',NOT EXISTS(
   SELECT 1 FROM public."Daily Analytics" a WHERE a."Net Profit" IS DISTINCT FROM a."Interest Received"-a."Business Expenses"
+    -coalesce((SELECT w."Principal Write-offs" FROM public.reporting_income_daily w WHERE w."Date"=a."Snapshot Date"),0)::money
    OR a."Business Expenses"::numeric IS DISTINCT FROM coalesce((SELECT sum(e."Amount"::numeric) FROM public."Business Expenses" e WHERE e."Expense Date"=a."Snapshot Date"),0))
  UNION ALL SELECT 'Capital movements match dated source',NOT EXISTS(
   SELECT 1 FROM public."Daily Analytics" a WHERE
