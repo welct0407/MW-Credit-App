@@ -8,7 +8,7 @@ import {HeaderBack} from './HeaderBack';
 import {Icon,type IconName} from './Icon';
 import {readCachedBlob,readCachedJson} from './read-cache';
 import type {CommandAccess} from './SelectedCharges';
-import {LIST_POLL_MS,NOT_USED,PILL,POLL_MS,RECHECK_CODE,REVIEW_PATH,answerOutcome,answerRequest,awaitingResult,canAnswer,createAnswer,decidedBy,doneGroups,doneLine,isReviewItem,itemPath,lateBanner,listPollDue,mineLine,mineState,mineWord,offers,optionChoices,resultWord,reviewListResult,shouldPoll,timeLeft,todoCount,todoGroups,unknownNote,waitingLine,
+import {LIST_POLL_MS,NOT_USED,PILL,POLL_MS,RECHECK_CODE,REVIEW_PATH,answerOutcome,answerRequest,awaitingResult,canAnswer,createAnswer,decidedBy,doneGroups,doneLine,isReviewItem,itemPath,lateBanner,listPollDue,mineLine,mineState,mineWord,waitingSeen,offers,optionChoices,resultWord,reviewListResult,shouldPoll,timeLeft,todoCount,todoGroups,waitingLine,
  type AnswerOutcome,type ReviewAnswer,type ReviewItem} from './review-items';
 
 // R202 Review page (UX_Design.md): the reviewer's requests and held slips, the same ones the agent sent to Instagram. The
@@ -101,7 +101,9 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
  // biome-ignore lint/correctness/useExhaustiveDependencies: the timer follows the poll rule and the opened item; the loaders are recreated every render
  useEffect(()=>{if(!polling||!selectedId)return;const timer=setInterval(()=>{setNow(Date.now());if(document.visibilityState==='visible'&&navigator.onLine)void loadItem(selectedId)},POLL_MS);return()=>{clearInterval(timer);void loadList()}},[polling,selectedId]);
  // R215: while the list shows a row this user answered under two minutes ago it is read again every five seconds.
- const fastList=visible&&!selectedId&&listPollDue(items??[],now);
+ // (The two minutes run from when this device first saw the row waiting, on its own clock.)
+ const waitingFirst=useRef<Record<string,number>>({}),itemsNow=useRef(items);itemsNow.current=items;waitingFirst.current=waitingSeen(waitingFirst.current,items??[],Date.now());
+ const fastList=visible&&!selectedId&&listPollDue(items??[],Date.now(),waitingFirst.current);
  // biome-ignore lint/correctness/useExhaustiveDependencies: the timer follows the rule above; loadList is recreated every render
  useEffect(()=>{if(!fastList)return;const timer=setInterval(()=>{setNow(Date.now());if(document.visibilityState==='visible'&&navigator.onLine)void loadList()},LIST_POLL_MS);return()=>clearInterval(timer)},[fastList]);
  // R215: during a visit to Collection (visible=false) the header refresh belongs to Collection.
@@ -114,7 +116,9 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
    if(response.status===401){access.authFailure(401);return}outcome=answerOutcome(response.status,await response.json().catch(()=>null))}
   catch{outcome={kind:'unknown'}}finally{inflight.current=false;if(mounted.current)setBusy(false)}
   if(!mounted.current||answer.current!==sent)return;
-  const settle=(next:ReviewItem|null)=>{answer.current=null;setAction(null);setUnsettled(false);setPicked(null);setBorrower(null);setViewer(false);if(next)setDetail(next);else void loadItem(sent.itemId);void loadList()};
+  const settle=(next:ReviewItem|null)=>{answer.current=null;setAction(null);setUnsettled(false);setPicked(null);setBorrower(null);setViewer(false);if(next){setDetail(next);
+    // R215 (IMPL-04): the answered row and the counts (tab, bottom bar) follow at once, before the list is read again.
+    const list=itemsNow.current?.map(row=>row.id===next.id?next:row);if(list){setItems(list);summary.current({reviewer:true,count:todoCount(list)})}}else void loadItem(sent.itemId);void loadList()};
   if(outcome.kind==='sent'){settle(outcome.item);return}
   if(outcome.kind==='late'){settle(outcome.item);setLate(outcome);return}
   if(outcome.kind==='refused'){settle(outcome.item);setNotice(outcome.code==='borrower_not_eligible'?t('This borrower cannot be used for this slip. Nothing changed.','ใช้ผู้กู้นี้กับสลิปนี้ไม่ได้ ไม่มีการเปลี่ยนแปลง'):outcome.code==='designation_closed'?t('A borrower can no longer be named for this slip. Nothing changed.','ระบุผู้กู้สำหรับสลิปนี้ไม่ได้แล้ว ไม่มีการเปลี่ยนแปลง'):t('This choice is no longer offered; the request changed. Nothing was recorded.','ตัวเลือกนี้ไม่มีแล้ว คำขอมีการเปลี่ยนแปลง ไม่ได้บันทึกรายการ'));return}
@@ -133,8 +137,8 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
   <button key={id} type="button" role="tab" id={'review-tab-'+id} aria-selected={tab===id} aria-controls="review-panel" onClick={()=>setTab(id)}>{id==='todo'?t('To do','รอตรวจ'):t('Done','เสร็จแล้ว')}{id==='todo'&&count>0&&<span className="review-tab-count">{count}</span>}</button>)}</div>;
  const row=(entry:ReviewItem)=>{const left=timeLeft(entry,now,thai),held=entry.kind==='hold',own=mineState(entry);
   return <li key={entry.id}><button type="button" className="review-row" data-review-id={entry.id} onClick={()=>onSelect(entry.id)}><Thumb access={access} item={entry}/>
-   <span className="review-row-main"><strong>{borrowerOf(entry,thai)}</strong><span>{held?linesOf(entry.facts.lines,thai)[0]??(thai?entry.notice.th:entry.notice.en):transferOf(entry,thai)}</span>{awaitingResult(entry)&&<span className="review-row-wait"><Icon name="clock"/>{own==='mine-waiting'?t('Answered '+clock(entry.decision.requestedAt)+'; being applied','ตอบเมื่อ '+clock(entry.decision.requestedAt)+' กำลังดำเนินการ'):t('Answered; result pending','ตอบแล้ว รอผล')}</span>}</span>
-   <span className="review-row-side"><StatePill item={entry} thai={thai}/><strong>{amountOf(entry)}</strong>{held?<span>{t('Since ','ตั้งแต่ ')+clock(entry.createdAt)}</span>:left&&<span className={left.urgent?'review-urgent':undefined}>{left.urgent&&<Icon name="clock"/>}{left.text}</span>}</span></button></li>};
+   <span className="review-row-main"><strong>{borrowerOf(entry,thai)}</strong><span>{held?linesOf(entry.facts.lines,thai)[0]??(thai?entry.notice.th:entry.notice.en):transferOf(entry,thai)}</span>{awaitingResult(entry)&&<span className="review-row-wait"><Icon name="clock"/>{own==='mine-waiting'?t('Answered ','ตอบเมื่อ ')+clock(entry.decision.requestedAt):t('Answered; result pending','ตอบแล้ว รอผล')}</span>}</span>
+   <span className="review-row-side"><StatePill item={entry} thai={thai}/><strong>{amountOf(entry)}</strong>{held?<span>{t('Since ','ตั้งแต่ ')+clock(entry.createdAt)}</span>:left&&own!=='mine-waiting'&&<span className={left.urgent?'review-urgent':undefined}>{left.urgent&&<Icon name="clock"/>}{left.text}</span>}</span></button></li>};
  const doneRow=(entry:ReviewItem)=>{const word=resultWord(entry),mine=mineState(entry)==='mine-applied';
   return <li key={entry.id}><button type="button" className={'review-row review-done-row'+(mine?' review-done-mine':'')} data-review-id={entry.id} onClick={()=>onSelect(entry.id)}><span className={'review-result-icon review-tone-'+word.tone} aria-hidden="true"><Icon name={word.icon as IconName}/></span>
    <span className="review-row-main"><strong>{borrowerOf(entry,thai)} · <span className={'review-tone-'+word.tone}>{thai?word.th:word.en}</span></strong><span>{doneLine(entry,thai,clock(entry.closedAt))}</span></span><span className="review-row-side">{mine&&<span className="review-pill review-pill-mine"><Icon name="confirm"/>{t('Yours','ของคุณ')}</span>}<strong>{amountOf(entry)}</strong></span></button></li>};
@@ -193,7 +197,7 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
  return <section className={'borrower-record review-detail review-detail-'+item.kind} aria-label={title} aria-busy={busy}>
   <div className="related-loans-heading"><HeaderBack navigationKey="review-detail" className="icon-action" disabled={busy} aria-label={backLabel} onClick={back}><Icon name="back"/></HeaderBack><h2>{title}</h2></div>
   <p className="review-status-line">{open?<StatePill item={item} thai={thai}/>:<><span className={'review-pill review-tone-'+word.tone}><Icon name={word.icon as IconName}/>{thai?word.th:word.en}</span>{own==='mine-applied'&&<span className="review-pill review-pill-mine"><Icon name="confirm"/>{t('Yours','ของคุณ')}</span>}</>}{item.flags?.updated&&<span className="review-pill review-pill-updated">{t('Updated request','คำขอที่อัปเดต')}</span>}
-   <span className="review-status-rest">{open&&left&&<><span className={left.urgent?'review-urgent':undefined}>{left.urgent&&<Icon name="clock"/>}{left.text}</span>{' · '}</>}{open&&hold&&t('Since ','ตั้งแต่ ')+clock(item.createdAt)+' · '}{open?t('also on Instagram','อยู่ใน Instagram ด้วย'):closedAt}</span></p>
+   <span className="review-status-rest">{open&&left&&own!=='mine-waiting'&&<><span className={left.urgent?'review-urgent':undefined}>{left.urgent&&<Icon name="clock"/>}{left.text}</span>{' · '}</>}{open&&hold&&t('Since ','ตั้งแต่ ')+clock(item.createdAt)+' · '}{open?t('also on Instagram','อยู่ใน Instagram ด้วย'):closedAt}</span></p>
   <h3 className="review-notice">{thai?item.notice.th:item.notice.en}</h3>
   {late&&<p className="review-banner review-banner-info" role="status"><Icon name="details"/>{lateBanner(late,thai,late.reason==='answered'?clock(late.item?.closedAt??late.item?.decision.completedAt??late.item?.decision.requestedAt):'')}{late.reason==='answered'&&' '+t(NOT_USED.en,NOT_USED.th)}</p>}
   {notice&&<p className="review-banner review-banner-warn" role="alert">{notice}</p>}
@@ -202,7 +206,7 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
   {/* R215 (MINE-03): my own answer, said once: this line replaces the banner's "You (in the app) approved" below. */}
   {!open&&!locked&&own==='mine-applied'&&<p className="review-mine-line" role="status"><Icon name="confirm"/>{t('You answered: ','คุณตอบ: ')+mineWord(item,thai)+' · '+clock(item.decision.requestedAt??item.closedAt)}</p>}
   {!open&&!locked&&<div className={'review-banner review-result review-tone-'+word.tone} role="status"><Icon name={word.icon as IconName}/><div><strong>{thai?word.th:word.en}</strong>
-   {item.result?.status==='EXPIRED'?<p>{t('Time ran out; nothing recorded. Record it in Receive payment if needed.','หมดเวลา ยังไม่ได้บันทึกรายการ หากจำเป็นให้บันทึกในรับชำระ')}</p>:<>{!late&&who.channel==='instagram'&&<p>{lateBanner({kind:'late',reason:'answered',item,decidedBy:null,channel:null},thai,closedAt)}</p>}{!(!late&&who.channel==='instagram')&&(own==='mine-applied'?item.result?.status==='UNKNOWN'&&<p>{unknownNote(thai)}</p>:<p>{doneLine(item,thai,closedAt)}</p>)}{own==='mine-unused'&&!(late?.reason==='answered')&&<p>{t(NOT_USED.en,NOT_USED.th)}</p>}{(thai?item.result?.th:item.result?.en)&&<p className="review-result-text">{thai?item.result?.th:item.result?.en}</p>}</>}</div></div>}
+   {item.result?.status==='EXPIRED'?<p>{t('Time ran out; nothing recorded. Record it in Receive payment if needed.','หมดเวลา ยังไม่ได้บันทึกรายการ หากจำเป็นให้บันทึกในรับชำระ')}</p>:<>{!late&&who.channel==='instagram'&&<p>{lateBanner({kind:'late',reason:'answered',item,decidedBy:null,channel:null},thai,closedAt)}</p>}{!(!late&&who.channel==='instagram')&&own!=='mine-applied'&&<p>{doneLine(item,thai,closedAt)}</p>}{own==='mine-unused'&&!(late?.reason==='answered')&&<p>{t(NOT_USED.en,NOT_USED.th)}</p>}{(thai?item.result?.th:item.result?.en)&&<p className="review-result-text">{thai?item.result?.th:item.result?.en}</p>}</>}</div></div>}
   {open&&!answering&&!locked&&<p className="review-banner review-banner-info" role="status">{t('Answers in the app are off for this item now. Answer on Instagram.','ขณะนี้ตอบรายการนี้ในแอปไม่ได้ ให้ตอบทาง Instagram')}</p>}
 
   <div className="review-card review-receipt">

@@ -69,12 +69,23 @@ export function mineState(item:ReviewItem):MineState{
  const open=item.state==='open',slot=item.decision;
  if(slot.mine===true&&slot.state==='refused')return 'mine-unused';
  if(open&&awaitingResult(item))return slot.mine===true?'mine-waiting':'other-waiting';
- if(!open&&decidedBy(item).mine)return 'mine-applied';
+ // Closed: green only when the agent says the answer counted was mine. It names the app and the same person as my slot (a
+ // hold cleared in the app names the channel only; the slot names the person), and the result is not one that left my answer
+ // unconfirmed or unapplied (not confirmed, record it yourself, expired).
+ const decided=item.decided,agentNamesMe=decided?.channel==='app'&&slot.mine===true&&!!slot.by&&(decided.partnerId?decided.partnerId===slot.by.partnerId:item.kind==='hold');
+ if(!open&&agentNamesMe&&(slot.state==='waiting'||slot.state==='accepted')&&!NOT_APPLIED.includes(item.result?.status??''))return 'mine-applied';
  return 'none';
 }
-/** R215: the list is read again every LIST_POLL_MS while it shows a row this user answered under two minutes ago, so the row
- * leaves "being applied" soon after the agent finished (otherwise up to 30 seconds). */
-export const listPollDue=(items:readonly ReviewItem[],now:number)=>items.some(item=>{const asked=time(item.decision.requestedAt);return mineState(item)==='mine-waiting'&&asked!==null&&now-asked<STILL_WAITING_MS});
+const NOT_APPLIED=['UNKNOWN','STALE','MANUAL_REQUIRED','EXPIRED'];
+/** R215: the list is read again every LIST_POLL_MS while it shows a row this user answered and this device first saw waiting
+ * under two minutes ago, so the row leaves "being applied" soon after the agent finished (otherwise up to 30 seconds). The
+ * two minutes run on the device's own clock from that first sight (`seen`, kept by waitingSeen), never against the server's
+ * requestedAt: a device clock that is wrong changes nothing. */
+export const listPollDue=(items:readonly ReviewItem[],now:number,seen:Readonly<Record<string,number>>)=>items.some(item=>{const first=seen[item.id];return mineState(item)==='mine-waiting'&&first!==undefined&&now-first>=0&&now-first<STILL_WAITING_MS});
+/** When this device first saw each of my waiting rows: earlier sightings are kept, new rows get `now`, rows no longer waiting go. */
+export function waitingSeen(previous:Readonly<Record<string,number>>,items:readonly ReviewItem[],now:number):Record<string,number>{
+ const next:Record<string,number>={};for(const item of items)if(mineState(item)==='mine-waiting')next[item.id]=previous[item.id]??now;return next;
+}
 /** "Still waiting" replaces the first line two minutes after the answer. */
 export const stillWaiting=(item:ReviewItem,now:number)=>{const asked=time(item.decision.requestedAt);return awaitingResult(item)&&asked!==null&&now-asked>=STILL_WAITING_MS};
 /** The reviewer may answer: the item is open, the agent takes answers, and no answer holds the slot (a refused one freed it). */
@@ -156,7 +167,7 @@ export function mineWord(item:ReviewItem,thai:boolean){
  return thai?'อนุมัติ':'approved';
 }
 /** R215 (MINE-02, MINE-03): "You approved · 14:05"; the time is the tap (decision.requestedAt), given already formatted. */
-export const mineLine=(item:ReviewItem,thai:boolean,at:string)=>(thai?'คุณ'+mineWord(item,thai):'You '+mineWord(item,thai))+(at?' · '+at:'');
+export const mineLine=(item:ReviewItem,thai:boolean,at:string)=>(thai?'คุณ'+mineWord(item,thai)+'แล้ว':'You '+mineWord(item,thai))+(at?' · '+at:'');
 export const NOT_USED:Bilingual={en:'Your answer was not used.',th:'คำตอบของคุณไม่ถูกนำไปใช้'};
 /** RV-DONE-02: an unconfirmed recording is never recorded again by hand. */
 export const unknownNote=(thai:boolean)=>thai?'กำลังตรวจสอบ อย่าบันทึกซ้ำ':'Being checked; do not record it again.';

@@ -65,14 +65,14 @@ test('R202, R203 poll rule: every 2 s while the answer waits and the item is ope
  assert.equal(review.stillWaiting(locked,NOW+119000),false);assert.equal(review.stillWaiting(locked,NOW+120000),true);
  // R215: my own answer reads "You approved · time" and keeps that head when the wait is long.
  assert.equal(review.waitingLine(locked,false,'14:05',NOW),'You approved · 14:05. Recording now; the result appears here and on Instagram.');
- assert.equal(review.waitingLine(locked,false,'14:05',NOW+120000),'You approved · 14:05. Still waiting; nothing recorded yet.');assert.equal(review.waitingLine(locked,true,'14:05',NOW+120000),'คุณอนุมัติ · 14:05 ยังรออยู่ ยังไม่ได้บันทึกรายการ');
+ assert.equal(review.waitingLine(locked,false,'14:05',NOW+120000),'You approved · 14:05. Still waiting; nothing recorded yet.');assert.equal(review.waitingLine(locked,true,'14:05',NOW+120000),'คุณอนุมัติแล้ว · 14:05 ยังรออยู่ ยังไม่ได้บันทึกรายการ');
  const other=item({decision:waiting({mine:false,by:{partnerId:'P-2',name:'Kai'}})});
  assert.equal(review.waitingLine(other,false,'14:05',NOW+120000),'Still waiting; nothing recorded yet.');assert.equal(review.waitingLine(other,true,'14:05',NOW+120000),'ยังรออยู่ ยังไม่ได้บันทึกรายการ');
  const kai=item({decision:waiting({mine:false,by:{partnerId:'P-2',name:'Kai'},code:'reject'})});
  assert.equal(review.waitingLine(kai,false,'14:05',NOW),'Rejected by Kai 14:05. Being applied; the result appears here and on Instagram.');
  // Thai: a space after a name, none after คุณ.
  assert.equal(review.waitingLine(item({decision:waiting({mine:false,by:{partnerId:'P-2',name:'Kai'}})}),true,'14:05',NOW),'Kai อนุมัติ 14:05 กำลังบันทึก ผลจะแสดงที่นี่และใน Instagram');
- assert.equal(review.waitingLine(locked,true,'14:05',NOW),'คุณอนุมัติ · 14:05 กำลังบันทึก ผลจะแสดงที่นี่และใน Instagram');
+ assert.equal(review.waitingLine(locked,true,'14:05',NOW),'คุณอนุมัติแล้ว · 14:05 กำลังบันทึก ผลจะแสดงที่นี่และใน Instagram');
 });
 
 test('R215 mineState: what my own answer did, for open and closed items',()=>{
@@ -94,6 +94,14 @@ test('R215 mineState: what my own answer did, for open and closed items',()=>{
  assert.equal(review.mineState(closed({decided:{channel:'automatic'},result:{status:'EXPIRED'}})),'none');
  // Instagram decided while my app answer was refused: not used, never green.
  assert.equal(review.mineState(closed({decided:{...KAI,channel:'instagram'},decision:waiting({state:'refused'})})),'mine-unused');
+ // Fix round C-M1: green needs the agent to name the app and the same person; a closed item it did not attribute is not mine.
+ for(const status of ['EXPIRED','RESOLVED','POSTED'])for(const state of ['waiting','accepted'])assert.equal(review.mineState(closed({decided:null,decision:waiting({state}),result:{status}})),'none',status+' '+state+', decided null');
+ assert.equal(review.mineState(closed({decided:{channel:'app'},decision:waiting({state:'accepted'})})),'none','a request closed in the app without a named person');
+ assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted',by:null})})),'none');
+ assert.equal(review.decidedBy(closed({decided:null,decision:waiting({state:'accepted'})})).mine,true,'decidedBy itself is unchanged (doneLine uses it)');
+ // Fix round C-M2: no green while the result is not confirmed or my answer was not applied.
+ for(const status of ['UNKNOWN','STALE','MANUAL_REQUIRED','EXPIRED'])assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted'}),result:{status}})),'none',status);
+ for(const status of ['POSTED','APPROVED','POSTING','REJECTED'])assert.equal(review.mineState(closed({decided:{...ME,channel:'app'},decision:waiting({state:'accepted'}),result:{status}})),'mine-applied',status);
  assert.deepEqual(review.NOT_USED,{en:'Your answer was not used.',th:'คำตอบของคุณไม่ถูกนำไปใช้'});
 });
 
@@ -106,7 +114,10 @@ test('R215 mineWord and mineLine: the word of my answer by code and kind, Englis
  assert.deepEqual(word(options,'3'),['asked for a recheck','ขอตรวจใหม่']);assert.deepEqual(word(options,'1'),['chose','เลือกวิธี']);assert.deepEqual(word(options,'reject'),['rejected','ปฏิเสธ']);
  assert.deepEqual(word({},'3'),['approved','อนุมัติ'],'3 is a recheck on an options item only');
  const mine=item({decision:waiting()});
- assert.equal(review.mineLine(mine,false,'14:05'),'You approved · 14:05');assert.equal(review.mineLine(mine,true,'14:05'),'คุณอนุมัติ · 14:05');assert.equal(review.mineLine(mine,false,''),'You approved');
+ assert.equal(review.mineLine(mine,false,'14:05'),'You approved · 14:05');assert.equal(review.mineLine(mine,true,'14:05'),'คุณอนุมัติแล้ว · 14:05');assert.equal(review.mineLine(mine,false,''),'You approved');
+ // R215-IMPL-01: every Thai "mine" text ends with แล้ว (pill, banner, two-minute line).
+ const thaiLine=(over,code)=>review.mineLine(item({...over,decision:waiting({code})}),true,'');
+ assert.deepEqual([thaiLine({},'yes'),thaiLine({},'reject'),thaiLine(options,'1'),thaiLine({kind:'hold'},'reject'),thaiLine({kind:'hold'},'designate'),thaiLine(options,'3')],['คุณอนุมัติแล้ว','คุณปฏิเสธแล้ว','คุณเลือกวิธีแล้ว','คุณล้างแล้ว','คุณระบุผู้กู้แล้ว','คุณขอตรวจใหม่แล้ว']);
  assert.equal(review.unknownNote(false),'Being checked; do not record it again.');assert.match(review.unknownNote(true),/อย่าบันทึกซ้ำ/);
 });
 
@@ -124,9 +135,15 @@ test('R215 lists: my waiting answers leave the count and form the last To do gro
  assert.deepEqual(review.todoGroups([plain,held]).answered,[]);
  // The list is read again every 5 s only while a row I answered under two minutes ago waits.
  assert.equal(review.LIST_POLL_MS,5000);
- assert.equal(review.listPollDue(all,NOW),true);assert.equal(review.listPollDue([mineLate],Date.parse('2026-12-03T07:01:29Z')),true);assert.equal(review.listPollDue([mineLate],Date.parse('2026-12-03T07:01:30Z')),false,'two minutes after the answer');
- assert.equal(review.listPollDue([plain,held,others,refused],NOW),false,'none of mine waiting');assert.equal(review.listPollDue([],NOW),false);
- assert.equal(review.listPollDue([item({decision:waiting({requestedAt:null})})],NOW),false);
+ // The two minutes run on this device's clock from when it first saw the row waiting (fix round C-L1), never against requestedAt.
+ const T=1_000_000,seen=review.waitingSeen({},all,T);assert.deepEqual(seen,{[mineLate.id]:T,[mineEarly.id]:T});
+ assert.equal(review.listPollDue(all,T,seen),true);assert.equal(review.listPollDue(all,T+119999,seen),true);assert.equal(review.listPollDue(all,T+120000,seen),false,'two minutes after the first sight');
+ // A device clock far from the server's (requestedAt hours away either side) changes nothing.
+ for(const requestedAt of ['2026-12-03T01:00:00Z','2026-12-03T23:00:00Z',null]){const skewed=[item({decision:waiting({requestedAt})})];assert.equal(review.listPollDue(skewed,T+5000,review.waitingSeen({},skewed,T)),true,String(requestedAt));assert.equal(review.listPollDue(skewed,T+120000,review.waitingSeen({},skewed,T)),false)}
+ // An earlier sighting is kept, a new row starts now, a row no longer waiting is forgotten; a clock set back never polls.
+ assert.deepEqual(review.waitingSeen({[mineLate.id]:T,gone:5},all,T+60000),{[mineLate.id]:T,[mineEarly.id]:T+60000});assert.deepEqual(review.waitingSeen(seen,[plain,others,refused],T),{});
+ assert.equal(review.listPollDue(all,T-1,seen),false);assert.equal(review.listPollDue(all,T,{}),false,'not seen yet');
+ assert.equal(review.listPollDue([plain,held,others,refused],T,seen),false,'none of mine waiting');assert.equal(review.listPollDue([],T,seen),false);
 });
 
 test('R202 late answer: a 409 is a state of the item with a banner, never an error',()=>{

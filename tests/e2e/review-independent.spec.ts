@@ -211,17 +211,21 @@ test('R215 link: a review item opens its borrower in Collection; Back and the sw
 });
 
 test('R215 mine: my answer is green and leaves the count while it is applied, then is "Yours" in Done; another reviewer\'s is grey and counted',async({page})=>{
- const start=rows();Object.assign(start.find(row=>row.id===CLOSE)!,{decision:{state:'waiting',code:'yes',outcome:null,requestedAt:'2026-12-03T06:59:00Z',completedAt:null,by:KAI,mine:false}});
+ const start=rows();Object.assign(start.find(row=>row.id==='f'.repeat(64))!,{decided:{...ME,channel:'app'},decision:{state:'accepted',code:'yes',outcome:null,requestedAt:'2026-12-03T02:47:00Z',completedAt:'2026-12-03T02:48:00Z',by:ME,mine:true}});
+ Object.assign(start.find(row=>row.id===CLOSE)!,{decision:{state:'waiting',code:'yes',outcome:null,requestedAt:'2026-12-03T06:59:00Z',completedAt:null,by:KAI,mine:false}});
  const mock=await open(page,{items:start},440);await openReview(page);
  // Another reviewer's waiting answer: a grey pill with the name, still under "Needs your answer" and still counted.
  await expect(page.locator('.review-tab-count')).toHaveText('5');const other=page.locator(`.review-row[data-review-id="${CLOSE}"]`);await expect(other.locator('.review-pill-other')).toHaveText('Kai answered');await expect(other.locator('.review-pill-mine')).toHaveCount(0);
  await expect(page.getByRole('heading',{name:'Answered by you · being applied'})).toHaveCount(0);
  // My approval: green in the detail (pill and banner), and the row moves to its own last group; the count is one lower.
- await page.locator(`.review-row[data-review-id="${APPROVE}"]`).click();await page.locator('.review-actions').getByRole('button',{name:'Approve ฿1,100'}).click();await page.locator('.review-confirm').getByRole('button',{name:'Approve ฿1,100'}).click();
+ await page.locator(`.review-row[data-review-id="${APPROVE}"]`).click();await page.locator('.review-actions').getByRole('button',{name:'Approve ฿1,100'}).click();// (IMPL-04: the bottom-bar count drops with the answer itself; the list read that follows fails here and changes nothing.)
+ mock.listStatus=503;await page.locator('.review-confirm').getByRole('button',{name:'Approve ฿1,100'}).click();
  await expect(page.locator('.review-waiting')).toHaveClass(/review-banner-mine/);await expect(page.locator('.review-status-line .review-pill-mine')).toHaveText('You approved');
+ await expect(navigation(page).getByRole('button',{name:'Review, 4 to do'})).toBeVisible();await expect(page.locator('.review-status-line')).not.toContainText('min left');await expect(page.locator('.review-status-line')).toContainText('also on Instagram');
+ mock.listStatus=200;
  await page.getByRole('button',{name:'Back to list'}).first().click();
  await expect(page.getByRole('heading',{name:'Answered by you · being applied'})).toBeVisible();await expect(page.locator('.review-tab-count')).toHaveText('4');await expect(navigation(page).getByRole('button',{name:'Review, 4 to do'})).toBeVisible();
- const mine=page.locator(`.review-row[data-review-id="${APPROVE}"]`);await expect(mine.locator('.review-pill-mine')).toHaveText('You approved');await expect(mine.locator('.review-row-wait')).toHaveText('Answered 14:00; being applied');
+ const mine=page.locator(`.review-row[data-review-id="${APPROVE}"]`);await expect(mine.locator('.review-pill-mine')).toHaveText('You approved');await expect(mine.locator('.review-row-wait')).toHaveText('Answered 14:00');await expect(mine).not.toContainText('min left');await expect(other).toContainText('min left');
  expect(await page.locator('.review-row').last().getAttribute('data-review-id')).toBe(APPROVE);
  expect(await mine.locator('.review-pill-mine').evaluate(node=>{const style=getComputedStyle(node);return [style.backgroundColor,style.color,!!node.querySelector('svg')]})).toEqual(['rgb(13, 101, 45)','rgb(255, 255, 255)',true]);
  // The agent's result: the 5 s list read moves the row to Done, with the bar and "Yours".
@@ -231,6 +235,11 @@ test('R215 mine: my answer is green and leaves the count while it is applied, th
  await expect(done).toHaveClass(/review-done-mine/);await expect(done.locator('.review-pill-mine')).toHaveText('Yours');await expect(page.locator('.review-done-mine')).toHaveCount(2);
  await expect(page.locator(`.review-done-row[data-review-id="${'f'.repeat(64)}"] .review-pill-mine`)).toHaveCount(0);
  await done.click();await expect(page.locator('.review-mine-line')).toHaveText('You answered: approved · 14:00');await expect(page.locator('.review-status-line .review-pill-mine')).toHaveText('Yours');await expect(page.locator('.review-result')).not.toContainText('You (in the app)');
+ // IMPL-02: the link reads as a link, the same blue as "Tap to enlarge".
+ expect(await link(page).evaluate(node=>{const style=getComputedStyle(node),like=getComputedStyle(document.querySelector('.review-receipt-open,.review-image-missing .text-action')??node);return [style.textDecorationLine,style.color,like.color===style.color||!document.querySelector('.review-receipt-open')]})).toEqual(['underline','rgb(11, 87, 208)',true]);
+ // C-M2: my answer whose result is not confirmed keeps the amber state and no green, in the list and on its detail.
+ await page.getByRole('button',{name:'Back to list'}).first().click();await page.locator(`.review-done-row[data-review-id="${'f'.repeat(64)}"]`).click();
+ await expect(page.locator('.review-result')).toContainText('Not confirmed');await expect(page.locator('.review-result')).toContainText('You (in the app) approved');await expect(page.locator('.review-result')).toContainText('do not record it again');await expect(page.locator('.review-pill-mine,.review-mine-line,.review-banner-mine')).toHaveCount(0);
 });
 
 // For the UX review (Echo): REVIEW_SCREENS=<directory> saves the bar and every screen in English and Thai at 360 px, or at
