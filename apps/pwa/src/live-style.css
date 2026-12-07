@@ -1216,6 +1216,14 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:6px;background:#e8eaed;color:#303030;font-size:13px;font-weight:700;line-height:1.5;white-space:nowrap}
 .review-pill svg{width:15px;height:15px}
 .review-pill-approve,.review-pill-manual{background:#e6f4ea;color:#0d652d}.review-pill-options{background:#e8f0fe;color:#0b57d0}.review-pill-close{background:#fef0e0;color:#8a4b00}.review-pill-hold{background:#fce8e6;color:#a50e0e}.review-pill-updated{background:#fff4ce;color:#5f4b00}
+/* R215 (MINE): my own answer is solid green with a tick (never colour alone); another reviewer's waiting answer is grey. */
+.review-pill-mine,.review-row-side>.review-pill-mine{background:#0d652d;color:#fff}.review-pill-other,.review-row-side>.review-pill-other{background:#e8eaed;color:#3c4043}
+.review-done-mine{box-shadow:inset 4px 0 0 #188038}.review-row-side>.review-pill{justify-self:end}
+.review-detail .review-banner.review-banner-mine{background:#e6f4ea;border-color:#188038;color:#0d3d1e}
+.review-detail .review-mine-line{display:flex;gap:6px;align-items:center;margin:10px 0 0;color:#0d652d;font-weight:700}.review-mine-line svg{flex:none;width:20px;height:20px}
+/* R215 (LINK): the Review page stays mounted, hidden, during a visit to Collection; shown, the host adds no box. */
+.review-host:not([hidden]){display:contents}
+.review-facts dd>.review-collection-link{display:flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:#0b57d0;font-size:14px;font-weight:400;text-decoration:underline;text-align:left}
 .review-tone-good{color:#0d652d}.review-tone-bad{color:#a50e0e}.review-tone-warn{color:#8a4b00}.review-tone-muted{color:#565656}
 .review-result-icon{display:flex;align-items:center;justify-content:center;width:44px}.review-result-icon svg{width:28px;height:28px}
 .review-detail{font-size:15px;line-height:1.5}.review-detail p{margin:4px 0}

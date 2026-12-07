@@ -10,7 +10,7 @@ export type ReviewItem={id:string;kind:ReviewKind;state:'open'|'closed';createdA
  approvalAction:Bilingual|null;choices:{code:string;label:Bilingual;short?:Bilingual}[];notes:{en:string[];th:string[]};flags:{unidentified?:boolean;namedByReviewer?:boolean;updated?:boolean}};
 
 export const REVIEW_PATH='/api/review-items';
-export const POLL_MS=2000,STILL_WAITING_MS=120000,URGENT_MS=6*3600000,DONE_DAYS=7;
+export const POLL_MS=2000,LIST_POLL_MS=5000,STILL_WAITING_MS=120000,URGENT_MS=6*3600000,DONE_DAYS=7;
 const KINDS=['approve','options','close','manual','hold'];
 export const isReviewItem=(value:any):value is ReviewItem=>!!value&&typeof value==='object'&&typeof value.id==='string'&&KINDS.includes(value.kind)&&(value.state==='open'||value.state==='closed')&&!!value.decision&&typeof value.decision==='object'&&Array.isArray(value.codes);
 export const itemPath=(id:string)=>REVIEW_PATH+'/'+encodeURIComponent(id);
@@ -22,18 +22,20 @@ export function reviewListResult(status:number,data:any):{reviewer:true;items:Re
  if(status===200&&data?.ok===true&&data.reviewer===true&&Array.isArray(data.items))return {reviewer:true,items:data.items.filter(isReviewItem)};
  return null;
 }
-/** The number on the Review button: requests waiting plus held slips. */
-export const todoCount=(items:readonly ReviewItem[])=>items.filter(item=>item.state==='open').length;
+/** The number on the Review button: requests waiting plus held slips, without the ones this user already answered (R215:
+ * mine-waiting; the answer is with the agent, nothing is left to do here). */
+export const todoCount=(items:readonly ReviewItem[])=>items.filter(item=>item.state==='open'&&mineState(item)!=='mine-waiting').length;
 /** Up to 9, then "9+"; nothing at zero. */
 export const countBadge=(count:number)=>count>9?'9+':count>0?String(count):'';
 /** RV-NAV-03: the button's accessible name. */
 export const navLabel=(count:number,thai:boolean)=>count>0?(thai?'ตรวจสลิป รอ '+countBadge(count)+' รายการ':'Review, '+countBadge(count)+' to do'):thai?'ตรวจสลิป':'Review';
 
 const time=(value:string|null|undefined)=>{const ms=value?Date.parse(value):Number.NaN;return Number.isFinite(ms)?ms:null};
-/** To do: requests by time left (soonest first), then the held slips, oldest first. */
+/** To do: requests by time left (soonest first), then the held slips, oldest first, then (R215) the ones this user answered
+ * and the agent is still applying, oldest answer first. */
 export function todoGroups(items:readonly ReviewItem[]){
- const open=items.filter(item=>item.state==='open');
- return {needs:open.filter(item=>item.kind!=='hold').sort((a,b)=>(time(a.expiresAt)??Infinity)-(time(b.expiresAt)??Infinity)||a.id.localeCompare(b.id)),
+ const all=items.filter(item=>item.state==='open'),answered=all.filter(item=>mineState(item)==='mine-waiting'),open=all.filter(item=>!answered.includes(item));
+ return {answered:answered.sort((a,b)=>(time(a.decision.requestedAt)??0)-(time(b.decision.requestedAt)??0)||a.id.localeCompare(b.id)),needs:open.filter(item=>item.kind!=='hold').sort((a,b)=>(time(a.expiresAt)??Infinity)-(time(b.expiresAt)??Infinity)||a.id.localeCompare(b.id)),
   held:open.filter(item=>item.kind==='hold').sort((a,b)=>(time(a.createdAt)??0)-(time(b.createdAt)??0)||a.id.localeCompare(b.id))};
 }
 const localDay=(ms:number)=>{const date=new Date(ms);return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0')};
@@ -58,6 +60,33 @@ export const awaitingResult=(item:ReviewItem)=>item.state==='open'?item.decision
 /** The poll rule: the detail is read again every POLL_MS while the answer waits for the agent and the item is open (and, after
  * the agent took it, until the recording that follows has a result). */
 export const shouldPoll=(item:ReviewItem|null|undefined)=>!!item&&awaitingResult(item);
+/** R215 (MINE): what the signed-in reviewer's own answer did to an item; the one place this rule lives.
+ * mine-waiting: I answered and the agent has not closed it yet. mine-applied: closed, answered in the app by me and the agent
+ * names the same person. mine-unused: my answer was refused (another answer counted, or the request changed).
+ * other-waiting: another reviewer's answer is with the agent. none: anything else. */
+export type MineState='mine-waiting'|'mine-applied'|'mine-unused'|'other-waiting'|'none';
+export function mineState(item:ReviewItem):MineState{
+ const open=item.state==='open',slot=item.decision;
+ if(slot.mine===true&&slot.state==='refused')return 'mine-unused';
+ if(open&&awaitingResult(item))return slot.mine===true?'mine-waiting':'other-waiting';
+ // Closed: green only when the agent says the answer counted was mine. It names the app and the same person as my slot (a
+ // hold cleared in the app names the channel only; the slot names the person), and the result is one of the APPLIED ones below (an allow-list,
+ // so not confirmed, record it yourself, expired, replaced, no result or a status added later stay without green).
+ const decided=item.decided,agentNamesMe=decided?.channel==='app'&&slot.mine===true&&!!slot.by&&(decided.partnerId?decided.partnerId===slot.by.partnerId:item.kind==='hold');
+ if(!open&&agentNamesMe&&(slot.state==='waiting'||slot.state==='accepted')&&APPLIED.includes(item.result?.status??''))return 'mine-applied';
+ return 'none';
+}
+/** The results that show my answer was applied (or is being recorded). Any other status, none, or one added later: no green. */
+const APPLIED=['POSTED','APPROVED','POSTING','REJECTED','CLEARED','DESIGNATED','RESOLVED'];
+/** R215: the list is read again every LIST_POLL_MS while it shows a row this user answered and this device first saw waiting
+ * under two minutes ago, so the row leaves "being applied" soon after the agent finished (otherwise up to 30 seconds). The
+ * two minutes run on the device's own clock from that first sight (`seen`, kept by waitingSeen), never against the server's
+ * requestedAt: a device clock that is wrong changes nothing. */
+export const listPollDue=(items:readonly ReviewItem[],now:number,seen:Readonly<Record<string,number>>)=>items.some(item=>{const first=seen[item.id];return mineState(item)==='mine-waiting'&&first!==undefined&&now-first>=0&&now-first<STILL_WAITING_MS});
+/** When this device first saw each of my waiting rows: earlier sightings are kept, new rows get `now`, rows no longer waiting go. */
+export function waitingSeen(previous:Readonly<Record<string,number>>,items:readonly ReviewItem[],now:number):Record<string,number>{
+ const next:Record<string,number>={};for(const item of items)if(mineState(item)==='mine-waiting')next[item.id]=previous[item.id]??now;return next;
+}
 /** "Still waiting" replaces the first line two minutes after the answer. */
 export const stillWaiting=(item:ReviewItem,now:number)=>{const asked=time(item.decision.requestedAt);return awaitingResult(item)&&asked!==null&&now-asked>=STILL_WAITING_MS};
 /** The reviewer may answer: the item is open, the agent takes answers, and no answer holds the slot (a refused one freed it). */
@@ -129,14 +158,27 @@ export function answerVerb(item:ReviewItem,thai:boolean,code:string|null=item.de
  if(code&&item.kind==='options'){const label=choiceLabel(item,code,thai);if(label)return (thai?'เลือก: ':'chose: ')+label}
  return thai?'อนุมัติ':'approved';
 }
+/** R215: the word of this user's own answer, from the code they sent: "approved" in "You approved · 14:05". */
+export function mineWord(item:ReviewItem,thai:boolean){
+ const code=item.decision.code;
+ if(code==='reject')return item.kind==='hold'?(thai?'ล้าง':'cleared'):thai?'ปฏิเสธ':'rejected';
+ if(code==='designate')return thai?'ระบุผู้กู้':'named the borrower';
+ if(item.kind==='options'&&code===RECHECK_CODE)return thai?'ขอตรวจใหม่':'asked for a recheck';
+ if(item.kind==='options'&&code)return thai?'เลือกวิธี':'chose';
+ return thai?'อนุมัติ':'approved';
+}
+/** R215 (MINE-02, MINE-03): "You approved · 14:05"; the time is the tap (decision.requestedAt), given already formatted. */
+export const mineLine=(item:ReviewItem,thai:boolean,at:string)=>(thai?'คุณ'+mineWord(item,thai)+'แล้ว':'You '+mineWord(item,thai))+(at?' · '+at:'');
+export const NOT_USED:Bilingual={en:'Your answer was not used.',th:'คำตอบของคุณไม่ถูกนำไปใช้'};
+/** RV-DONE-02: an unconfirmed recording is never recorded again by hand. */
+export const unknownNote=(thai:boolean)=>thai?'กำลังตรวจสอบ อย่าบันทึกซ้ำ':'Being checked; do not record it again.';
 /** RV-DONE-01: the second line of a Done row, "You (in the app) approved · 13:20". */
 export function doneLine(item:ReviewItem,thai:boolean,at:string){
  const status=item.result?.status??'',who=decidedBy(item);
  if(status==='EXPIRED')return thai?'ไม่มีคำตอบใน 24 ชั่วโมง ไม่ได้บันทึกรายการ':'No answer in 24 hours. Nothing recorded.';
  const person=who.mine?(thai?'คุณ':'You'):who.name,place=who.channel==='app'?(thai?' (ในแอป)':' (in the app)'):who.channel==='instagram'?' (Instagram)':'';
  const line=person?person+place+' '+answerVerb(item,thai)+' · '+at:who.channel==='automatic'?(thai?'อัตโนมัติ · ':'Automatic · ')+at:at;
- // RV-DONE-02: an unconfirmed recording is never recorded again by hand.
- return status==='UNKNOWN'?line+(thai?' กำลังตรวจสอบ อย่าบันทึกซ้ำ':'. Being checked; do not record it again.'):line;
+ return status==='UNKNOWN'?line+(thai?' ':'. ')+unknownNote(thai):line;
 }
 /** RV-ST-02: the banner of an answer that arrived first, "Already answered on Instagram by Kai: approved 14:10". */
 export function lateBanner(outcome:Extract<AnswerOutcome,{kind:'late'}>,thai:boolean,at=''):string{
@@ -148,13 +190,16 @@ export function lateBanner(outcome:Extract<AnswerOutcome,{kind:'late'}>,thai:boo
  const head=thai?'ตอบแล้ว'+(place?place:'')+(name?' โดย '+name:''):'Already answered'+(place?' '+place:'')+(name?' by '+name:'');
  return head+(verb?': '+verb+(at?' '+at:''):'');
 }
-/** The line of a locked item, "Approved by you 14:05. Recording now; the result appears here and on Instagram." */
+/** The line of a locked item, "Approved by you 14:05. Recording now; the result appears here and on Instagram."
+ * R215: this user's own answer keeps its head after two minutes, "You approved · 14:05. Still waiting; nothing recorded yet." */
 export function waitingLine(item:ReviewItem,thai:boolean,at:string,now:number){
- if(stillWaiting(item,now))return thai?'ยังรออยู่ ยังไม่ได้บันทึกรายการ':'Still waiting; nothing recorded yet.';
+ const still=thai?'ยังรออยู่ ยังไม่ได้บันทึกรายการ':'Still waiting; nothing recorded yet.',own=mineState(item);
+ if(stillWaiting(item,now))return own==='mine-waiting'||own==='mine-applied'?mineLine(item,thai,at)+(thai?' ':'. ')+still:still;
  const who=decidedBy(item),slot=item.decision.state!=='none',mine=slot?item.decision.mine:who.mine,name=(slot?item.decision.by?.name:null)??who.name??'',verb=answerVerb(item,thai);
  const head=thai?(mine?'คุณ':name+' ')+verb+' '+at:/[: ]/.test(verb)?(mine?'You':name)+' '+verb+' · '+at:verb.charAt(0).toUpperCase()+verb.slice(1)+' by '+(mine?'you':name)+' '+at;
  const code=slot?item.decision.code:null,tail=code==='reject'?(thai?'กำลังดำเนินการ ผลจะแสดงที่นี่และใน Instagram':'Being applied; the result appears here and on Instagram.')
   :code==='designate'||code===RECHECK_CODE&&item.kind==='options'?(thai?'กำลังตรวจสลิปใหม่ ผลจะแสดงที่นี่และใน Instagram':'Checking the slip again; the result appears here and on Instagram.')
   :thai?'กำลังบันทึก ผลจะแสดงที่นี่และใน Instagram':'Recording now; the result appears here and on Instagram.';
+ if(own==='mine-waiting'||own==='mine-applied')return mineLine(item,thai,at)+(thai?' ':'. ')+tail;
  return head.trim()+(thai?' ':'. ')+tail;
 }

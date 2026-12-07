@@ -45,6 +45,7 @@ The app already shrinks bottom bar labels to 12 px at 430 px wide and 11 px at 3
 | Loan close | Close loan | รออนุมัติปิดสัญญา |
 | Held slip | Held | พักไว้ |
 
+- Your own answer (R215, owner request of 7 December 2026, [change note](../../../../Change%20Logs/CHANGE_NOTES_R215_REVIEW_COLLECTION_LINK_AND_MY_ANSWER_2026-12-07.md)): while the agent is still applying it, the row's pill is solid green with a tick and says what you did ("You approved", "You rejected", "You chose", "You cleared", "You named the borrower", "You asked for a recheck"; Thai "คุณอนุมัติแล้ว", "คุณปฏิเสธแล้ว", "คุณเลือกวิธีแล้ว", "คุณล้างแล้ว", "คุณระบุผู้กู้แล้ว", "คุณขอตรวจใหม่แล้ว"), and the row moves to a last group, **Answered by you · being applied**. Its text is only "Answered 14:00" and no time left is shown on it. The row leaves the To do count and the bottom-bar number, because nothing is left for you to do; the count and the group change with the answer itself, not after the next list read. Another reviewer's answer that the agent has not applied yet shows a grey pill with their name ("Kai answered / กายตอบแล้ว") and stays in the To do group. While a row you answered less than 2 minutes ago is on the list, it is read again every 5 seconds, counting the two minutes on the device's own clock from when the row was first seen waiting, so the row leaves the group soon after the agent finishes.
 - Pull to refresh and the header refresh button reload the list. While the page is open it refreshes on its own.
 - Empty: "Nothing to review. / ไม่มีสลิปรอตรวจ" (RV-ST-06).
 
@@ -59,6 +60,7 @@ The app already shrinks bottom bar labels to 12 px at 430 px wide and 11 px at 3
 - Loan facts the reviewer saw on Instagram: the loan, due today, unpaid up to today.
 - Green box: what approval records, in the Instagram wording ("record this payment", "record the full ฿1,100 as Lump Sum", "close the loan now").
 - Sticky bar: "Nothing is recorded yet", **Reject** and **Approve ฿1,100**. Leave at least 16 px between this bar's buttons and the bottom bar, or hide the bottom bar on detail pages if other detail pages do (RV-APP-01, check in code).
+- **Collection details (R215).** Under the borrower name a text action "Collection details" (blue link style) opens that borrower in Collection. It is hidden when the item has no known borrower, on the confirm step and while an answer is being sent. In Collection the top-left control reads "Back to review"; Back, or the app's own swipe back, returns to the same review item with its scroll position and chosen option kept. The visit adds no history entry; any other navigation (bottom bar, menu, search) ends it. Known limits: a shell overlay opened during the visit remounts the Review page (the chosen option is lost), and a search during the visit shows the Collection board.
 - A "manual" request (the reviewer records it in the app) has no Approve. It shows "Record it in Receive payment" and Reject.
 
 ## Screen 3: Choose an option
@@ -124,9 +126,10 @@ The agent applies the answer on its next cycle, typically 5 to 40 seconds later.
 
 | Moment | What the reviewer sees |
 | --- | --- |
-| Right after Confirm | The item is locked: "Approved by you 14:05. Recording now; the result appears here and on Instagram." The page checks every 5 seconds. |
+| Right after Confirm | The item is locked: "Approved by you 14:05. Recording now; the result appears here and on Instagram." The page checks every 2 seconds. From R215 your own answer is green: a solid green pill ("You approved") and a green waiting banner, "You approved · 14:05" (Thai "คุณอนุมัติแล้ว"), and no time left on the status line while your answer waits; the list row moves to **Answered by you · being applied**. |
 | Result arrives | The item moves to Done with its result. The Instagram result notice is sent as today. |
-| After 2 minutes without a result | "Still waiting; nothing recorded yet." No second submit is offered. |
+| After 2 minutes without a result | "Still waiting; nothing recorded yet." No second submit is offered. Your own answer keeps its head: "You approved · 14:05. Still waiting; nothing recorded yet." |
+| Your answer was not used (another answer counted, or the request changed) | "Your answer was not used." without green; the item shows the answer that counted. |
 | Naming a borrower | The held item closes. An ordinary payment is recorded straight away and appears in Done; anything else returns as a new request in To do. |
 | Recheck | The old request closes and a new one appears, marked "Updated request". |
 
@@ -138,6 +141,8 @@ The agent applies the answer on its next cycle, typically 5 to 40 seconds later.
 - Each row has an icon and a word for the result: Recorded, Loan closed, Rejected, Expired, Not confirmed, Record it yourself.
 - The second line always names the person and the channel: "You (in the app) approved · 13:20", "Kai (in the app) rejected · 09:30" (RV-DONE-01).
 - "Not confirmed" keeps the warning icon and the line "do not record it again / อย่าบันทึกซ้ำ" (RV-DONE-02).
+- Green and "Yours" appear only when the agent names the app and the same reviewer (a hold you cleared counts: for holds the agent names only the app channel) and the result is one of POSTED, APPROVED, POSTING, REJECTED, CLEARED, DESIGNATED or RESOLVED. SUPERSEDED, an empty or missing result and any other or future status get no green, and the existing banners stay (UNKNOWN, STALE, MANUAL_REQUIRED, EXPIRED), for example the amber "Not confirmed".
+- An item you answered in the app and the agent applied has a green bar on its row and the word "Yours" (R215); the detail says once "You answered: approved · 14:05". Answers given on Instagram are not marked "Yours" (the service does not say who answered there; a possible follow-up).
 - A row opens the same detail, read-only, with the slip image.
 
 ## Other states
