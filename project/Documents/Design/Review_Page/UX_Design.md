@@ -141,7 +141,7 @@ The agent applies the answer on its next cycle, typically 5 to 40 seconds later.
 - Each row has an icon and a word for the result: Recorded, Loan closed, Rejected, Expired, Not confirmed, Record it yourself.
 - The second line always names the person and the channel: "You (in the app) approved · 13:20", "Kai (in the app) rejected · 09:30" (RV-DONE-01).
 - "Not confirmed" keeps the warning icon and the line "do not record it again / อย่าบันทึกซ้ำ" (RV-DONE-02).
-- Green and "Yours" appear only when the agent names the app and the same reviewer (a hold you cleared counts: for holds the agent names only the app channel) and the result is confirmed. While the result is not confirmed or the answer was not applied (UNKNOWN, STALE, MANUAL_REQUIRED, EXPIRED) the existing banners stay, for example the amber "Not confirmed", with no green.
+- Green and "Yours" appear only when the agent names the app and the same reviewer (a hold you cleared counts: for holds the agent names only the app channel) and the result is one of POSTED, APPROVED, POSTING, REJECTED, CLEARED, DESIGNATED or RESOLVED. SUPERSEDED, an empty or missing result and any other or future status get no green, and the existing banners stay (UNKNOWN, STALE, MANUAL_REQUIRED, EXPIRED), for example the amber "Not confirmed".
 - An item you answered in the app and the agent applied has a green bar on its row and the word "Yours" (R215); the detail says once "You answered: approved · 14:05". Answers given on Instagram are not marked "Yours" (the service does not say who answered there; a possible follow-up).
 - A row opens the same detail, read-only, with the slip image.
 
