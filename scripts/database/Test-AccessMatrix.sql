@@ -617,5 +617,50 @@ SET LOCAL ROLE mw_jobs_owner_dev;
 DO $$ BEGIN PERFORM sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) FROM public."Repayments"; END $$;
 RESET ROLE;
 ROLLBACK TO SAVEPOINT v133_probe;
+-- V165 (R216): the refresh's gross interest reads "Repayments"."Row ID" and "Ref Payment" (the write-off predicate's
+-- inputs). The jobs owner holds them by column, nothing more on "Repayments" than the reviewed R053 columns, V133 and V165.
+DO $$ BEGIN
+ IF NOT (has_column_privilege('mw_jobs_owner_dev','public."Repayments"','Row ID','SELECT') AND has_column_privilege('mw_jobs_owner_dev','public."Repayments"','Ref Payment','SELECT'))
+  OR has_table_privilege('mw_jobs_owner_dev','public."Repayments"','SELECT') THEN
+  RAISE EXCEPTION 'V165: the jobs owner reads "Repayments"."Row ID" and "Ref Payment" by column only'; END IF;
+END $$;
+-- The refresh as the jobs owner, with the reviewed R053 dependencies (table SELECT on its other sources, column SELECT on
+-- "Repayments", INSERT and UPDATE on the two snapshot tables), over a date with a df10: loss pair: it runs and writes the
+-- gross interest; without V165's two columns it is "permission denied for table Repayments".
+SAVEPOINT v165_probe;
+GRANT SELECT ("Ref Loans","Ref Charges","Principal Paid","Interest Paid","Payment Date") ON public."Repayments" TO mw_jobs_owner_dev;
+GRANT SELECT ON public."Borrowers",public."Loans",public."Charges",public."Cash Pool Contributions",public."Partners",public."Business Expenses",
+ public."Settlements",public."Cash Ledger",public."Cash Accounts",public.r008_cash_account_cutover,public.olap_repayments_analytics,
+ public."Daily Analytics",public."Cash Account Daily Analytics" TO mw_jobs_owner_dev;
+GRANT INSERT,UPDATE ON public."Daily Analytics",public."Cash Account Daily Analytics" TO mw_jobs_owner_dev;
+SET LOCAL timezone='Asia/Bangkok';
+INSERT INTO public."Cash Accounts"("Row ID","Ref Cash Holder","Account Label","Bank Name") VALUES ('AM165-CASH','ch:lisa','Synthetic AM165','Synthetic') ON CONFLICT ("Row ID") DO NOTHING;
+INSERT INTO public."Borrowers"("Row ID","Borrower Name") VALUES('AM165-B','Synthetic V165');
+INSERT INTO public."Partners"("Row ID","Partner Role") VALUES('AM165-A','A');
+INSERT INTO public."Cash Pool Contributions"("Row ID","Ref Partner","Contribution Date","Transaction Type","Amount") VALUES('AM165-FUND','AM165-A',current_date-1,'Contribution',1000::money);
+INSERT INTO public."Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Type","Loan Status","Auto Charge Enabled","Current Daily Interest")
+ VALUES ('AM165-CASH','AM165-L','AM165-B',current_date-1,40::money,'ดอกเบี้ยรายวัน','ยังไม่ปิดยอด',false,0::money);
+UPDATE public."Loans" SET "Auto Charge Enabled"=true WHERE "Row ID"='AM165-L';
+UPDATE public."Loans" SET "Defaulted"=true,"Close Date"=current_date,"Closed By"='synthetic@example.invalid' WHERE "Row ID"='AM165-L';
+SET CONSTRAINTS ALL IMMEDIATE;
+SET LOCAL ROLE mw_jobs_owner_dev;
+DO $$ BEGIN
+ IF public.refresh_daily_analytics(current_date-1,current_date)<>2 THEN RAISE EXCEPTION 'V165: the jobs owner refresh wrote an unexpected row count'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+ IF (SELECT "Interest Received"<>(SELECT coalesce(sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) FILTER(WHERE NOT starts_with("Row ID",'df10:')),0)::money
+   FROM public."Repayments" WHERE "Payment Date"=current_date) FROM public."Daily Analytics" WHERE "Snapshot Date"=current_date) THEN
+  RAISE EXCEPTION 'V165: the jobs owner refresh did not write the gross interest'; END IF;
+END $$;
+REVOKE SELECT ("Ref Payment") ON public."Repayments" FROM mw_jobs_owner_dev;
+SET LOCAL ROLE mw_jobs_owner_dev;
+DO $$ BEGIN
+ BEGIN PERFORM public.refresh_daily_analytics(current_date-1,current_date);
+ EXCEPTION WHEN insufficient_privilege THEN RETURN; END;
+ RAISE EXCEPTION 'V165: the refresh must need "Repayments"."Ref Payment" (the probe proves nothing otherwise)';
+END $$;
+RESET ROLE;
+ROLLBACK TO SAVEPOINT v165_probe;
 SELECT 'Access matrix regression passed' AS result;
 ROLLBACK;

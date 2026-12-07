@@ -3944,7 +3944,7 @@
       "source_model": 74
       "field": "Daily Capital Yield"
       "formula": "Interest Received / (Outstanding Principal EOD + Principal Returned); existing model returns 0 for denominator\
-        \ <= 0"
+        \ <= 0; from R216 Interest Received excludes principal write-offs"
       "format": "Percent, 2 decimals; daily and not annualized"
       "filter": "review-performance mapped to output Date; completed Bangkok dates; calendar preserves null gaps"
       "evidence": "outputs/r017-20260924/README.md"
