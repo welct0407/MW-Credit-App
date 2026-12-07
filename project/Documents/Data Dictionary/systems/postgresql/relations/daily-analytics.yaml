@@ -181,7 +181,8 @@
       "default_expression": null
       "collation": null
       "acl": "{metabase_borrower_reader=r/postgres}"
-      "comment": null
+      "comment": "Gross interest plus late charges paid on the date, excluding principal write-offs (df10: loss pairs and\
+        \ legacy ones per public.is_principal_writeoff). Net Profit still includes the write-off. R216 (V165)."
     "Repayments Count":
       "schema": "public"
       "relation": "Daily Analytics"
