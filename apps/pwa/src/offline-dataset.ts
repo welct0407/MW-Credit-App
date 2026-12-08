@@ -266,7 +266,8 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  // notifications has its own endpoint. The turn goes to the walk already started (walkOwner, until it commits, fails
  // or is forgotten), then in queue order; the domain a screen waits for starts beside it (pick). Light checks still run two at a
  // time; one whose answer turns out to be a walk keeps its first chunk and queues behind the owner.
- const knownWalks=new Set<string>();let walkOwner:string|null=null;
+ // R217: walkRestarts counts the restarts of a walk whose saved partial could not take its next chunk (until it succeeds).
+ const knownWalks=new Set<string>(),walkRestarts=new Map<string,number>();let walkOwner:string|null=null;
  const isWalk=(task:string)=>!isMediaTask(task)&&task!=='notifications'&&(partials.has(task)||forceWalk.has(task)||walkNext.has(task)||!completed.has(task)||knownWalks.has(task));
  // R195: hiddenMarks counts the times the page went to the background; a request compares it with its value at the
  // start of its segment. suspensions: consecutive cut-off requests per domain; suspended: cut-off domains of a hidden
@@ -339,7 +340,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
  const held=(task:string)=>(holds.get(task)??0)>Date.now()||suspended.has(task)&&hidden();
  const armHold=()=>{if(holdTimer){clearTimeout(holdTimer);holdTimer=undefined}if(stopped||!holds.size)return;const due=Math.min(...holds.values());holdTimer=setTimeout(()=>{holdTimer=undefined;for(const [task,at] of [...holds])if(at<=Date.now())holds.delete(task);armHold();void pump()},Math.max(0,due-Date.now()))};
  const releaseHolds=()=>{if(!holds.size)return;holds.clear();armHold()};
- const succeeded=(task:string)=>{failed.delete(task);backoff.delete(task);quietMedia.delete(task);if(holds.delete(task))armHold();quietUsed.delete(task);suspensions.delete(task);if(!isMediaTask(task)){diag.reported.delete(task);const value=domainDiagnostics(diag,task);value.lastSuccessAt=Date.now()}};
+ const succeeded=(task:string)=>{failed.delete(task);backoff.delete(task);quietMedia.delete(task);if(holds.delete(task))armHold();quietUsed.delete(task);suspensions.delete(task);walkRestarts.delete(task);if(!isMediaTask(task)){diag.reported.delete(task);const value=domainDiagnostics(diag,task);value.lastSuccessAt=Date.now()}};
  // R133: one dataset-failed client event per domain and distinct code (the status when there is none) until the domain
  // succeeds, so a long outage alternating statuses does not fill the log; background failures included, never a receipt
  // or the offline path.
@@ -464,7 +465,9 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
   // R195 diagnostics: the step this check is in (named when it fails locally) and where its time goes.
   let stage:DatasetStage='local',lapAt=Date.now(),timingKind='',errored=false;
   const timing:DatasetTimings={waitMs:0,bodyMs:0,needMs:0,applyMs:0,saveMs:0,needRounds:0,adopted:0},lap=()=>{const now=Date.now(),ms=now-lapAt;lapAt=now;return ms};
-  let softGiveUp=false,continued=false;
+  // R217: dirty, the memoized partial was patched in place and not yet kept (partials.set) or committed; poisoned, a chunk
+  // after the first could not be applied onto the saved partial.
+  let softGiveUp=false,continued=false,dirty=false,poisoned=false;
   try{
    let revision=await repo.readRevision();if(revision===null||stopped)throw refuse('no_revision');
    // A read revision bump (own settled write) between or during chunks re-pins
@@ -607,7 +610,9 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
     // A collection or cash delta names the rows it re-read (scope); a changed row stored outside it moved: walk.
     if(v4&&(deltaMovesRows(bundle.data,value.patches)||deltaScopeMoves(bundle.data,value.scope))){walkNext.add(task);enqueue(task,true);continued=true;return}
     const data=day?dayBase:v4?structuredClone(bundle.data):memo?partial?.data??{}:structuredClone(partial?.data??{});
-    for(const patch of value.patches)applyDatasetPatch(data,patch);
+    // R217 (owner's iPhone, R216): a chunk read after the source changed under the walk can address a path the saved partial
+    // does not have; resuming that cursor fails the same way forever, so the catch below forgets the partial (poisoned).
+    dirty=!!memo;try{for(const patch of value.patches)applyDatasetPatch(data,patch)}catch(error){poisoned=!!partial;throw error}
     // R197: how this bundle is written (the heal-time diff reports it for the bundle a later heal replaces).
     full={schemaVersion:1,writtenBy:(localPatch(bundle)?'patch,':'')+(day||partial?.dayChange?'day':v4?'delta':'walk'),...(forced&&(!partial||partial.forced)?{forced:true}:{}),...(day||partial?.dayChange?{dayChange:{from:day?day.from:partial.dayChange.from}}:{}),...(v4||value.changes||partial?.changes?{changes:v4?value.changes:partial?.changes??(validChangeCursor(value.changes)?value.changes:null)}:{}),protocolVersion:value.schemaVersion,base,sourceVersion:torn?null:value.sourceVersion,contentValues:value.contentValues,domain:task,businessDate:value.businessDate,asOf:value.asOf,startedAt:partial?.startedAt??value.startedAt??value.asOf,generation:value.generation,complete:value.complete,data,chunks:(partial?.chunks??0)+1,nextCursor:value.nextCursor,progress:value.progress};
     // An own write applied locally (item 6) is settled once no locally patched row remains; otherwise the
@@ -621,7 +626,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
      timingKind=day||partial?.dayChange?'day':'walk';timing.applyMs+=lap();stage='save';
      if(save&&!await repo.saveDatasetProgress(task,full,revision,durable))throw refuse('progress_refused');
      timing.saveMs+=lap();
-     partials.set(task,save?{partial:full,bundle,saved:full.nextCursor,unsaved:0,revision}:{partial:full,bundle,saved:durable,unsaved,revision});
+     partials.set(task,save?{partial:full,bundle,saved:full.nextCursor,unsaved:0,revision}:{partial:full,bundle,saved:durable,unsaved,revision});dirty=false;
      chunkCounts.set(task,full.chunks);if(value.progress?.total>0)fractions.set(task,Math.min(.99,value.progress.completed/value.progress.total));
      // The next segment of a walk in progress goes first and starts without the settle delay.
      // R195: a chunk that arrived ends a run of cut-off requests ("in a row" counts consecutive ones only).
@@ -635,7 +640,7 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    // watermark and re-sends its content each time) keeps the stored bundle as it is.
    const keep=!isMedia&&!v4&&!dataChanged&&!torn&&!partial&&!!bundle?.complete&&!bundle.cacheStale&&full.sourceVersion===bundle.sourceVersion&&full.businessDate===bundle.businessDate;
    timingKind=day||partial?.dayChange?'day':v4?'delta':'walk';timing.applyMs+=lap();stage='save';
-   const saved=isMedia?await repo.saveDatasetMedia('blob:'+url.href,value,revision):keep||await repo.saveDataset(task,full,revision,durable,base,dataChanged||!!bundle?.cacheStale);if(!saved)throw refuse('save_refused');timing.saveMs+=lap();partials.delete(task);knownWalks.delete(task);if(walkOwner===task)walkOwner=null;if(!isMedia&&full.chunks)chunkCounts.set(task,full.chunks);
+   const saved=isMedia?await repo.saveDatasetMedia('blob:'+url.href,value,revision):keep||await repo.saveDataset(task,full,revision,durable,base,dataChanged||!!bundle?.cacheStale);if(!saved)throw refuse('save_refused');timing.saveMs+=lap();dirty=false;partials.delete(task);knownWalks.delete(task);if(walkOwner===task)walkOwner=null;if(!isMedia&&full.chunks)chunkCounts.set(task,full.chunks);
    // R197: a heal walk committed: what it changed in the mismatched keys is recorded (counts and field names only; the
    // last DATASET_HEAL_DIFFS in IndexedDB meta, one reconcile-diff client event). Evidence only: it never fails the sync.
    if(!isMedia&&!keep&&bundle?.needsWalk===true&&Array.isArray(bundle.healKeys)){try{
@@ -654,7 +659,10 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    // R195: whether the background cut this segment off is decided now, before the progress save below is awaited (a
    // slow save must not make an on-time timeout look late).
    const cut=cutOff(segmentAt,segmentMark,REQUEST_TIMEOUT_MS),cutMs=Date.now()-segmentAt;
-   const kept=partials.get(task);partials.delete(task);if(kept)knownWalks.add(task);
+   // R217: a memoized partial patched in place (dirty) is neither saved nor resumed: the walk resumes from the durable row,
+   // so no chunk is applied twice. A poisoned partial is forgotten (memory and durable row) and the walk restarts below.
+   const kept=dirty||poisoned?undefined:partials.get(task);partials.delete(task);
+   if(poisoned){try{await forget(task)}catch{/* A durable row left behind fails its next chunk again and restarts the walk. */}fractions.delete(task);chunkCounts.delete(task)}else if(kept||dirty)knownWalks.add(task);
    if(kept?.unsaved){try{const current=await repo.readRevision();if(current!==null&&await repo.saveDatasetProgress(task,kept.partial,current,kept.saved)&&current!==kept.revision)recheckDomains.add(task)}catch{/* The durable row stays at its earlier cursor. */}}
    // R133: the status and code of the failure; an abort is the request timeout here (offline and stop are handled apart).
    const tagged=error instanceof Error&&typeof (error as DatasetFailure).status==='number'?error as DatasetFailure:null;
@@ -668,7 +676,11 @@ export function startOfflinePreparation(access:Access,options:OfflinePreparation
    else if(!isMedia&&cut&&(failure.code==='timeout'||failure.code==='network'||failure.code==='invalid_json')&&(suspensions.get(task)??0)<DATASET_SUSPEND_MAX){
     suspensions.set(task,(suspensions.get(task)??0)+1);domainDiagnostics(diag,task).interruptions++;recordClientEvent({kind:'dataset-retry',code:task,message:'0 suspended '+cutMs+'ms'});
     if(hidden())suspended.add(task);enqueue(task,true);quiet=true;
-   }else if(quietRetry(task,failure))quiet=true;else{fail(task,failure);if(!isMedia)giveUp(task)}}}finally{
+   }
+   // R217: the first poisoned chunk restarts the walk from the start once, quietly (diagnostics and a dataset-retry event, no
+   // failed state or back-off; the R163 quiet retry is not used up); a walk poisoned again fails as usual.
+   else if(poisoned&&(walkRestarts.get(task)??0)<1){walkRestarts.set(task,1);noteFailure(task,failure);recordClientEvent({kind:'dataset-retry',code:task,message:failureMessage(failure)});enqueue(task);quiet=true}
+   else if(quietRetry(task,failure))quiet=true;else{fail(task,failure);if(!isMedia)giveUp(task)}}}finally{
    clearTimeout(timeout);if(active.get(task)===flight)active.delete(task);releaseVersions();
    // A quiet retry keeps the failure's status and code (quietRetry recorded them); the task stays queued, so the
    // cycle, a full sync's forced walk, the requested domain and lastChecked below behave as for a walk in progress.
