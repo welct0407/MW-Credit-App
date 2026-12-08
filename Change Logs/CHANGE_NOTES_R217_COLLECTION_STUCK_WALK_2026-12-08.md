@@ -20,13 +20,14 @@ Authority: owner instruction of 8 December 2026 (Asia/Bangkok), "fix it and push
 | typecheck | Pass (exit 0), `580fb49e` |
 | coordinator unit test | Pass, 79/79 (adds cases A to D), `580fb49e` |
 | other offline unit files | Pass, 196/196, `580fb49e` |
-| `npm test` | 1574 of 1575 pass, one not counted (Chase is identifying it), `580fb49e` |
+| `npm test` | 1574 of 1575 pass, `580fb49e`; the one not counted is `tests/unit/chat-schema-digest.test.mjs:47`, a pre-existing skip unless `MW_CHAT_DIGEST_PORT` is set, unrelated to R217 |
 | `vite build --mode synthetic` | Pass (exit 0), `580fb49e` |
-| Chase review | Pending |
+| Chase adversarial review of `13226720..580fb49e` against Archie's design | Pass, no defects: the R195 `cut` is still computed before any await; non-poisoned failures are unchanged (R163, R195, `changedRetries`, R064, media, `failedDomains`); the restart is bounded because `walkRestarts` is cleared only in `succeeded()`; `forceWalk` survives a restart |
+| Chase extra scenarios (scratch copy of the harness, `node --test`) | Pass, 8/8, `580fb49e`. S1: after case B an explicit tap walks once and fails visibly with no silent restart, and a later success clears all state. S2: a Full sync stays forced through the restart and commits. S3: offline at the poisoned chunk makes no requests and no failure; back online it restarts and commits. S4: hidden makes no requests (code reading only) |
 | PR `Development checks` | Pending |
 
 ## Not run
-The wide browser suite is left to the pull request's `Development checks` run (lean check routine). Echo's visual check is not applicable. No server, SQL or Terraform check, because none changed.
+The wide browser suite is left to the pull request's `Development checks` run (lean check routine). Echo's visual check is not applicable. No server, SQL or Terraform check, because none changed. Not verified: a fresh poisoning after a success getting its one restart again; this rests on reading `succeeded()`, not on a test.
 
 ## Recovery
 Redeploy the previous (R216) PWA Hosting version recorded in the PROD Hosting entry of the [Environment Inventory](../project/Documents/Environment_Inventory.md), or revert the R217 code commit; nothing else changed, so no database or service recovery is needed.
