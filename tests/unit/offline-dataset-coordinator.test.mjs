@@ -40,7 +40,7 @@ function repository(bundles){
 const complete=domain=>({schemaVersion:1,protocolVersion:3,domain,complete:true,generation:'old-'+domain,asOf:stamp.asOf,businessDate:stamp.businessDate,sourceVersion:version(domain),data:{items:[{id:'old'}]},contentValues:{}});
 
 /** Synthetic server: `walks[domain]` is the number of chunks of a changed walk; other domains are unchanged. */
-function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patched=[],cursors=false,v4=null,reconciledAt,clockOffset=0,corrupt=[],failReconcile=new Set(),dropReconcile=new Set(),stored={},attempt,dayChange=null,rejectDates=false,reconcileTruth={},flags,rowDelta=null,rejectInline=false,tamperInline=false,hold=30,needDiffers=null,tamperNeed=null,needGeneration=null,stall=null,badBody=null,staleReconcile=new Set(),busyReconcile=null,backgroundSync,userAgent,maxTouchPoints}={}){
+function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patched=[],cursors=false,v4=null,reconciledAt,clockOffset=0,corrupt=[],failReconcile=new Set(),dropReconcile=new Set(),stored={},attempt,dayChange=null,rejectDates=false,reconcileTruth={},flags,rowDelta=null,rejectInline=false,tamperInline=false,hold=30,needDiffers=null,tamperNeed=null,needGeneration=null,stall=null,badBody=null,staleReconcile=new Set(),busyReconcile=null,backgroundSync,userAgent,maxTouchPoints,chunkPatches=null}={}){
  // R171: the device rule (ig-group-url.ts chatDevice) reads this navigator; without a user agent the existing tests run as
  // a phone (backgroundSync false), so their hidden behaviour is unchanged.
  const navigator={onLine:true,...(userAgent!==undefined?{userAgent,maxTouchPoints:maxTouchPoints??0}:{})};
@@ -93,11 +93,11 @@ function harness({failing=null,walks={},failOnce=null,rejectVersions=false,patch
    // R195: need answers of needDiffers.domain carry other patches than the answer they complete. mode 'stays': the data
    // changed once and every later answer has the new row; 'always': every need answer has yet another row. tamperNeed's
    // value hash does not match its content (invalid_content). needGeneration: the need answer of a walk chunk (step)
-   // comes from another generation, once.
+   // comes from another generation, once. R217: chunkPatches(domain,step) gives a chunk's patches (null: the default row).
    let other=null;
    if(needDiffers&&needDiffers.domain===domain&&(body.need?.length||needDiffers.count)){if(body.need?.length&&(needDiffers.mode==='always'||!needDiffers.count))needDiffers.count=(needDiffers.count??0)+1;other={id:domain+'-other'+(needDiffers.mode==='always'?needDiffers.count:'')}}
    const strange=!!(body.need?.length&&needGeneration&&needGeneration.domain===domain&&needGeneration.step===step&&!needGeneration.done);if(strange)needGeneration.done=true;
-   const answer=encodeDeltaChunk({schemaVersion:2,domain,generation:(strange?'other-':'new-')+domain,startedAt:stamp.asOf,...stamp,sourceVersion:walks[domain]?changed(domain):version(domain),patches:[{key:'items',mode:'append',value:[other??(walks[domain]?{id:domain+'-'+step}:{id:'old'})]}],complete:last,nextCursor:last?null:String(step+1),progress:{completed:step+1,total:chunks},...versions},body.need??[]);
+   const answer=encodeDeltaChunk({schemaVersion:2,domain,generation:(strange?'other-':'new-')+domain,startedAt:stamp.asOf,...stamp,sourceVersion:walks[domain]?changed(domain):version(domain),patches:chunkPatches?.(domain,step)??[{key:'items',mode:'append',value:[other??(walks[domain]?{id:domain+'-'+step}:{id:'old'})]}],complete:last,nextCursor:last?null:String(step+1),progress:{completed:step+1,total:chunks},...versions},body.need??[]);
    if(body.need?.length&&tamperNeed&&tamperNeed.domain===domain&&!tamperNeed.done){tamperNeed.done=true;for(const key of Object.keys(answer.values))answer.values[key]={...answer.values[key],tampered:true}}
    return reply(200,answer);
   }finally{inflight--;flights.set(domain,flights.get(domain)-1);if(walkLane)walksInflight--}
@@ -1122,4 +1122,66 @@ test('R197 at most 5 heal diffs are kept, newest last; a failure to store one ne
   await settled(g);await until(()=>g.repo.log.some(entry=>entry[0]==='reconciled'),6000);
   assert.equal(g.state().failedDomains,'');assert.deepEqual(JSON.parse(JSON.stringify(g.repo.rows.get('dataset:cash').data)),{items:[{id:'old'}]});assert.equal(g.clientEvents.some(event=>event.kind==='reconcile-diff'),false);
  }finally{g.stop()}
+});
+// R217 (owner's iPhone, R216): a walk chunk read after the source changed addresses a path the saved partial does not have
+// (an upcoming-event append onto previews an earlier chunk wrote shorter), so applying it throws. The walk restarts from the
+// start once instead of resuming the same cursor forever.
+const upcomingKey=JSON.stringify(['collection','B1']);
+const upcomingMeta=count=>({key:'borrowerUpcomingByKey',mode:'replace',path:[upcomingKey],value:{borrowerId:'B1',scope:'collection',items:Array.from({length:count},(_,index)=>({id:'d'+index})),previews:Array.from({length:count},()=>({ok:true,items:[],nextCursor:null}))}});
+const upcomingEvent=index=>({key:'borrowerUpcomingByKey',mode:'append',path:[upcomingKey,'previews',String(index),'items'],value:[{id:'e'+index}]});
+const collectionCursors=h=>h.requests.filter(request=>request.domain==='collection'&&!request.need).map(request=>request.cursor??'start').join(',');
+const collectionEvents=h=>h.clientEvents.filter(event=>event.code==='collection').map(event=>event.kind+' '+event.message.replace(/ \d+ms$/,''));
+test('R217 a walk chunk that cannot be applied onto the saved partial restarts the walk once, quietly, and the restarted walk commits',async()=>{
+ // The server's source settles after the first walk read chunk 2: the restarted walk writes two previews, so the append fits.
+ let settledSource=false;
+ const chunkPatches=(domain,step)=>{
+  if(domain!=='collection')return null;if(step===0)return [{key:'items',mode:'append',value:[{id:'i0'}]},upcomingMeta(settledSource?2:1)];
+  if(step===1)return [{key:'charges',mode:'append',value:[{id:'c1'}]}];if(step===3)return [{key:'groupChatByBorrower',mode:'append',value:[]}];
+  settledSource=true;return [{key:'receipts',mode:'append',value:[{id:'r2'}]},upcomingEvent(1)];
+ };
+ const h=harness({walks:{collection:4},chunkPatches});
+ try{
+  await settled(h);
+  assert.equal(collectionCursors(h),'start,1,2,start,1,2,3');
+  assert.deepEqual(collectionEvents(h),['dataset-retry 200 client Error apply'],'one quiet retry event, no dataset-failed');
+  assert.equal(h.state().failedDomains,'');assert.equal(h.repo.rows.has('dataset-progress:collection'),false,'no walk progress left');
+  const stored=h.repo.rows.get('dataset:collection').data;
+  assert.deepEqual(JSON.parse(JSON.stringify({items:stored.items,charges:stored.charges,receipts:stored.receipts})),{items:[{id:'i0'}],charges:[{id:'c1'}],receipts:[{id:'r2'}]},'every row once');
+  assert.deepEqual(JSON.parse(JSON.stringify(stored.borrowerUpcomingByKey[upcomingKey].previews.map(preview=>preview.items))),[[],[{id:'e1'}]]);
+  const diagnostics=h.diagnostics().domains.collection;assert.equal(diagnostics.failures,1);assert.equal(diagnostics.lastErrorStage,'apply');
+ }finally{h.stop()}
+});
+test('R217 a walk poisoned again fails visibly (after the restart and the R163 quiet retry), keeps the old bundle and waits for its back-off',async()=>{
+ const chunkPatches=(domain,step)=>domain!=='collection'?null:step===0?[{key:'items',mode:'append',value:[{id:'i0'}]},upcomingMeta(1)]:step===1?[{key:'charges',mode:'append',value:[{id:'c1'}]}]:[{key:'receipts',mode:'append',value:[{id:'r2'}]},upcomingEvent(1)];
+ const h=harness({walks:{collection:4},chunkPatches});
+ try{
+  await until(()=>h.state().failedDomains==='collection'&&!h.state().activity.includes('collection'));
+  assert.equal(collectionCursors(h),'start,1,2,start,1,2,start,1,2','the restart, then the quiet retry, each from the start');
+  assert.deepEqual(collectionEvents(h),['dataset-retry 200 client Error apply','dataset-retry 200 client Error apply','dataset-failed 200 client Error apply']);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.repo.rows.get('dataset:collection').data)),{items:[{id:'old'}]},'the stored bundle is intact');
+  assert.equal(h.repo.rows.has('dataset-progress:collection'),false,'the poisoned partial is forgotten');
+  // A focus during the back-off asks nothing.
+  const before=h.requests.length;h.window.dispatchEvent(new Event('focus'));await new Promise(resolve=>setTimeout(resolve,300));
+  assert.equal(collectionCursors(h),'start,1,2,start,1,2,start,1,2');assert.equal(h.requests.slice(before).some(request=>request.domain==='collection'),false);
+ }finally{h.stop()}
+});
+test('R217 a first walk chunk that cannot be applied never restarts the walk: the R163 quiet retry, then a visible failure',async()=>{
+ const chunkPatches=domain=>domain!=='collection'?null:[{key:'items',mode:'other',value:[{id:'x'}]}];
+ const h=harness({walks:{collection:4},chunkPatches});
+ try{
+  await until(()=>h.state().failedDomains==='collection'&&!h.state().activity.includes('collection'));
+  assert.equal(collectionCursors(h),'start,start');
+  assert.deepEqual(collectionEvents(h),['dataset-retry 200 client Error apply','dataset-failed 200 client Error apply']);
+ }finally{h.stop()}
+});
+test('R217 a refused progress save after a chunk was patched in place resumes from the durable cursor: no row applied twice',async()=>{
+ const h=harness({walks:{records:7}});
+ const save=h.repo.saveDatasetProgress;let saves=0;
+ h.repo.saveDatasetProgress=async(domain,...rest)=>domain==='records'&&++saves===2?false:save(domain,...rest);
+ try{
+  await settled(h);
+  assert.equal(h.requests.filter(request=>request.domain==='records'&&!request.need).map(request=>request.cursor??'start').join(','),'start,1,2,3,4,1,2,3,4,5,6');
+  assert.deepEqual(h.clientEvents.filter(event=>event.code==='records').map(event=>event.kind+' '+event.message.replace(/ \d+ms$/,'')),['dataset-retry 200 progress_refused']);
+  assert.deepEqual(h.repo.rows.get('dataset:records').data.items.map(item=>item.id),['records-0','records-1','records-2','records-3','records-4','records-5','records-6']);
+ }finally{h.stop()}
 });

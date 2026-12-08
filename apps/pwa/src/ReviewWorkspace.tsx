@@ -79,17 +79,20 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
  const [action,setAction]=useState<Action|null>(null),[busy,setBusy]=useState(false),[unsettled,setUnsettled]=useState(false),[error,setError]=useState(''),[late,setLate]=useState<Extract<AnswerOutcome,{kind:'late'}>|null>(null),[notice,setNotice]=useState('');
  const answer=useRef<ReviewAnswer|null>(null),inflight=useRef(false),listGeneration=useRef(0),itemGeneration=useRef(0),summary=useRef(onSummary);summary.current=onSummary;
  const online=useOnline(access);useAppUpdateBlock(busy||unsettled);
- const item=selectedId?(detail?.id===selectedId?detail:items?.find(row=>row.id===selectedId)??null):null;
+ const item=selectedId?(detail?.id===selectedId?detail:items?.find(row=>row.id===selectedId)??null):null,detailNow=useRef(detail);detailNow.current=detail;
  const receipt=useReceipt(access,item,retry);
 
  async function loadList(){const current=++listGeneration.current;
   const apply=(data:any,status=200)=>{const result=reviewListResult(status,data);if(!mounted.current||current!==listGeneration.current||!result)return !!result;
    if(!result.reviewer){summary.current({reviewer:false});return true}setItems(result.items);setListError(false);summary.current({reviewer:true,count:todoCount(result.items)});return true};
-  try{const {response,data}=await readCachedJson<any>(reviewAccess(access),REVIEW_PATH,{onCached:data=>{apply(data)}});if(!apply(data,response.status))throw Error()}
+  // R217 (PR #456, iPad): the saved copy paints only while no list is shown. It can arrive after an answer's own update
+  // (settle) when the network read never settles (a 503), and would put the answered row and the old count back.
+  try{const {response,data}=await readCachedJson<any>(reviewAccess(access),REVIEW_PATH,{onCached:data=>{if(itemsNow.current===null)apply(data)}});if(!apply(data,response.status))throw Error()}
   catch(caught){if(!mounted.current||current!==listGeneration.current)return;if(caught instanceof Error&&caught.message==='Read authorization denied')summary.current({reviewer:false});else setListError(true)}}
  async function loadItem(id:string){const current=++itemGeneration.current;
   const apply=(data:any)=>{if(mounted.current&&current===itemGeneration.current&&isReviewItem(data?.item)&&data.item.id===id){setDetail(data.item);setMissing(false);return true}return false};
-  try{const {response,data}=await readCachedJson<any>(reviewAccess(access),itemPath(id),{onCached:data=>{apply(data)}});if(!mounted.current||current!==itemGeneration.current)return;if(response.status===404)setMissing(true);else apply(data)}
+  // R217: likewise the saved copy of an item paints only while that item's detail is not shown (a poll read after an answer).
+  try{const {response,data}=await readCachedJson<any>(reviewAccess(access),itemPath(id),{onCached:data=>{if(detailNow.current?.id!==id)apply(data)}});if(!mounted.current||current!==itemGeneration.current)return;if(response.status===404)setMissing(true);else apply(data)}
   catch(caught){if(mounted.current&&current===itemGeneration.current&&caught instanceof Error&&caught.message==='Read authorization denied')summary.current({reviewer:false})}}
  const refresh=()=>{setNow(Date.now());void loadList();if(selectedId)void loadItem(selectedId)},latestRefresh=useRef(refresh);latestRefresh.current=refresh;
  // The list on entry, on return to the app and every 30 seconds while the page is open.
