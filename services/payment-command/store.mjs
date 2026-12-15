@@ -56,7 +56,9 @@ async function readPayForwardPlan(client,borrowerId,amountReceived,purpose){
   return (await client.query(`SELECT public.pwa_pay_forward_plan_v1($1,$2::numeric,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date,$3::jsonb) AS plan`,[borrowerId,amountReceived,JSON.stringify(purpose)])).rows[0].plan;
 }
 /** R113: per loan a plan settles, the referral rebate its close creates (pwa_referral_rebate_projection_v1 over the same
- * Loan Close quote): {amount, referrer, offset} where offset says the V124 default settles it on the referrer's open loan. */
+ * Loan Close quote): {amount, referrer, offset}. R218 (V166, owner decision of 15 December 2026): a close by a payment books
+ * the rebate pending (the V124 default offset is removed), so offset is always false ("Rebate ฿X pending to <referrer>");
+ * the owner offsets it later from the Referrers page. */
 async function settleCloses(client,plan,businessDate){
   const closes={};
   for(const entry of (plan.principal??[]).filter(row=>row.kind==='settle')){
@@ -65,7 +67,7 @@ async function settleCloses(client,plan,businessDate){
       const calculation=(await client.query('SELECT public.loan_close_calculation_v83($1,$2::date) AS value',[entry.loanId,businessDate])).rows[0].value;
       const projection=(await client.query('SELECT public.pwa_referral_rebate_projection_v1($1,$2::jsonb) AS value',[entry.loanId,JSON.stringify(calculation)])).rows[0].value;
       // R129 (V137): the referrer's id and pending total before this payment (owedBefore; null before V137).
-      if(projection)rebate={amount:projection.amount,referrer:borrowerDisplayName(projection.referrerName,projection.referrerDescription),offset:projection.hasOpenLoan===true&&projection.selfReferral!==true,referrerId:projection.referrerId,owedBefore:projection.owedBefore??null};
+      if(projection)rebate={amount:projection.amount,referrer:borrowerDisplayName(projection.referrerName,projection.referrerDescription),offset:false,referrerId:projection.referrerId,owedBefore:projection.owedBefore??null};
     }
     closes[entry.loanId]={payoff:entry.payoff,gapInterest:entry.accruedInterest,charges:entry.charges,rebate};
   }

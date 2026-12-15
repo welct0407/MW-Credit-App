@@ -292,3 +292,28 @@ test.describe('phone 390px offset',()=>{
   await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
  });
 });
+// R218 (owner decision of 15 December 2026): every close books the rebate pending; "Offset to referrer's loan" on an unpaid rebate
+// opens Pay rebates (at its top) with the offset chosen, that rebate alone ticked and the amount due today capped at its pending
+// amount, and the help under the amount says so (RBT-UX-6 to 8: the shortcut and the radio share one wording).
+test('R218 Offset to referrer\'s loan opens Pay rebates with the offset, that rebate only and the amount due capped at its pending',async({page})=>{
+ const s=await setup(page);await openReferrers(page);
+ await page.locator('.referrer-row').filter({hasText:'Mai'}).click();
+ const shortcut=(label:string)=>page.locator('.referrer-unpaid-rebate').filter({hasText:label}).getByRole('button',{name:"Offset to referrer's loan",exact:true});
+ await expect(shortcut('นก - Nok')).toBeVisible();await expect(shortcut('แก้ว - Kaew')).toBeVisible();
+ // Kaew: 100 pending, 150 due on Mai's loan today: the amount is the 100 pending. The shortcut sits low on the page.
+ await shortcut('แก้ว - Kaew').scrollIntoViewIfNeeded();
+ await shortcut('แก้ว - Kaew').click();
+ await expect(page.getByRole('heading',{name:/Pay rebates/})).toBeVisible();
+ await expect(page.getByRole('radio',{name:"Offset to referrer's loan"})).toBeChecked();
+ await expect(page.getByLabel('Amount to offset')).toHaveValue('100');
+ await expect(page.locator('.rebate-settle-footer button')).toHaveText('Offset ฿100 · 1 rebate');
+ await expect(page.locator('.field-help').filter({hasText:'Due today ฿150, capped at the ฿100 pending'})).toBeVisible();
+ await expect(page.getByText('Full amount of the ticked rebates',{exact:true})).toHaveCount(0);
+ await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+ // Nok: 300 pending, 150 due: the amount is what is due and the rest stays unpaid.
+ await page.getByRole('button',{name:'Back to referrer',exact:true}).first().click();
+ await shortcut('นก - Nok').click();
+ await expect(page.getByLabel('Amount to offset')).toHaveValue('150');
+ await expect(page.locator('.field-help').filter({hasText:"Due on the referrer's loan today · ฿150 stays unpaid. Pay it after this."})).toBeVisible();
+ expect(s.writes).toHaveLength(0);
+});

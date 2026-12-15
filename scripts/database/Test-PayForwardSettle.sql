@@ -4,7 +4,7 @@
 --    1000 + 2000 closes both loans in ONE payment; every amount equals loan_close_calculation_v83;
 --  * the gap interest on a non-schedule day (D9 arithmetic) is part of the payoff and equals the calculation;
 --  * a booked future charge is lowered by the apply (trail note) and the loan still closes (no unpaid charge, principal <= paid);
---  * the V124 default offset fires for a referred loan closed this way;
+--  * R218 (V166): a referred loan closed this way books its whole rebate pending (the V124 default offset is gone);
 --  * a changed loan after the plan (planHash drift) and a tampered settle entry are selection_unavailable with nothing booked;
 --  * principal equal to outstanding while gap interest is pending is blocked (never a zero-outstanding open loan);
 --  * a settle command dated yesterday is refused; the Net-off method posts one cash ledger row of the whole amount; nothing changes when
@@ -191,9 +191,11 @@ BEGIN
  -- Booked future charge lowered, with the trail, and the loan still closes (principal <= paid, no unpaid charge).
  PERFORM pg_temp.ps_assert((SELECT "Interest Due"::numeric<70 AND "Amount Remaining"::numeric=0 AND "Notes" ~ ('Interest Due lowered from 70 by Loan Close '||day::text) FROM public."Charges" WHERE "Row ID"='PS-F1-next'),'future charge lowered with the trail note and paid');
  PERFORM pg_temp.ps_assert((SELECT NOT EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"='PS-F1' AND "Amount Remaining"::numeric>0)),'future charge: no unpaid charge remains');
- -- V124: the referred loan closed here offsets its rebate (30) onto the referrer's loan.
- PERFORM pg_temp.ps_assert((SELECT count(*)=1 FROM public."Payments" WHERE "Ref Borrower"='PS-REF' AND "Payment Method"='Referral Rebate Offset' AND "Row ID" LIKE 'ro122:%'),'V124: one ro122 offset payment to the referrer');
- PERFORM pg_temp.ps_assert((SELECT "Amount"::numeric=30 AND "Ref Offset Payment" LIKE 'ro122:%' FROM public."Business Expenses" WHERE "Row ID"='rr1:PS-RF'),'V124: the rebate expense is 30 and links the offset payment');
+ -- R218 (V166): the referred loan closed by this manual settle books its rebate (30) pending although the referrer has an open loan.
+ PERFORM pg_temp.ps_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='PS-REF' AND ("Payment Method"='Referral Rebate Offset' OR "Row ID" LIKE 'ro122:%')),'R218: no ro122 offset payment to the referrer');
+ PERFORM pg_temp.ps_assert((SELECT "Amount"::numeric=30 AND "Ref Offset Payment" IS NULL AND "Rule Version"='REFERRAL_REBATE_V3' FROM public."Business Expenses" WHERE "Row ID"='rr1:PS-RF') AND public.pwa_rebates_owed_v1('PS-REF')=30,'R218: the rebate expense is 30, pending');
+ PERFORM pg_temp.ps_assert(NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}'='PS-RF')
+  AND (SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='PS-RL'),'R218: no system.rebate-offset journal row; the referrer loan is untouched');
  -- Rejections and untouched loans.
  PERFORM pg_temp.ps_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Row ID" LIKE 'pwa:%' AND "Ref Borrower" IN ('PS-BD','PS-BT','PS-BV','PS-BN','PS-BA')),'rejected, blocked and unsettled paths posted nothing');
  PERFORM pg_temp.ps_assert((SELECT bool_and("Loan Status"='ยังไม่ปิดยอด' AND "Outstanding Principal"::numeric=1000) FROM public."Loans" WHERE "Row ID" IN ('PS-D1','PS-T1','PS-V1','PS-A1')),'those loans are still open and unchanged');

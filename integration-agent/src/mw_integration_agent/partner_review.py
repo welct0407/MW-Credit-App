@@ -23,6 +23,11 @@ RECHECKED='RECHECK_QUEUED'
 # that is stale only because the charges changed still rechecks; other stale reasons (day passed, account changed) do not.
 RECHECK_STALE=('PROPOSAL_FACTS_CHANGED','PAY_FORWARD_PLAN_CHANGED')
 OPTIONS_REQUIRED='OPTIONS_REQUIRED'
+# R218: the job and superseded-review detail of an approved payment planned again (ReviewStore.replan). A Reviewer's
+# approval re-planned gets an "Updated request" line; an automatic one had no request, so its first request is plain.
+REPLANNED_AUTOMATIC='AUTOMATIC_PAYMENT_REPLANNED'
+REPLANNED_APPROVED='APPROVED_PAYMENT_REPLANNED'
+CORRECTED_DETAILS=('OWNER_REQUESTED_RECONSIDERATION','REVIEWER_REQUESTED_RECHECK',REPLANNED_APPROVED)
 # R175 (Archie E-APR-01): a plain request's unclear reply reuses the options re-ask outcome and notice key.
 REASK=OPTIONS_REQUIRED
 CHOICE=re.compile(r'(1)|([24])(?:\s+([1-9]))?')
@@ -192,15 +197,41 @@ class ReviewStore:
             "deciding_partner=?,decision_message=?,detail='REVIEWER_REQUESTED_RECHECK' WHERE id=? AND state=? AND detail=?",
             (partner['id'],event['message_id'],row['id'],row['state'],row['detail'])).rowcount
         if not changed:return 'ALREADY_DECIDED'
+        self._requeue(row['job_id'],job,'REVIEWER_REQUESTED_RECHECK',now)
+        return RECHECKED
+
+    def _requeue(self,job_id,job,detail,now):
+        """Keep the job's prior state in receipt_reconsiderations and return it to VALIDATED (planned again next pass)."""
         from .state import is_postgres
         if not is_postgres(self.db):   # PostgreSQL has it from agent migration V2 (as receipt_reconsider does)
             self.db.execute('''CREATE TABLE IF NOT EXISTS receipt_reconsiderations
                (id INTEGER PRIMARY KEY,job_id TEXT NOT NULL,created_at REAL NOT NULL,previous TEXT NOT NULL)''')
         self.db.execute('INSERT INTO receipt_reconsiderations(job_id,created_at,previous) VALUES (?,?,?)',
-                        (row['job_id'],now,json.dumps({k:job[k] for k in ('status','detail','result')})))
-        self.db.execute("UPDATE receipt_jobs SET status='VALIDATED',attempts=0,retry_after=0,detail='REVIEWER_REQUESTED_RECHECK' "
-                        "WHERE id=? AND status='REVIEW_REQUESTED'",(row['job_id'],))
-        return RECHECKED
+                        (job_id,now,json.dumps({k:job[k] for k in ('status','detail','result')})))
+        self.db.execute("UPDATE receipt_jobs SET status='VALIDATED',attempts=0,retry_after=0,detail=? "
+                        "WHERE id=? AND status='REVIEW_REQUESTED'",(detail,job_id))
+
+    def replan(self,row,automatic,now=None):
+        """R218: an approved, never-submitted Lump Sum or Overpayment review whose payment no longer posts the same way
+        (PROPOSAL_FACTS_CHANGED: an earlier slip of the borrower posted first) is superseded and its receipt planned again
+        from the posted balances, once per job (_recheck's mechanics). Within what is due it posts again; beyond it the
+        Reviewer gets the options (or Overpayment) request. Returns False when it was already re-planned once or the job
+        moved on (the caller then records the stale result)."""
+        now=time.time() if now is None else now
+        detail=REPLANNED_AUTOMATIC if automatic else REPLANNED_APPROVED
+        prefix=row['job_id']+':superseded:'
+        with self.db:
+            done=self.db.execute("SELECT job_id FROM partner_reviews WHERE state='SUPERSEDED' AND detail IN (?,?)",
+                                 (REPLANNED_AUTOMATIC,REPLANNED_APPROVED)).fetchall()
+            if any(str(r['job_id']).startswith(prefix) for r in done):return False
+            job=self.db.execute("SELECT status,detail,result FROM receipt_jobs WHERE id=?",(row['job_id'],)).fetchone()
+            if not job or job['status']!='REVIEW_REQUESTED':return False
+            # Only a review that never reached the payment API: no request id was ever sent under it.
+            changed=self.db.execute("UPDATE partner_reviews SET state='SUPERSEDED',job_id=job_id||':superseded:'||id,detail=? "
+                                    "WHERE id=? AND state='APPROVED' AND payment_id IS NULL",(detail,row['id'])).rowcount
+            if not changed:return False
+            self._requeue(row['job_id'],job,detail,now)
+        return True
 
 
 MONTHS=('Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec')
@@ -457,7 +488,8 @@ def close_line(choice,labels,thai):
 
 
 def close_rebate_note(code,choice,thai):
-    """R181 (Echo UX-R181-05): 'If 4 1: referral rebate ฿50 offset to Lisa's loan' (or 'pending to Lisa'), or None."""
+    """R181 (Echo UX-R181-05): 'If 4 1: referral rebate ฿50 pending to Lisa' (R218: every close books it pending; the
+    offset wording stays for a proposal planned before R218), or None."""
     from decimal import Decimal
     parts=[]
     for path in ('offset','expense'):
@@ -569,7 +601,7 @@ def close_result_phrase(choice,options,thai):
 
 def close_choice_rebates(choice,options,thai):
     """R181 (Echo UX-R181-07): each referral rebate of the closed loans with its loan, as the server's default records it
-    ('Referral rebate ฿50 (loan ฿1,000, 15 Nov): offset to Lisa's loan')."""
+    ('Referral rebate ฿50 (loan ฿1,000, 15 Nov): pending to Lisa'; R218: the server books every close rebate pending)."""
     labels=close_labels(options,thai);lines=[]
     for r in choice.get('rebates') or []:
         label=labels.get(str(r['loanId'])) or str(r['loanId'])

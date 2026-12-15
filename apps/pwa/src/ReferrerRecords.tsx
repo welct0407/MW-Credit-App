@@ -16,7 +16,7 @@ import {useDatasetRefresh} from './dataset-refresh';
 import {useEffect,useRef,useState} from 'react';
 import {useListReturn} from './list-return';
 import type {CommandAccess} from './SelectedCharges';
-import {historyKind,keepTogether,matchesReferrer,refereeBreakdown,wholeAmount,type Referee} from './referrer-text';
+import {historyKind,keepTogether,matchesReferrer,refereeBreakdown,wholeAmount,OFFSET_TO_LOAN,type Referee,type SettleStart} from './referrer-text';
 type Referrer={id:string;name:string|null;description:string|null;terms:{rate:number;cap:number;custom:boolean};referredCount:number;unpaidAmount:string;unpaidCount:number;oldestUnpaidCloseDate:string|null;accruingAmount:string;accruingLoanCount:number;paidToDate:string;offsetToDate:string};
 type Related={kind:'expense'|'payment'|'borrower'|'loan';id:string};
 /**
@@ -28,13 +28,18 @@ type Related={kind:'expense'|'payment'|'borrower'|'loan';id:string};
  * until the user navigates within Referrers (Echo NAV-1). */
 /** R141 (owner, 11 November 2026): opened from the Cash Position "Rebates payable" line with owed, the list shows only the
  * referrers still owed rebates (owed=1) with the server's total; onExit and exitLabel are then the list's Back. */
-export function ReferrerRecords({access,thai,initialReferrerId,initialSettlementId,onExit,exitLabel,owed}:{access:CommandAccess;thai:boolean;readOrigin?:string;initialReferrerId?:string;initialSettlementId?:string;onExit?:()=>void;exitLabel?:string;owed?:boolean}){
+/** R218: initialPay opens Pay rebates as soon as the referrer is read (the close result's "Allocate"). */
+export function ReferrerRecords({access,thai,initialReferrerId,initialSettlementId,initialPay,onExit,exitLabel,owed}:{access:CommandAccess;thai:boolean;readOrigin?:string;initialReferrerId?:string;initialSettlementId?:string;initialPay?:SettleStart;onExit?:()=>void;exitLabel?:string;owed?:boolean}){
  const t=(en:string,th:string)=>thai?th:en;
  const [entry,setEntry]=useState(!!onExit&&!!(initialReferrerId||initialSettlementId)),exit=entry&&onExit?onExit:null;
  const [list,setList]=useState<{items:Referrer[];businessDate:string;filter?:{owed:boolean;total?:{count:number;amount:string}}}|null>(null),[query,setQuery]=useState('');
  const [referrerId,setReferrerId]=useState<string|null>(initialReferrerId??null),[detail,setDetail]=useState<any>(null);
  const [settlementId,setSettlementId]=useState<string|null>(initialSettlementId??null),[settlement,setSettlement]=useState<any>(null);
  const [paying,setPaying]=useState(false),[deleting,setDeleting]=useState<any>(null),[related,setRelated]=useState<Related|null>(null);
+ // R218: how Pay rebates opens (the "Offset to referrer's loan" shortcut of one rebate); null: every rebate, paid to the referrer.
+ const [payStart,setPayStart]=useState<SettleStart|null>(null),pendingPay=useRef<SettleStart|null>(initialPay??null);
+ const startPaying=(start:SettleStart|null)=>{setPayStart(start);setPaying(true)};
+ useEffect(()=>{if(pendingPay.current&&detail?.referrer?.id===referrerId){const start=pendingPay.current;pendingPay.current=null;setPayStart(start);setPaying(true)}},[detail,referrerId]);
  const [error,setError]=useState<string|null>(null),[busy,setBusy]=useState(false),generation=useRef(0);
  // R131: Back returns to the opened row of the list, of a referrer and of a settlement; the three share this section, so an
  // opened page starts at the top of it.
@@ -75,7 +80,7 @@ export function ReferrerRecords({access,thai,initialReferrerId,initialSettlement
  if(related?.kind==='payment')return <PaymentRecord access={access} id={related.id} thai={thai} onBack={closeRelated} backLabel={t('Back to referrer','กลับหน้าผู้แนะนำ')}/>;
  if(related?.kind==='borrower')return <SharedBorrowerDetail access={access} id={related.id} thai={thai} onBack={closeRelated} backLabel={t('Back to referrer','กลับหน้าผู้แนะนำ')}/>;
  if(related?.kind==='loan')return <LoanRecord access={access} id={related.id} thai={thai} onBack={closeRelated} backLabel={t('Back to referrer','กลับหน้าผู้แนะนำ')}/>;
- if(paying&&detail)return <RebateSettlementForm access={access} thai={thai} detail={detail} onBack={()=>setPaying(false)} onDone={()=>{setPaying(false);if(referrerId)void loadDetail(referrerId,'network-only')}}/>;
+ if(paying&&detail)return <RebateSettlementForm access={access} thai={thai} detail={detail} start={payStart} onBack={()=>setPaying(false)} onDone={()=>{setPaying(false);if(referrerId)void loadDetail(referrerId,'network-only')}}/>;
  if(deleting&&settlement)return <OperationConfirm access={access} command={deleting} domain="referrer" label={t('Delete settlement','ลบรายการจ่าย')} thai={thai} onBack={()=>setDeleting(null)}
   onBlocked={code=>{if(code==='source_conflict'||code==='dependency_conflict')void loadSettlement(settlement.id,'network-only')}}
   rejectionText={code=>code==='dependency_conflict'?t("This offset can't be deleted now: the referrer's loan was defaulted or closed by hand after it, or the rebate of the loan it closed is already settled. Undo that first.",'ลบการหักนี้ไม่ได้ในตอนนี้: สินเชื่อผู้แนะนำถูกตัดหนี้สูญหรือปิดเองภายหลัง หรือค่าแนะนำของสินเชื่อที่การหักนี้ปิดถูกจ่ายแล้ว ให้ยกเลิกรายการนั้นก่อน'):null}
@@ -104,10 +109,12 @@ export function ReferrerRecords({access,thai,initialReferrerId,initialSettlement
    {failure}{r&&<>
    <div className="referrer-tiles">{tiles.map(([label,value])=><div className="referrer-tile" key={label}><span>{label}</span><strong>{wholeBaht(value)}</strong></div>)}</div>
    <p className="field-help referrer-terms">{termsLine(r)}</p><p className="referrer-terms-link"><button type="button" className="text-action" data-record-id={'referrer:'+r.id} onClick={event=>openRelated({kind:'borrower',id:r.id},event.currentTarget)}>{t('Borrower record','ข้อมูลผู้กู้')}</button></p>
-   {Number(r.unpaidAmount)>0&&<button type="button" className="referrer-pay" disabled={busy||offline} title={offline?networkTitle:undefined} onClick={()=>setPaying(true)}>{t('Pay rebates '+wholeBaht(r.unpaidAmount),'จ่ายค่าแนะนำ '+wholeBaht(r.unpaidAmount))}</button>}
+   {Number(r.unpaidAmount)>0&&<button type="button" className="referrer-pay" disabled={busy||offline} title={offline?networkTitle:undefined} onClick={()=>startPaying(null)}>{t('Pay rebates '+wholeBaht(r.unpaidAmount),'จ่ายค่าแนะนำ '+wholeBaht(r.unpaidAmount))}</button>}
    <h3>{t('Referred borrowers','ผู้ที่แนะนำ')+' · '+(d.referees?.length??0)}</h3>{d.referees?.length?d.referees.map((p:Referee)=>{const b=refereeBreakdown(p,thai,wholeBaht);
     return <button type="button" className="borrower-card referrer-line referrer-referee" key={p.borrowerId} data-record-id={p.borrowerId} onClick={event=>openRelated({kind:'borrower',id:p.borrowerId},event.currentTarget)}><span>{p.borrowerLabel}<small>{b.loans} · <span className={b.rebates?undefined:'muted'}>{b.rebates??t('No rebates yet','ยังไม่มีค่าแนะนำ')}</span></small></span></button>}):<p>{t('No referred borrowers','ยังไม่มีผู้ที่แนะนำ')}</p>}
-   <h3>{t('Unpaid rebates','ค่าแนะนำค้างจ่าย')}</h3>{d.unpaid.length?d.unpaid.map((u:any)=><button type="button" className="borrower-card referrer-line" key={u.expenseId} data-record-id={u.expenseId} onClick={event=>openRelated({kind:'expense',id:u.expenseId},event.currentTarget)}><span>{u.loanDisplayKey??u.borrowerLabel}<small>{displayDate(u.closeDate,thai)} · {t('rebate ','ค่าแนะนำ ')+wholeBaht(u.amount)}{Number(u.offsetAmount)>0?' · '+t(wholeBaht(u.offsetAmount)+' offset','หัก '+wholeBaht(u.offsetAmount)):''}{wholeAmount(u.settledAmount)>0?' · '+t(wholeBaht(u.settledAmount)+' settled','ชำระแล้ว '+wholeBaht(u.settledAmount)):''}</small></span><strong>{wholeBaht(u.pendingAmount)}</strong></button>):<p>{t('No unpaid rebates','ไม่มีค่าแนะนำค้างจ่าย')}</p>}
+   <h3>{t('Unpaid rebates','ค่าแนะนำค้างจ่าย')}</h3>{d.unpaid.length?d.unpaid.map((u:any)=><div className="referrer-unpaid-rebate" key={u.expenseId}><button type="button" className="borrower-card referrer-line" data-record-id={u.expenseId} onClick={event=>openRelated({kind:'expense',id:u.expenseId},event.currentTarget)}><span>{u.loanDisplayKey??u.borrowerLabel}<small>{displayDate(u.closeDate,thai)} · {t('rebate ','ค่าแนะนำ ')+wholeBaht(u.amount)}{Number(u.offsetAmount)>0?' · '+t(wholeBaht(u.offsetAmount)+' offset','หัก '+wholeBaht(u.offsetAmount)):''}{wholeAmount(u.settledAmount)>0?' · '+t(wholeBaht(u.settledAmount)+' settled','ชำระแล้ว '+wholeBaht(u.settledAmount)):''}</small></span><strong>{wholeBaht(u.pendingAmount)}</strong></button>
+    {/* R218: each unpaid rebate can be offset to the referrer's loan in one tap (Pay rebates, this rebate, offset selected). */}
+    {d.settleOptions?.offset?.available&&<button type="button" className="text-action referrer-offset-shortcut" disabled={busy||offline} title={offline?networkTitle:undefined} onClick={()=>startPaying({destination:'offset',expenseId:u.expenseId})}>{t(OFFSET_TO_LOAN.en,OFFSET_TO_LOAN.th)}</button>}</div>):<p>{t('No unpaid rebates','ไม่มีค่าแนะนำค้างจ่าย')}</p>}
    <h3>{t('Unsettled on open loans','สะสมจากสินเชื่อที่ยังไม่ปิด')}</h3><p className="field-help">{t('Estimated at the current terms from interest and late charges already received. The rebate is booked when the loan closes.','ประมาณจากดอกเบี้ยและค่าปรับที่รับแล้วตามเงื่อนไขปัจจุบัน ค่าแนะนำจะบันทึกเมื่อปิดสินเชื่อ')}</p>
    {d.accruing.length?d.accruing.map((a:any)=><button type="button" className="borrower-card referrer-line" key={a.loanId} data-record-id={a.loanId} onClick={event=>openRelated({kind:'loan',id:a.loanId},event.currentTarget)}><span>{a.loanDisplayKey??a.borrowerLabel}<small>{displayDate(a.loanDate,thai)} · {t('received ','รับแล้ว ')+wholeBaht(a.profitToDate)}</small></span><strong>{wholeBaht(a.estimatedRebate)}</strong></button>):<p>{t('No open referred loans','ไม่มีสินเชื่อที่แนะนำและยังไม่ปิด')}</p>}
    <h3>{t('Settlement history','ประวัติการจ่าย')}</h3>{d.history.length?d.history.map((h:any)=>{const kind=historyKind(h),rebates=t(h.rebateCount+(h.rebateCount===1?' rebate':' rebates'),h.rebateCount+' รายการ')+(h.partialCount>0?t(' ('+h.partialCount+' in part)',' (บางส่วน '+h.partialCount+')'):'');

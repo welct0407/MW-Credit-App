@@ -53,7 +53,7 @@ class RetirementTests(unittest.TestCase):
         original = self.j.db.execute('SELECT proposal FROM partner_reviews').fetchone()[0]
         baseline = copy.deepcopy(self.masters.return_value)
         calls = self.no_http()
-        for case in ('reviewer', 'account', 'actor', 'facts', 'duplicate'):
+        for case in ('reviewer', 'account', 'actor', 'duplicate', 'facts'):
             with self.subTest(case=case):
                 self.j.db.execute("UPDATE partner_reviews SET state='APPROVED',payment_id=NULL")
                 self.j.db.commit(); self.masters.return_value = copy.deepcopy(baseline)
@@ -65,8 +65,9 @@ class RetirementTests(unittest.TestCase):
                 elif case == 'facts': self.plan.return_value = {**self.proposal, 'action':'Overpayment review', 'facts':{'changed':True}}
                 else: self.check.side_effect = ReceiptInvalid('DUPLICATE_PAYMENT')
                 self.run_cycle()
-                state, identity, proposal = self.j.db.execute('SELECT state,payment_id,proposal FROM partner_reviews').fetchone()
-                self.assertEqual(state, 'STALE'); self.assertIsNone(identity); self.assertEqual(proposal, original)
+                state, identity, proposal = self.j.db.execute('SELECT state,payment_id,proposal FROM partner_reviews ORDER BY id').fetchone()
+                # R218: changed facts re-plan the never-submitted review once (superseded, a fresh request); the other guards are STALE.
+                self.assertEqual(state, 'SUPERSEDED' if case == 'facts' else 'STALE'); self.assertIsNone(identity); self.assertEqual(proposal, original)
                 self.submit.assert_not_called(); self.add_payment.assert_not_called()
         self.assertEqual(calls, [])
 

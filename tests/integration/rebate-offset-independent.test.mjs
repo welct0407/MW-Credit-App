@@ -142,9 +142,10 @@ test('corrections: a lone delete of the offset payment is refused; deleting the 
  assert.deepEqual((await admin.query(`SELECT "Amount Remaining"::numeric::text AS r FROM "Charges" WHERE "Ref Loans"=$1`,[s.refLoans[0]])).rows.map(r=>r.r),['0.00','0.00','0.00'],'the booked charges are reused and paid again');
 });
 
-// R111 extension (V124): a loan closed by any other path offsets the rebate automatically when its Close Date is today.
-// The real Receive payment command (v7) closes a daily-interest loan, the last installment of an installment loan and a Fixed Due
-// Date loan paid on its due date; a gated referrer never fails the borrower's payment; the agent receipt command does the same.
+// R218 (V166, owner decision of 15 December 2026): a loan closed by any other path books the whole rebate pending, even when
+// the referrer has an open loan (V124/V131's automatic offset is removed). The real Receive payment command (v7) closes a
+// daily-interest loan, the last installment of an installment loan and a Fixed Due Date loan paid on its due date; the agent
+// receipt command does the same; the borrower's payment always posts.
 let m=0;
 // kind: 'daily' (charge 0+interest... principal 1000 paid in full), 'installment' (last installment 100+40), 'fixed' (due today 100+30).
 async function autoScenario({kind='daily',referrerLoan=true,gated=false}={}){
@@ -168,26 +169,30 @@ const receive=async(s,requestId=randomUUID())=>{
  return {command,posted:await store.submit(principal,command)};
 };
 const rebateExpense=async loan=>(await admin.query(`SELECT "Amount"::numeric::text AS amount,"Ref Offset Payment" AS off,"Ref Paid By Cash Holder" AS holder FROM "Business Expenses" WHERE "Row ID"=$1`,['rr1:'+loan])).rows[0];
+const offsetJournal=async loan=>(await admin.query(`SELECT count(*)::integer AS n FROM pwa_payment_commands WHERE canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND canonical_json::jsonb#>>'{command,targetId}'=$1`,[loan])).rows[0].n;
+const pending=async loan=>Number((await admin.query('SELECT public.pwa_rebate_pending_v1($1) AS v',['rr1:'+loan])).rows[0].v);
+const referrerCharges=async loan=>(await admin.query(`SELECT "Amount Remaining"::numeric::text AS r FROM "Charges" WHERE "Ref Loans"=$1 ORDER BY "Charge Date"`,[loan])).rows.map(r=>r.r);
 const journalRow=async(loan,payment)=>(await admin.query(`SELECT count(*)::integer AS n FROM pwa_payment_commands WHERE contract_version=2 AND outcome='applied' AND canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND canonical_json::jsonb#>>'{command,targetId}'=$1 AND result_json->>'paymentId'=$2`,[loan,payment])).rows[0].n;
 
 for(const [kind,label] of [['daily','a daily-interest loan'],['installment','the last installment of an installment loan'],['fixed','a Fixed Due Date loan paid on its due date']])
- test('extension: '+label+' closed by Receive payment offsets the rebate to the referrer loan automatically',async()=>{
+ test('R218: '+label+' closed by Receive payment books the whole rebate pending although the referrer has an open loan',async()=>{
   const s=await autoScenario({kind}),{posted}=await receive(s);assert.equal(posted.originalOutcome?.status,'posted',JSON.stringify(posted));
   assert.equal((await admin.query('SELECT "Loan Status" AS status FROM "Loans" WHERE "Row ID"=$1',[s.loan])).rows[0].status,'ปิดยอดแล้ว','the payment closes the loan');
-  const off=await offsetPayment(s.referrer);assert.equal(off.length,1,'one offset payment');
-  assert.deepEqual([off[0].amount,off[0].d,off[0].holder,off[0].status],[s.rebate+'.00',today,'ch:lisa','Posted']);assert.match(off[0].id,/^ro122:pwa:/);
-  const expense=await rebateExpense(s.loan);assert.deepEqual(expense,{amount:s.rebate+'.00',off:off[0].id,holder:'ch:lisa'});
-  assert.equal(await lisaNet(off[0].id,'rr1:'+s.loan),0,'Lisa cash nets to zero');
-  assert.equal(await journalRow(s.loan,off[0].id),1,'a system.rebate-offset journal row names the offset payment');
-  // The offset payment reads like any payment (its plan comes from that journal row) and the closing payment says what became of the rebate.
-  const offRecord=await store.paymentRecord(principal,off[0].id);assert.equal(offRecord.status,200,JSON.stringify(offRecord).slice(0,300));assert.ok(offRecord.item.allocations.length>=1);
+  assert.equal((await offsetPayment(s.referrer)).length,0,'no offset payment');
+  assert.equal((await admin.query(`SELECT count(*)::integer AS n FROM "Payments" WHERE "Row ID" LIKE 'ro122:%' AND "Row ID" LIKE $1`,['%'+posted.originalOutcome.paymentId+'%'])).rows[0].n,0,'no ro122: payment');
+  assert.deepEqual(await rebateExpense(s.loan),{amount:s.rebate+'.00',off:null,holder:'ch:lisa'},'Ref Offset Payment is null');
+  assert.equal(await pending(s.loan),s.rebate,'the whole rebate is pending');
+  assert.equal(await offsetJournal(s.loan),0,'no system.rebate-offset journal row');
+  assert.equal(await lisaNet('none','rr1:'+s.loan),0,'no cash moves until a settlement');
+  assert.deepEqual(await referrerCharges(s.rl),['10.00'],'the referrer loan is untouched');
+  // The closing payment says the rebate is pending to the referrer.
   const closing=await store.paymentRecord(principal,posted.originalOutcome.paymentId);assert.equal(closing.status,200,JSON.stringify(closing).slice(0,300));
-  const line=closing.item.closeRebate;assert.ok(line,'the closing payment carries the rebate line');assert.deepEqual(closing.item.closeRebates,[line],'R119: one closed loan, one line');assert.equal(Number(line.amount),s.rebate);assert.equal(line.offsetPaymentId,off[0].id);assert.equal(Number(line.offsetAmount),s.rebate);assert.equal(Number(line.payableAmount),0);assert.equal(line.offsetLoanId,s.rl);assert.match(line.referrerLabel,/SYNTHETIC REFERRER/);if(s.rebate>=10)assert.ok(line.paidThrough,'a rebate covering a whole charge says paid through');
-  // The Expenses read shows the offset settlement.
-  const record=await store.expenseRecord(principal,'rr1:'+s.loan);assert.equal(record.item.offsetPaymentId,off[0].id);assert.equal(record.item.canDelete,false);
+  const line=closing.item.closeRebate;assert.ok(line,'the closing payment carries the rebate line');assert.deepEqual(closing.item.closeRebates,[line],'R119: one closed loan, one line');
+  assert.equal(Number(line.amount),s.rebate);assert.equal(line.offsetPaymentId??null,null);assert.equal(Number(line.payableAmount),s.rebate);assert.match(line.referrerLabel,/SYNTHETIC REFERRER/);
+  const record=await store.expenseRecord(principal,'rr1:'+s.loan);assert.equal(record.status,200,JSON.stringify(record).slice(0,300));assert.equal(record.item.offsetPaymentId??null,null);
  });
 
-test('extension: a referrer whose schedule cannot take the offset leaves the rebate as an expense and the borrower payment still posts',async()=>{
+test('extension: a referrer whose loan cannot take an offset or who has no loan stays pending and the borrower payment still posts',async()=>{
  const gated=await autoScenario({gated:true}),a=await receive(gated);assert.equal(a.posted.originalOutcome?.status,'posted',JSON.stringify(a.posted));
  const none=await autoScenario({referrerLoan:false}),b=await receive(none);assert.equal(b.posted.originalOutcome?.status,'posted',JSON.stringify(b.posted));
  for(const s of [gated,none]){
@@ -201,19 +206,17 @@ test('extension: a referrer whose schedule cannot take the offset leaves the reb
  const plain=await scenario(),ordinary=await store.paymentRecord(principal,(await close(plain,{rebatePath:'expense'})).applied.originalOutcome.result.paymentId);void ordinary;
 });
 
-test('extension: deleting the closing payment removes the automatic offset; a lone delete is refused; paying again makes a new offset under a new key',async()=>{
+test('R218: deleting the closing payment removes the pending rebate; paying again books it pending again, never an offset',async()=>{
  const s=await autoScenario(),first=await receive(s);assert.equal(first.posted.originalOutcome?.status,'posted',JSON.stringify(first.posted));
- const off=(await offsetPayment(s.referrer))[0],lone=await paymentDelete(off.id);assert.notEqual(lone.originalOutcome?.status,'applied',JSON.stringify(lone));assert.equal((await offsetPayment(s.referrer)).length,1);
+ assert.equal(await pending(s.loan),s.rebate);
  const deleted=await paymentDelete(first.posted.originalOutcome.paymentId);assert.equal(deleted.originalOutcome?.status,'applied',JSON.stringify(deleted));
- assert.equal((await offsetPayment(s.referrer)).length,0);assert.equal(await rebateExpense(s.loan),undefined);
- assert.deepEqual((await admin.query(`SELECT "Amount Remaining"::numeric::text AS r FROM "Charges" WHERE "Ref Loans"=$1 ORDER BY "Charge Date"`,[s.rl])).rows.map(r=>r.r),['10.00','10.00','10.00'],'the referrer charges reopen and stay booked');
+ assert.equal(await rebateExpense(s.loan),undefined,'the pending rebate went with the closing payment');assert.deepEqual(await referrerCharges(s.rl),['10.00']);
  const second=await receive(s);assert.equal(second.posted.originalOutcome?.status,'posted',JSON.stringify(second.posted));
- const off2=await offsetPayment(s.referrer);assert.equal(off2.length,1);assert.notEqual(off2[0].id,off.id);assert.equal(off2[0].amount,s.rebate+'.00');
+ assert.equal((await offsetPayment(s.referrer)).length,0);assert.deepEqual(await rebateExpense(s.loan),{amount:s.rebate+'.00',off:null,holder:'ch:lisa'});assert.equal(await pending(s.loan),s.rebate);
 });
 
-// R117 V131: one Receive payment that closes two referred loans of one borrower posts one default offset per closed loan
-// (ro122:<closing payment>:<loan>); before V131 both took ro122:<closing payment> and the payment failed (23505, command_unavailable).
-test('V131: one payment closing two referred loans offsets each rebate separately; replay and delete keep them paired',async()=>{
+// R117 V131 / R218: one Receive payment that closes two referred loans of one borrower books two pending rebates; nothing is offset.
+test('V131/R218: one payment closing two referred loans books both rebates pending; replay and delete keep them paired',async()=>{
  const s=await autoScenario(),loan2=s.id+'-LOAN2';
  await admin.query(`INSERT INTO "Loans"("Row ID","Ref Borrowers","Ref Disbursed From Cash Account","Loan Date","Principal Amount","Loan Status","Loan Type","Auto Charge Enabled","Current Daily Interest","Interest Payment Interval") VALUES($1,$2,$3,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date-3,1000::money,'ยังไม่ปิดยอด','ดอกเบี้ยรายวัน',false,100::money,1)`,[loan2,s.borrower,fixture.lendingAccountId]);
  await admin.query(`INSERT INTO "Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") VALUES($1,$2,$3::date,1000::money,200::money)`,[loan2+'-today',loan2,today]);
@@ -223,35 +226,30 @@ test('V131: one payment closing two referred loans offsets each rebate separatel
  const closing=posted.originalOutcome.paymentId;
  assert.deepEqual((await admin.query(`SELECT "Row ID" AS id,"Loan Status" AS status,"Ref Closing Payment" AS closing FROM "Loans" WHERE "Row ID"=ANY($1) ORDER BY "Row ID" COLLATE "C"`,[[s.loan,loan2]])).rows,
   [{id:s.loan,status:'ปิดยอดแล้ว',closing},{id:loan2,status:'ปิดยอดแล้ว',closing}],'one payment closes both loans');
- const off=await offsetPayment(s.referrer),byId=Object.fromEntries(off.map(o=>[o.id,o]));
- assert.equal(off.length,2,'two offset payments');
+ assert.equal((await offsetPayment(s.referrer)).length,0,'no offset payment');
  const expected=[[s.loan,'30.00'],[loan2,'20.00']];
  for(const [loan,amount] of expected){
-  const id='ro122:'+closing+':'+loan;assert.ok(byId[id],'the offset of '+loan+' is '+id);
-  assert.deepEqual([byId[id].amount,byId[id].d,byId[id].holder,byId[id].status],[amount,today,'ch:lisa','Posted']);
-  assert.deepEqual(await rebateExpense(loan),{amount,off:id,holder:'ch:lisa'},'rr1:'+loan+' links its own offset');
-  assert.equal(await journalRow(loan,id),1,'one system.rebate-offset journal row for '+loan);
-  assert.equal(await lisaNet(id,'rr1:'+loan),0,'Lisa cash nets to zero for '+loan);
+  assert.deepEqual(await rebateExpense(loan),{amount,off:null,holder:'ch:lisa'},'rr1:'+loan+' is pending');
+  assert.equal(await pending(loan),Number(amount));assert.equal(await offsetJournal(loan),0,'no system.rebate-offset journal row for '+loan);
  }
- // R119: the closing payment's record carries both rebates, each with its own offset, in the Payment Allocations order;
- // closeRebate stays the first for an older bundle.
+ assert.deepEqual(await referrerCharges(s.rl),['10.00'],'the referrer loan is untouched');
+ // R119: the closing payment's record carries both rebates, pending, in the Payment Allocations order; closeRebate stays the first.
  const record=await store.paymentRecord(principal,closing);assert.equal(record.status,200,JSON.stringify(record).slice(0,300));
  const lines=record.item.closeRebates;assert.equal(lines.length,2,'both rebates reach the payment record');
- assert.deepEqual(lines.map(l=>[l.loanId,l.offsetPaymentId,Number(l.amount),Number(l.offsetAmount),Number(l.payableAmount)]).sort((a,b)=>a[0]<b[0]?-1:1),expected.map(([loan,amount])=>[loan,'ro122:'+closing+':'+loan,Number(amount),Number(amount),0]));
+ assert.deepEqual(lines.map(l=>[l.loanId,l.offsetPaymentId??null,Number(l.amount),Number(l.payableAmount)]).sort((a,b)=>a[0]<b[0]?-1:1),expected.map(([loan,amount])=>[loan,null,Number(amount),Number(amount)]));
  assert.deepEqual(lines.map(l=>l.loanDisplayKey),record.item.allocations.map(a=>a.loanDisplayKey),'one allocation per loan: the lines follow the allocations');
  for(const l of lines)assert.ok(l.loanDisplayKey,'each line names its closed loan');
  assert.deepEqual(record.item.closeRebate,lines[0]);
  // Replaying the same request returns the recorded status and adds nothing.
  const replay=await store.submit(principal,command);assert.equal(replay.originalOutcome?.status,'posted',JSON.stringify(replay));assert.equal(replay.originalOutcome.paymentId,closing);
- assert.equal((await offsetPayment(s.referrer)).length,2,'still two offsets after the replay');
- // Deleting the closing payment removes both offsets and both expenses and reopens both loans.
+ assert.equal((await admin.query(`SELECT count(*)::integer AS n FROM "Business Expenses" WHERE "Row ID"=ANY($1)`,[expected.map(([l])=>'rr1:'+l)])).rows[0].n,2,'still two rebates after the replay');
+ // Deleting the closing payment removes both rebates and reopens both loans.
  const deleted=await paymentDelete(closing);assert.equal(deleted.originalOutcome?.status,'applied',JSON.stringify(deleted));
- assert.equal((await offsetPayment(s.referrer)).length,0,'both offsets went with the closing payment');
  for(const [loan] of expected)assert.equal(await rebateExpense(loan),undefined);
  assert.deepEqual((await admin.query(`SELECT DISTINCT "Loan Status" AS status FROM "Loans" WHERE "Row ID"=ANY($1)`,[[s.loan,loan2]])).rows,[{status:'ยังไม่ปิดยอด'}]);
 });
 
-test('extension: the agent receipt command closes a loan and offsets the rebate the same way',async()=>{
+test('R218: the agent receipt command (Lump Sum) closes a loan and books the rebate pending the same way',async()=>{
  const s=await autoScenario(),user='mw-credit-app-command-dev@clever-oasis-508610-n7.iam';
  if(!(await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[user])).rowCount)await admin.query(`CREATE ROLE "${user}" LOGIN NOSUPERUSER NOBYPASSRLS`);
  await admin.query(`GRANT mw_app_dev TO "${user}" WITH INHERIT TRUE,SET FALSE,ADMIN FALSE;GRANT EXECUTE ON FUNCTION public.pwa_submit_agent_receipt_v1(text) TO "${user}"`);
@@ -264,8 +262,9 @@ test('extension: the agent receipt command closes a loan and offsets the rebate 
   const identity=agentIdentity(command,{issuer:'https://accounts.google.com',subject:'737787224638',partnerId:fixture.actorId,loginEmail:OWNER_EMAIL.toLowerCase()});
   const result=(await caller.query('SELECT public.pwa_submit_agent_receipt_v1($1) result',[identity.canonicalJson])).rows[0].result;
   assert.equal(result.originalOutcome?.status,'posted',JSON.stringify(result));
-  const off=await offsetPayment(s.referrer);assert.equal(off.length,1,'the agent receipt closes the loan and offsets the rebate');assert.equal(off[0].amount,s.rebate+'.00');
-  assert.equal(await lisaNet(off[0].id,'rr1:'+s.loan),0);assert.equal(await journalRow(s.loan,off[0].id),1);
+  assert.equal((await admin.query('SELECT "Loan Status" AS status FROM "Loans" WHERE "Row ID"=$1',[s.loan])).rows[0].status,'ปิดยอดแล้ว','the agent receipt closes the loan');
+  assert.equal((await offsetPayment(s.referrer)).length,0,'no offset payment');assert.deepEqual(await rebateExpense(s.loan),{amount:s.rebate+'.00',off:null,holder:'ch:lisa'});
+  assert.equal(await pending(s.loan),s.rebate);assert.equal(await offsetJournal(s.loan),0);assert.deepEqual(await referrerCharges(s.rl),['10.00'],'the referrer loan is untouched');
  }finally{await caller.end()}
 });
 

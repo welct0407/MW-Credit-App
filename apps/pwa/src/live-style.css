@@ -895,6 +895,8 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 .referrer-unpaid{font-weight:700}.referrer-row-figures .muted{font-weight:400;color:#5f6b76}.referrer-referee small .muted{color:#5f6b76;font-style:italic}
 .referrer-terms{margin-bottom:2px}.referrer-terms-link{margin:0 0 8px}
 .referrer-line>strong{font-variant-numeric:tabular-nums;text-align:right}
+/* R218: the one-tap "Offset to referrer's loan" under an unpaid rebate (a 44px target, right-aligned under the amount). */
+.referrer-unpaid-rebate{display:flex;flex-direction:column}.referrer-offset-shortcut{align-self:flex-end;min-height:44px;margin:0 0 6px}
 @media (max-width:600px){.live-shell .borrower-card.referrer-row{grid-template-columns:1fr}.referrer-row-figures{align-items:flex-start;text-align:left}}
 .referrer-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
 .referrer-tile{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid #d5dbe0;border-radius:6px;background:#fff;min-width:0}

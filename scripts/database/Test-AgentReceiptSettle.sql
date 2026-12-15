@@ -3,7 +3,7 @@
 -- Behaviour asserted:
 --  * v11 with two settle entries (Kathy's case: the slip is both loans' payoff): one Posted payment of the slip amount,
 --    Selected Charges, both loans closed by it, repayments sum to the amount, one journal row, financialMatch true, and the
---    referral rebate of each closed referred loan offset to the referrer's open loan (the default path, V124/V131);
+--    referral rebate of each closed referred loan pending although the referrer has an open loan (R218 V166: no automatic offset);
 --  * v11 with one settle entry and the rest paid forward on the other loan;
 --  * refusals with nothing written: a settle planHash that is not the quote's, settles that differ from the command's
 --    settle entries, a slip dated yesterday (invalid_date), automatic mode, a v11 without a settle entry, a v10 with one;
@@ -132,11 +132,14 @@ BEGIN
  PERFORM pg_temp.sv_assert((SELECT count(*)=1 AND bool_and(outcome='posted' AND canonical_json::jsonb#>>'{command,schemaVersion}'='11') FROM public.pwa_payment_commands WHERE payment_id=pay),'Kathy: one v11 journal row (the replay added none)');
  PERFORM pg_temp.sv_assert((SELECT count(*)=1 AND sum("Amount"::numeric)=3300 FROM public."Cash Ledger" WHERE "Ref Payment"=pay),'Kathy: one cash receipt row');
  PERFORM pg_temp.sv_assert((SELECT coalesce(sum((l->>'principal')::numeric+(l->>'interest')::numeric+coalesce(l->>'lateCharge','0')::numeric),0)=3300 FROM jsonb_array_elements(public.pwa_effective_payment_plan_v2(pay)#>'{plan,allocations}') l),'Kathy: the explicit plan resolves for the posted payment');
- -- The referral rebate of each closed referred loan: the default path (the referrer has an open loan: offset), V124/V131.
+ -- R218 (V166): the referral rebate of each closed referred loan is pending although the referrer has an open loan.
  FOREACH loan IN ARRAY ARRAY['SV-KA','SV-KB'] LOOP
-  PERFORM pg_temp.sv_assert((SELECT "Status"='Posted' AND "Payment Method"='Referral Rebate Offset' AND "Amount Received"::numeric>0 FROM public."Payments" WHERE "Row ID"='ro122:'||pay||':'||loan)
-   AND (SELECT "Ref Offset Payment"='ro122:'||pay||':'||loan FROM public."Business Expenses" WHERE "Row ID"='rr1:'||loan),'Kathy: '||loan||' rebate offset to the referrer''s loan');
+  PERFORM pg_temp.sv_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Row ID"='ro122:'||pay||':'||loan)
+   AND (SELECT "Ref Offset Payment" IS NULL AND "Amount"::numeric>0 AND "Rule Version"='REFERRAL_REBATE_V3' FROM public."Business Expenses" WHERE "Row ID"='rr1:'||loan)
+   AND NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}'=loan),'Kathy: '||loan||' rebate pending, no offset');
  END LOOP;
+ PERFORM pg_temp.sv_assert(public.pwa_rebates_owed_v1('SV-RF')=(SELECT sum("Amount"::numeric) FROM public."Business Expenses" WHERE "Row ID" IN ('rr1:SV-KA','rr1:SV-KB'))
+  AND NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='SV-RF' AND "Payment Method"='Referral Rebate Offset'),'Kathy: both rebates owed to the referrer, nothing offset');
  -- One loan closed, the rest paid forward on the other loan.
  PERFORM pg_temp.sv_assert((SELECT "Status"='Posted' AND "Amount Received"::numeric=1130 FROM public."Payments" WHERE "Row ID"=one),'one: posted 1130');
  PERFORM pg_temp.sv_assert((SELECT "Loan Status"='ปิดยอดแล้ว' AND "Ref Closing Payment"=one FROM public."Loans" WHERE "Row ID"='SV-C') AND (SELECT "Loan Status"='ยังไม่ปิดยอด' FROM public."Loans" WHERE "Row ID"='SV-D'),'one: SV-C closed, SV-D open');

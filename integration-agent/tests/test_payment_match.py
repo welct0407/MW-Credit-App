@@ -47,3 +47,30 @@ class PaymentMatchTests(unittest.TestCase):
             where=read.call_args.args[1].split('WHERE',1)[1]
             self.assertIn("='BANK123'",where)
             self.assertNotIn('Amount Received',where);self.assertNotIn('Ref Borrower',where)
+
+
+class DuplicateIntakeTests(unittest.TestCase):
+    """R218: a second slip of one borrower waits for the first; a genuine duplicate (same image or same bank reference)
+    is still refused at intake, before any plan."""
+    def test_same_image_or_same_reference_is_duplicate(self):
+        import tempfile
+        from pathlib import Path
+        from mw_integration_agent.receipt_journal import ReceiptJournal
+        with tempfile.TemporaryDirectory() as tmp:
+            journal=ReceiptJournal(Path(tmp)/'receipt-processing.db')
+            try:
+                for i in range(4):
+                    journal.db.execute("INSERT INTO receipt_jobs(id,message_id,sender_id,url,status,created_at) VALUES (?,?,?,?,?,?)",(f'j{i}',f'm{i}','123','','PENDING',i))
+                journal.db.commit()
+                def accept(job,digest,reference):
+                    receipt={'reference':reference,'amount':'50','date':'2026-12-15'}
+                    return journal.accept({'id':job,'image_hash':digest},{'receipt':receipt,'borrower':{'id':'b'}},[])
+                self.assertTrue(accept('j0','hash-a','REF0001'))
+                self.assertTrue(accept('j1','hash-b','REF0002'))  # same borrower and amount, another slip: accepted
+                self.assertFalse(accept('j2','hash-a','REF0003'))  # same image
+                self.assertFalse(accept('j3','hash-c','REF0001'))  # same bank reference
+                rows={r['id']:(r['status'],r['detail']) for r in journal.db.execute('SELECT id,status,detail FROM receipt_jobs')}
+                self.assertEqual([rows[k][0] for k in ('j0','j1','j2','j3')],['VALIDATED','VALIDATED','DUPLICATE','DUPLICATE'])
+                self.assertEqual(rows['j2'][1],'RECEIPT_ALREADY_PROCESSED')
+                self.assertTrue(journal.duplicate('hash-a'))
+            finally:journal.close()

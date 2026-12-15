@@ -64,6 +64,7 @@ Owner decision, 20 October 2026, replacing the 21 September rule that changed lo
 - The review detail records, at the terminal state only, `FACTS_CHANGED_SAME_OUTCOME` (`OWNER_AUTHORIZED_AUTO_PAYMENT:FACTS_CHANGED_SAME_OUTCOME` for automatic reviews), the result notice carries a one-line note, and the `receipt_payment` audit plan records `requestId`, `reviewId`, `mode` and `factsOutcome`; the API payload keeps the hash of the approved proposal, which is what the reviewer saw.
 - Interrupted proposals with changed facts still become STALE (the proposal branch stays strict).
 - Reviews already STALE are not replayed (use `receipt-reconsider`). Held receipts (REVIEW) are outside this rule.
+- Consecutive slips of one borrower (R218): a validated slip waits (stays VALIDATED) while another review of the same borrower is APPROVED, POSTING or UNKNOWN, so it is planned from the posted balances; the run then plans the waiting slips again (at most 3 extra passes). An approved review that never reached the payment API and now ends `PROPOSAL_FACTS_CHANGED` is superseded and planned again once (details `AUTOMATIC_PAYMENT_REPLANNED`, `APPROVED_PAYMENT_REPLANNED`); within the amount due it posts, beyond it the Reviewer gets the options request. A held job can show in `receipt_health` after 600 s.
 
 ## Pay-forward options — revision 34 (R112, implemented, off)
 

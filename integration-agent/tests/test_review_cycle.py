@@ -951,14 +951,25 @@ class CycleTests(unittest.TestCase):
         self.j.db.execute("UPDATE receipt_jobs SET created_at=?",(time.time(),));self.j.db.commit()
         return AUTO_POLICY
 
-    def test_automatic_fresh_overpayment_or_changed_borrower_stays_stale(self):
+    def test_automatic_fresh_overpayment_is_replanned_once_then_stale(self):
+        # R218: an automatic review whose re-plan no longer posts the same way is planned again once (here: a Reviewer
+        # request, plain, as the automatic payment had none); a second change of the same slip ends STALE with its result.
+        from mw_integration_agent.partner_review import REPLANNED_AUTOMATIC
         AUTO_POLICY=self.auto_review()
-        for fresh in (dict(self.proposal,action='Overpayment review',approved_allocation_method='Lump Sum'),
-                      dict(self.proposal,borrower=dict(self.b,id='other'))):
-            with self.subTest(fresh=fresh['action']):
-                self.j.db.execute("UPDATE partner_reviews SET state='APPROVED',detail=?,payment_id=NULL",(AUTO_POLICY,));self.j.db.commit()
-                self.plan.return_value=fresh;self.run_cycle()
-                row=self.review();self.assertEqual((row['state'],row['detail']),('STALE','PROPOSAL_FACTS_CHANGED'))
+        self.j.db.execute("UPDATE receipt_jobs SET result=?",(json.dumps({'receipt':self.proposal['receipt'],'borrower':self.b}),));self.j.db.commit()
+        self.plan.return_value=dict(self.proposal,action='Overpayment review',approved_allocation_method='Lump Sum')
+        self.run_cycle()
+        old=self.j.db.execute("SELECT state,detail FROM partner_reviews WHERE job_id LIKE 'job:superseded:%'").fetchone()
+        self.assertEqual(tuple(old),('SUPERSEDED',REPLANNED_AUTOMATIC))
+        row=self.review();self.assertEqual((row['state'],json.loads(row['proposal'])['action']),('PENDING','Overpayment review'))
+        request=self.notice_rows('review:'+row['id'])
+        self.assertEqual(len(request),1);self.assertNotIn('Updated request',request[0]['body'])
+        # The re-planned review, approved automatically again, changes once more: no second re-plan.
+        self.j.db.execute("UPDATE partner_reviews SET state='APPROVED',detail=?,deciding_partner='p' WHERE id=?",(AUTO_POLICY,row['id']))
+        self.j.db.execute("UPDATE partner_reviews SET proposal=? WHERE id=?",(json.dumps(self.proposal,sort_keys=True,ensure_ascii=False),row['id']));self.j.db.commit()
+        self.plan.return_value=dict(self.proposal,borrower=dict(self.b,id='other'))
+        self.run_cycle()
+        row=self.review();self.assertEqual((row['state'],row['detail']),('STALE','PROPOSAL_FACTS_CHANGED'))
         self.submit.assert_not_called()
 
     def test_automatic_same_outcome_keeps_policy_marker(self):

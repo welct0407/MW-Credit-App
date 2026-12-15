@@ -14,7 +14,7 @@ import {migrationHead} from '../migration-head.mjs';
 // R112 V125: the agent receipt command v9 through the real shared receipt API handler (HTTP, the command IAM database user, the real
 // SQL), on the migration head. The agent's own logic (options, numbered reply, Instagram) is covered by the Python tests with the
 // transport mocked; here the API side is real: forward, principal and split through the plan, drift rejected, one request id per slip,
-// v7 unchanged, the reviewer rules, the 65 KB v9 body, and a referred-loan close offset as V124 does. Synthetic data only.
+// v7 unchanged, the reviewer rules, the 65 KB v9 body, and a referred-loan close booking its rebate pending (R218 V166). Synthetic data only.
 let admin,app,store,fixture,server,base,today,caller;const user='mw_app_dev_r112_fixture',iam='mw-credit-app-command-dev@clever-oasis-508610-n7.iam';
 const principal={ok:true,email:OWNER_EMAIL,subject:'r112-owner'};
 const day=offset=>(admin.query("SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date+$1::integer)::text AS day",[offset])).then(r=>r.rows[0].day);
@@ -122,13 +122,14 @@ test('the v9 body may be larger than v7: a 93-day forward plan is accepted; an o
  const huge={actorPartnerId:fixture.actorId,command:{schemaVersion:7,padding:'x'.repeat(20000)}};assert.equal((await post(huge)).status,400);
 });
 
-test('a v9 slip that closes a referred loan offsets the rebate to the referrer loan as V124 does',async()=>{
+test('R218: a v9 slip that closes a referred loan books the rebate pending although the referrer has an open loan',async()=>{
  const s=await scenario({due:300,principalDue:1000,cdi:100,referrerLoan:true,otherLoan:true}),body=await agentCommand(s,1320,{forward:true,principal:[],loans:null});
  const r=await post(body);assert.equal(r.body.originalOutcome?.status,'posted',JSON.stringify(r.body));
  assert.equal((await admin.query('SELECT "Loan Status" AS s FROM "Loans" WHERE "Row ID"=$1',[s.loan])).rows[0].s,'ปิดยอดแล้ว');
- const off=(await admin.query(`SELECT "Row ID" AS id,"Amount Received"::numeric::text AS amount FROM "Payments" WHERE "Ref Borrower"=$1 AND "Payment Method"='Referral Rebate Offset'`,[s.referrer])).rows;
- assert.equal(off.length,1);assert.equal(off[0].amount,'30.00');assert.match(off[0].id,/^ro122:pwa:/);
- assert.equal((await admin.query(`SELECT "Ref Offset Payment" AS o FROM "Business Expenses" WHERE "Row ID"=$1`,['rr1:'+s.loan])).rows[0].o,off[0].id);
+ const off=(await admin.query(`SELECT "Row ID" AS id FROM "Payments" WHERE "Ref Borrower"=$1 AND ("Payment Method"='Referral Rebate Offset' OR "Row ID" LIKE 'ro122:%')`,[s.referrer])).rows;
+ assert.deepEqual(off,[],'no ro122: offset payment');
+ assert.deepEqual((await admin.query(`SELECT "Amount"::numeric::text AS amount,"Ref Offset Payment" AS o,public.pwa_rebate_pending_v1("Row ID")::numeric::text AS pending FROM "Business Expenses" WHERE "Row ID"=$1`,['rr1:'+s.loan])).rows[0],{amount:'30.00',o:null,pending:'30.00'},'the whole rebate is pending');
+ assert.equal((await admin.query(`SELECT count(*)::integer AS n FROM pwa_payment_commands WHERE canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND canonical_json::jsonb#>>'{command,targetId}'=$1`,[s.loan])).rows[0].n,0,'no system.rebate-offset journal row');
 });
 
 test('a v9 slip dated yesterday is refused as invalid_date; nothing is posted or booked',async()=>{
