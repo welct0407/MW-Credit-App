@@ -6,10 +6,10 @@ import pg from 'pg';
 import {readBorrowerRecord} from '../../services/business/borrowers.mjs';
 import {readProposedAccounts} from '../../services/business/proposed-account.mjs';
 
-// R211 (owner, 5 December 2026) on a disposable PostgreSQL database at migration head, V162 or later (never DEV or PROD);
+// R211 (owner, 5 December 2026), R220 (v2, V167) on a disposable PostgreSQL database at migration head, V167 or later (never DEV or PROD);
 // every row and every object is written inside one transaction that is rolled back.
 // MW_V4_LAB_URL=postgres://postgres@127.0.0.1:5499/loan_manager_dev node --test tests/integration/payment-account-proposal-lab.test.mjs
-// details.proposedPaymentAccount: today's row of pwa_payment_account_proposals (written by pwa_propose_payment_accounts_v1,
+// details.proposedPaymentAccount: today's row of pwa_payment_account_proposals (written by pwa_propose_payment_accounts_v2,
 // the daily charge generation) as {bank, accountId, label}, label the account's "Account Label" (the bank name when the
 // account row is gone); null without a row today (yesterday's row does not count); left out for a reader that may not
 // SELECT the table and, without failing the record or the READ ONLY transaction, when the read raises or runs past the
@@ -53,7 +53,7 @@ test('R211 the proposed payment account: the job\'s row of today, null, the walk
   // The deferred charge totals (vc_repayment_changed) settled, as at the commit of the payment.
   await q('SET CONSTRAINTS ALL IMMEDIATE');
   // The daily charge generation's proposal step, as the job runs it.
-  const inserted=(await q('SELECT public.pwa_propose_payment_accounts_v1(pg_temp.pl_t(0)) AS n')).rows[0].n;
+  const inserted=(await q('SELECT public.pwa_propose_payment_accounts_v2(pg_temp.pl_t(0)) AS n')).rows[0].n;
   const rows=new Map((await q(`SELECT borrower_id AS id,bank,cash_account_id AS account,reason FROM public.pwa_payment_account_proposals WHERE business_date=pg_temp.pl_t(0) AND borrower_id LIKE $1`,[tag+'-%'])).rows.map(row=>[row.id,row]));
   assert.ok(inserted>=3,'the proposals written: '+inserted);
   assert.deepEqual([...rows.keys()].sort(),[borrowers.due,borrowers.gone,borrowers.overdue].sort(),'a paid-up borrower and yesterday\'s row: none today');
@@ -82,7 +82,7 @@ test('R211 the proposed payment account: the job\'s row of today, null, the walk
   const app=(await q(`SELECT rolname FROM pg_roles WHERE rolname LIKE 'mw\\_app\\_%' AND has_table_privilege(oid,'public.pwa_payment_account_proposals','SELECT') LIMIT 1`)).rows[0]?.rolname;
   assert.ok(app,'an application role with SELECT');
   for(const privilege of ['INSERT','UPDATE','DELETE','TRUNCATE'])assert.equal((await q(`SELECT has_table_privilege($1,'public.pwa_payment_account_proposals',$2) AS ok`,[app,privilege])).rows[0].ok,false,app+' '+privilege);
-  assert.equal((await q(`SELECT has_function_privilege($1,'public.pwa_propose_payment_accounts_v1(date)','EXECUTE') AS ok`,[app])).rows[0].ok,false,'the application never runs the job step');
+  for(const version of ['v1','v2'])assert.equal((await q(`SELECT has_function_privilege($1,'public.pwa_propose_payment_accounts_${version}(date)','EXECUTE') AS ok`,[app])).rows[0].ok,false,'the application never runs the job step: '+version);
 
   // A reader without SELECT on the table: the record reads without the field; the batch read answers null.
   const role='r211_pl_'+randomUUID().slice(0,8).replaceAll('-','');

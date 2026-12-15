@@ -223,7 +223,7 @@ END $$;
 \ir Test-ReviewItems.sql
 -- V159 (R209): the one closing quote (rule A equals v83, B billed interest, C remaining schedule, D refused; loan.close on B and C, rebate paths, replay, stale plan, a forced failure rolled back), rolled back.
 \ir Test-ClosingQuote.sql
--- V162 (R211): the payment account proposals (SCB/TTB only, overdue to SCB, the three-day rotation, the 60/40 balance, rerun and insert-order stability, one or no bank, a forced failure keeps the charges and the job), rolled back.
+-- V162 (R211), V167 (R220): the payment account proposals v2 (real Bank Transfer history of 14 days, overdue to SCB, rotation on the last two payment days, the TTB budget fill with the 5,000 limit, rerun and insert-order stability, one or no bank, a forced failure keeps the charges and the job, v1 kept), rolled back.
 \ir Test-PaymentAccountProposals.sql
 -- Last: the migration-owned grant matrix (DB-CI-05 / DB-ACCESS-02).
 \ir Test-AccessMatrix.sql

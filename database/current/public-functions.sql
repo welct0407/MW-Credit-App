@@ -1087,13 +1087,13 @@ BEGIN
     result:=public.generate_loan_charge(l."Row ID",p_business_date);
     IF result IS NOT NULL THEN generated:=generated+1; END IF;
   END LOOP;
-  -- R211 (V162): after a whole run (the daily job) propose the day's payment accounts. A failure is a warning only: the
+  -- R211 (V162), R220 (V167: v2): after a whole run (the daily job) propose the day's payment accounts. A failure is a warning only: the
   -- block's subtransaction rolls back the proposal alone, never the charges or the job journal. OTHERS does not cover
   -- query_canceled, so a statement timeout (the jobs pool's 100 s) or a cancel that lands in the proposal is caught by
   -- name: the charges and the journal still commit, and a retry finds the day completed.
   IF p_loans IS NULL THEN
     BEGIN
-      PERFORM public.pwa_propose_payment_accounts_v1(p_business_date);
+      PERFORM public.pwa_propose_payment_accounts_v2(p_business_date);
     EXCEPTION
       WHEN query_canceled THEN
         RAISE WARNING 'R211 payment account proposal cancelled (%): %',SQLSTATE,SQLERRM;
@@ -6954,6 +6954,134 @@ END $$;
 --
 
 COMMENT ON FUNCTION public.pwa_propose_payment_accounts_v1(p_business_date date) IS 'mw-access:governance R211: proposes SCB or TTB for each borrower with an amount due on p_business_date (rotation, then overdue to SCB, then balance SCB 60% / TTB 40% of the expected amount) into pwa_payment_account_proposals; insert-only, a rerun adds only borrowers not yet proposed. Returns the rows inserted. Called by generate_due_charges after a whole run; EXECUTE for the jobs owner only.';
+
+
+--
+-- Name: pwa_propose_payment_accounts_v2(date); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_propose_payment_accounts_v2(p_business_date date) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+ window_days constant integer:=14; ttb_limit constant numeric:=5000; ttb_cap constant numeric:=4000; ttb_share constant numeric:=0.40;
+ scb_id text; ttb_id text; ttb_balance numeric; target numeric; planned_ttb numeric; started boolean:=false;
+ r record; chosen text; why text; added integer; inserted integer:=0;
+BEGIN
+ IF p_business_date IS NULL OR NOT isfinite(p_business_date) THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+ -- The first active SCB and TTB accounts (exact bank names; "Default Account" plays no part), as v1.
+ SELECT a."Row ID" INTO scb_id FROM public."Cash Accounts" a WHERE a."Active" AND a."Bank Name"='SCB' ORDER BY a."Sort Order",a."Row ID" COLLATE "C" LIMIT 1;
+ SELECT a."Row ID" INTO ttb_id FROM public."Cash Accounts" a WHERE a."Active" AND a."Bank Name"='TTB' ORDER BY a."Sort Order",a."Row ID" COLLATE "C" LIMIT 1;
+ IF scb_id IS NULL AND ttb_id IS NULL THEN RETURN 0; END IF;
+ -- Rule 6: the proposed TTB account's balance, read once (NULL: not initialized, reduces nothing).
+ IF ttb_id IS NOT NULL THEN
+  SELECT b."Current Balance" INTO ttb_balance FROM public."Cash Account Balances" b WHERE b."Ref Cash Account"=ttb_id;
+ END IF;
+ FOR r IN
+  WITH receipts AS (
+   -- Rule 1: one row per borrower and payment date in the window (one scan; "Payments" has no date index).
+   SELECT p."Ref Borrower" AS borrower_id,p."Payment Date" AS pay_date,sum(p."Amount Received"::numeric) AS amount,
+    CASE WHEN bool_and(a."Bank Name"='SCB') THEN 'SCB' WHEN bool_and(a."Bank Name"='TTB') THEN 'TTB' ELSE 'MIX' END AS bank
+   FROM public."Payments" p JOIN public."Cash Accounts" a ON a."Row ID"=p."Ref Received By Cash Account"
+   WHERE p."Status"='Posted' AND p."Payment Method"='Bank Transfer' AND a."Bank Name" IN ('SCB','TTB')
+    AND p."Payment Date" BETWEEN p_business_date-window_days AND p_business_date-1
+   GROUP BY p."Ref Borrower",p."Payment Date"
+  ), ranked AS (
+   SELECT x.borrower_id,x.amount,x.bank,row_number() OVER (PARTITION BY x.borrower_id ORDER BY x.pay_date DESC) AS n FROM receipts x
+  ), habits AS (
+   -- Rules 3 and 5: the last two (rotation) and the last three (planned bank) payment days of the same bank, MIX never.
+   SELECT h.borrower_id,sum(h.amount) AS received,
+    CASE WHEN count(*)>=2 AND max(h.bank) FILTER (WHERE h.n=1)<>'MIX' AND max(h.bank) FILTER (WHERE h.n=1)=max(h.bank) FILTER (WHERE h.n=2)
+     THEN max(h.bank) FILTER (WHERE h.n=1) END AS repeated,
+    CASE WHEN count(*)>=3 AND max(h.bank) FILTER (WHERE h.n=1)<>'MIX' AND max(h.bank) FILTER (WHERE h.n=1)=max(h.bank) FILTER (WHERE h.n=2)
+      AND max(h.bank) FILTER (WHERE h.n=1)=max(h.bank) FILTER (WHERE h.n=3) THEN max(h.bank) FILTER (WHERE h.n=1) END AS habit
+   FROM ranked h GROUP BY h.borrower_id
+  ), existing AS (
+   -- The day's rows already written: their expected amounts join the total; their planned bank (rule 5, else the stored
+   -- bank) starts the TTB budget.
+   SELECT coalesce(sum(p.expected_amount),0) AS expected,
+    coalesce(sum(p.expected_amount) FILTER (WHERE coalesce(hb.habit,p.bank)='TTB'),0) AS planned_ttb
+   FROM public.pwa_payment_account_proposals p LEFT JOIN habits hb ON hb.borrower_id=p.borrower_id WHERE p.business_date=p_business_date
+  ), today_repayments AS (
+   SELECT rp."Ref Charges" AS charge_id,
+    sum(coalesce(rp."Principal Paid"::numeric,0)+coalesce(rp."Interest Paid"::numeric,0)+coalesce(rp."Late Charge Paid"::numeric,0)) AS received
+   FROM public."Repayments" rp WHERE rp."Payment Date"=p_business_date GROUP BY rp."Ref Charges"
+  ), eligible AS (
+   -- The Collection read's eligible rows (collection-read-contract.mjs), as v1.
+   SELECT l."Ref Borrowers" AS borrower_id,c."Charge Date" AS charge_date,c."Payment Status" AS status,c."Amount Remaining" AS remaining,
+    coalesce(tr.received,0) AS received
+   FROM public."Charges" c JOIN public."Loans" l ON l."Row ID"=c."Ref Loans" JOIN public."Borrowers" b ON b."Row ID"=l."Ref Borrowers"
+   LEFT JOIN today_repayments tr ON tr.charge_id=c."Row ID"
+   WHERE (c."Payment Status"<>'ชำระแล้ว' AND c."Charge Date"<=p_business_date)
+    OR (c."Payment Status"='ชำระแล้ว' AND c."Payment Date"=p_business_date)
+    OR tr.charge_id IS NOT NULL OR c."Charge Date"=p_business_date
+  ), grouped AS (
+   SELECT e.borrower_id,coalesce(sum(e.remaining) FILTER (WHERE e.charge_date<=p_business_date),0) AS remaining,sum(e.received) AS collected,
+    coalesce(bool_or(e.charge_date<p_business_date AND e.status<>'ชำระแล้ว'),false) AS overdue
+   FROM eligible e GROUP BY e.borrower_id
+  ), candidates AS (
+   SELECT g.borrower_id,g.remaining+g.collected AS amount_due,g.overdue FROM grouped g
+   WHERE g.remaining>0 AND NOT EXISTS(SELECT 1 FROM public.pwa_payment_account_proposals p WHERE p.borrower_id=g.borrower_id AND p.business_date=p_business_date)
+  ), lights AS (
+   -- The R199 lights (services/business/payment-lights.mjs): one status per due date, the latest seven, as v1.
+   SELECT h.borrower_id,h.due_date,count(*) FILTER (WHERE h.is_overdue) AS overdue,count(*) FILTER (WHERE NOT h.is_overdue AND NOT h.on_time) AS paid_late,
+    row_number() OVER (PARTITION BY h.borrower_id ORDER BY h.due_date DESC) AS n
+   FROM public.reporting_charge_payment_health_v1 h WHERE h.history_eligible AND h.borrower_id IN (SELECT borrower_id FROM candidates)
+   GROUP BY h.borrower_id,h.due_date
+  ), scores AS (
+   SELECT x.borrower_id,sum(CASE WHEN x.overdue>0 THEN 0 WHEN x.paid_late>0 THEN 0.5 ELSE 1 END) AS points,count(*) AS dates
+   FROM lights x WHERE x.n<=7 GROUP BY x.borrower_id
+  ), scored AS (
+   -- Rule 4: the expected amount from the receipts in the window, else half the amount due (0 when overdue).
+   SELECT c.borrower_id,c.amount_due,c.overdue,round((coalesce(s.points,0)+1)/(coalesce(s.dates,0)+2),4) AS likelihood,
+    CASE WHEN hb.received IS NOT NULL THEN round(hb.received/window_days,2) WHEN c.overdue THEN 0 ELSE round(c.amount_due*0.5,2) END AS expected,
+    hb.repeated,hb.habit
+   FROM candidates c LEFT JOIN scores s ON s.borrower_id=c.borrower_id LEFT JOIN habits hb ON hb.borrower_id=c.borrower_id
+  ), decided AS (
+   -- Rule 2: single_account, then overdue (SCB), then rotation (the other bank); NULL leaves the borrower to the fill.
+   SELECT s.*,
+    CASE WHEN scb_id IS NULL THEN 'TTB' WHEN ttb_id IS NULL THEN 'SCB' WHEN s.overdue THEN 'SCB'
+     WHEN s.repeated='SCB' THEN 'TTB' WHEN s.repeated='TTB' THEN 'SCB' END AS fixed_bank,
+    CASE WHEN scb_id IS NULL OR ttb_id IS NULL THEN 'single_account' WHEN s.overdue THEN 'overdue' WHEN s.repeated IS NOT NULL THEN 'rotation' END AS fixed_reason
+   FROM scored s
+  )
+  SELECT d.borrower_id,d.amount_due,d.overdue,d.likelihood,d.expected,d.fixed_bank,d.fixed_reason,
+   e.expected+sum(d.expected) OVER () AS total_expected,
+   e.planned_ttb+coalesce(sum(d.expected) FILTER (WHERE d.fixed_reason IN ('overdue','rotation') AND coalesce(d.habit,d.fixed_bank)='TTB') OVER (),0) AS start_ttb
+  FROM decided d CROSS JOIN existing e
+  -- The decided borrowers first (whatever their order), then the fill order of rule 7.
+  ORDER BY d.fixed_bank IS NULL,d.expected,d.amount_due,d.borrower_id COLLATE "C"
+ LOOP
+  IF NOT started THEN
+   started:=true; planned_ttb:=r.start_ttb;
+   target:=greatest(0,least(ttb_cap,ttb_share*r.total_expected)-coalesce(greatest(0,ttb_balance-ttb_limit),0));
+  END IF;
+  IF r.fixed_bank IS NOT NULL THEN
+   chosen:=r.fixed_bank; why:=r.fixed_reason;
+  ELSE
+   -- Rule 7: TTB while the planned TTB amount stays within the target (the boundary included), otherwise SCB; a target
+   -- of 0 fills nobody to TTB (not even an expected amount of 0).
+   chosen:=CASE WHEN target>0 AND planned_ttb+r.expected<=target THEN 'TTB' ELSE 'SCB' END; why:='balance';
+  END IF;
+  INSERT INTO public.pwa_payment_account_proposals(borrower_id,business_date,bank,cash_account_id,amount_due,likelihood,expected_amount,overdue,reason)
+   VALUES(r.borrower_id,p_business_date,chosen,CASE chosen WHEN 'SCB' THEN scb_id ELSE ttb_id END,r.amount_due,r.likelihood,r.expected,r.overdue,why)
+   ON CONFLICT DO NOTHING;
+  GET DIAGNOSTICS added=ROW_COUNT;
+  IF added=1 THEN
+   inserted:=inserted+1;
+   IF why='balance' AND chosen='TTB' THEN planned_ttb:=planned_ttb+r.expected; END IF;
+  END IF;
+ END LOOP;
+ RETURN inserted;
+END $$;
+
+
+--
+-- Name: FUNCTION pwa_propose_payment_accounts_v2(p_business_date date); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_propose_payment_accounts_v2(p_business_date date) IS 'mw-access:governance R220: proposes SCB or TTB for each borrower with an amount due on p_business_date into pwa_payment_account_proposals from the real Bank Transfer receipts of the 14 days before (overdue to SCB; the same bank on the last two payment days gives the other bank; the rest fill a TTB budget of 40% of the expected amount, at most 4,000, less the TTB balance above 5,000, smallest first); insert-only, a rerun adds only borrowers not yet proposed. Returns the rows inserted. Called by generate_due_charges after a whole run; EXECUTE for the jobs owner only.';
 
 
 --
