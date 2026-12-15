@@ -9,7 +9,7 @@ import {invalidateCachedReads,readCachedJson} from './read-cache';
 import {borrowerLabel} from './borrower-label';
 import {useEffect,useId,useRef,useState} from 'react';
 import type {CommandAccess} from './SelectedCharges';
-import {applyOldestFirst,cleanAmountInput,defaultSettleAmount,keepTogether,offsetPreviewRuns,settleAmountState,settlementAllocations,wholeAmount,type OffsetPreviewLine} from './referrer-text';
+import {applyOldestFirst,cleanAmountInput,defaultSettleAmount,keepTogether,offsetPreviewRuns,settleAmountState,settleStart,settlementAllocations,wholeAmount,OFFSET_TO_LOAN,type OffsetPreviewLine,type SettleStart} from './referrer-text';
 /** R129 (V137): one pending rebate of the referrer (GET /api/referrers/:id unpaid). R184: settledAmount is what settlements
  * already paid toward it (a part-paid rebate). */
 export type UnpaidRebate={expenseId:string;loanId:string|null;loanDisplayKey:string|null;borrowerLabel:string;closeDate:string;amount:string;offsetAmount:string;pendingAmount:string;settledAmount?:string};
@@ -30,12 +30,17 @@ const sameOffset=(a:OffsetOption|null,b:OffsetOption|null)=>!!a?.available===!!b
  * Online only; a draft keeps the ticks, the amount, whether it was typed, the destination and the fields when the phone is
  * backgrounded. Echo PAY-PART-01 to 08 and PAY-DEST-01 to 08.
  */
-export function RebateSettlementForm({access,thai,detail,onBack,onDone}:{access:CommandAccess;thai:boolean;detail:any;onBack:()=>void;onDone:()=>void}){
+export function RebateSettlementForm({access,thai,detail,start,onBack,onDone}:{access:CommandAccess;thai:boolean;detail:any;start?:SettleStart|null;onBack:()=>void;onDone:()=>void}){
  const t=(en:string,th:string)=>thai?th:en,fieldId=useId(),referrer=detail.referrer,options=detail.settleOptions;
  const name=borrowerLabel(referrer.name,referrer.description);
  const [rows,setRows]=useState<UnpaidRebate[]>(detail.unpaid);
- const [ticked,setTicked]=useState<string[]>(()=>detail.unpaid.map((r:UnpaidRebate)=>r.expenseId));
- const [offset,setOffset]=useState<OffsetOption|null>(options.offset??null),[destination,setDestination]=useState<Destination>('referrer');
+ // R218: the "Offset to referrer's loan" shortcut opens with its rebate ticked and the offset selected (amount: due today, capped).
+ const opening=settleStart(detail.unpaid,start,!!options.offset?.available);
+ // R218 RBT-UX-6: opened from a shortcut (an unpaid rebate or a close result's Allocate) the page starts at its top.
+ const fromShortcut=useRef(!!start);
+ useEffect(()=>{if(fromShortcut.current)window.scrollTo({top:0})},[]);
+ const [ticked,setTicked]=useState<string[]>(opening.ticked);
+ const [offset,setOffset]=useState<OffsetOption|null>(options.offset??null),[destination,setDestination]=useState<Destination>(opening.destination);
  // PAY-PART-03: an amount the owner typed is never changed by the page; until then it follows the ticks and the destination.
  const [amountText,setAmountText]=useState(''),[edited,setEdited]=useState(false);
  const [date,setDate]=useState<string>(options.businessDate),[account,setAccount]=useState<string>(options.defaultAccountId??options.accounts[0]?.id??''),[method,setMethod]=useState<'Bank Transfer'|'Cash'>('Bank Transfer');
@@ -111,7 +116,7 @@ export function RebateSettlementForm({access,thai,detail,onBack,onDone}:{access:
   }catch{setError(t('The unpaid rebates could not be checked. Connect and try again.','ตรวจสอบค่าแนะนำค้างจ่ายไม่ได้ เชื่อมต่อแล้วลองอีกครั้ง'))}finally{flight.current=false;setChecking(false)}}
  const accountLabel=(id:string)=>options.accounts.find((a:any)=>a.id===id)?.label??'—';
  const methodLabel=(value:string)=>value==='Cash'?t('Cash','เงินสด'):t('Bank transfer','โอนเงิน');
- const settleBy=(value:Destination)=>value==='offset'?t("Offset to referrer's loan",'หักกับสินเชื่อผู้แนะนำ'):t('Payment to referrer','จ่ายเงินให้ผู้แนะนำ');
+ const settleBy=(value:Destination)=>value==='offset'?t(OFFSET_TO_LOAN.en,OFFSET_TO_LOAN.th):t('Payment to referrer','จ่ายเงินให้ผู้แนะนำ');
  if(result&&reviewed){const done=result.detail,offsetDone=reviewed.destination==='offset',paid=done&&/^\d+$/.test(done.amount??'')?Number(done.amount):reviewed.amount,lines=Array.isArray(done?.lines)?done.lines.length:reviewed.lines.length;
   // PAY-DEST-08 (D13): what is still owed is the server's figure, exact when the settlement was recorded.
   const rest=done&&/^\d+$/.test(done.owedAfter??'')?Number(done.owedAfter):reviewed.owedAfter,day=through(reviewed.plan),heading=offsetDone?t('Rebates offset','หักค่าแนะนำแล้ว'):t('Rebates paid','จ่ายค่าแนะนำแล้ว');
@@ -151,7 +156,11 @@ export function RebateSettlementForm({access,thai,detail,onBack,onDone}:{access:
  const setAmountTo=(value:number)=>change(()=>{setEdited(true);setAmountText(String(value));setAnnounce(n=>n+1)});
  const amountError=!chosen.length?null:amountState==='empty'?t('Enter an amount','ใส่จำนวนเงิน'):amountState==='zero'?t('At least ฿1','อย่างน้อย ฿1'):amountState==='format'?t('Whole baht only','ใส่เป็นบาทเต็มเท่านั้น')
   :amountState==='over-cap'?t("The referrer's loan can take up to "+wholeBaht(most),'สินเชื่อผู้แนะนำรับได้สูงสุด '+wholeBaht(most)):amountState==='over-total'?t('More than the ticked rebates ('+wholeBaht(total)+')','มากกว่ายอดที่เลือก ('+wholeBaht(total)+')'):null;
- const amountHelp=!chosen.length||amountState!=='ok'?null:byOffset&&amount<total?t(wholeBaht(amount)+' offset · '+wholeBaht(total-amount)+' stays unpaid. Pay it after this.','หัก '+wholeBaht(amount)+' · ค้างต่อ '+wholeBaht(total-amount)+' จ่ายต่อได้หลังรายการนี้')
+ // R218 RBT-UX-8: the untouched offset amount is what is due on the referrer's loan today, capped at the ticked pending.
+ const due=wholeAmount(offset?.dueAmount),presetDue=byOffset&&!edited&&due>0;
+ const amountHelp=!chosen.length||amountState!=='ok'?null:presetDue?(amount<total?t("Due on the referrer's loan today · "+wholeBaht(total-amount)+' stays unpaid. Pay it after this.','ยอดถึงกำหนดของสินเชื่อผู้แนะนำวันนี้ · ค้างต่อ '+wholeBaht(total-amount)+' จ่ายต่อได้หลังรายการนี้')
+  :due>total?t('Due today '+wholeBaht(due)+', capped at the '+wholeBaht(total)+' pending','ถึงกำหนดวันนี้ '+wholeBaht(due)+' หักได้ไม่เกินยอดค้างจ่าย '+wholeBaht(total)):t("Due on the referrer's loan today",'ยอดถึงกำหนดของสินเชื่อผู้แนะนำวันนี้'))
+  :byOffset&&amount<total?t(wholeBaht(amount)+' offset · '+wholeBaht(total-amount)+' stays unpaid. Pay it after this.','หัก '+wholeBaht(amount)+' · ค้างต่อ '+wholeBaht(total-amount)+' จ่ายต่อได้หลังรายการนี้')
   :amount<total?t('Paying '+wholeBaht(amount)+' of '+wholeBaht(total)+' · '+wholeBaht(total-amount)+' stays unpaid','จ่าย '+wholeBaht(amount)+' จาก '+wholeBaht(total)+' · ค้างจ่ายต่อ '+wholeBaht(total-amount)):t('Full amount of the ticked rebates','ยอดเต็มของรายการที่เลือก');
  const partPaid=(row:UnpaidRebate)=>wholeAmount(row.settledAmount)>0;
  const rowNote=(row:UnpaidRebate)=>{const line=ticked.includes(row.expenseId)&&amountState==='ok'?appliedOf(row.expenseId):null;

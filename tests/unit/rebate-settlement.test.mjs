@@ -220,3 +220,32 @@ test('R184 rebateRules: only an absent function reads as the legacy rules; any o
  await assert.rejects(rebateRules({query:async()=>{throw Object.assign(Error('connection lost'),{code:'08006'})}}),/connection lost/);
  await assert.rejects(rebateRules({query:async()=>{throw Error('boom')}}),/boom/);
 });
+
+// R218 (owner decisions of 15 December 2026): every close books the rebate pending; the offset is a later, explicit choice.
+// The PWA helpers (apps/pwa/src/referrer-text.ts) load as in rebate-settlement-pwa.test.mjs.
+import {runInNewContext} from 'node:vm';
+import ts from 'typescript';
+const loadPwa=file=>{const exports={};runInNewContext(ts.transpileModule(readFileSync(new URL('../../apps/pwa/src/'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,TextEncoder});return exports;};
+const {settleStart:settleStartRaw,closeRebatePath,defaultSettleAmount}=loadPwa('referrer-text.ts');
+// The helper runs in another realm: compare plain copies.
+const settleStart=(...a)=>JSON.parse(JSON.stringify(settleStartRaw(...a)));
+test('R218 Loan Close default: pending (expense) unless the owner explicitly chooses an offered offset',()=>{
+ for(const choice of [null,undefined,'expense'])assert.equal(closeRebatePath(choice,true),'expense',String(choice));
+ assert.equal(closeRebatePath('offset',true),'offset','an explicit offset choice is still allowed');
+ assert.equal(closeRebatePath('offset',false),'expense','no offset without an open referrer loan that can take it');
+ assert.equal(closeRebatePath(null,false),'expense');
+});
+test("R218 Offset to referrer's loan: Pay rebates opens with the offset chosen and that rebate alone ticked",()=>{
+ const rows=[{expenseId:'rr1:A'},{expenseId:'rr1:B'}];
+ assert.deepEqual(settleStart(rows,null,true),{ticked:['rr1:A','rr1:B'],destination:'referrer'},'the Pay rebates button: every rebate, to the referrer');
+ assert.deepEqual(settleStart(rows,{destination:'offset',expenseId:'rr1:B'},true),{ticked:['rr1:B'],destination:'offset'});
+ assert.deepEqual(settleStart(rows,{destination:'offset'},true),{ticked:['rr1:A','rr1:B'],destination:'offset'},'the close result without a listed rebate ticks all');
+ assert.deepEqual(settleStart(rows,{destination:'offset',expenseId:'rr1:gone'},true),{ticked:['rr1:A','rr1:B'],destination:'offset'},'a rebate no longer unpaid falls back to all');
+ assert.deepEqual(settleStart(rows,{destination:'offset',expenseId:'rr1:A'},false),{ticked:['rr1:A'],destination:'referrer'},'no offset possible now: paid to the referrer');
+});
+test('R218 the shortcut amount: due today on the referrer loan, capped at the pending amount (a 50 day pays one day)',()=>{
+ assert.equal(defaultSettleAmount('offset',300,{dueAmount:'50',maxAmount:'4650'}),50,'one day of 50 due');
+ assert.equal(defaultSettleAmount('offset',30,{dueAmount:'50',maxAmount:'4650'}),30,'capped at the pending rebate');
+ assert.equal(defaultSettleAmount('offset',300,{dueAmount:'0',maxAmount:'200'}),200,'nothing due: what the schedule can take');
+ assert.equal(defaultSettleAmount('referrer',300,{dueAmount:'50',maxAmount:'4650'}),300,'to the referrer: the whole ticked amount');
+});

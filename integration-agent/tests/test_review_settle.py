@@ -149,8 +149,10 @@ class CloseChoicesTests(unittest.TestCase):
         english = request_text(proposal, 'English')[1].split('\n')
         self.assertIn('4 3 = close both loans: ฿1,000 (15 Nov, 10%) + ฿2,000 (9 Nov, 10%)', english)
         self.assertTrue(any(line.startswith('4 1 = close loan ฿1,000 (15 Nov, 10%); rest ฿2,000: pay forward ') for line in english), english)
-        self.assertIn("If 4 1: referral rebate ฿50 offset to Lisa's loan", english)
-        self.assertIn("If 4 3: referral rebate ฿50 offset to Lisa's loan", english)
+        # R218: the referrer's open loan no longer preselects an offset; every close books the rebate pending.
+        self.assertIn('If 4 1: referral rebate ฿50 pending to Lisa', english)
+        self.assertIn('If 4 3: referral rebate ฿50 pending to Lisa', english)
+        self.assertFalse(any('offset to' in line for line in english), english)
         self.assertFalse(any(line.startswith('Remainder settles') for line in english), 'the offered loans leave the record-in-the-app line')
         self.assertLess(english.index('4 3 = close both loans: ฿1,000 (15 Nov, 10%) + ฿2,000 (9 Nov, 10%)'), english.index('3 = recheck (edit the charges in the app first, then reply 3)'))
         thai = request_text(proposal, 'ไทย')[1]
@@ -222,7 +224,7 @@ class SettleCycleTests(unittest.TestCase):
         self.assertEqual([p['loanId'] for p in purpose['principal']], ['KA', 'KB'])
         body = self.posted_notice()
         self.assertTrue(body.startswith('Recorded ฿3,300 from Test · 2 loans closed: ฿1,000 (15 Nov, 10%); ฿2,000 (9 Nov, 10%)\n'), body)
-        self.assertIn("\nReferral rebate ฿50 (loan ฿1,000, 15 Nov): offset to Lisa's loan", body)
+        self.assertIn('\nReferral rebate ฿50 (loan ฿1,000, 15 Nov): pending to Lisa', body)
 
     def test_a_changed_plan_or_day_passed_is_stale_and_says_no_loan_closed(self):
         from mw_integration_agent.receipt_rules import ReceiptInvalid

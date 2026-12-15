@@ -341,7 +341,7 @@ def option_short(options,code):
 
 
 def review_item(run,review,live,now):
-    from .partner_review import designated_by,named_by,sender_lines,unidentified_review
+    from .partner_review import CORRECTED_DETAILS,designated_by,named_by,sender_lines,unidentified_review
     from .review_cycle import AUTO_POLICY
     from .review_proposal import review_posts_close
     review=dict(review);proposal=json.loads(review['proposal']);receipt=proposal['receipt'];borrower=proposal['borrower']
@@ -366,7 +366,7 @@ def review_item(run,review,live,now):
         'choices':[{'code':code,'label':{'en':label,'th':words['th'][2][i][1]}} for i,(code,label) in enumerate(words['en'][2])],
         'notes':{key:words[key][3] for key,_,_ in LANGUAGES},
         'flags':{'unidentified':bool(unidentified),'namedByReviewer':bool(namer),
-                 'updated':bool(job) and job['detail'] in ('OWNER_REQUESTED_RECONSIDERATION','REVIEWER_REQUESTED_RECHECK')}}
+                 'updated':bool(job) and job['detail'] in CORRECTED_DETAILS}}
     if kind=='options':
         # For the app's confirm step: the amount the choice uses, the "due today is paid first" line and a short name per option.
         options=proposal['options'];payload['facts']['remainder']=str(options['remainder'])

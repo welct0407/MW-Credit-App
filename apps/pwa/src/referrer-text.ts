@@ -80,3 +80,19 @@ export const tilesTotal=(row:{unpaidAmount:string;paidToDate:string;offsetToDate
 /** UX-R184-16: a short phrase that must not break across lines ("paid through 6 Nov", "ชำระถึง 9 พ.ย."): its spaces
  * become non-breaking, so the date stays whole and with its words. */
 export const keepTogether=(text:string)=>text.replace(/ /g,'\u00a0');
+/** R218 (owner, 15 December 2026): how Pay rebates opens. `start` is the "Offset to referrer's loan" shortcut of one unpaid rebate
+ * (or of a close result): that rebate alone ticked when it is still listed (else every rebate), the offset destination when
+ * an offset is possible now (else the payment to the referrer). The amount then follows defaultSettleAmount: what is due on
+ * the referrer's loan today, capped at the ticked pending amount. Without `start`: every rebate, paid to the referrer. */
+/** R218 RBT-UX-7: the one wording of the offset destination, on the Pay rebates radio and on the shortcut that opens it. */
+export const OFFSET_TO_LOAN={en:"Offset to referrer's loan",th:'หักกับสินเชื่อผู้แนะนำ'} as const;
+export type SettleStart={destination:'referrer'|'offset';expenseId?:string|null};
+export function settleStart(rows:{expenseId:string}[],start:SettleStart|null|undefined,offsetAvailable:boolean):{ticked:string[];destination:'referrer'|'offset'}{
+ const listed=!!start?.expenseId&&rows.some(row=>row.expenseId===start.expenseId);
+ return {ticked:listed?[start!.expenseId as string]:rows.map(row=>row.expenseId),destination:start?.destination==='offset'&&offsetAvailable?'offset':'referrer'};
+}
+/** R218 (owner, 15 December 2026): the Loan Close rebate path. Pending ('expense') is preselected on every close; an offset
+ * is booked only when the owner chooses it (and the referrer's loan can take part of it). */
+export function closeRebatePath(choice:'offset'|'expense'|null|undefined,offsetOffered:boolean):'offset'|'expense'{
+ return offsetOffered&&choice==='offset'?'offset':'expense';
+}

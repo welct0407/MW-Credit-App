@@ -9,6 +9,7 @@
 --  refused, allowed after the settlement goes; 8. a pending rebate goes with its closing payment; 9. immutability; 10. the
 --  ledger guard and the system-row CHECK; 11. a historical close and self-referral; 12. push content v5 (v4 unchanged);
 --  13. access (with Test-AccessMatrix.sql); conversion of legacy V2 rows (no offset, offset remainder) and its refusals.
+-- R218 (V166): a Receive payment close is pending although the referrer has an open loan; a 50 offset settlement pays one day.
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$ BEGIN
@@ -824,6 +825,47 @@ RESET SESSION AUTHORIZATION;
 SELECT pg_temp.rs_assert(pg_temp.rs_status('p10')='applied' AND public.pwa_rebates_owed_v1('RP-R')=750
   AND (SELECT (v5->0->>'pending')::numeric=150 AND (v5->0->>'owed')::numeric=750 AND (v5->0->>'amount')::numeric=300 AND v5->0->>'ruleVersion'='REFERRAL_REBATE_V3' FROM rs_push WHERE step='r184' AND name='pa'),
  'P10: push v5 after a partial: pending 150, owed 750: '||(SELECT v5::text FROM rs_push WHERE step='r184' AND name='pa'));
+-- R218 (V166, owner decision of 15 December 2026). A Receive payment closes RW-A's loan while its referrer RW-R has an open
+-- loan (50 a day, 50 due today): the whole rebate (300) is pending (before V166 it was offset automatically). Then an offset
+-- settlement of 50, the amount the Referrers shortcut presets for one day, pays exactly that day and books nothing forward;
+-- the Cash Ledger reconciles (Lisa nets zero: the settlement out, the offset receipt in).
+INSERT INTO public."Borrowers"("Row ID","Borrower Name") VALUES('RW-R','SYNTHETIC R218 REFERRER');
+INSERT INTO public."Borrowers"("Row ID","Borrower Name","Ref Referrer") VALUES('RW-A','SYNTHETIC R218 REFERRED','RW-R');
+INSERT INTO public."Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Type","Loan Status","Auto Charge Enabled","Current Daily Interest","Interest Payment Interval","Defaulted")
+ SELECT 'CI-LISA',v.id,v.b,(SELECT d FROM rs_day)-3,1000::money,'ดอกเบี้ยรายวัน','ยังไม่ปิดยอด',false,v.cdi::money,1,false FROM (VALUES ('RW-RL','RW-R',50),('RW-LA','RW-A',100)) v(id,b,cdi);
+INSERT INTO public."Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due")
+ SELECT v.id,v.loan,(SELECT d FROM rs_day),v.p::money,v.i::money FROM (VALUES ('RW-RL-today','RW-RL',0,50),('RW-LA-today','RW-LA',1000,3000)) v(id,loan,p,i);
+UPDATE public."Loans" SET "Auto Charge Enabled"=true WHERE "Row ID"='RW-RL';
+SELECT set_config('rs.pay_w',pg_temp.rs_pay('ab218000-0000-4000-8000-000000000001','RW-A','RW-LA-today',1000,3000,0),true);
+SET SESSION AUTHORIZATION "mw-credit-app-command-dev@clever-oasis-508610-n7.iam";
+DO $$ BEGIN PERFORM set_config('rs.out_pay_w',public.pwa_submit_selected_charges_v1(current_setting('rs.pay_w'))::text,false); END $$;
+RESET SESSION AUTHORIZATION;
+SET CONSTRAINTS ALL IMMEDIATE;
+DO $$
+DECLARE day date:=(SELECT d FROM rs_day);
+BEGIN
+ PERFORM pg_temp.rs_assert((SELECT "Loan Status"='ปิดยอดแล้ว' AND "Close Date"=day FROM public."Loans" WHERE "Row ID"='RW-LA'),'R218: the Receive payment closes RW-A''s loan today: '||current_setting('rs.out_pay_w'));
+ PERFORM pg_temp.rs_assert((SELECT "Rule Version"='REFERRAL_REBATE_V3' AND "Ref Offset Payment" IS NULL AND "Amount"::numeric=300 FROM public."Business Expenses" WHERE "Row ID"='rr1:RW-LA')
+  AND public.pwa_rebate_pending_v1('rr1:RW-LA')=300 AND public.pwa_rebates_owed_v1('RW-R')=300,'R218: the rebate is pending in full although the referrer has an open loan');
+ PERFORM pg_temp.rs_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='RW-R') AND NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Row ID" LIKE 'ro122:pwa:ab218000-%')
+  AND NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}'='RW-LA'),'R218: no ro122: payment and no system.rebate-offset journal row');
+ PERFORM pg_temp.rs_assert(NOT EXISTS(SELECT 1 FROM public."Cash Ledger" WHERE "Ref Business Expense"='rr1:RW-LA') AND (SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=50) FROM public."Charges" WHERE "Ref Loans"='RW-RL'),'R218: no cash moved; the referrer''s due day is untouched');
+END $$;
+SELECT set_config('rs.plan_w',public.pwa_rebate_offset_plan_v1('RW-R',50,(SELECT d FROM rs_day))::text,false);
+SELECT set_config('rs.w',pg_temp.rs_create2('b2180000-0000-4000-8000-000000000002','c2180000-0000-4000-8000-000000000002','RW-R','offset',ARRAY['rr1:RW-LA|50|300'],(SELECT d FROM rs_day),NULL,NULL,NULL,NULL,current_setting('rs.plan_w')::jsonb->>'planHash'),true),set_config('rs.run','w',true);
+:submit
+DO $$
+DECLARE day date:=(SELECT d FROM rs_day); sid text:='c2180000-0000-4000-8000-000000000002'; pay text:='rs155:c2180000-0000-4000-8000-000000000002'; plan jsonb:=current_setting('rs.plan_w')::jsonb;
+BEGIN
+ PERFORM pg_temp.rs_assert(pg_temp.rs_status('w')='applied','R218: the 50 offset settlement applies: '||current_setting('rs.out_w'));
+ PERFORM pg_temp.rs_assert(plan->>'covered'='50' AND jsonb_array_length(plan->'lines')=1 AND plan#>>'{lines,0,chargeId}'='RW-RL-today' AND plan#>>'{lines,0,amount}'='50' AND coalesce(jsonb_array_length(plan->'materialize'),0)=0,'R218: the plan pays one day, the due 50, and books nothing: '||plan::text);
+ PERFORM pg_temp.rs_assert((SELECT "Status"='Posted' AND "Amount Received"::numeric=50 AND "Payment Method"='Referral Rebate Offset' AND "Ref Borrower"='RW-R' AND "Payment Date"=day FROM public."Payments" WHERE "Row ID"=pay),'R218: the offset payment of 50 is posted on the referrer');
+ PERFORM pg_temp.rs_assert((SELECT count(*)=1 AND bool_and("Row ID"='RW-RL-today' AND "Amount Remaining"::numeric=0) FROM public."Charges" WHERE "Ref Loans"='RW-RL')
+  AND (SELECT sum("Allocated Amount"::numeric)=50 AND count(*)=1 FROM public."Payment Allocations" WHERE "Ref Payment"=pay),'R218: exactly one day paid (the due 50), no charge booked forward');
+ PERFORM pg_temp.rs_assert(public.pwa_rebate_pending_v1('rr1:RW-LA')=250 AND public.pwa_rebates_owed_v1('RW-R')=250,'R218: pending 250, owed 250');
+ PERFORM pg_temp.rs_assert((SELECT count(*)=2 AND sum(CASE WHEN "Ref To Cash Account"='CI-LISA' THEN "Amount" ELSE 0 END)=50 AND sum(CASE WHEN "Ref From Cash Account"='CI-LISA' THEN "Amount" ELSE 0 END)=50 AND bool_and("Movement Date"=day)
+   FROM public."Cash Ledger" WHERE "Ref Rebate Settlement"=sid OR "Ref Payment"=pay OR "Ref Business Expense"='rr1:RW-LA'),'R218: the Cash Ledger reconciles: 50 out for the settlement, 50 in for the offset, Lisa nets zero');
+END $$;
 -- End invariants over every rebate and settlement of the file.
 SELECT pg_temp.rs_assert(NOT EXISTS(SELECT 1 FROM public."Business Expenses" x LEFT JOIN public."Payments" o ON o."Row ID"=x."Ref Offset Payment"
    WHERE x."Source Type"='Referral Rebate' AND x."Rule Version"='REFERRAL_REBATE_V3'

@@ -72,7 +72,7 @@ SELECT pg_temp.rl_daily('RL-D20','RL-B20',-12,0,0);    -- 8  O' cash below zero 
 SELECT pg_temp.rl_inst('RL-O21','RL-B17',0,1,1);       -- 19 rollover on O's own loan date (only its first-day charge exists)
 SELECT pg_temp.rl_daily('RL-D22','RL-B18',0,0,0);      -- 19 O' rolled over on its own loan date
 SELECT pg_temp.rl_inst('RL-O23','RL-B21',-10,11,0);     -- 20 due T+14, charged through today, none paid; then a manual charge at T+3 (R210)
--- The referrer's open loan (daily interest 10, a charge today), which takes the rebate offsets.
+-- The referrer's open loan (daily interest 10, a charge today); since R218 (V166) it takes no automatic rebate offset.
 INSERT INTO public."Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Type","Current Daily Interest","Loan Status","Auto Charge Enabled","Interest Payment Interval","Defaulted")
  VALUES('CI-LISA','RL-REFL','RL-REF',pg_temp.rl_t(-3),1000::money,'ดอกเบี้ยรายวัน',10::money,'ยังไม่ปิดยอด',false,1,false);
 INSERT INTO public."Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due") VALUES('RL-REFL-today','RL-REFL',pg_temp.rl_t(0),0::money,10::money);
@@ -303,10 +303,11 @@ BEGIN
  PERFORM pg_temp.rl_assert((SELECT "Principal Due"::numeric=10000 AND "Interest Due"::numeric=1200 FROM public."Charges" WHERE "Row ID"='rl138:6:RL-D22:'||t)
    AND (SELECT "Loan Status"='ปิดยอดแล้ว' FROM public."Loans" WHERE "Row ID"='RL-D22')
    AND (SELECT result#>>'{originalOutcome,result,rollover,statement}' FROM rl_cmds WHERE name='22')::jsonb @> '{"cashIssued":"1850","profit":"3150"}','19: daily-interest O'' rolled over on its loan date: 10000 + 1200, cash 1850, profit 3150');
- -- 12: the referral rebate (10% of 5500 interest) is booked and offset to the referrer's open loan, today and yesterday.
- PERFORM pg_temp.rl_assert((SELECT count(*)=2 AND bool_and("Amount"::numeric=550) FROM public."Business Expenses" WHERE "Source Key" IN ('REFERRAL_REBATE:RL-O12','REFERRAL_REBATE:RL-O19')),'12: rebate 550 on each referred loan');
- PERFORM pg_temp.rl_assert((SELECT count(*)=2 AND bool_and(p."Status"='Posted' AND p."Payment Method"='Referral Rebate Offset' AND p."Ref Borrower"='RL-REF') FROM public."Business Expenses" x JOIN public."Payments" p ON p."Row ID"=x."Ref Offset Payment"
-   WHERE x."Source Key" IN ('REFERRAL_REBATE:RL-O12','REFERRAL_REBATE:RL-O19')),'12: each rebate is offset on the referrer''s open loan');
+ -- 12: the referral rebate (10% of 5500 interest) is booked pending although the referrer has an open loan (R218 V166: no
+ -- automatic offset), today and yesterday.
+ PERFORM pg_temp.rl_assert((SELECT count(*)=2 AND bool_and("Amount"::numeric=550 AND "Ref Offset Payment" IS NULL) FROM public."Business Expenses" WHERE "Source Key" IN ('REFERRAL_REBATE:RL-O12','REFERRAL_REBATE:RL-O19')),'12: rebate 550 on each referred loan, pending');
+ PERFORM pg_temp.rl_assert(public.pwa_rebates_owed_v1('RL-REF')=1100 AND NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='RL-REF' AND "Payment Method"='Referral Rebate Offset')
+   AND (SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='RL-REFL'),'12: 1100 owed to the referrer, nothing offset, its loan untouched');
  -- 16 to 18 follow below; 13 and 15 codes were checked at submit.
  PERFORM pg_temp.rl_assert((SELECT count(*) FROM public.pwa_payment_commands WHERE request_id IN (SELECT request::uuid FROM rl_cmds))=(SELECT count(*) FROM rl_cmds),'one journal row per request');
 END $$;
@@ -335,8 +336,7 @@ END $$;
 DO $$
 DECLARE p text; plan jsonb;
 BEGIN
- FOR p IN SELECT pg_temp.rl_settlement(name) FROM rl_cmds WHERE expect='applied' UNION ALL SELECT 'fd6:fd6:'||target FROM rl_cmds WHERE expect='applied'
-   UNION ALL SELECT x."Ref Offset Payment" FROM public."Business Expenses" x WHERE x."Source Key" IN ('REFERRAL_REBATE:RL-O12','REFERRAL_REBATE:RL-O19') LOOP
+ FOR p IN SELECT pg_temp.rl_settlement(name) FROM rl_cmds WHERE expect='applied' UNION ALL SELECT 'fd6:fd6:'||target FROM rl_cmds WHERE expect='applied' LOOP
   plan:=public.pwa_effective_payment_plan_v2(p);
   PERFORM pg_temp.rl_assert(plan IS NOT NULL AND (plan#>>'{plan,amountReceived}')::numeric=(SELECT "Amount Received"::numeric FROM public."Payments" WHERE "Row ID"=p),'18: one effective plan for '||p);
  END LOOP;

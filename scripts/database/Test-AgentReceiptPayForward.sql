@@ -8,8 +8,9 @@
 --  * one slip, one request id: a replay is the recorded outcome, a different purpose under the same id conflicts;
 --  * v7 (a slip that is due, Lump Sum) is unchanged; only the AI Reviewer's Partner may post a reviewed slip;
 --  * the plan provenance resolves for the posted payment; the agent reporting role may read the plan (and nothing else new);
---  * a v9 slip that closes a referred loan offsets the rebate to the referrer's open loan exactly as V124 does; a v7 slip that closes
---    two referred loans posts one offset per closed loan (R117 V131).
+--  * R218 (V166): a v9 slip that closes a referred loan books the whole rebate pending although the referrer has an open loan (no
+--    ro122: payment, no system.rebate-offset journal row, the referrer's charges untouched); a v7 (Lump Sum) slip that closes two
+--    referred loans books both rebates pending (V131's two offsets are gone).
 -- The canonical text is the server's compact JSON (no spaces), byte for byte.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -153,7 +154,7 @@ RESET SESSION AUTHORIZATION;
 -- 2. Results.
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $$
-DECLARE day date:=(SELECT d FROM aa_day);pay text:='pwa:'||pg_temp.aa_uuid(pg_temp.aa_rid('aa-review-fwd'));off text;
+DECLARE day date:=(SELECT d FROM aa_day);pay text:='pwa:'||pg_temp.aa_uuid(pg_temp.aa_rid('aa-review-fwd'));
 BEGIN
  -- Forward: due 10 first, then five booked charges of 10, all paid, one cash row, plan allocations reconcile.
  PERFORM pg_temp.aa_assert((SELECT "Status"='Posted' AND "Amount Received"::numeric=60 AND "Allocation Method"='Selected Charges' AND "Ref Received By Cash Account"='CI-DAD' FROM public."Payments" WHERE "Row ID"=pay),'forward slip posted as Selected Charges to the slip account');
@@ -176,24 +177,26 @@ BEGIN
  -- v7 unchanged: a slip that is due is a Lump Sum, as before.
  PERFORM pg_temp.aa_assert((SELECT "Allocation Method"='Lump Sum' AND "Amount Received"::numeric=10 AND "Status"='Posted' FROM public."Payments" WHERE "Row ID"='pwa:'||pg_temp.aa_uuid(pg_temp.aa_rid('aa-review-due'))),'v7: the due slip posts as a Lump Sum');
  PERFORM pg_temp.aa_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Row ID"='pwa:'||pg_temp.aa_uuid(pg_temp.aa_rid('aa-review-plain'))),'the non-reviewer slip posted nothing');
- -- A v9 slip that closes a referred loan offsets the rebate as V124 does.
+ -- R218 (V166): a v9 slip that closes a referred loan books the whole rebate pending; the referrer's open loan is untouched.
  PERFORM pg_temp.aa_assert((SELECT "Loan Status"='ปิดยอดแล้ว' AND "Close Date"=day FROM public."Loans" WHERE "Row ID"='AA-L7'),'the v9 slip closes the referred loan');
- SELECT "Row ID" INTO off FROM public."Payments" WHERE "Ref Borrower"='AA-RF' AND "Payment Method"='Referral Rebate Offset';
- PERFORM pg_temp.aa_assert(off LIKE 'ro122:pwa:%' AND (SELECT "Amount Received"::numeric=30 FROM public."Payments" WHERE "Row ID"=off) AND (SELECT "Ref Offset Payment"=off AND "Amount"::numeric=30 FROM public."Business Expenses" WHERE "Row ID"='rr1:AA-L7'),'the closing agent slip offsets the rebate (V124): ro122 payment of 30 linked to the expense');
- PERFORM pg_temp.aa_assert((SELECT coalesce(sum(CASE WHEN "Ref To Cash Holder"='ch:lisa' THEN "Amount"::numeric ELSE 0 END),0)-coalesce(sum(CASE WHEN "Ref From Cash Holder"='ch:lisa' THEN "Amount"::numeric ELSE 0 END),0)=0 FROM public."Cash Ledger" WHERE "Ref Payment"=off OR "Ref Business Expense"='rr1:AA-L7'),'the offset nets Lisa cash to zero');
+ PERFORM pg_temp.aa_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='AA-RF' AND ("Payment Method"='Referral Rebate Offset' OR "Row ID" LIKE 'ro122:%'))
+  AND (SELECT "Ref Offset Payment" IS NULL AND "Amount"::numeric=30 AND "Rule Version"='REFERRAL_REBATE_V3' FROM public."Business Expenses" WHERE "Row ID"='rr1:AA-L7') AND public.pwa_rebates_owed_v1('AA-RF')=30,'R218: the closing agent slip books the rebate of 30 pending, no ro122 payment');
+ PERFORM pg_temp.aa_assert(NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}'='AA-L7'),'R218: no system.rebate-offset journal row');
+ PERFORM pg_temp.aa_assert((SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='AA-RFL') AND NOT EXISTS(SELECT 1 FROM public."Cash Ledger" WHERE "Ref Business Expense"='rr1:AA-L7'),'R218: the referrer loan is untouched and no cash moves until a settlement');
  PERFORM pg_temp.aa_assert((SELECT "Status"='Posted' AND "Amount Received"::numeric=1320 FROM public."Payments" WHERE "Row ID"='pwa:'||pg_temp.aa_uuid(pg_temp.aa_rid('aa-review-closes'))) AND (SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=0) FROM public."Charges" WHERE "Ref Loans"='AA-L0B' AND "Charge Date">day),'the closing slip paid its due 1300, the due 10 of its other loan and 10 forward');
 END $$;
--- R117 V131: the agent slip that closes two referred loans posts one default offset per closed loan (before V131: 23505).
+-- R218 (V166): the agent Lump Sum slip that closes two referred loans books both rebates pending; the referrer's open loan is untouched.
 DO $$
-DECLARE day date:=(SELECT d FROM aa_day);pay text:='pwa:'||pg_temp.aa_uuid(pg_temp.aa_rid('aa-review-two'));loan text;amt numeric;off text;
+DECLARE day date:=(SELECT d FROM aa_day);pay text:='pwa:'||pg_temp.aa_uuid(pg_temp.aa_rid('aa-review-two'));loan text;amt numeric;
 BEGIN
  PERFORM pg_temp.aa_assert((SELECT count(*)=2 AND bool_and("Loan Status"='ปิดยอดแล้ว' AND "Close Date"=day AND "Ref Closing Payment"=pay) FROM public."Loans" WHERE "Row ID" IN ('AA-LM1','AA-LM2')),'V131: the agent slip closes both referred loans');
- PERFORM pg_temp.aa_assert((SELECT count(*)=2 FROM public."Payments" WHERE "Ref Borrower"='AA-RM' AND "Payment Method"='Referral Rebate Offset'),'V131: two offset payments');
+ PERFORM pg_temp.aa_assert((SELECT "Allocation Method"='Lump Sum' FROM public."Payments" WHERE "Row ID"=pay),'the closing agent slip is a Lump Sum');
+ PERFORM pg_temp.aa_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='AA-RM' AND ("Payment Method"='Referral Rebate Offset' OR "Row ID" LIKE 'ro122:%')),'R218: no offset payment');
  FOR loan,amt IN SELECT * FROM (VALUES ('AA-LM1',30),('AA-LM2',20)) v(l,a) LOOP
-  off:='ro122:'||pay||':'||loan;
-  PERFORM pg_temp.aa_assert((SELECT "Status"='Posted' AND "Amount Received"::numeric=amt FROM public."Payments" WHERE "Row ID"=off) AND (SELECT "Ref Offset Payment"=off AND "Amount"::numeric=amt FROM public."Business Expenses" WHERE "Row ID"='rr1:'||loan),'V131: '||loan||' has its own offset '||off||' linked to its expense');
-  PERFORM pg_temp.aa_assert((SELECT count(*)=1 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}'=loan AND j.result_json->>'paymentId'=off),'V131: '||loan||' one system.rebate-offset journal row');
+  PERFORM pg_temp.aa_assert((SELECT "Ref Offset Payment" IS NULL AND "Amount"::numeric=amt AND "Rule Version"='REFERRAL_REBATE_V3' FROM public."Business Expenses" WHERE "Row ID"='rr1:'||loan),'R218: '||loan||' rebate of '||amt||' pending');
+  PERFORM pg_temp.aa_assert(NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}'=loan),'R218: '||loan||' no system.rebate-offset journal row');
  END LOOP;
+ PERFORM pg_temp.aa_assert(public.pwa_rebates_owed_v1('AA-RM')=50 AND (SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='AA-RML'),'R218: 50 owed, the referrer loan untouched');
 END $$;
 SELECT 'Agent receipt pay forward regressions passed' AS result;
 ROLLBACK;

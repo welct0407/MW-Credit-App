@@ -62,6 +62,44 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.decide(),'ALREADY_DECIDED')
         self.assertEqual(self.db.execute('SELECT state FROM partner_reviews WHERE id=?',(replacement,)).fetchone()[0],'PENDING')
 
+class ReplanTests(unittest.TestCase):
+    """R218: an approved, never-submitted payment whose re-plan changed is superseded and its job planned again, once."""
+    def setUp(self):
+        self.db=sqlite3.connect(':memory:');self.db.row_factory=sqlite3.Row;self.addCleanup(self.db.close)
+        self.db.execute("CREATE TABLE receipt_jobs (id TEXT PRIMARY KEY,status TEXT,detail TEXT,result TEXT,attempts INTEGER,retry_after REAL)")
+        self.db.execute("INSERT INTO receipt_jobs VALUES ('job','REVIEW_REQUESTED','','{}',1,0)");self.db.commit()
+        self.store=ReviewStore(self.db)
+    def approved(self,n=1):
+        key=self.store.reserve('job',{'action':'Lump Sum','n':n},100)
+        self.db.execute("UPDATE partner_reviews SET state='APPROVED',deciding_partner='auto',detail='OWNER_AUTHORIZED_AUTO_PAYMENT' WHERE id=?",(key,))
+        self.db.commit()
+        return dict(self.db.execute('SELECT * FROM partner_reviews WHERE id=?',(key,)).fetchone())
+    def test_replanned_once_per_job(self):
+        from mw_integration_agent.partner_review import REPLANNED_AUTOMATIC
+        row=self.approved()
+        self.assertTrue(self.store.replan(row,True,200))
+        old=self.db.execute('SELECT state,job_id,detail,deciding_partner FROM partner_reviews').fetchone()
+        self.assertEqual(tuple(old),('SUPERSEDED','job:superseded:'+row['id'],REPLANNED_AUTOMATIC,'auto'))
+        job=self.db.execute("SELECT status,detail,attempts FROM receipt_jobs").fetchone()
+        self.assertEqual(tuple(job),('VALIDATED',REPLANNED_AUTOMATIC,0))
+        self.assertEqual(json.loads(self.db.execute('SELECT previous FROM receipt_reconsiderations').fetchone()[0])['status'],'REVIEW_REQUESTED')
+        # The next plan is approved and changes again: no second re-plan.
+        self.db.execute("UPDATE receipt_jobs SET status='REVIEW_REQUESTED'");self.db.commit()
+        self.assertFalse(self.store.replan(self.approved(2),False,300))
+        self.assertEqual(self.db.execute("SELECT status FROM receipt_jobs").fetchone()[0],'REVIEW_REQUESTED')
+    def test_a_submitted_or_decided_review_is_never_replanned(self):
+        row=self.approved()
+        self.db.execute("UPDATE partner_reviews SET payment_id='pwa:x'");self.db.commit()
+        self.assertFalse(self.store.replan(row,True,200))
+        self.db.execute("UPDATE partner_reviews SET payment_id=NULL,state='POSTED'");self.db.commit()
+        self.assertFalse(self.store.replan(row,True,200))
+        self.assertEqual(self.db.execute("SELECT status FROM receipt_jobs").fetchone()[0],'REVIEW_REQUESTED')
+    def test_reviewer_approval_replanned_is_an_updated_request(self):
+        from mw_integration_agent.partner_review import CORRECTED_DETAILS,REPLANNED_APPROVED,REPLANNED_AUTOMATIC
+        self.assertTrue(self.store.replan(self.approved(),False,200))
+        self.assertEqual(self.db.execute("SELECT detail FROM receipt_jobs").fetchone()[0],REPLANNED_APPROVED)
+        self.assertIn(REPLANNED_APPROVED,CORRECTED_DETAILS);self.assertNotIn(REPLANNED_AUTOMATIC,CORRECTED_DETAILS)
+
 class PlanTests(unittest.TestCase):
     def multi_loan_facts(self,large_charge='2400',small_principal='1000',small_charge='0'):
         loans=[{'id':key,'loan_key':key,'status':'ยังไม่ปิดยอด','type':'ดอกเบี้ยรายวัน',
@@ -94,7 +132,9 @@ class PlanTests(unittest.TestCase):
     def test_above_current_charge_without_exact_payoff_requires_overpayment_review(self):
         p=self.propose('1500',self.multi_loan_facts(large_charge='1200'))
         self.assertEqual(p['action'],'Overpayment review')
-        self.assertEqual(p['approved_allocation_method'],'Lump Sum')
+        # R218: above every due charge the database refuses a Lump Sum, so no full Lump Sum is promised (manual request).
+        self.assertNotIn('approved_allocation_method',p)
+        self.assertIn('\nYes = you record it in the app yourself\n',request_text(dict(p,receipt=dict(p['receipt'],time='12:10',account_label='Test')),'English')[1])
 
     def test_future_charge_cannot_make_receipt_ordinary(self):
         f=self.multi_loan_facts(large_charge='2000',small_charge='100')

@@ -349,12 +349,10 @@ def close_enabled(config):
 
 
 def close_rebate_path(rebate):
-    """The PWA's default rebate path (LoanClose.tsx): offset when the referrer has an open loan the rebate can pay
-    (covered > 0), the loan's previous close path first; else expense. None when the close creates no rebate."""
+    """The PWA's default rebate path (LoanClose.tsx): R218 (owner, 15 Dec 2026) every close books the rebate as pending
+    to the referrer (expense); an offset is an explicit owner choice made later in the app (Referrers, Pay rebates).
+    None when the close creates no rebate."""
     if not isinstance(rebate,dict) or not rebate.get('amount'):return None
-    offset=rebate.get('offset') if isinstance(rebate.get('offset'),dict) else {}
-    if rebate.get('hasOpenLoan') is True and Decimal(str(offset.get('covered') or 0))>0:
-        return rebate.get('previousPath') if rebate.get('previousPath') in ('offset','expense') else 'offset'
     return 'expense'
 
 
@@ -437,7 +435,10 @@ def plan(receipt,borrower,current,today=None,config=None,strict=False,arrears=Fa
         if choices:
             proposal.update(action=OPTIONS,options=choices)
             return proposal
-    if action=='Overpayment review':proposal['approved_allocation_method']='Lump Sum'
+    # R218: an approved Overpayment posts the full amount as Lump Sum only while it is not above every charge dated on or
+    # before the slip date; above that the database refuses it ("Payment does not match the current eligible balance",
+    # selection_unavailable), so the request asks the Reviewer to record it in the app instead of promising a Lump Sum.
+    if action=='Overpayment review' and amount<=due:proposal['approved_allocation_method']='Lump Sum'
     return proposal
 
 

@@ -51,10 +51,13 @@ const group=(page:Page)=>page.getByRole('group',{name:/^Referral rebate ฿300/}
 const choice=(page:Page,name:RegExp)=>page.getByRole('radio',{name});
 const sentPath=(s:State)=>s.writes.at(-1)?.body.inputs.rebatePath;
 
-test('the rebate choice offsets the referrer loan by default (D3), previews the plan, and the close command carries rebatePath offset',async({page})=>{
+// R218 (owner decision of 15 December 2026): pending is listed first and preselected; the offset stays an explicit choice.
+test('the rebate choice preselects pending payment, listed first (R218); choosing the offset previews the plan and sends rebatePath offset',async({page})=>{
  const s=await setup(page);await openClose(page,s,rebate());
  await expect(group(page)).toBeVisible();
- await expect(choice(page,/^Offset referrer's loan/)).toBeChecked();await expect(choice(page,/^Record as pending payment/)).not.toBeChecked();
+ await expect(choice(page,/^Record as pending payment/)).toBeChecked();await expect(choice(page,/^Offset referrer's loan/)).not.toBeChecked();
+ await expect(choice(page,/./).first()).toHaveAccessibleName(/^Record as pending payment/);
+ await choice(page,/^Offset referrer's loan/).check();await expect(choice(page,/^Record as pending payment/)).not.toBeChecked();
  await expect(page.locator('label').filter({hasText:/^Offset referrer's loan/})).toContainText('L-0398 · 9–12 Oct (฿75 × 4), paid through 12 Oct');
  await expect(page.getByRole('combobox',{name:/^Payment Method(?: \*)?$/}).locator('option')).toHaveText(['Bank Transfer','Cash','Net-off at Disbursement']);
  await reviewAndConfirm(page);
@@ -66,27 +69,53 @@ test('the rebate choice offsets the referrer loan by default (D3), previews the 
 });
 
 // R129 (V137): a rebate not offset is pending payment (the Referrers page settles it); nothing moves from Lisa at the close.
-test('choosing Record as pending payment sends rebatePath expense and names the pending rebate and the owed total',async({page})=>{
+test('the preselected pending payment sends rebatePath expense, names the pending rebate and the owed total, and offers Allocate',async({page})=>{
  const s=await setup(page);await openClose(page,s,rebate({owedBefore:'600'}));
- // The owed total shows only under the selected option (Echo LC-1).
+ // The owed total shows only under the selected option (Echo LC-1); pending is selected from the start (R218).
  const pendingOption=page.locator('label').filter({hasText:/^Record as pending payment/});
- await expect(pendingOption).toContainText('฿300 pending to ผู้แนะนำจำลอง');await expect(pendingOption).not.toContainText('owed');
+ await expect(pendingOption).toContainText('฿300 pending to ผู้แนะนำจำลอง (฿900 owed after this close)');
+ await choice(page,/^Offset referrer's loan/).check();await expect(pendingOption).not.toContainText('owed');
  await choice(page,/^Record as pending payment/).check();await expect(pendingOption).toContainText('฿300 pending to ผู้แนะนำจำลอง (฿900 owed after this close)');
  await chooseLanguagePreservingForm(page,'ไทย');await expect(page.locator('label').filter({hasText:/^บันทึกเป็นค้างจ่าย/})).toContainText('฿300 ค้างจ่ายให้ ผู้แนะนำจำลอง (รวมค้างจ่าย ฿900)');
  await chooseLanguagePreservingForm(page,'EN');await reviewAndConfirm(page);
  await expect(page.locator('main')).toContainText('฿300 pending to ผู้แนะนำจำลอง (฿900 owed after this close)');await expect(page.locator('main')).not.toContainText('transfer from Lisa');
  // The language switches above save the preference too; only the close counts here.
  await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect.poll(()=>s.writes.filter(w=>w.body.operation==='loan.close').length).toBe(1);expect(sentPath(s)).toBe('expense');
- await expect(page.getByRole('status').filter({hasText:'Rebate: ฿300 pending to ผู้แนะนำจำลอง'})).toBeVisible();
+ const note=page.getByRole('status').filter({hasText:'Rebate: ฿300 pending to ผู้แนะนำจำลอง'});await expect(note).toBeVisible();
+ // R218: the referrer has an open loan, so the close result offers Allocate (Pay rebates with the offset selected).
+ await expect(note.getByRole('button',{name:'Allocate',exact:true})).toBeVisible();
+ // Allocate opens Pay rebates for the referrer with the offset selected, the close's rebate ticked and the amount due today
+ // (฿75 on the referrer's loan, below the ฿300 pending); the page starts at its top (RBT-UX-6) and says where the amount
+ // comes from (RBT-UX-8). Synthetic referrer read; nothing is written.
+ const offsetOption={available:true,dueAmount:'75',maxAmount:'300',loanLabels:['L-0398']};
+ const referrerDetail={referrer:{id:'C-referrer',name:'ผู้แนะนำจำลอง',description:null,terms:{rate:10,cap:1000,custom:false},referredCount:1,unpaidAmount:'300.00',unpaidCount:1,oldestUnpaidCloseDate:'2026-10-09',accruingAmount:'0.00',accruingLoanCount:0,paidToDate:'0.00',offsetToDate:'0.00'},
+  referees:[],accruing:[],history:[],unpaid:[{expenseId:'rr1:C-loan',loanId:'C-loan',loanDisplayKey:'L-0412',borrowerLabel:'Synthetic loan borrower',closeDate:'2026-10-09',amount:'300.00',offsetAmount:'0.00',pendingAmount:'300.00',settledAmount:'0.00'}],
+  settleOptions:{accounts:[{id:'C-account',label:'Synthetic Lisa lending account'}],defaultAccountId:'C-account',businessDate:'2026-10-09',offset:offsetOption}};
+ await page.route('https://mw-credit-app-command-dev-test.run.app/api/referrers/**',r=>{const url=new URL(r.request().url());if(r.request().method()!=='GET')return r.fallback();
+  if(url.pathname==='/api/referrers/C-referrer')return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...referrerDetail})});
+  if(url.pathname==='/api/referrers/C-referrer/offset-preview'){const amount=url.searchParams.get('amount')??'0';
+   return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...offsetOption,amount,covered:amount,planHash:'e'.repeat(64),loans:{'C-referrer-loan':'L-0398'},paidThrough:{'C-referrer-loan':'2026-10-09'},
+    lines:[{chargeId:'C-referrer-due',loanId:'C-referrer-loan',chargeDate:'2026-10-09',amount,remaining:'75',due:true,booked:false}]})});}
+  return r.fallback();});
+ const writes=s.writes.length;
+ await note.getByRole('button',{name:'Allocate',exact:true}).click();
+ await expect(page.getByRole('heading',{name:/Pay rebates/})).toBeVisible();
+ await expect(page.getByRole('radio',{name:"Offset to referrer's loan"})).toBeChecked();
+ await expect(page.getByRole('checkbox',{name:/L-0412/})).toBeChecked();
+ await expect(page.getByLabel('Amount to offset')).toHaveValue('75');
+ await expect(page.locator('.field-help').filter({hasText:"Due on the referrer's loan today · ฿225 stays unpaid. Pay it after this."})).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+ expect(s.writes).toHaveLength(writes);
 });
 
-test('a re-close preselects the previous path instead of the default',async({page})=>{
- const s=await setup(page);await openClose(page,s,rebate({previousPath:'expense'}));
+test('a re-close preselects pending even when the previous close offset (R218)',async({page})=>{
+ const s=await setup(page);await openClose(page,s,rebate({previousPath:'offset'}));
  await expect(choice(page,/^Record as pending payment/)).toBeChecked();await expect(choice(page,/^Offset referrer's loan/)).not.toBeChecked();
 });
 
 test('a rebate beyond the referrer schedule says what stays pending and does not block Review',async({page})=>{
  const s=await setup(page);const r=rebate();r.offset={...r.offset,covered:'200',payable:'100'};await openClose(page,s,r);
+ await choice(page,/^Offset referrer's loan/).check();
  await expect(page.locator('.field-help').filter({hasText:'฿200 offset to L-0398, paid through 12 Oct · ฿100 pending'})).toBeVisible();
  await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('C-account');await page.getByRole('combobox',{name:/^Payment Method(?: \*)?$/}).selectOption('Cash');
  await expect(page.getByRole('button',{name:'Review close',exact:true})).toBeEnabled();
@@ -116,7 +145,7 @@ test('an offset that covers nothing is not offered; the rebate is recorded as pe
 test('the rebate choice fits a 320 px phone in English and Thai, one option per row',async({page})=>{
  await page.setViewportSize({width:320,height:900});const s=await setup(page);await openClose(page,s,rebate());
  for(const language of ['EN','ไทย'] as const){await chooseLanguagePreservingForm(page,language);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);}
- await chooseLanguagePreservingForm(page,'ไทย');await expect(page.getByRole('radio',{name:/^หักกับสินเชื่อผู้แนะนำ|^Offset referrer's loan · หักกับสินเชื่อผู้แนะนำ/})).toBeChecked();
+ await chooseLanguagePreservingForm(page,'ไทย');await expect(page.getByRole('radio',{name:/^บันทึกเป็นค้างจ่าย|^Record as pending payment · บันทึกเป็นค้างจ่าย/})).toBeChecked();
  const first=await choice(page,/./).first().boundingBox(),second=await choice(page,/./).nth(1).boundingBox();expect(second!.y).toBeGreaterThan(first!.y);
 });
 

@@ -176,10 +176,10 @@ test('Ying: Repay principal on a 3,220 slip closes both loans, shows the Closes 
  await expect(block(page)).toBeVisible();await expect(option(page,/^Repay principal/)).toContainText('Closes Ying-A, Ying-B');await expect(review(page)).toBeDisabled();
  await choice(page,/^Repay principal/).check();await expect.poll(()=>plans.length).toBe(1);
  expect(plans[0].purpose).toEqual({forward:false,principal:[{loanId:'y-LA',amount:'1000'},{loanId:'y-LB',amount:'2000'}],loans:null});
- // The old guard line (use Close Loan) is gone; each loan shows what it closes, the first with its referral rebate (V124 default offset).
+ // The old guard line (use Close Loan) is gone; each loan shows what it closes, the first with its referral rebate (pending since R218 V166).
  await expect(page.getByText(/Use Close loan/)).toHaveCount(0);
  const lines=page.locator('.remainder-closes');await expect(lines).toHaveCount(2);
- await expect(lines.nth(0)).toContainText('Closes Ying-A · payoff ฿1,020 (charges ฿20)');await expect(lines.nth(0)).toContainText('Rebate ฿30 to Ying Referrer — offset to their loan');
+ await expect(lines.nth(0)).toContainText('Closes Ying-A · payoff ฿1,020 (charges ฿20)');/* R218: a close by payment books the rebate pending, even with an older server's offset flag */await expect(lines.nth(0)).toContainText('Rebate ฿30 pending to Ying Referrer');await expect(lines.nth(0)).not.toContainText('offset');
  await expect(lines.nth(1)).toContainText('Closes Ying-B · payoff ฿2,200 (charges ฿200)');await expect(lines.nth(1)).not.toContainText('Rebate');
  await expect(page.locator('.remainder-closes-summary')).toHaveText('Closes 2 loans · outstanding ฿0');
  await expect(page.locator('#remainder-help')).toHaveCount(0);   // nothing blocks Review (the hint slot exists only while a hint is shown)

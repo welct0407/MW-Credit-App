@@ -181,13 +181,13 @@ END $$;
 \ir Test-ProjectedChargePayment.sql
 -- V121 (R110): pay forward plan and the v10 command (parity with the generator, principal book/raise, split, horizon, drift, delete), rolled back.
 \ir Test-PayForward.sql
--- V122 (R111): the referral rebate offset (offset posting, cash net zero, linked and lone delete, re-close, horizon, several loans, legacy close, notify v2), rolled back.
+-- V122 (R111): the referral rebate offset (explicit Loan Close offset posting, cash net zero, linked and lone delete, re-close, horizon, several loans, legacy close, notify v2), rolled back.
 \ir Test-RebateOffset.sql
--- V125 (R112): the agent receipt command v9 (forward, principal, split through the plan, drift rejected, v7 unchanged, referred-loan close offsets), rolled back.
+-- V125 (R112): the agent receipt command v9 (forward, principal, split through the plan, drift rejected, v7 unchanged, a referred-loan close is pending since R218 V166), rolled back.
 \ir Test-AgentReceiptPayForward.sql
--- V126 (R113): settle and close from Receive payment (Ying's two loans in one payment, gap interest, lowered future charge, V124 offset, planHash drift, blocks, delete reopens), rolled back.
+-- V126 (R113): settle and close from Receive payment (Ying's two loans in one payment, gap interest, lowered future charge, rebate pending (R218 V166), planHash drift, blocks, delete reopens), rolled back.
 \ir Test-PayForwardSettle.sql
--- V153 (R181): the agent receipt command v11 (a Reviewer's close choice: two loans in one payment, close and pay forward, rebate offsets, planHash and settles drift, refusals, replay), rolled back.
+-- V153 (R181): the agent receipt command v11 (a Reviewer's close choice: two loans in one payment, close and pay forward, rebates pending (R218 V166), planHash and settles drift, refusals, replay), rolled back.
 \ir Test-AgentReceiptSettle.sql
 -- V127 (R115): Daily cash withdrawal (guard time setting, two-line apply, replay, conflict, overdraw, Dad-only, window, invalid commands), rolled back.
 \ir Test-DailyCashWithdrawal.sql
@@ -199,9 +199,9 @@ END $$;
 \ir Test-LateCharges.sql
 -- V136 (R128): Loan Close slip facts (bank reference and transfer time on the closing payment; the agent's Instagram-approved close as the agent actor; receipt evidence link; refused facts), rolled back.
 \ir Test-AgentLoanClose.sql
--- V137 (R129): referral rebate settlement (V3 pending rebates, settle, replay, refusals, delete, closing-payment refusal, immutability, ledger CHECK, push v5, legacy conversion), rolled back.
+-- V137 (R129): referral rebate settlement (V3 pending rebates, settle, replay, refusals, delete, closing-payment refusal, immutability, ledger CHECK, push v5, legacy conversion; R218: a pending close and a 50 offset of one day), rolled back.
 \ir Test-RebateSettlement.sql
--- V138 (R136): loan rollover (instalment and daily-interest quotes, the owner example, past due, D11, D13, D6, R101 lowering, yesterday with today's charges, referral offset, refusals, payment.correct, reversal, provenance), rolled back.
+-- V138 (R136): loan rollover (instalment and daily-interest quotes, the owner example, past due, D11, D13, D6, R101 lowering, yesterday with today's charges, referral rebate pending, refusals, payment.correct, reversal, provenance), rolled back.
 \ir Test-Rollover.sql
 -- V139 (R136): loan.create over the available cash pool is rejected insufficient_funds (nothing written); exactly the pool applies, rolled back.
 \ir Test-LoanCreateCashpool.sql

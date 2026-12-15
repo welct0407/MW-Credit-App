@@ -12,7 +12,7 @@ from .receipt_master import masters
 from .payment_match import check
 from .partner_notice import ACKNOWLEDGEMENT,NoticeJournal,receipt_notice
 from .statement_delivery import resolve_recipient
-from .partner_review import (OPTIONS_REQUIRED,RECHECKED,ReviewStore,approval_action,chosen_purpose_line,close_choice_rebates,close_failure_line,close_notice,
+from .partner_review import (CORRECTED_DETAILS,OPTIONS_REQUIRED,RECHECKED,ReviewStore,approval_action,chosen_purpose_line,close_choice_rebates,close_failure_line,close_notice,
                              designated_by,named_by,request_text,review_id,slip_line,unidentified_review)
 from .review_proposal import (LOAN_CLOSE_CHANGED,OPTIONS,arrears_enabled,arrears_left,chosen_close,chosen_plan,close_enabled,facts,
                               options_enabled,plan,review_posts_close,review_posts_overpayment,same_posting_outcome,settle_enabled,unlabelled)
@@ -34,6 +34,12 @@ LOAN_CLOSE='LOAN_CLOSE_REQUIRED'
 CLOSE_OFF='LOAN_CLOSE_EXECUTION_OFF'
 CLOSE_REJECTED='LOAN_CLOSE_REJECTED'
 CLOSE_DAY_PASSED='LOAN_CLOSE_DAY_PASSED'
+# R218 (two consecutive slips of one borrower): a review in these states may still post, or may have posted unseen. A later
+# slip of the same borrower waits (stays VALIDATED) until it settles, so it is planned from the posted balances.
+IN_FLIGHT=('APPROVED','POSTING','UNKNOWN')
+# The extra plan-and-post passes a run gives the slips it deferred or re-planned (bounded: each pass posts at most one more
+# slip per borrower; the rest wait for the next run).
+DRAIN_PASSES=3
 
 # R095 (Cloud SQL log, both receipt-cycle failures): "could not determine data type of parameter $2" for a None note,
 # because "? IS NULL" gives the server no type to infer. Both note parameters are cast to text (detail's type), in the
@@ -83,11 +89,11 @@ def cycle(config,journal,identity_reader,resolver=resolve_recipient,images=None)
         if config.get('review_app_enabled') is True and config.get('review_app_answers_enabled') is True:
             with isolated(run.failures,'review-app-answers'):run.apply_app_answers()
         if images is None:
-            run.propose_validated();run.decide_replies();run.execute_approved();run.notify()
+            run.propose_validated();run.decide_replies();run.execute_approved();run.drain();run.notify()
         else:
             run.decide_replies();run.execute_approved();run.notify()
             images()
-            run.propose_validated();run.execute_approved();run.notify()
+            run.propose_validated();run.execute_approved();run.drain();run.notify()
         # R202: the open and recently closed items go to the command service last, as this cycle left them.
         if config.get('review_app_enabled') is True:
             with isolated(run.failures,'review-app-items'):run.project_items()
@@ -104,6 +110,7 @@ class Run:
         self.notices=NoticeJournal(self.root/'partner-notices.db', config=config)
         self.cutoff=cutoff_ts(config,'partner_review_cutoff')
         self.failures=[];self.notification_failures=[];self.executed=set();self.app=None
+        self.deferred=set();self.replanned=set()
         self.states={r['id']:r['state'] for r in self.db.execute('SELECT id,state FROM partner_reviews')}
 
     def close(self):self.notices.close()
@@ -136,11 +143,39 @@ class Run:
     def expire(self):
         with self.db:self.db.execute("UPDATE partner_reviews SET state='EXPIRED' WHERE state='PENDING' AND expires_at<?",(time.time(),))
 
-    def propose_validated(self):
+    def in_flight(self,borrower_id,job_id):
+        """R218: True while another job's review for this borrower is APPROVED, POSTING or UNKNOWN."""
+        for row in self.db.execute("SELECT job_id,proposal FROM partner_reviews WHERE state IN ('APPROVED','POSTING','UNKNOWN')").fetchall():
+            try:same=str(json.loads(row['proposal'])['borrower']['id'])==str(borrower_id)
+            except (ValueError,TypeError,KeyError):same=True  # an unreadable in-flight proposal: wait rather than plan past it
+            if same and str(row['job_id']).split(':superseded:')[0]!=job_id:return True
+        return False
+
+    def drain(self):
+        """R218: plan and post again the slips this run deferred behind an earlier payment of the same borrower, or
+        re-planned after one posted, once that payment settled; at most DRAIN_PASSES passes."""
+        for _ in range(DRAIN_PASSES):
+            waiting=self.deferred|self.replanned
+            if not waiting:return
+            self.replanned=set()
+            self.propose_validated(only=waiting)
+            if self.deferred>=waiting:return  # every slip still waits: nothing settled in this run
+            self.execute_approved()
+
+    def propose_validated(self,only=None):
         config,journal,db,reviews,failures=self.config,self.journal,self.db,self.reviews,self.failures
-        for job in db.execute("SELECT * FROM receipt_jobs WHERE status='VALIDATED' AND created_at>=?",(self.cutoff,)).fetchall():
+        self.deferred=set()
+        if only is None:self.replanned=set()  # a full pass plans every waiting slip
+        for job in db.execute("SELECT * FROM receipt_jobs WHERE status='VALIDATED' AND created_at>=? ORDER BY created_at,id",(self.cutoff,)).fetchall():
+            if only is not None and job['id'] not in only:continue
             with isolated(failures,'proposal',lambda job=job:journal.mark(job['id'],'REVIEW','RECEIPT_PROPOSAL_UNAVAILABLE')):
-                result=json.loads(job['result']);live=masters(config)
+                result=json.loads(job['result'])
+                # R218: a slip waits while an earlier slip of the same borrower is approved and not yet settled; planning it
+                # against the same balances would plan both as the one due charge (the second then could not post).
+                if self.in_flight(result['borrower']['id'],job['id']):
+                    self.deferred.add(job['id'])
+                    continue
+                live=masters(config)
                 try:
                     b=receipt_borrower(config,job,journal,live,self.identity_reader)
                     if b['id']!=result['borrower']['id']:raise ReceiptInvalid('BORROWER_CHANGED')
@@ -168,7 +203,7 @@ class Run:
                     # R175 (Archie E-X-01): the corrected line is the builder's, counted with the icon; the unclear re-ask
                     # is built here too, so a re-ask that could not be sent later never leaves a request behind.
                     texts=[]
-                    corrected=job['detail'] in ('OWNER_REQUESTED_RECONSIDERATION','REVIEWER_REQUESTED_RECHECK')
+                    corrected=job['detail'] in CORRECTED_DETAILS
                     unidentified=provenance(job).get('unidentified_sender') is True
                     # R179 (Echo UX-R179-05): a borrower a Reviewer named by replying to the hold says so in the request.
                     namer=provenance(job).get('designated_by') if provenance(job).get('designated_borrower_id') else None
@@ -408,6 +443,12 @@ class Run:
                                       {'pid':review['deciding_partner']})
                     if len(actors)!=1 or not actors[0]:raise ReceiptInvalid('PARTNER_LOGIN_UNMAPPED')
                 except ReceiptInvalid as exc:
+                    # R218: an approved Lump Sum (or Overpayment) that no longer posts the same way, typically because an
+                    # earlier slip of the borrower posted first, is planned again once from the posted balances instead of
+                    # ending STALE: within what is due it posts; beyond it the Reviewer gets the options request.
+                    if str(exc)=='PROPOSAL_FACTS_CHANGED' and self.reviews.replan(review,automatic):
+                        self.replanned.add(review['job_id'])
+                        continue
                     # R181: a close choice that no longer holds keeps that fact (and how many loans) for its result's wording.
                     code=str(exc)+(f":CLOSE:{len(closing['loans'])}" if closing and str(exc) in CLOSE_STALE else '')
                     with db:db.execute("UPDATE partner_reviews SET state='STALE',detail=? WHERE id=?",(code,review['id']))

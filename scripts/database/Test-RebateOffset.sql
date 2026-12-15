@@ -11,11 +11,11 @@
 --    take the earliest date first (smaller key on a tie);
 --  * unchanged paths: pay out as expense, no open loan (offset requested), a pre-R111 close without rebatePath;
 --  * pwa_notify_content_v2: executable like v1 (notify dispatch only), carries rebate amount, payee and payable.
--- R111 extension (V124): a loan closed by any other path (here the real Receive payment command v7: a daily-interest loan, the
--- last installment of an installment loan and a Fixed Due Date loan paid on its due date) offsets the rebate automatically
--- when its Close Date is today: one ro122:<closing payment>:<loan> payment (R117 V131: one per closed loan) through the pay-forward plan, a journal row with the operation
--- system.rebate-offset that resolves the explicit plan, cash net zero, the same corrections; a historical close, a referrer without
--- an open loan and a referrer whose schedule cannot take it stay expense only and never fail the borrower's own payment.
+-- R218 (V166, owner decision of 15 December 2026): a loan closed by any other path (here the real Receive payment command v7: a
+-- daily-interest loan, the last installment of an installment loan and a Fixed Due Date loan paid on its due date) books the
+-- whole rebate pending (REFERRAL_REBATE_V3) even when the referrer has an open loan: no ro122: payment, no system.rebate-offset
+-- journal row, "Ref Offset Payment" null, the referrer's schedule untouched and no cash moved (V124/V131's automatic offset is
+-- removed); the same corrections (delete, re-pay, one payment closing two referred loans) and the borrower's payment always posts.
 -- The close command text must equal the server's canonical JSON byte for byte, as Test-ProjectedChargePayment.sql builds v9.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -292,29 +292,22 @@ END $$;
 RESET SESSION AUTHORIZATION;
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $$
-DECLARE day date:=(SELECT d FROM ro_day);off text;loan text;amt numeric;n int;
+DECLARE day date:=(SELECT d FROM ro_day);loan text;referrer text;amt numeric;
 BEGIN
- -- (RO-LXH: a payment dated yesterday still closes the loan today, so the offset applies.)
- FOR loan,amt IN SELECT * FROM (VALUES ('RO-LXA',30),('RO-LXI',4),('RO-LXF',3),('RO-LXH',30)) v(l,a) LOOP
+ -- R218 (V166): the referrer has an open loan with 10 due today, yet each rebate is fully pending. (RO-LXH: a payment dated
+ -- yesterday still closes the loan today, which V124 offset.)
+ FOR loan,referrer,amt IN SELECT * FROM (VALUES ('RO-LXA','RO-RXA',30),('RO-LXI','RO-RXI',4),('RO-LXF','RO-RXF',3),('RO-LXH','RO-RXH',30)) v(l,r,a) LOOP
   PERFORM pg_temp.ro_assert((SELECT "Loan Status"='ปิดยอดแล้ว' AND "Close Date"=day FROM public."Loans" WHERE "Row ID"=loan),loan||': the payment closes the loan today');
-  SELECT "Row ID" INTO off FROM public."Payments" p WHERE p."Payment Method"='Referral Rebate Offset' AND p."Notes" LIKE 'Rebate from loan %' AND EXISTS(SELECT 1 FROM public."Business Expenses" x WHERE x."Ref Offset Payment"=p."Row ID" AND x."Ref Related Loan"=loan);
-  PERFORM pg_temp.ro_assert(off IS NOT NULL AND off LIKE 'ro122:pwa:%','auto offset: '||loan||' posts an ro122: offset payment');
-  PERFORM pg_temp.ro_assert((SELECT "Status"='Posted' AND "Amount Received"::numeric=amt AND "Payment Date"=day AND "Ref Received By Cash Holder"='ch:lisa' FROM public."Payments" WHERE "Row ID"=off),'auto offset: '||loan||' payment of the rebate, received by Lisa today');
-  PERFORM pg_temp.ro_assert((SELECT "Amount"::numeric=amt AND "Ref Offset Payment"=off FROM public."Business Expenses" WHERE "Row ID"='rr1:'||loan),'auto offset: '||loan||' expense links the offset payment');
-  PERFORM pg_temp.ro_assert((SELECT coalesce(sum(CASE WHEN "Ref To Cash Holder"='ch:lisa' THEN "Amount"::numeric ELSE 0 END),0)-coalesce(sum(CASE WHEN "Ref From Cash Holder"='ch:lisa' THEN "Amount"::numeric ELSE 0 END),0)=0 AND count(*)=2
-    FROM public."Cash Ledger" WHERE "Ref Payment"=off OR "Ref Business Expense"='rr1:'||loan),'auto offset: '||loan||' Lisa cash nets to zero');
-  PERFORM pg_temp.ro_assert((SELECT sum("Allocated Amount"::numeric)=amt FROM public."Payment Allocations" WHERE "Ref Payment"=off),'auto offset: '||loan||' allocations reconcile');
-  -- Provenance: a journal row of the operation system.rebate-offset resolves the explicit plan the allocations equal.
-  PERFORM pg_temp.ro_assert(EXISTS(SELECT 1 FROM public.pwa_payment_commands j WHERE j.contract_version=2 AND j.outcome='applied' AND j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset'
-    AND j.canonical_json::jsonb#>>'{command,targetId}'=loan AND j.result_json->>'paymentId'=off),'auto offset: '||loan||' a system.rebate-offset journal row names the offset payment');
-  PERFORM pg_temp.ro_assert((SELECT coalesce(sum((l->>'principal')::numeric+(l->>'interest')::numeric),0)=amt FROM jsonb_array_elements(public.pwa_effective_payment_plan_v2(off)#>'{plan,allocations}') l)
-    AND (SELECT array_agg(l->>'chargeId' ORDER BY l->>'chargeId' COLLATE "C") FROM jsonb_array_elements(public.pwa_effective_payment_plan_v2(off)#>'{plan,allocations}') l)
-      =(SELECT array_agg("Ref Charge" ORDER BY "Ref Charge" COLLATE "C") FROM public."Payment Allocations" WHERE "Ref Payment"=off),'auto offset: '||loan||' the effective plan equals the allocations');
+  PERFORM pg_temp.ro_assert((SELECT "Amount"::numeric=amt AND "Ref Offset Payment" IS NULL AND "Rule Version"='REFERRAL_REBATE_V3' FROM public."Business Expenses" WHERE "Row ID"='rr1:'||loan),'R218 pending: '||loan||' expense of the whole rebate, no offset link');
+  PERFORM pg_temp.ro_assert(public.pwa_rebates_owed_v1(referrer)=amt,'R218 pending: '||loan||' the whole rebate is owed to '||referrer);
+  PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"=referrer AND ("Payment Method"='Referral Rebate Offset' OR "Row ID" LIKE 'ro122:%')),'R218 pending: '||loan||' no ro122: offset payment');
+  PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}'=loan),'R218 pending: '||loan||' no system.rebate-offset journal row');
+  PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Cash Ledger" WHERE "Ref Business Expense"='rr1:'||loan),'R218 pending: '||loan||' no cash moves until a settlement');
  END LOOP;
- -- The offset booked the referrers'' next charges (daily referrer: 10 due today first, then 20 more).
- PERFORM pg_temp.ro_assert((SELECT "Amount Remaining"::numeric=0 FROM public."Charges" WHERE "Row ID"='RO-RXA-today') AND (SELECT count(*)=2 AND bool_and("Amount Remaining"::numeric=0) FROM public."Charges" WHERE "Ref Loans"='RO-RXA-L' AND "Charge Date">day),'auto offset: due first, then two next charges (daily referrer)');
- PERFORM pg_temp.ro_assert((SELECT "Amount Remaining"::numeric=6 FROM public."Charges" WHERE "Row ID"='RO-RXI-today'),'auto offset: the installment rebate of 4 part-pays the referrer due charge');
- -- A referrer without an open loan and one whose open loan offers neither a due nor a future charge: expense only, the payment posted.
+ -- The referrers' schedules are untouched: the due charge stays open and nothing is booked forward.
+ PERFORM pg_temp.ro_assert((SELECT count(*)=1 AND bool_and("Row ID"='RO-RXA-today' AND "Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='RO-RXA-L'),'R218 pending: the daily referrer keeps its one due charge open, nothing booked');
+ PERFORM pg_temp.ro_assert((SELECT "Amount Remaining"::numeric=10 FROM public."Charges" WHERE "Row ID"='RO-RXI-today'),'R218 pending: the installment rebate of 4 pays nothing on the referrer due charge');
+ -- A referrer without an open loan and one whose open loan offers neither a due nor a future charge: pending as before.
  FOREACH loan IN ARRAY ARRAY['RO-LXD','RO-LXG'] LOOP
   PERFORM pg_temp.ro_assert((SELECT "Loan Status"='ปิดยอดแล้ว' FROM public."Loans" WHERE "Row ID"=loan),loan||': closed by its payment');
   PERFORM pg_temp.ro_assert((SELECT "Amount"::numeric=30 AND "Ref Offset Payment" IS NULL AND "Ref Paid By Cash Holder"='ch:lisa' FROM public."Business Expenses" WHERE "Row ID"='rr1:'||loan),loan||': expense only, paid by Lisa as before');
@@ -322,25 +315,16 @@ BEGIN
  END LOOP;
  PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Payment Method"='Referral Rebate Offset' AND "Ref Borrower" IN ('RO-RXD','RO-RXG')),'no offset payment for the no-loan and the unbookable referrers');
  PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"='RO-RXG-L'),'unbookable referrer schedule (auto charge off, nothing due): nothing booked');
- PERFORM pg_temp.ro_assert((SELECT count(*)=3 FROM public."Payments" WHERE "Row ID" IN ('pwa:e4444444-4444-4444-8444-444444444441','pwa:e5555555-5555-4555-8555-555555555551','pwa:e6666666-6666-4666-8666-666666666661') AND "Status"='Posted'),'the borrower payments posted although the offset was impossible');
- -- Corrections: the closing payment (with an offset) goes with its offset; the booked charges stay open; the re-pay makes a new offset under a new key.
- SELECT "Row ID" INTO off FROM public."Payments" WHERE "Ref Borrower"='RO-RXA' AND "Payment Method"='Referral Rebate Offset';
- PERFORM set_config('ro.x_off',off,true);
+ PERFORM pg_temp.ro_assert((SELECT count(*)=3 FROM public."Payments" WHERE "Row ID" IN ('pwa:e4444444-4444-4444-8444-444444444441','pwa:e5555555-5555-4555-8555-555555555551','pwa:e6666666-6666-4666-8666-666666666661') AND "Status"='Posted'),'the borrower payments posted');
 END $$;
-DO $$
-DECLARE off text:=current_setting('ro.x_off');
-BEGIN
- BEGIN DELETE FROM public."Payments" WHERE "Row ID"=off; RAISE EXCEPTION 'a lone delete of the automatic offset payment was accepted';
- EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%Remove through the closing payment%' THEN RAISE; END IF; END;
-END $$;
+-- Corrections: deleting the closing payment removes the pending expense; the re-pay books it pending again, still no offset.
 DELETE FROM public."Payments" WHERE "Row ID"='pwa:e1111111-1111-4111-8111-111111111111';
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $$
-DECLARE day date:=(SELECT d FROM ro_day);
 BEGIN
- PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Row ID"=current_setting('ro.x_off')) AND NOT EXISTS(SELECT 1 FROM public."Business Expenses" WHERE "Row ID"='rr1:RO-LXA'),'auto delete: the offset payment and the expense go with the closing payment');
- PERFORM pg_temp.ro_assert((SELECT "Amount Remaining"::numeric=10 FROM public."Charges" WHERE "Row ID"='RO-RXA-today') AND (SELECT count(*)=2 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='RO-RXA-L' AND "Charge Date">day),'auto delete: the referrer charges reopen and stay booked (D4)');
- PERFORM pg_temp.ro_assert((SELECT "Loan Status"='ยังไม่ปิดยอด' FROM public."Loans" WHERE "Row ID"='RO-LXA'),'auto delete: the referred loan reopens');
+ PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Business Expenses" WHERE "Row ID"='rr1:RO-LXA') AND public.pwa_rebates_owed_v1('RO-RXA')=0,'delete: the pending expense goes with the closing payment');
+ PERFORM pg_temp.ro_assert((SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='RO-RXA-L'),'delete: the referrer schedule is unchanged');
+ PERFORM pg_temp.ro_assert((SELECT "Loan Status"='ยังไม่ปิดยอด' FROM public."Loans" WHERE "Row ID"='RO-LXA'),'delete: the referred loan reopens');
 END $$;
 SET SESSION AUTHORIZATION "mw-credit-app-command-dev@clever-oasis-508610-n7.iam";
 DO $$
@@ -349,16 +333,13 @@ BEGIN IF r->'originalOutcome'->>'status'<>'posted' THEN RAISE EXCEPTION 're-pay 
 RESET SESSION AUTHORIZATION;
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $$
-DECLARE day date:=(SELECT d FROM ro_day);off text:=(SELECT "Row ID" FROM public."Payments" WHERE "Ref Borrower"='RO-RXA' AND "Payment Method"='Referral Rebate Offset');
 BEGIN
- PERFORM pg_temp.ro_assert(off='ro122:pwa:e1111111-1111-4111-8111-111111111112:RO-LXA' AND (SELECT count(*)=1 FROM public."Payments" WHERE "Ref Borrower"='RO-RXA' AND "Payment Method"='Referral Rebate Offset'),'auto re-close: one offset payment under the new closing payment key');
- PERFORM pg_temp.ro_assert((SELECT "Ref Offset Payment"=off AND "Amount"::numeric=30 FROM public."Business Expenses" WHERE "Row ID"='rr1:RO-LXA') AND (SELECT count(*)=2 FROM public."Charges" WHERE "Ref Loans"='RO-RXA-L' AND "Charge Date">day),'auto re-close: the expense is back and the booked charges are reused');
+ PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='RO-RXA' AND "Payment Method"='Referral Rebate Offset'),'re-close: no offset payment');
+ PERFORM pg_temp.ro_assert((SELECT "Ref Offset Payment" IS NULL AND "Amount"::numeric=30 FROM public."Business Expenses" WHERE "Row ID"='rr1:RO-LXA') AND public.pwa_rebates_owed_v1('RO-RXA')=30,'re-close: the expense is back, pending');
 END $$;
 
--- 3c. R117 V131: one Receive payment closes two referred loans of one borrower: one default offset per closed loan
--- (ro122:<closing payment>:<loan>), each with its own journal row and expense link; a replay adds none; deleting the payment removes both.
--- The earlier SET CONSTRAINTS ALL IMMEDIATE would refresh charge balances at once; a real command transaction defers them,
--- so the second offset must plan on balances the first one just paid (V131 refreshes them).
+-- 3c. R117 V131 / R218: one Receive payment closes two referred loans of one borrower: two pending rebates (30 and 20), no
+-- offset and no journal row; a replay adds none; deleting the payment removes both.
 SET CONSTRAINTS ALL DEFERRED;
 SET SESSION AUTHORIZATION "mw-credit-app-command-dev@clever-oasis-508610-n7.iam";
 DO $$
@@ -372,26 +353,17 @@ END $$;
 RESET SESSION AUTHORIZATION;
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $$
-DECLARE day date:=(SELECT d FROM ro_day);closing text:='pwa:e7777777-7777-4777-8777-777777777771';loan text;amt numeric;off text;
+DECLARE day date:=(SELECT d FROM ro_day);closing text:='pwa:e7777777-7777-4777-8777-777777777771';
 BEGIN
  PERFORM pg_temp.ro_assert((SELECT count(*)=2 AND bool_and("Loan Status"='ปิดยอดแล้ว' AND "Close Date"=day AND "Ref Closing Payment"=closing) FROM public."Loans" WHERE "Row ID" IN ('RO-LXM1','RO-LXM2')),'two-loan close: the one payment closes both loans today');
- PERFORM pg_temp.ro_assert((SELECT count(*)=2 AND count(DISTINCT "Row ID")=2 FROM public."Payments" WHERE "Ref Borrower"='RO-RXM' AND "Payment Method"='Referral Rebate Offset'),'two-loan close: two distinct offset payments (the replay added none)');
- FOR loan,amt IN SELECT * FROM (VALUES ('RO-LXM1',30),('RO-LXM2',20)) v(l,a) LOOP
-  off:='ro122:'||closing||':'||loan;
-  PERFORM pg_temp.ro_assert((SELECT "Status"='Posted' AND "Amount Received"::numeric=amt AND "Payment Date"=day AND "Ref Received By Cash Holder"='ch:lisa' FROM public."Payments" WHERE "Row ID"=off),'two-loan close: '||loan||' has its own offset '||off||' of '||amt);
-  PERFORM pg_temp.ro_assert((SELECT "Amount"::numeric=amt AND "Ref Offset Payment"=off FROM public."Business Expenses" WHERE "Row ID"='rr1:'||loan),'two-loan close: rr1:'||loan||' links its own offset');
-  PERFORM pg_temp.ro_assert((SELECT sum("Allocated Amount"::numeric)=amt FROM public."Payment Allocations" WHERE "Ref Payment"=off),'two-loan close: '||loan||' offset allocations reconcile');
-  PERFORM pg_temp.ro_assert((SELECT coalesce(sum(CASE WHEN "Ref To Cash Holder"='ch:lisa' THEN "Amount"::numeric ELSE 0 END),0)-coalesce(sum(CASE WHEN "Ref From Cash Holder"='ch:lisa' THEN "Amount"::numeric ELSE 0 END),0)=0 AND count(*)=2
-    FROM public."Cash Ledger" WHERE "Ref Payment"=off OR "Ref Business Expense"='rr1:'||loan),'two-loan close: '||loan||' Lisa cash nets to zero');
-  PERFORM pg_temp.ro_assert((SELECT count(*)=1 FROM public.pwa_payment_commands j WHERE j.contract_version=2 AND j.outcome='applied' AND j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset'
-    AND j.canonical_json::jsonb#>>'{command,targetId}'=loan AND j.result_json->>'paymentId'=off),'two-loan close: '||loan||' one system.rebate-offset journal row');
-  PERFORM pg_temp.ro_assert((SELECT coalesce(sum((l->>'principal')::numeric+(l->>'interest')::numeric),0)=amt FROM jsonb_array_elements(public.pwa_effective_payment_plan_v2(off)#>'{plan,allocations}') l),'two-loan close: '||loan||' the effective plan resolves');
- END LOOP;
- PERFORM pg_temp.ro_assert((SELECT count(DISTINCT j.request_id)=2 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}' IN ('RO-LXM1','RO-LXM2')),'two-loan close: two distinct journal request ids');
- PERFORM pg_temp.ro_assert((SELECT count(*)=5 AND bool_and("Amount Remaining"::numeric=0) FROM public."Charges" WHERE "Ref Loans"='RO-RXM-L'),'two-loan close: 50 pays the referrer due 10 and four booked charges');
+ PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='RO-RXM' AND ("Payment Method"='Referral Rebate Offset' OR "Row ID" LIKE 'ro122:%')),'two-loan close: no offset payment');
+ PERFORM pg_temp.ro_assert((SELECT array_agg("Amount"::numeric ORDER BY "Row ID")=ARRAY[30,20]::numeric[] AND bool_and("Ref Offset Payment" IS NULL) FROM public."Business Expenses" WHERE "Row ID" IN ('rr1:RO-LXM1','rr1:RO-LXM2')),'two-loan close: two pending rebates of 30 and 20 (the replay added none)');
+ PERFORM pg_temp.ro_assert(public.pwa_rebates_owed_v1('RO-RXM')=50,'two-loan close: 50 owed to the referrer');
+ PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public.pwa_payment_commands j WHERE j.canonical_json::jsonb#>>'{command,operation}'='system.rebate-offset' AND j.canonical_json::jsonb#>>'{command,targetId}' IN ('RO-LXM1','RO-LXM2')),'two-loan close: no system.rebate-offset journal row');
+ PERFORM pg_temp.ro_assert((SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='RO-RXM-L'),'two-loan close: the referrer schedule is untouched');
 END $$;
 -- R119 (V134): the closing payment's push facts. v4 `rebates` names both rebates (30 then 20, expense "Row ID" order, both
--- fully offset: payable 0) with the v3 payee; its other columns equal v3, whose scalars stay the first rebate.
+-- pending since R218: payable = amount) with the v3 payee; its other columns equal v3, whose scalars stay the first rebate.
 INSERT INTO public."Partners"("Row ID","Partner Role","Partner Name","Login Email","Email","Language Preference") VALUES('RO-XM-LISA','B','Synthetic Lisa two-loan recipient','ro-xm-lisa@example.invalid','ro-xm-lisa@example.invalid','English');
 CREATE TEMP TABLE ro_xm_notice(delivery uuid,generation bigint,v3 jsonb,v4 jsonb) ON COMMIT DROP;
 GRANT ALL ON ro_xm_notice TO PUBLIC;
@@ -417,23 +389,22 @@ DECLARE k record; payee text:=(SELECT coalesce(nullif(btrim("Description"),''),"
 BEGIN
  SELECT * INTO k FROM ro_xm_notice;
  PERFORM pg_temp.ro_assert(k.v4-'rebates'=k.v3,'v4: two-loan close, every column but rebates equals v3: '||k.v4::text||' vs '||k.v3::text);
- PERFORM pg_temp.ro_assert((k.v3->>'rebate_amount')::numeric=30 AND (k.v3->>'rebate_payable')::numeric=0 AND k.v3->>'rebate_payee'=payee,'v3 unchanged: the first rebate only (30, fully offset)');
- PERFORM pg_temp.ro_assert(k.v4->'rebates'=jsonb_build_array(jsonb_build_object('amount',30,'payee',payee,'payable',0),jsonb_build_object('amount',20,'payee',payee,'payable',0)),
-  'v4 rebates: both rebates (30, 20) in expense order with the v3 payee and nothing payable: '||(k.v4->'rebates')::text);
+ PERFORM pg_temp.ro_assert((k.v3->>'rebate_amount')::numeric=30 AND (k.v3->>'rebate_payable')::numeric=30 AND k.v3->>'rebate_payee'=payee,'v3 unchanged: the first rebate only (30, pending)');
+ PERFORM pg_temp.ro_assert(k.v4->'rebates'=jsonb_build_array(jsonb_build_object('amount',30,'payee',payee,'payable',30),jsonb_build_object('amount',20,'payee',payee,'payable',20)),
+  'v4 rebates: both rebates (30, 20) in expense order with the v3 payee, all pending: '||(k.v4->'rebates')::text);
 END $$;
 DROP OWNED BY ro_xm_dispatch;
 DROP ROLE ro_xm_dispatch;
 DELETE FROM public."Payments" WHERE "Row ID"='pwa:e7777777-7777-4777-8777-777777777771';
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $$ BEGIN
- PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Ref Borrower"='RO-RXM' AND "Payment Method"='Referral Rebate Offset') AND NOT EXISTS(SELECT 1 FROM public."Business Expenses" WHERE "Row ID" IN ('rr1:RO-LXM1','rr1:RO-LXM2')),'two-loan delete: both offsets and both expenses go with the closing payment');
- PERFORM pg_temp.ro_assert((SELECT count(*)=5 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='RO-RXM-L'),'two-loan delete: the referrer charges reopen and stay booked (D4)');
+ PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Business Expenses" WHERE "Row ID" IN ('rr1:RO-LXM1','rr1:RO-LXM2')) AND public.pwa_rebates_owed_v1('RO-RXM')=0,'two-loan delete: both pending expenses go with the closing payment');
+ PERFORM pg_temp.ro_assert((SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=10) FROM public."Charges" WHERE "Ref Loans"='RO-RXM-L'),'two-loan delete: the referrer schedule is unchanged');
  PERFORM pg_temp.ro_assert((SELECT count(*)=2 AND bool_and("Loan Status"='ยังไม่ปิดยอด') FROM public."Loans" WHERE "Row ID" IN ('RO-LXM1','RO-LXM2')),'two-loan delete: both referred loans reopen');
 END $$;
 
--- 3d. R117 V131 edges (one payment closing two referred loans; which loan's trigger runs first is not fixed, so the checks
--- are order-free): A partial cover (rebates 300+300, referrer 5 a day: the schedule takes 470 in all, the rest stays payable),
--- B the second uncovered (rebates 1000+300: 470 in all), C both offsets on the same referrer due charge (100 due, 30+20).
+-- 3d. R117 V131 edges, R218: payments closing two referred loans whose referrer could have taken an offset (A: rebates 300+300
+-- against a 470 schedule, B: 1000+300, C: 30+20 against one 100 due charge) book every rebate pending; nothing is offset.
 INSERT INTO public."Borrowers"("Row ID","Borrower Name") VALUES('RO-RQA','SYNTHETIC REFERRER V131 PARTIAL'),('RO-RQB','SYNTHETIC REFERRER V131 UNCOVERED'),('RO-RQC','SYNTHETIC REFERRER V131 SAME CHARGE');
 INSERT INTO public."Borrowers"("Row ID","Borrower Name","Ref Referrer") VALUES('RO-BQA','SYNTHETIC REFERRED V131 PARTIAL','RO-RQA'),('RO-BQB','SYNTHETIC REFERRED V131 UNCOVERED','RO-RQB'),('RO-BQC','SYNTHETIC REFERRED V131 SAME CHARGE','RO-RQC');
 INSERT INTO public."Loans"("Ref Disbursed From Cash Account","Row ID","Ref Borrowers","Loan Date","Principal Amount","Loan Type","Loan Status","Auto Charge Enabled","Current Daily Interest","Interest Payment Interval","Defaulted")
@@ -471,29 +442,14 @@ DO $$ BEGIN IF public.pwa_submit_selected_charges_v1(current_setting('ro.q_c'))-
 RESET SESSION AUTHORIZATION;
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $$
-DECLARE day date:=(SELECT d FROM ro_day);sc text;
+DECLARE day date:=(SELECT d FROM ro_day);sc text;owed numeric;due numeric;
 BEGIN
- FOREACH sc IN ARRAY ARRAY['A','B','C'] LOOP
+ FOR sc,owed,due IN SELECT * FROM (VALUES ('A',600,5),('B',1300,5),('C',50,100)) v(s,o,d) LOOP
   PERFORM pg_temp.ro_assert((SELECT count(*)=2 AND bool_and("Loan Status"='ปิดยอดแล้ว' AND "Close Date"=day) FROM public."Loans" WHERE "Row ID" IN ('RO-LQ'||sc||'1','RO-LQ'||sc||'2')),'V131 '||sc||': the payment closes both loans');
-  -- Every offset payment of the referrer is one expense's own ro122:<closing payment>:<loan> link, posted and reconciled.
-  PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Payments" p WHERE p."Ref Borrower"='RO-RQ'||sc AND p."Payment Method"='Referral Rebate Offset'
-    AND NOT EXISTS(SELECT 1 FROM public."Business Expenses" x JOIN public."Loans" l ON l."Row ID"=x."Ref Related Loan" WHERE x."Ref Offset Payment"=p."Row ID" AND p."Row ID"='ro122:'||l."Ref Closing Payment"||':'||l."Row ID")),'V131 '||sc||': each offset is its own loan''s ro122:<payment>:<loan>');
-  PERFORM pg_temp.ro_assert((SELECT bool_and(p."Status"='Posted' AND p."Amount Received"::numeric=(SELECT sum("Allocated Amount"::numeric) FROM public."Payment Allocations" a WHERE a."Ref Payment"=p."Row ID") AND p."Amount Received"::numeric<=x."Amount"::numeric)
-    FROM public."Business Expenses" x JOIN public."Payments" p ON p."Row ID"=x."Ref Offset Payment" WHERE x."Ref Related Loan" IN ('RO-LQ'||sc||'1','RO-LQ'||sc||'2')),'V131 '||sc||': offsets posted, reconciled and within their rebate');
+  PERFORM pg_temp.ro_assert(NOT EXISTS(SELECT 1 FROM public."Payments" p WHERE p."Ref Borrower"='RO-RQ'||sc AND (p."Payment Method"='Referral Rebate Offset' OR p."Row ID" LIKE 'ro122:%')),'R218 '||sc||': no offset payment');
+  PERFORM pg_temp.ro_assert((SELECT count(*)=2 AND bool_and("Ref Offset Payment" IS NULL) FROM public."Business Expenses" WHERE "Ref Related Loan" IN ('RO-LQ'||sc||'1','RO-LQ'||sc||'2')) AND public.pwa_rebates_owed_v1('RO-RQ'||sc)=owed,'R218 '||sc||': both rebates pending, '||owed||' owed');
+  PERFORM pg_temp.ro_assert((SELECT count(*)=1 AND bool_and("Amount Remaining"::numeric=due) FROM public."Charges" WHERE "Ref Loans"='RO-RQ'||sc||'-L'),'R218 '||sc||': the referrer schedule is untouched');
  END LOOP;
- -- A: 300 + 300 against a 470 schedule: one offset in full, the other partial (170); Lisa pays the 130 rest.
- PERFORM pg_temp.ro_assert((SELECT array_agg(p."Amount Received"::numeric ORDER BY p."Amount Received") FROM public."Payments" p WHERE p."Ref Borrower"='RO-RQA' AND p."Payment Method"='Referral Rebate Offset')=ARRAY[170,300]::numeric[],'V131 A: offsets of 300 and 170 (partial cover)');
- PERFORM pg_temp.ro_assert((SELECT bool_and("Amount Remaining"::numeric=0) AND max("Charge Date")<=day+93 FROM public."Charges" WHERE "Ref Loans"='RO-RQA-L'),'V131 A: the referrer schedule is paid up to the horizon, nothing beyond');
- PERFORM pg_temp.ro_assert((SELECT coalesce(sum(CASE WHEN "Ref To Cash Holder"='ch:lisa' THEN "Amount"::numeric ELSE 0 END),0)-coalesce(sum(CASE WHEN "Ref From Cash Holder"='ch:lisa' THEN "Amount"::numeric ELSE 0 END),0)=0
-   FROM public."Cash Ledger" WHERE "Ref Business Expense" IN ('rr1:RO-LQA1','rr1:RO-LQA2') OR "Ref Payment" IN (SELECT "Row ID" FROM public."Payments" WHERE "Ref Borrower"='RO-RQA' AND "Payment Method"='Referral Rebate Offset'))
-  AND public.pwa_rebates_owed_v1('RO-RQA')=130,'V131 A: Lisa cash nets to zero; 130 pending (R129)');
- -- B: 1000 + 300 against 470: 470 offset in all; the rest stays payable, the payment posted.
- PERFORM pg_temp.ro_assert((SELECT sum(p."Amount Received"::numeric)=470 FROM public."Payments" p WHERE p."Ref Borrower"='RO-RQB' AND p."Payment Method"='Referral Rebate Offset') AND (SELECT sum("Amount"::numeric)=1300 FROM public."Business Expenses" WHERE "Row ID" IN ('rr1:RO-LQB1','rr1:RO-LQB2')),'V131 B: 470 offset, 830 payable (second uncovered when the first takes the schedule)');
- PERFORM pg_temp.ro_assert((SELECT bool_and("Amount Remaining"::numeric=0) FROM public."Charges" WHERE "Ref Loans"='RO-RQB-L'),'V131 B: the referrer schedule is paid up to the horizon');
- -- C: both offsets pay the same due charge (100): 30 + 20, 50 left, nothing booked forward.
- PERFORM pg_temp.ro_assert((SELECT array_agg(p."Amount Received"::numeric ORDER BY p."Amount Received") FROM public."Payments" p WHERE p."Ref Borrower"='RO-RQC' AND p."Payment Method"='Referral Rebate Offset')=ARRAY[20,30]::numeric[],'V131 C: offsets of 30 and 20');
- PERFORM pg_temp.ro_assert((SELECT count(*)=1 AND bool_and("Row ID"='RO-RQC-today' AND "Amount Remaining"::numeric=50) FROM public."Charges" WHERE "Ref Loans"='RO-RQC-L'),'V131 C: both pay the one due charge (50 left), nothing booked');
- PERFORM pg_temp.ro_assert((SELECT count(*)=2 FROM public."Repayments" r JOIN public."Payments" p ON p."Row ID"=r."Ref Payment" WHERE r."Ref Charges"='RO-RQC-today' AND p."Payment Method"='Referral Rebate Offset'),'V131 C: two repayments on the same charge, one per offset');
 END $$;
 
 -- 4. pwa_notify_content_v2: access like v1, and the rebate facts of a closed loan.
@@ -520,7 +476,8 @@ BEGIN
  FOR c IN SELECT * FROM (VALUES ('expense','loan.closed','loan','RO-LB'),('offset','loan.closed','loan','RO-LA'),('horizon','loan.closed','loan','RO-LE'),('none','loan.closed','loan','RO-LD'),
    ('payoff','payment.posted','payment',(SELECT "Row ID" FROM public."Payments" WHERE "Ref Borrower"='RO-RA' AND "Payment Method"='Referral Rebate Offset')),
    ('payplain','payment.posted','payment',(SELECT "Ref Closing Payment" FROM public."Loans" WHERE "Row ID"='RO-LA')),
-   -- R111 extension: the closing payment's push (fully offset: no rebate line; paid out because the referrer has no open loan: the line)
+   -- R111 extension: the closing payment's push (R218: pending although the referrer has an open loan; pending because the
+   -- referrer has no open loan): both carry the payable line
    ('closeoff','payment.posted','payment',(SELECT "Ref Closing Payment" FROM public."Loans" WHERE "Row ID"='RO-LXA')),
    ('closepay','payment.posted','payment',(SELECT "Ref Closing Payment" FROM public."Loans" WHERE "Row ID"='RO-LXD'))) v(name,kind,source_kind,source_id) LOOP
   INSERT INTO public.pwa_notification_events(dedupe_key,event_type,source_kind,source_id,source_version,actor_partner_id,actor_login_email)
@@ -556,7 +513,7 @@ BEGIN
  IF NOT (r.found AND r.payment_method='Cash' AND r.rebate_loan IS NULL) THEN RAISE EXCEPTION 'FAILED: %','v2 ordinary payment: its method, no rebate loan'; END IF;
  -- R111 extension: the closing payment's own push carries the rebate facts of the loan it closed.
  SELECT x.* INTO r FROM ro_notice k,LATERAL public.pwa_notify_content_v2(k.delivery,k.generation) x WHERE k.name='closeoff';
- IF NOT (r.found AND r.event_type='payment.posted' AND coalesce(r.rebate_payable,0)=0) THEN RAISE EXCEPTION 'FAILED: %','v2 closing payment, rebate fully offset: nothing payable (no transfer line)'; END IF;
+ IF NOT (r.found AND r.event_type='payment.posted' AND r.rebate_amount=30 AND r.rebate_payable=30 AND r.rebate_payee='SYNTHETIC REFERRER AUTO') THEN RAISE EXCEPTION 'FAILED: %','v2 closing payment, referrer with an open loan (R218): the whole rebate payable, no automatic offset'; END IF;
  SELECT x.* INTO r FROM ro_notice k,LATERAL public.pwa_notify_content_v2(k.delivery,k.generation) x WHERE k.name='closepay';
  IF NOT (r.found AND r.event_type='payment.posted' AND r.rebate_amount=30 AND r.rebate_payable=30 AND r.rebate_payee='SYNTHETIC REFERRER AUTO NO LOAN') THEN RAISE EXCEPTION 'FAILED: %','v2 closing payment, rebate paid out: the payable amount and the referrer'; END IF;
 END $$;

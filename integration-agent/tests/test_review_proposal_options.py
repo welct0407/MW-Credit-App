@@ -37,7 +37,9 @@ def planner(forward,principal):
 class OptionsProposalTests(unittest.TestCase):
     def test_switch_off_keeps_todays_overpayment_review_hold(self):
         proposal=plan(receipt(1500),B,facts(300),DAY)
-        self.assertEqual(proposal['action'],'Overpayment review');self.assertEqual(proposal['approved_allocation_method'],'Lump Sum')
+        self.assertEqual(proposal['action'],'Overpayment review')
+        # R218: above every due charge no full Lump Sum is promised (the database refuses it); the Reviewer records it.
+        self.assertNotIn('approved_allocation_method',proposal)
         self.assertNotIn('options',proposal)
         with patch('mw_integration_agent.review_proposal.read_query',side_effect=AssertionError('no plan read while the switch is off')):
             self.assertEqual(plan(receipt(1500),B,facts(300),DAY)['action'],'Overpayment review')

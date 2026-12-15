@@ -99,17 +99,19 @@ class PlanTests(unittest.TestCase):
         self.assertNotEqual(p['action'], 'Loan Close');q.assert_not_called()
 
     def test_the_rebate_path_is_the_pwa_default(self):
+        # R218 (owner, 15 Dec 2026): every close books the rebate pending, whatever the referrer's loan or previous path.
         offer = {'amount': '30', 'hasOpenLoan': True, 'previousPath': None, 'offset': {'covered': '30', 'payable': '0'}, 'referrer': {'id': 'r', 'displayName': 'Ann'}}
         self.assertEqual(close_rebate_path(None), None)
-        self.assertEqual(close_rebate_path(offer), 'offset')
-        self.assertEqual(close_rebate_path(dict(offer, previousPath='expense')), 'expense')
+        self.assertEqual(close_rebate_path(dict(offer, amount=None)), None)
+        self.assertEqual(close_rebate_path(offer), 'expense')
+        self.assertEqual(close_rebate_path(dict(offer, previousPath='offset')), 'expense')
         self.assertEqual(close_rebate_path(dict(offer, offset={'covered': '0', 'payable': '30'})), 'expense')
         self.assertEqual(close_rebate_path(dict(offer, hasOpenLoan=False)), 'expense')
         self.assertEqual(close_rebate_path(dict(offer, offset=None)), 'expense')
         with patch('mw_integration_agent.receipt_api.close_quote', return_value=quote(rebate=dict(offer, offset={'covered': '20', 'payable': '10'}))):
             p = self.plan()
         self.assertEqual({k: p['close'][k] for k in ('rebatePath', 'rebateAmount', 'rebateCovered', 'referrer')},
-                         {'rebatePath': 'offset', 'rebateAmount': '30', 'rebateCovered': '20', 'referrer': 'Ann'})
+                         {'rebatePath': 'expense', 'rebateAmount': '30', 'rebateCovered': None, 'referrer': 'Ann'})
 
     def test_same_posting_outcome_for_a_close(self):
         saved = {'action': 'Loan Close', 'receipt': RECEIPT, 'borrower': BORROWER, 'loan_id': 'L1', 'close': close()}
