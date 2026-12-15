@@ -37,6 +37,14 @@ test('records: payment rows marked localPending, balances moved once, fully paid
  // Once a check committed the server's row, nothing is applied.
  const server=records();server.data.payments.push({id:'pay-new',borrowerId:'b1'});assert.equal(own.patchRecords(server,result,'req-1'),null);
 });
+// R219: a payment across two loans lists each loan its own allocated share (and the whole payment as paymentAmount), as the
+// server's loan payment list does; a payment on one loan keeps its Amount Received (the test above, and here).
+test('records: a payment across two loans lists each loan its share; a one-loan payment lists the whole amount',()=>{
+ const bundle=records();bundle.data.charges[1].loanId='L2';bundle.data.loanRelated={L1:{charges:[{id:'c1',remaining:'100'}],payments:[]},L2:{charges:[{id:'c2',remaining:'80.25'}],payments:[]}};
+ const data=j(own.patchRecords(bundle,result,'req-1',1000)).data,row=loan=>data.loanRelated[loan].payments.map(({id,amount,paymentAmount})=>({id,amount,paymentAmount}));
+ assert.deepEqual(row('L1'),[{id:'pay-new',amount:'100',paymentAmount:'150'}]);assert.deepEqual(row('L2'),[{id:'pay-new',amount:'50',paymentAmount:'150'}]);
+ const single=j(own.patchRecords(records(),result,'req-1',1000)).data.loanRelated.L1.payments[0];assert.deepEqual([single.amount,single.paymentAmount],['150',null]);
+});
 test('collection: receipt row and paid charge amounts; a payment on no shown charge changes nothing',()=>{
  const bundle={complete:true,businessDate:'2026-10-19',data:{charges:[{id:'c1',borrowerId:'b1',amountRemaining:'100',totalPaid:'0',receivedToday:'0'},{id:'c9',borrowerId:'b2',amountRemaining:'5',totalPaid:'0',receivedToday:'0'}],receipts:[]}};
  const patched=j(own.patchCollection(structuredClone(bundle),result,'req-1',1000));

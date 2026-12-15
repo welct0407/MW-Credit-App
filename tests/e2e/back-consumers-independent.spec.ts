@@ -18,6 +18,22 @@ test('Borrower related loan charges and payments use compact labeled whole baht 
  await page.setViewportSize({width:390,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);await page.screenshot({path:info.outputPath('compact-related-390.png')});
 });
 
+// R219: a payment that also paid another loan shows this loan's share with the whole payment under it; a one-loan payment
+// (paymentAmount null) shows its Amount Received alone, as before. English and Thai.
+test('R219 loan payment rows show a split payment share with its whole amount and a one-loan payment unchanged',async({page},info)=>{
+ await page.route('http://127.0.0.1:4173/',r=>r.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/tests/e2e/fixtures/back-consumers-harness.tsx"></script>'}));
+ await page.route('**/api/**',r=>r.fulfill({json:{items:r.request().url().includes('/payments')?[{id:'split',date:'2026-12-15',amount:'50.00',paymentAmount:'100.00',method:'Referral Rebate Offset',status:'Posted'},{id:'single',date:'2026-12-14',amount:'75.00',paymentAmount:null,method:'Cash',status:'Posted'}]:[],nextCursor:null}}));
+ await page.setViewportSize({width:320,height:900});
+ for(const [thai,label,whole] of [[false,'Amount Received','of ฿100 payment'],[true,'ยอดรับชำระ','จากยอดรับชำระ ฿100']] as const){
+  await page.goto('/');await page.evaluate(value=>{(window as any).__typographyThai=value;(window as any).selectBackCase('loan-related')},thai);
+  const split=page.locator('.loan-related-row[data-record-id="split"]'),single=page.locator('.loan-related-row[data-record-id="single"]');
+  await expect(split).toContainText(label);await expect(split.locator('strong')).toHaveText('฿50');await expect(split.locator('.loan-related-share')).toHaveText(whole);
+  await expect(single.locator('strong')).toHaveText('฿75');await expect(single.locator('.loan-related-share')).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+ }
+ await page.screenshot({path:info.outputPath('r219-split-share-320.png')});
+});
+
 
 
 

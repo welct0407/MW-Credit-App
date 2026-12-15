@@ -124,6 +124,20 @@ test('several open loans of the referrer: due of both first, then the earliest d
  assert.deepEqual(await future(s.refLoans[0]),[d1]);assert.deepEqual(await future(s.refLoans[1]),[]);
 });
 
+// R219 (Chase, live DEV 15 December 2026): one offset split across two referrer loans listed its whole amount on each loan's
+// payment list. Each loan lists its share (its repayments) and carries the whole payment as paymentAmount; a single-loan
+// offset is listed as before (Amount Received, paymentAmount null). Nothing stored changes.
+test('R219: a split offset lists each loan its own share on the loan payment list; a single-loan offset is unchanged',async()=>{
+ const s=await scenario({referrerLoans:[{id:'A',cdi:50,due:50},{id:'B',cdi:50,due:50}],interest:1000}),{applied}=await close(s,{rebatePath:'offset'});assert.equal(applied.originalOutcome?.status,'applied',JSON.stringify(applied));
+ const [off]=await offsetPayment(s.referrer);assert.equal(off.amount,'100.00');
+ const row=async loan=>{const page=await store.loanRelated(principal,loan,'payments',{limit:25});assert.equal(page.status,200,JSON.stringify(page));return page.items.find(item=>item.id===off.id)};
+ for(const loan of s.refLoans){const item=await row(loan);assert.ok(item,'the offset is on '+loan);assert.equal(Number(item.amount),50,'the loan share');assert.equal(Number(item.paymentAmount),100,'the whole payment')}
+ assert.equal(Number((await admin.query('SELECT "Amount Received"::numeric AS a FROM "Payments" WHERE "Row ID"=$1',[off.id])).rows[0].a),100,'the stored payment is unchanged');
+ const single=await scenario(),closed=await close(single,{rebatePath:'offset'});assert.equal(closed.applied.originalOutcome?.status,'applied',JSON.stringify(closed.applied));
+ const [one]=await offsetPayment(single.referrer),page=await store.loanRelated(principal,single.refLoans[0],'payments',{limit:25}),item=page.items.find(x=>x.id===one.id);
+ assert.deepEqual([item.amount,item.paymentAmount],[one.amount,null],'a single-loan offset keeps its Amount Received');
+});
+
 test('corrections: a lone delete of the offset payment is refused; deleting the closing payment removes both and keeps the booked charges open; re-close repeats the path',async()=>{
  const s=await scenario(),{applied}=await close(s,{rebatePath:'offset'});assert.equal(applied.originalOutcome?.status,'applied',JSON.stringify(applied));
  const off=(await offsetPayment(s.referrer))[0],closing=(await admin.query('SELECT "Ref Closing Payment" AS id FROM "Loans" WHERE "Row ID"=$1',[s.loan])).rows[0].id;

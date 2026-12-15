@@ -78,8 +78,8 @@ test('a borrower write never reads the proposal (no probe, no savepoint), nor in
   assert.equal(seen.some(sql=>/pwa_payment_account_proposals|SAVEPOINT proposed_account|"proposalReady"/.test(sql)),false,operation);
  }
 });
-test('the offline dataset: shape v20, the table an optional records source keyed and resolved by its borrower',async()=>{
- assert.equal(OFFLINE_DATASET_SHAPE,'business-offline-v20');
+test('the offline dataset: shape v20 or later (v21 from R219), the table an optional records source keyed and resolved by its borrower',async()=>{
+ assert.equal(OFFLINE_DATASET_SHAPE,'business-offline-v21');
  assert.ok(offlineSourceTables.records.includes('pwa_payment_account_proposals'));
  const seen=[],lookup={query:async(sql,params=[])=>{seen.push({sql,params});
   if(/FROM public\."Borrowers" WHERE "Row ID"=ANY/.test(sql))return {rows:params[0].filter(id=>id!=='GONE').map(key=>({key,borrowers:[key],payment:null,expense:null,unassigned:false}))};
