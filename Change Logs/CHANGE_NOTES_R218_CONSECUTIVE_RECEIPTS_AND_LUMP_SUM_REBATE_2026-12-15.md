@@ -3,7 +3,7 @@
 ## Purpose
 R218 merges two items. (A) Two consecutive receipts for the same borrower: the second one failed (Fay, two 50 baht slips, 13 December 2026). (B) A referral rebate on a lump-sum loan closure offset the referrer's coming charges automatically (Ton's loan closed 13 December 2026; a 350 baht offset to Ying for 13 to 19 December was reversed manually by Will); every close now books the rebate as a pending payment.
 
-Authority: owner instruction of 15 December 2026 (Asia/Bangkok) opening R218 with these two items; item B design decisions answered in chat the same day. Production promotion was authorized by the owner on 15 December 2026 (see the PROD promotion record). Team: Archie (design and root cause), Byte (implementation), Chase (adversarial review and checks-table audit), Dewey (records), Echo (visual check), Forge (infrastructure, deployment). Status: Released to DEV and PROD on 15 December 2026 (package `main` `d83530b8`, tag `R218`), owner acceptance pending; built on branch `claude/practical-shannon-ibipux`, baseline `59f0f1e`.
+Authority: owner instruction of 15 December 2026 (Asia/Bangkok) opening R218 with these two items; item B design decisions answered in chat the same day. Production promotion was authorized by the owner on 15 December 2026 (see the PROD promotion record). Team: Archie (design and root cause), Byte (implementation), Chase (adversarial review and checks-table audit), Dewey (records), Echo (visual check), Forge (infrastructure, deployment). Status: Released to DEV and PROD on 15 December 2026 (package `main` `d83530b8`, tag `R218`), owner-accepted on 15 December 2026; built on branch `claude/practical-shannon-ibipux`, baseline `59f0f1e`.
 
 ## Changes
 - Item A root cause (confirmed in code, not against PROD, because the build session has no GCP sign-in): the Instagram agent planned every validated slip in one cycle against the same balances. Fay's two 50 baht slips were both planned as Lump Sum and auto-approved; the first posted and the second hit `PROPOSAL_FACTS_CHANGED`, went STALE and produced no request. In the separate-cycle variant, an approved Lump Sum above the amount due ended `selection_unavailable` and then MANUAL_REQUIRED.
@@ -53,7 +53,7 @@ Revert the R218 code commits (baseline `59f0f1e`). Before V166 is applied nothin
 
 ## Remaining work
 - Done at closure: the `create_referral_rebate` dictionary entry is refreshed (see Not run).
-- Owner acceptance of R218.
+- R218 accepted by the owner on 15 December 2026.
 
 ## DEV deployment record (Forge, 15 December 2026 UTC)
 Package `d83530b8` (main merge of PR #458; head `64268240`, identical tree). Targets verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, `loan_manager_dev`, services `mw-credit-app-{read,command,chat}-dev`, site `mw-credit-app-dev-737787224638`. Owner authority: see the PROD promotion record. There is no DEV agent, so the agent has no DEV step.

@@ -3,7 +3,7 @@
 ## Purpose
 A referral rebate offset split across two of the referrer's loans listed its whole amount (100 baht) in each loan's payment list, although each loan received only its share and the interest totals reconcile (seen by Chase in live DEV during the R218 check). This batch shows each loan's own share. Display only.
 
-Authority: owner request of 15 December 2026 (Asia/Bangkok), "Fix split rebate offset amount on payment lists" (owner: "Do this task here"). Production promotion was authorized by the owner on 15 December 2026 (see the PROD promotion record). Team: Byte (implementation), Dewey (records); Chase has not yet reviewed. Status: Released to DEV and PROD on 15 December 2026 (package `main` `fa566e22`, tag `R219`), owner acceptance pending; built on baseline `8f0dd46f`.
+Authority: owner request of 15 December 2026 (Asia/Bangkok), "Fix split rebate offset amount on payment lists" (owner: "Do this task here"). Production promotion was authorized by the owner on 15 December 2026 (see the PROD promotion record). Team: Byte (implementation), Dewey (records); Chase has not yet reviewed. Status: Released to DEV and PROD on 15 December 2026 (package `main` `fa566e22`, tag `R219`), owner-accepted on 15 December 2026; built on baseline `8f0dd46f`.
 
 ## Changes
 - Root cause: `services/business/loan-related.mjs` (the loan payments query) listed a payment's whole `Amount Received` on every loan its repayments touched.
@@ -41,7 +41,7 @@ Revert the R219 code commit. No database change was made. Installed bundles that
 None.
 
 ## Remaining work
-- Owner acceptance of R219.
+- None. R219 accepted by the owner on 15 December 2026.
 
 ## DEV deployment record (Forge, 15 December 2026 UTC)
 Package `fa566e22` (main merge of PR #460; head `2d250586`, identical tree). Targets verified: project `clever-oasis-508610-n7`, services `mw-credit-app-{read,command,chat}-dev`, site `mw-credit-app-dev-737787224638`; `loan_manager_dev` read only (head 166, 166 rows all successful). Owner authority: see the PROD promotion record. No SQL, agent or Terraform source change.
