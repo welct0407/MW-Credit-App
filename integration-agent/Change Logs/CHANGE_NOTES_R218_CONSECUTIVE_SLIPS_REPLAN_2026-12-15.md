@@ -30,4 +30,7 @@ Revert the R218 code commit; the agent package deploy then follows the existing 
 None.
 
 ## Remaining work
-Agent deployment on owner instruction, and a check of the next real consecutive slips.
+A check of the next real consecutive slips (the agent is deployed; see below).
+
+## PROD deployment (Forge, 15 December 2026 UTC)
+Deployed to `vm-mw-credit-agent` at `d83530b8` (main merge of PR #458) from `2478b3b0` (R214): freeze `--release R218` 14:34:12Z, install 14:34:47Z (no unit change), activate 14:35:11Z to 14:35:23Z; `/ready` release R218 on `d83530b8`; catalogue revision 51 and agent schema V16 unchanged. The second 50 baht slip of 13 December 2026 ended STALE with `PROPOSAL_FACTS_CHANGED` and no payment, as diagnosed. Rollback: `deploy-runtime.py rollback --commit d83530b80209f06640654ef237ed98d0a7c697e9`. Details: [R218 PROD promotion record](../../Change%20Logs/CHANGE_NOTES_R218_CONSECUTIVE_RECEIPTS_AND_LUMP_SUM_REBATE_2026-12-15.md#prod-promotion-record-forge-15-december-2026-utc).
