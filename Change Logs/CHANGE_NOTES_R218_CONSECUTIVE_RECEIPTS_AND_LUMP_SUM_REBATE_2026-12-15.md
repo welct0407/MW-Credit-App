@@ -48,12 +48,11 @@ Revert the R218 code commits (baseline `59f0f1e`). Before V166 is applied nothin
 
 ## Open questions
 - RBT-UX-5, deferred by Echo as an owner decision.
-- Item A, PROD check: the 13 December 2026 pair that went STALE was a 200 baht slip followed by a 50 baht slip, not two 50 baht slips as the Purpose says; the diagnosis is unchanged. The owner should confirm that the pair is Fay's.
+- Item A, PROD check: the 13 December 2026 pair that went STALE was a 200 baht slip followed by a 50 baht slip, not two 50 baht slips as the Purpose says; the diagnosis is unchanged. The owner confirmed on 15 December 2026 that this is Fay's pair.
 
 ## Remaining work
 - Done at closure: the `create_referral_rebate` dictionary entry is refreshed (see Not run).
 - Owner acceptance of R218.
-- Owner confirmation that the 13 December pair was Fay's (200 + 50 baht).
 
 ## DEV deployment record (Forge, 15 December 2026 UTC)
 Package `d83530b8` (main merge of PR #458; head `64268240`, identical tree). Targets verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, `loan_manager_dev`, services `mw-credit-app-{read,command,chat}-dev`, site `mw-credit-app-dev-737787224638`. Owner authority: see the PROD promotion record. There is no DEV agent, so the agent has no DEV step.
