@@ -127,6 +127,8 @@ INSERT INTO am_expected_routines VALUES
   ('mw_app_dev','pwa_notify_review_requested_v1(text)'),
   -- V162 (R211): the payment account proposal, the daily charge job's definer (generate_due_charges runs as the jobs owner).
   ('mw_jobs_owner_dev','pwa_propose_payment_accounts_v1(date)'),
+  -- V167 (R220): the payment account proposal v2, which generate_due_charges calls now (v1 stays for rollback).
+  ('mw_jobs_owner_dev','pwa_propose_payment_accounts_v2(date)'),
   -- V137 (R129): the rebate state reads and the settlement version.
   ('mw_app_dev','pwa_rebate_pending_v1(text)'),
   ('mw_app_dev','pwa_rebates_owed_v1(text)'),
