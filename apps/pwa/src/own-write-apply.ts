@@ -46,11 +46,13 @@ export function patchRecords(bundle:any,result:any,requestId:string,at=Date.now(
   const month=typeof payment.paymentDate==='string'?payment.paymentDate.slice(0,7):null,months=data.paymentMonths??[],group=months.find((row:any)=>(row.borrowerId??null)===payment.borrowerId&&(row.month??null)===month);
   if(group){const amount=addDecimal(group.amountReceived,payment.amountReceived);if(amount!==null)Object.assign(group,{amountReceived:amount,count:(group.count??0)+1,localPending})}
   else data.paymentMonths=[...months,{borrowerId:payment.borrowerId,month,amountReceived:payment.amountReceived,count:1,localPending}];
-  const loans=new Set<string>();
+  // R219: what the payment applied to each loan, so a payment across loans lists each loan's share, as the server does.
+  const loans=new Set<string>(),applied=new Map<string,string|null>();
   for(const allocation of result.allocations){
-   const charge=chargeOf(allocation.chargeId);
-   if(charge){const remaining=addDecimal(charge.amountRemaining,allocation.amount,-1),paid=addDecimal(charge.totalPaid,allocation.amount);if(remaining!==null&&paid!==null)Object.assign(charge,{amountRemaining:remaining,totalPaid:paid,localPending});lateMoves(charge,allocation);if(charge.loanId)loans.add(charge.loanId)}
-   for(const [loanId,related] of Object.entries(data.loanRelated??{}) as [string,any][]){const row=(related?.charges??[]).find((item:any)=>item.id===allocation.chargeId);if(!row)continue;loans.add(loanId);const remaining=addDecimal(row.remaining,allocation.amount,-1);if(remaining!==null)Object.assign(row,{remaining,localPending})}
+   const charge=chargeOf(allocation.chargeId),owners=new Set<string>();
+   if(charge){const remaining=addDecimal(charge.amountRemaining,allocation.amount,-1),paid=addDecimal(charge.totalPaid,allocation.amount);if(remaining!==null&&paid!==null)Object.assign(charge,{amountRemaining:remaining,totalPaid:paid,localPending});lateMoves(charge,allocation);if(charge.loanId)owners.add(charge.loanId)}
+   for(const [loanId,related] of Object.entries(data.loanRelated??{}) as [string,any][]){const row=(related?.charges??[]).find((item:any)=>item.id===allocation.chargeId);if(!row)continue;owners.add(loanId);const remaining=addDecimal(row.remaining,allocation.amount,-1);if(remaining!==null)Object.assign(row,{remaining,localPending})}
+   for(const loanId of owners){loans.add(loanId);applied.set(loanId,addDecimal(applied.get(loanId)??'0',allocation.amount))}
    for(const drafts of Object.values(data.paymentDrafts?.[payment.borrowerId]??{}) as any[]){
     if(!Array.isArray(drafts?.charges))continue;
     drafts.charges=drafts.charges.flatMap((row:any)=>{if(row.id!==allocation.chargeId)return [row];const amount=addDecimal(row.amountRemaining,allocation.amount,-1),principal=addDecimal(row.principalRemaining,allocation.principal,-1),interest=addDecimal(row.interestRemaining,allocation.interest,-1),late=row.lateChargeRemaining===undefined?undefined:addDecimal(row.lateChargeRemaining,allocation.lateCharge??'0',-1);if(amount===null||principal===null||interest===null||late===null)return [row];
@@ -58,7 +60,8 @@ export function patchRecords(bundle:any,result:any,requestId:string,at=Date.now(
      return positive(amount)?[{...row,amountRemaining:amount,principalRemaining:principal,interestRemaining:interest,...(late===undefined?{}:{lateChargeRemaining:late}),localPending}]:[]});
    }
   }
-  for(const loanId of loans){const related=data.loanRelated?.[loanId];if(!related)continue;related.payments=[{id:payment.id,date:payment.paymentDate,amount:payment.amountReceived,method:payment.paymentMethod,status:payment.status,notes:payment.notes??null,localPending},...(related.payments??[]).filter((row:any)=>row.id!==payment.id)].sort((a:any,b:any)=>(a.date==null?1:0)-(b.date==null?1:0)||(a.date<b.date?1:a.date>b.date?-1:0)||(a.id<b.id?-1:a.id>b.id?1:0))}
+  const split=loans.size>1;
+  for(const loanId of loans){const related=data.loanRelated?.[loanId];if(!related)continue;related.payments=[{id:payment.id,date:payment.paymentDate,amount:split?applied.get(loanId)??null:payment.amountReceived,paymentAmount:split?payment.amountReceived:null,method:payment.paymentMethod,status:payment.status,notes:payment.notes??null,localPending},...(related.payments??[]).filter((row:any)=>row.id!==payment.id)].sort((a:any,b:any)=>(a.date==null?1:0)-(b.date==null?1:0)||(a.date<b.date?1:a.date>b.date?-1:0)||(a.id<b.id?-1:a.id>b.id?1:0))}
  }
  return mark(bundle,requestId);
 }

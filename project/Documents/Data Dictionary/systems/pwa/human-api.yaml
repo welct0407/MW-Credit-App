@@ -94,6 +94,14 @@
       "order": "Charge Date or Payment Date DESC NULLS LAST, stable id ASC under C collation"
       "cursor": "v2; bound to loanId, kind, date (nullable) and id; old or cross-loan/kind cursors rejected"
       "source": "https://github.com/welct0407/MW-Credit-App/blob/2ef73db0f91769f1566cd83d91467390080c36ab/services/business/loan-related.mjs"
+      "payment_share": "R219 (Open; owner request of 15 December 2026; no migration): a payments row whose payment also\
+        \ paid charges of another loan (a split Referral Rebate Offset, a Lump Sum or selected charges across loans) carries\
+        \ amount = the principal, interest and late charge of its Repayments on this loan's charges and paymentAmount =\
+        \ the payment's whole Amount Received; every other row keeps amount = Amount Received and paymentAmount null.\
+        \ Membership, order, cursor and stored payment data are unchanged. The PWA shows the share as Amount Received\
+        \ with 'of <total> payment' (Thai: 'จากยอดรับชำระ <total>') under it; the optimistic own-payment row\
+        \ (own-write-apply) lists each loan's allocated share the same way. Offline dataset shape v20 to v21\
+        \ (business-offline-v21): every installed bundle walks once."
     "financial_scope": "Query ordering/cursors only; existing membership, source relationships, balances, capabilities and\
       \ financial calculations preserved; no migration or grant change."
   "offline_dataset":

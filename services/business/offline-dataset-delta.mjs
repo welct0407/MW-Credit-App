@@ -88,7 +88,9 @@ async function readSourceFingerprints(client,sources){
 // V149 did); every installed bundle walks once so a saved borrower record gains the field and its new version.
 // R211: v20, the borrower records carry details.proposedPaymentAccount (today's proposed SCB or TTB account); every
 // installed bundle walks once so a saved borrower record gains the field.
-export const OFFLINE_DATASET_SHAPE='business-offline-v20';
+// R219: v21, a loan's related payment rows carry paymentAmount and a payment across loans lists this loan's share as its
+// amount; every installed bundle walks once so no saved list keeps a split payment's whole amount.
+export const OFFLINE_DATASET_SHAPE='business-offline-v21';
 const SHAPE_STAMP='5a9e'+Number(OFFLINE_DATASET_SHAPE.slice(OFFLINE_DATASET_SHAPE.lastIndexOf('-v')+2)).toString(16).padStart(4,'0');
 /** The 64-hex version with the current shape stamped into its last 8 digits. */
 export const shapedVersion=hash=>hash.slice(0,56)+SHAPE_STAMP;

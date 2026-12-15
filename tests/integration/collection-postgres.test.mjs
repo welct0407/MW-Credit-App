@@ -383,6 +383,25 @@ test('loan-related real SQL pages newest dates before undated ties and preserves
  }finally{client.release()}
 });
 
+// R219: a payment that paid charges of two loans lists on each loan the share it applied there (principal + interest of its
+// repayments on that loan's charges) with the whole payment as paymentAmount; a one-loan payment keeps Amount Received.
+test('loan-related payments list each loan its share of a payment across loans; one-loan payments are unchanged',async()=>{
+ await q(`ALTER TABLE "Charges" ADD COLUMN IF NOT EXISTS "Principal Due" numeric, ADD COLUMN IF NOT EXISTS "Interest Due" numeric, ADD COLUMN IF NOT EXISTS "Notes" text;`);
+ await borrower('split');await q('INSERT INTO "Loans" VALUES ($1,$2,12000,$3,2)',['loan-split2','split','2026-10-02']);
+ await charge('s1','split');await charge('s2','split2');
+ const pay=(id,amount,method='Bank Transfer',target=null)=>q('INSERT INTO "Payments" ("Row ID","Ref Target Loan","Payment Date","Amount Received","Payment Method") VALUES ($1,$2,$3,$4,$5)',[id,target,'2026-10-07',amount,method]);
+ await pay('offset',100,'Referral Rebate Offset');await repayment('s1','0','50','2026-10-07','offset');await repayment('s2','0','50','2026-10-07','offset');
+ await pay('lump',300);await repayment('s1','100','20','2026-10-07','lump');await repayment('s2','0','180','2026-10-07','lump');
+ await pay('single',75.5);await repayment('s1','25','25','2026-10-07','single');
+ await pay('closing',40,'Cash','loan-split2');
+ const client=await reader.connect();
+ try{
+  const list=async loan=>Object.fromEntries((await readLoanRelated(client,loan,'payments',{limit:100})).items.map(x=>[x.id,[Number(x.amount),x.paymentAmount===null?null:Number(x.paymentAmount)]]));
+  assert.deepEqual(await list('loan-split'),{offset:[50,100],lump:[120,300],single:[75.5,null]});
+  assert.deepEqual(await list('loan-split2'),{offset:[50,100],lump:[180,300],closing:[40,null]});
+ }finally{client.release()}
+});
+
 // R110: a future charge part-paid today (the partial last charge of a pay-forward payment) is received money, not a due
 // amount: with nothing else today the borrower is not "Partially paid", and a charge due today still is.
 test('a future charge part-paid today does not make the borrower Partially paid',async()=>{
