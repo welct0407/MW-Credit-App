@@ -3060,7 +3060,8 @@
     \ net cash movement are separate gross rows (10 flow, 3 cash and 4 end-of-period rows). Outstanding principal, active\
     \ loans and active borrowers come from reporting_daily_snapshot (live for today); overdue is rebuilt by the charge-health\
     \ rule and labelled as now recorded. Known limits: model 71 includes rebate offsets and net-offs, which the reader cannot\
-    \ separate; past overdue differs from the snapshot Pending Charges EOD (30 November 2026: 155,480 against 164,250); question\
-    \ 384 (Income tab) and question 430 use different previous-period rules, to be aligned by the owner. Tab 387 is a tab\
-    \ id; question 387 (perf.vs-previous) is a separate object. Recovery: remove tab 387, archive questions 425 to 431, drop\
-    \ the two filters. Change note: Change Logs/CHANGE_NOTES_LOAN_REPORTS_PERIOD_COMPARISON_2026-12-16.md."
+    \ separate; past overdue differs from the snapshot Pending Charges EOD (30 November 2026: 155,480 against 164,250); since\
+    \ 16 December 2026 questions 384 (Income tab) and 387 (Performance tab) use the same previous-period rule as question\
+    \ 430 (same days last month, clamped at month end, through ranges_sql(); a previous period before 1 August 2026, in the\
+    \ future or non-continuous shows blank instead of 0). Tab 387 is a tab id; question 387 (perf.vs-previous) is a separate\
+    \ object. Recovery: remove tab 387, archive questions 425 to 431, drop the two filters. Change note: Change Logs/CHANGE_NOTES_LOAN_REPORTS_PERIOD_COMPARISON_2026-12-16.md."

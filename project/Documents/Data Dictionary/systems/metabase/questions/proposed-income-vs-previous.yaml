@@ -12,12 +12,14 @@
   "key": "income.vs-previous"
   "id": 384
   "name": "This period and the previous period"
-  "description": "Loan Reports · proposed (income.vs-previous). Native: for the selected statement period and the immediately\
-    \ preceding period of equal length, one row per measure (Income, Expenses, Write-offs, Net profit, Net profit per day;\
-    \ R116) with This period, Previous period, Change and Change %. Costs are negative (9 Nov 2026): Expenses and Write-offs\
-    \ are −|sum|, Net profit = Income + Expenses + Write-offs; Change = this − previous, Change % = Change ÷ |previous|. Previous\
-    \ period blank before the reporting calendar. Whole baht, one-decimal percent. Cells of the four amount columns: negative\
-    \ red, positive green. Basis: snippet 2 Income statement period (model 186 Income Events)."
+  "description": "Loan Reports · proposed (income.vs-previous). Native: for the selected statement period (end clamped to\
+    \ today) and the same days last month (each end − 1 month, clamped to the month end; a whole calendar month against the\
+    \ whole previous month; 16 Dec 2026, the rule of the Compare tab), one row per measure (Income, Expenses, Write-offs,\
+    \ Net profit, Net profit per day; R116) with This period, Previous period, Change and Change %. Costs are negative (9\
+    \ Nov 2026): Expenses and Write-offs are −|sum|, Net profit = Income + Expenses + Write-offs; Change = this − previous,\
+    \ Change % = Change ÷ |previous| (blank when previous is 0). A side that starts before the reporting calendar (2026-08-01)\
+    \ or in the future is blank. Whole baht, one-decimal percent. Cells of the four amount columns: negative red, positive\
+    \ green. Basis: snippet 2 Income statement period (model 186 Income Events)."
   "display": "table"
   "dataset_query":
     "stages":
@@ -35,25 +37,59 @@
         "dimension":
         - "field"
         - "base-type": "type/Date"
-          "lib/uuid": "3dc42bb8-ba4d-44e7-9980-a48b7a85a39d"
+          "lib/uuid": "170ff4d2-9008-4b05-a3e5-0d062a1aed91"
           "effective-type": "type/Date"
         - 82
         "alias": "d.\"Date\""
       "lib/type": "mbql.stage/native"
       "native": |-
-        WITH selected AS (SELECT d."Date" FROM public.reporting_statement_calendar d WHERE true [[AND {{statement_period}}]]),
+        WITH clock AS (SELECT public.olap_reporting_date() today),
          available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
-         bounds AS (SELECT min("Date") starts,max("Date") ends,count(*)::int days FROM selected),
-         periods AS (
-         SELECT 'this' p,b.starts,b.ends,b.days,true ok FROM bounds b WHERE b.days>0 AND b.days=b.ends-b.starts+1
-         UNION ALL SELECT 'previous',b.starts-b.days,b.starts-1,b.days,b.starts-b.days>=a.starts FROM bounds b CROSS JOIN available a WHERE b.days>0 AND b.days=b.ends-b.starts+1
-         ), totals AS (
-         SELECT p.p,p.ok,p.days,coalesce((SELECT sum(e."Income") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0) income,
-         -abs(coalesce((SELECT sum(e."Expenses") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0)) expenses,
-         -abs(coalesce((SELECT sum(e."Principal Write-offs") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0)) writeoffs FROM periods p
+         picked AS (
+         SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
+         WHERE [[{{statement_period}} --]] d."Date" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)
+         ), custom AS (SELECT NULL::date AS "Date" WHERE false), mode AS (SELECT 'Same days last month'::text m),
+         sel AS (SELECT min("Date") s,max("Date") e,count(*)::int n FROM picked),
+         cus AS (SELECT min("Date") s,max("Date") e,count(*)::int n FROM custom),
+         this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m
+         FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),
+         cmp AS (
+         SELECT t.*,c.n cn,
+         CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)
+         WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,
+         CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1
+         WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date
+         THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,
+         CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous
+         FROM this t CROSS JOIN cus c
+         ), r AS (
+         SELECT c.*,
+         c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,
+         c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,
+         concat_ws(' · ',
+         CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'
+         WHEN c.s>c.today THEN 'Period is in the future: blank'
+         WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'
+         WHEN c.e=c.today THEN 'Period still open' END,
+         CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL
+         WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'
+         WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'
+         WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'
+         WHEN c.cs>c.today THEN 'Compare range is in the future: blank'
+         WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status
+         FROM cmp c
+         ), periods AS (
+         SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)
+         ),
+         totals AS (
+         SELECT p.p,p.e-p.s+1 days,
+         coalesce((SELECT sum(e."Income") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0) income,
+         -abs(coalesce((SELECT sum(e."Expenses") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0)) expenses,
+         -abs(coalesce((SELECT sum(e."Principal Write-offs") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0)) writeoffs
+         FROM periods p WHERE p.ok
          ), m AS (
-         SELECT v.ord,v.metric,max(v.amount) FILTER (WHERE t.p='this') cur,max(v.amount) FILTER (WHERE t.p='previous' AND t.ok) prev
-         FROM totals t CROSS JOIN LATERAL (VALUES (1,'Income',t.income),(2,'Expenses',t.expenses),(3,'Write-offs',t.writeoffs),(4,'Net profit',t.income+t.expenses+t.writeoffs),(5,'Net profit per day',(t.income+t.expenses+t.writeoffs)/nullif(t.days,0))) v(ord,metric,amount)
+         SELECT v.ord,v.metric,max(v.amount) FILTER (WHERE q.p='this') cur,max(v.amount) FILTER (WHERE q.p='compare') prev
+         FROM periods q LEFT JOIN totals t USING (p) CROSS JOIN LATERAL (VALUES (1,'Income',t.income),(2,'Expenses',t.expenses),(3,'Write-offs',t.writeoffs),(4,'Net profit',t.income+t.expenses+t.writeoffs),(5,'Net profit per day',(t.income+t.expenses+t.writeoffs)/nullif(t.days,0))) v(ord,metric,amount)
          GROUP BY v.ord,v.metric
          )
         SELECT metric AS "Measure",cur AS "This period",prev AS "Previous period",cur-prev AS "Change",(cur-prev)/nullif(abs(prev),0) AS "Change %" FROM m ORDER BY ord
