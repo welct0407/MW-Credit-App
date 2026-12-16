@@ -21,7 +21,7 @@ Design (Archie, Byte, Echo):
 - UX: Echo's codes THEME-UX-1 to THEME-UX-8. Echo's visual check at `bb0713f` found THEME-UX-9 (must-fix: the picker layout was overridden by `.borrower-record` rules) and THEME-UX-10, 11 and 12; all are fixed in `9ff384a`, together with the new `--theme-strip-separator` variable and the compact-row e2e assertion. Echo's re-check on `360f9a2` is pending.
 - Forge: not applicable (no infrastructure change).
 
-Code commits: `bb0713f` (Byte), review fixes `1040b00` and `9ff384a`, DEV follow-up `e0c0d46e`; PR #471 merged as `6f8c4495`. Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `database/README.md`, `docs/Development_Read_Service.md`, `project/Documents/Development_Changes.md`. Also updated: `project/Documents/Release_Tracker.md`. `project/Documents/Environment_Inventory.md` changes after promotion; the Data Dictionary follows a PROD capture (see Not run).
+Code commits: `bb0713f` (Byte), review fixes `1040b00` and `9ff384a`, DEV follow-up `e0c0d46e` (its speed-up reverted in `875956ea`); PR #471 merged as `6f8c4495`. Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `database/README.md`, `docs/Development_Read_Service.md`, `project/Documents/Development_Changes.md`. Also updated: `project/Documents/Release_Tracker.md`. `project/Documents/Environment_Inventory.md` changes after promotion; the Data Dictionary follows a PROD capture (see Not run).
 
 ## Checks
 | Command | Result |
@@ -51,17 +51,24 @@ Code commits: `bb0713f` (Byte), review fixes `1040b00` and `9ff384a`, DEV follow
 | Follow-up `e0c0d46e`: V169 e2e, Chromium | 2 passed |
 | Follow-up `e0c0d46e`: R062, R063, R102 and R122 e2e, desktop Chromium | 9 passed |
 | Follow-up `e0c0d46e`: review (Chase) | Pending |
-| Follow-up `e0c0d46e`: PR `Development checks`, then DEV deploy and re-check | Pending (owner: "ship the fixes to DEV once CI passes") |
+| PR #473 `Development checks`, run 49827464754 on `bb13e443` | Fail: 11 e2e tests (7 `phase5-borrower-independent`, 3 `collection-read`, 2 `pay-forward`) across Chromium, iPhone WebKit and iPad WebKit; cause and decision in the follow-up section |
+| Revert `875956ea` (Byte): the 11 failing tests, mobile and desktop Chromium | Pass |
+| `875956ea`: `:237` and `:333` repeated 4x on two projects | 16/16 pass (16/16 failed before) |
+| `875956ea`: the three spec files in full, mobile-chromium | 116 pass, 1 skip |
+| `875956ea`: V169, R062, R063, R102 and R122 e2e | 20 pass |
+| `875956ea`: `npm run lint`, `npm run typecheck`, `npm test` | Lint pre-existing findings only; typecheck pass; `npm test` 1599 pass, 0 fail, 1 skip |
+| `875956ea`: PR `Development checks` | Pending (next push) |
+| Follow-up fixes: DEV deploy and re-check | Pending, after the PR checks pass (owner: "ship the fixes to DEV once CI passes") |
 
 ## Review
 Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (the Dashboard `#1a73e8` and the `#2563eb` focus outlines) is left unchanged by intent.
 
 ## DEV findings and follow-up (16 December 2026)
-- THEME-UX-13 (must-fix): the saved message is wiped. Cause confirmed. Fixed in `e0c0d46e` (row messages are kept apart from final outcomes).
+- THEME-UX-13 (must-fix): the saved message is wiped. Cause confirmed. Fixed in `e0c0d46e`, kept by `875956ea` (row messages are kept apart from final outcomes).
 - THEME-UX-14 (must-fix copy): the failure message points to an empty Waiting to sync. Fixed in `e0c0d46e` (connection wording when nothing is pending, EN and TH, colour or generic). Cause inferred from the code.
 - THEME-UX-15 (nice-to-have): the light-colour hint. Fixed in `e0c0d46e`.
 - THEME-UX-16: the grey Closed loans heading is intentional muting from R202 (`3a743b08`); no change. THEME-UX-17: the sidebar highlight on Saved changes is not from this feature; no change.
-- Slow save (6.5 to 8.4 s on the client): `e0c0d46e` reads the online version straight from the server (cached fallback only offline or on failure, never on 401/403) and skips the status read before posting a just-saved, never-sent request. The causes (a version read re-running during offline-data commits, a slow IndexedDB bundle read on WebKit, the extra status round trip) are inferred from the code, not measured.
+- Slow save (6.5 to 8.4 s on the client): not addressed in R224. `e0c0d46e` also carried a speed-up (the online version read straight from the server, and no status read before posting a just-saved, never-sent request); PR #473's first CI run (49827464754 on `bb13e443`) failed 11 e2e tests (7 in `phase5-borrower-independent`, 3 in `collection-read`, 2 in `pay-forward`; Chromium, iPhone WebKit and iPad WebKit shards). Cause: in those harnesses the preference mock returns no version, so a language save is refused and the app restores the previous language; the faster path made that refusal arrive before the tests' Thai checks. The real service returns a version, so production is unaffected. Decision (orchestrator): the speed-up is reverted in `875956ea`; THEME-UX-13, 14 and 15 remain. The save time can return later as its own measured change, after the harnesses get a stateful preference mock. The causes of the 7 s (a version read re-running during offline-data commits, a slow IndexedDB bundle read on WebKit, the extra status round trip) remain inferred from the code, not measured.
 - Not reviewed by Echo: Review, Thai on phone in DEV, Home Screen, iPad.
 
 ## Not run
@@ -70,11 +77,11 @@ Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (t
 - The phase6-management integration test and the en_US collation SQL run: not run locally; the PR's CI covers both.
 - Echo did not check the R222 Saved changes screen under a theme (no fixture with a saved change).
 - WebKit for the V169 e2e (the phase5 spec skips WebKit by design) and real devices: unverified.
-- The follow-up `e0c0d46e` has no PR `Development checks`, Chase review, DEV deploy or re-check yet.
+- The follow-up (`e0c0d46e` as reverted in part by `875956ea`) has no passing PR `Development checks`, Chase review, DEV deploy or re-check yet.
 - The en_US collation SQL run is covered by CI (PR #471 passed).
 
 ## Recovery
-Before promotion, revert the Git commits (`bb0713f`, `1040b00`, `9ff384a`, `e0c0d46e` and the records). After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
+Before promotion, revert the Git commits (`bb0713f`, `1040b00`, `9ff384a`, `e0c0d46e`, `875956ea` and the records). After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
 
 ## Open questions
 - None. Deploy order at promotion (confirmed by Byte): database first (V169, verified backup required, before any service that sends `themeColour`), then the read and command services, then Hosting.
