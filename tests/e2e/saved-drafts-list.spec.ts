@@ -61,3 +61,14 @@ test('4 read-only (offlineOnly) mount lists drafts without Remove',async({page})
  await expect(region.getByRole('heading',{name:'Saved drafts (1 of 5)'})).toBeVisible();await expect(region.getByText('SYNTHETIC only')).toBeVisible();
  await expect(region.getByRole('button',{name:/^Remove draft/})).toHaveCount(0);
 });
+
+test('5 a receiving payment draft tied to its saved payment has no Remove; a legacy payment draft is typed Payment and removable',async({page})=>{
+ await harness(page);
+ await page.evaluate(async()=>{const repo=(window as any).__realNoteRepository;await repo.authorize();
+  await repo.saveDraft('synthetic-b',{domain:'payment',label:'SYNTHETIC payer',formVersion:6,selectionRows:[]});await new Promise(r=>setTimeout(r,5));
+  await repo.saveDraft('synthetic-legacy',{formVersion:5,selectionRows:[]});
+  const id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';await repo.savePending(id,{domain:'payment',borrowerLabel:'SYNTHETIC payer',command:{schemaVersion:7,requestId:id,borrowerId:'synthetic-b',receiptId:null}})});
+ const region=await open(page);const rows=region.locator('ul.saved-drafts-list > li');await expect(rows).toHaveCount(2);
+ await expect(rows.nth(0)).toContainText('Payment draft');await expect(rows.nth(0).getByRole('button',{name:/^Remove draft/})).toHaveCount(1);
+ await expect(rows.nth(1)).toContainText('SYNTHETIC payer');await expect(rows.nth(1)).toContainText('Kept with a saved change waiting to sync');await expect(rows.nth(1).getByRole('button')).toHaveCount(0);
+});
