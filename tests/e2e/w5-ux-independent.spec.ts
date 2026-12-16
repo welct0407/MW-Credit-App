@@ -60,11 +60,13 @@ test('W5 receiving shows a labelled Review, a hint for Auto-assign, captions in 
  const aligned=async(name:string)=>{const edit=(await screen.getByRole('button',{name:'Edit',exact:true}).boundingBox())!,action=(await screen.getByRole('button',{name,exact:true}).boundingBox())!;expect(Math.abs(edit.y-action.y)).toBeLessThan(0.5);expect(Math.abs(edit.height-action.height)).toBeLessThan(0.5);expect(edit.height).toBeGreaterThanOrEqual(44)};await aligned('Confirm payment');
  expect((await screen.innerText()).split('W5 Synthetic Borrower').length-1).toBe(1);for(const caption of ['Receiving account: Synthetic receiving account','Payment date: 08-Oct','Payment method: Bank Transfer'])await expect(screen).toContainText(caption);
  await context.setOffline(true);
- await expect(page.locator('.offline-mode-status')).toHaveText('You are offline. Payments and changes are saved on this device and sync when you reconnect.');await expect(page.locator('.offline-mode-status')).toHaveCSS('font-size','14px');
+ await expect(page.locator('.offline-mode-status')).toHaveText('You are offline. Payments and changes are saved on this device and sync when you reconnect.');await expect(page.locator('.offline-mode-status')).toHaveCSS('font-size','15px');
  await expect(screen.getByText(/^Offline: this payment will be saved on this device/)).toBeVisible();const save=page.getByRole('button',{name:'Save for sync',exact:true});await expect(save).toBeEnabled();await aligned('Save for sync');await expect(page.getByRole('button',{name:'Confirm payment',exact:true})).toHaveCount(0);
  await context.setOffline(false);await expect(page.getByRole('button',{name:'Confirm payment',exact:true})).toBeEnabled();await expect(page.locator('.offline-mode-status')).toHaveCount(0);expect(state.posts).toEqual([]);
  await context.setOffline(true);await save.click();await expect(screen.getByText('Saved on this device. Will sync when connected.',{exact:true})).toBeVisible();
  const reference=screen.locator('details.request-reference');await expect(reference.locator('code')).toBeHidden();await reference.locator('summary').click();await expect(reference.locator('code')).toHaveText(/^[a-f0-9-]{36}$/);
+ // R225 (UX-APPLE-A11Y-04): the copy button names what it copies.
+ await expect(reference.getByRole('button',{name:'Copy request reference',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Open saved changes',exact:true}).click();await expect(page.getByRole('region',{name:'Saved unsynced changes',exact:true})).toBeVisible();expect(state.posts).toEqual([]);
  await context.setOffline(false);
 });

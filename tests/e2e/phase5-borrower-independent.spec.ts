@@ -381,8 +381,8 @@ test(`R209 the close basis line (${kind}) and the late charges row, in English a
  s.closePreview={status:200,body:{ok:true,businessDate:'2026-10-09',sourceVersion:loanFullC.version,amount:'135',principalAmount:'100.00',interestAmount:'15.00',lateChargeAmount:'20.00',planHash:'c'.repeat(64),accounts:s.loanAccounts,rule:kind==='accrued'?'A':kind==='billed'?'B':'C',basis}};
  await fullLoan(page,s);await page.getByRole('button',{name:'Close loan',exact:true}).click();const summary=page.getByRole('region',{name:'Closing amount',exact:true});
  await expect(summary.locator('.close-basis')).toHaveText(en);await expect(summary.locator('dt')).toHaveText(['Principal','Interest','Late charges','Total']);await expect(summary.locator('dd')).toHaveText(['฿100','฿15','฿20','฿135']);
- // Under the heading, 14 px, grey.
- expect(await summary.locator('.close-basis').evaluate(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).color])).toEqual(['14px','rgb(95, 99, 104)']);
+ // Under the heading, the subhead style (15 px since R225), grey.
+ expect(await summary.locator('.close-basis').evaluate(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).color])).toEqual(['15px','rgb(95, 99, 104)']);
  await chooseLanguagePreservingForm(page,'ไทย');await expect(summary.locator('.close-basis')).toHaveCount(0);const thai=page.getByRole('region',{name:'ยอดปิด',exact:true});
  await expect(thai.locator('.close-basis')).toHaveText(th);await expect(thai.locator('dt')).toHaveText(['เงินต้น','ดอกเบี้ย','ค่าปรับล่าช้า','รวม']);
 });

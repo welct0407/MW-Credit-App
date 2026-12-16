@@ -502,13 +502,14 @@ test('V169 theme colour fills the header with the environment strip, survives re
   const preferencesUrl='https://'+fixtureCommandHost+'/api/preferences';await context.route(preferencesUrl,r=>r.fulfill({json:{ok:true,item:null}}));
   await radio('Navy').check();await expect(status).toHaveText('Could not save the colour. Check your connection and try again.');
   await expect(radio('Environment colour')).toBeChecked();expect(s.preferenceWrites).toHaveLength(3);await context.unroute(preferencesUrl);
-  // Sign-out clears the applied colour and keeps the account's mirror; signed out, About has no picker.
+  // Sign-out clears the applied colour and keeps the account's mirror; signed out, About has no colour picker.
   await radio('Teal').check();await expect.poll(()=>s.preferenceWrites.length).toBe(4);await expect.poll(async()=>(await chrome()).attribute).toBe('#0b6e78');
   await signOut(page);await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();
   await expect.poll(async()=>{const c=await chrome();return [c.attribute,c.inline]}).toEqual([null,'']);
   expect(await page.evaluate(key=>localStorage.getItem(key),mirrorKey)).toBe('#0b6e78');
   await page.locator('.access-blocked').getByRole('button',{name:'About',exact:true}).click();await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible();
-  await expect(page.getByRole('group',{name:'Theme colour',exact:true})).toHaveCount(0);await expect(page.getByRole('heading',{name:'Appearance',exact:true})).toHaveCount(0);
+  // R225: Appearance stays for the per-device Text size; the theme colour needs a signed-in partner.
+  await expect(page.getByRole('group',{name:'Theme colour',exact:true})).toHaveCount(0);await expect(page.getByRole('group',{name:'Text size',exact:true})).toBeVisible();
   expect(s.posts).toEqual([]);
  }finally{await context.close()}
 });

@@ -9,6 +9,7 @@ import {useContextRefresh} from './context-refresh';
 import {chatDevice} from './ig-group-url';
 import {prepareTroubleshootingFile,troubleshootingAvailable,type TroubleshootingContext} from './troubleshooting-collect';
 import {THEME_PRESETS,normalizeThemeColour} from './theme-colour';
+import {TEXT_SIZES,applyTextSize,readTextSize,writeTextSize,type TextSize} from './text-size';
 /** One status line; the newest outcome (file or copy) replaces the previous one. */
 type Notice='copied'|'copy-failed'|'shared'|'downloaded'|'file-failed'|null;
 /** Web Share with files where the device offers it (asked once with an empty file of the same type); otherwise a download. */
@@ -55,7 +56,11 @@ export function About({pwa,thai,email,signedIn,logo,hasCommandAccess,pendingVisi
    {!signedIn?row(t('Account','บัญชี'),t('Not signed in','ยังไม่ได้ลงชื่อเข้าใช้')):email&&row(t('Signed in as','ลงชื่อเข้าใช้เป็น'),email)}
    {signedIn&&row(t('Access','สิทธิ์'),hasCommandAccess?t('Can record payments','บันทึกรับชำระได้'):t('Read-only','อ่านอย่างเดียว'))}
   </dl></section>
-  {signedIn&&appearance&&<ThemeColourPicker thai={thai} appearance={appearance}/>}
+  {/* R225: Appearance is shown signed in or out: Text Size is per device; the theme colour needs a signed-in partner. */}
+  <section className="about-appearance"><h3>{t('Appearance','รูปลักษณ์')}</h3>
+   {signedIn&&appearance&&<ThemeColourPicker thai={thai} appearance={appearance}/>}
+   <TextSizePicker thai={thai}/>
+  </section>
   <section><h3>{t('This device','อุปกรณ์นี้')}</h3><dl>
    {row(t('App mode','รูปแบบแอป'),standalone?t('Installed app','แอปที่ติดตั้งแล้ว'):t('Browser tab','แท็บเบราว์เซอร์'))}
    {row(t('Connection','การเชื่อมต่อ'),online?t('Online','ออนไลน์'):t('Offline','ออฟไลน์'))}
@@ -93,7 +98,7 @@ function ThemeColourPicker({thai,appearance}:{thai:boolean;appearance:Appearance
   <span className="theme-option-label">{label}</span>{selected&&<span className="theme-check" aria-hidden="true">✓</span>}
  </label>;
  const customSelected=customOpen||saved;
- return <section className="about-appearance"><h3>{t('Appearance','รูปลักษณ์')}</h3>
+ return <>
   <fieldset className="theme-options" disabled={disabled}>
    <legend>{t('Theme colour','สีธีม')}</legend>
    {option('environment',null,t('Environment colour','สีตามสภาพแวดล้อม'),value===null&&!customOpen)}
@@ -114,5 +119,21 @@ function ThemeColourPicker({thai,appearance}:{thai:boolean;appearance:Appearance
    </form>}
   </fieldset>
   {message&&<p className="theme-status" role="status">{message}</p>}
- </section>;
+ </>;
+}
+
+/** R225 (UX-APPLE-A11Y-01): Text Size for this device, one radio group like the theme colour (check mark and bold text, 44px
+ * targets). A choice applies at once and is remembered on this device only; nothing is sent. */
+function TextSizePicker({thai}:{thai:boolean}){
+ const t=(en:string,th:string)=>thai?th:en;
+ const [size,setSize]=useState<TextSize>(()=>readTextSize());
+ const choose=(next:TextSize)=>{setSize(next);applyTextSize(next);writeTextSize(next)};
+ return <fieldset className="theme-options text-size-options" aria-describedby="about-text-size-hint">
+  <legend>{t('Text size','ขนาดตัวอักษร')}</legend>
+  {TEXT_SIZES.map(option=><label key={option.id} className={'theme-option'+(size===option.id?' selected':'')}>
+   <input type="radio" name="about-text-size" checked={size===option.id} onChange={()=>choose(option.id)}/>
+   <span className="theme-option-label">{thai?option.th:option.en}</span>{size===option.id&&<span className="theme-check" aria-hidden="true">✓</span>}
+  </label>)}
+  <p id="about-text-size-hint" className="theme-custom-hint">{t('Text also follows the text size set on the iPhone.','ขนาดตัวอักษรเป็นไปตามการตั้งค่าบน iPhone ด้วย')}</p>
+ </fieldset>;
 }

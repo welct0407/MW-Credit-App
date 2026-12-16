@@ -318,10 +318,10 @@ test.describe('R163 Collection receipts and the business date',()=>{
   await reopen({outstandingPrincipal:'13000.00',paymentLights:[]});await expect(badge).toHaveText('Cash Cow');await expect(badge).toHaveAttribute('title','BCG category: Cash Cow');
   await reopen({outstandingPrincipal:'12500.00',paymentLights:[],bcgCategory:null});await expect(badge).toHaveCount(0);
   // The borrower page (opened from the name): the pill on the name line, 36px with a 24px icon on a phone, 40px and 28px
-  // from 768px; the dog icon.
+  // from 768px (the label is 15px, then 17px from 768px: R225 type scale); the dog icon.
   await reopen({outstandingPrincipal:'13000.00',paymentLights:[],bcgCategory:'dog'});await page.locator('.collection-context .collection-name-link').click();
   const page2=page.locator('.borrower-record .borrower-bcg-badge');await expect(page2).toHaveText('Dog');await expect(page2.locator('svg.bcg-icon[data-category="dog"]')).toBeVisible();
-  expect((await size(page2))[1]).toBe(wide?40:36);await expect(page2.locator('.bcg-badge-label')).toHaveCSS('color','rgb(32, 33, 36)');await expect(page2.locator('.bcg-badge-label')).toHaveCSS('font-size',wide?'16px':'15px');expect(await size(page2.locator('svg.bcg-icon'))).toEqual(wide?[28,28]:[24,24]);
+  expect((await size(page2))[1]).toBe(wide?40:36);await expect(page2.locator('.bcg-badge-label')).toHaveCSS('color','rgb(32, 33, 36)');await expect(page2.locator('.bcg-badge-label')).toHaveCSS('font-size',wide?'17px':'15px');expect(await size(page2.locator('svg.bcg-icon'))).toEqual(wide?[28,28]:[24,24]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/r206-collection-bcg/${info.project.name}-borrower.png`});
  });

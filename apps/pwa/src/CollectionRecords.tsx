@@ -27,7 +27,7 @@ import {SelectedCharges,type CommandAccess} from './SelectedCharges';
 import {LateChargeStepper,LateChargeSaving,LATE_STEP,lateAtFloor,lateNote,useLateChargeShortcut,type LatePending} from './LateChargeStepper';
 import {useOnline} from './online-status';
 import {wholeText} from './whole-number-input';
-import { ErrorReference, type ReadFailure } from './ReadFailure';
+import { ErrorReference, ListPlaceholder, type ReadFailure } from './ReadFailure';
 import { UpcomingCharges, type UpcomingSummary, type UpcomingDetail } from './UpcomingCharges';
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {useListReturn} from './list-return';
@@ -127,6 +127,9 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
   const [_asOf, setAsOf] = useState('');
   const [_chargeAsOf, setChargeAsOf] = useState('');
   const [busy, setBusy] = useState(false);
+  // R225 (UX-APPLE-FEEDBACK-01): set by the board's first answer (saved or fresh); until then the list shows placeholder rows,
+  // not "No borrowers in Collection today".
+  const [answered, setAnswered] = useState(false);
   const [updateState, setUpdateState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   useEffect(() => { onStatus(updateState); }, [updateState, onStatus]);
   const [error, setError] = useState<ReadFailure<CollectionReadError> | null>(null);
@@ -187,7 +190,7 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
     if(pageNumber===1)boardCursors.current=[undefined];boardCursors.current[pageNumber-1]=next;
     cancel(); const current = ++revision.current,key=query+'|'+(next??'');reset(lastBoardKey.current===key);lastBoardKey.current=key;setError(null); setBusy(true); setUpdateState('loading');
     setScrollTarget(value => ({ kind: 'list', sequence: value.sequence + 1 }));
-    const apply=(value:BoardResult)=>{if(current!==revision.current)return;setItems(value.items);setCursor(value.nextCursor);setPage(pageNumber);setBusinessDate(value.businessDate);setAsOf(value.asOf);setBusy(false)};
+    const apply=(value:BoardResult)=>{if(current!==revision.current)return;setAnswered(true);setItems(value.items);setCursor(value.nextCursor);setPage(pageNumber);setBusinessDate(value.businessDate);setAsOf(value.asOf);setBusy(false)};
     // R102: a 400 on a cursor request is a cursor from before a release (the board keyset is versioned): reload the first
     // page once, replacing the list. A 400 without a cursor, a second consecutive 400 and every other error stay errors.
     const onError=(code:ReadFailure<CollectionReadError>)=>{if(current!==revision.current)return;if(code.status===400&&next&&!staleCursorReload.current){staleCursorReload.current=true;void loadBoard(undefined,1);return}staleCursorReload.current=false;fail(code)};
@@ -199,7 +202,7 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
   // biome-ignore lint/correctness/useExhaustiveDependencies: collection board and detail subscriptions keyed by the narrow identities (commandAccess?.offline, selected?.id, upcomingDetail?.dueDate); commandAccess, selected, upcomingDetail and the hold callbacks are recreated every render and must not resubscribe on each one
   useEffect(()=>{
     if(!commandAccess||busy)return;
-    const boardCursor=boardCursors.current[page-1],stops=[subscribeOfflineDataset<BoardResult>(commandAccess,'/api/collection?limit=100'+(query?'&q='+encodeURIComponent(query):'')+(boardCursor?'&cursor='+encodeURIComponent(boardCursor):''),value=>{setItems(value.items);setCursor(value.nextCursor);setBusinessDate(value.businessDate);setAsOf(value.asOf)},undefined,listHold)];
+    const boardCursor=boardCursors.current[page-1],stops=[subscribeOfflineDataset<BoardResult>(commandAccess,'/api/collection?limit=100'+(query?'&q='+encodeURIComponent(query):'')+(boardCursor?'&cursor='+encodeURIComponent(boardCursor):''),value=>{setAnswered(true);setItems(value.items);setCursor(value.nextCursor);setBusinessDate(value.businessDate);setAsOf(value.asOf)},undefined,listHold)];
     if(selected&&!paymentOpen&&!pendingPayment){
       const base='/api/collection/'+encodeURIComponent(selected.id),cursor=chargeCursors.current[chargePage-1];
       stops.push(subscribeOfflineDataset<DetailResult>(commandAccess,base+'/charges?limit=10'+(cursor?'&cursor='+encodeURIComponent(cursor):''),value=>{setSelected(value.borrower);setCharges(value.items);setChargeCursor(value.nextCursor);setChargeAsOf(value.asOf);
@@ -261,7 +264,7 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
     // A full page reread also refreshes server-calculated status groups and their whole-group totals.
     const result=await request<BoardResult>('/api/collection?limit=100'+(query?'&q='+encodeURIComponent(query):'')+(boardCursor?'&cursor='+encodeURIComponent(boardCursor):''),failure=>{if(current===revision.current)setError(failure)});
     if(current!==revision.current)return;
-    if(result){setItems(result.items);setCursor(result.nextCursor);setPage(boardPage);setBusinessDate(result.businessDate);setAsOf(result.asOf);}
+    if(result){setAnswered(true);setItems(result.items);setCursor(result.nextCursor);setPage(boardPage);setBusinessDate(result.businessDate);setAsOf(result.asOf);}
   }
   async function refreshUpcoming() {
     if (!selected) return;
@@ -375,7 +378,7 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
     const current=revision.current,boardPage=page,boardCursor=boardCursors.current[page-1];
     const result=await request<BoardResult>('/api/collection?limit=100'+(query?'&q='+encodeURIComponent(query):'')+(boardCursor?'&cursor='+encodeURIComponent(boardCursor):''),failure=>{if(current===revision.current)onError(failure)});
     if(!result||current!==revision.current)return;
-    setItems(result.items);setCursor(result.nextCursor);setPage(boardPage);setAsOf(result.asOf);
+    setAnswered(true);setItems(result.items);setCursor(result.nextCursor);setPage(boardPage);setAsOf(result.asOf);
     setSelected(prior=>{const row=prior&&result.items.find(item=>item.id===prior.id);return row?{...prior,...row}:prior});
   }
   if(loanOpen&&commandAccess)return <LoanRecord access={commandAccess} id={loanOpen} thai={thai} onBack={()=>{setLoanOpen(null);detailReturn.restore()}}/>;
@@ -404,7 +407,8 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
     {!error && <div className={'work-grid collection-grid ' + (selected ? 'has-detail' : '')}>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard-scrollable list panel; tabIndex lets keyboard users scroll it */}<section className={'list-panel'+(listChat?' collection-list-chat'+(commandAccess?' collection-list-command':''):'')} aria-busy={busy && !selected} ref={listPanel} tabIndex={0} aria-label={t('Collection borrower list', 'รายชื่อผู้กู้งานติดตาม')}>
         <div className="section-heading"><h2>{t('Collection borrowers', 'ผู้กู้งานติดตาม')}</h2></div>{items.length>0&&<p className="list-count">{page>1||cursor?borrowerRange(page,items.length,thai):borrowerCount(items.length,thai)}</p>}
-        {!busy && !items.length && !originBoardPending && <p className="live-empty">{query ? t('No matching borrowers.', 'ไม่พบผู้กู้ที่ตรงกับการค้นหา') : t('No borrowers in Collection today.', 'ไม่มีผู้กู้ในงานติดตามวันนี้')}</p>}
+        {!items.length && (busy || !answered) && <ListPlaceholder />}
+        {answered && !busy && !items.length && !originBoardPending && <p className="live-empty">{query ? t('No matching borrowers.', 'ไม่พบผู้กู้ที่ตรงกับการค้นหา') : t('No borrowers in Collection today.', 'ไม่มีผู้กู้ในงานติดตามวันนี้')}</p>}
         <p className="list-meaning-legend">{t('Left: remaining · Right: collected today','ซ้าย: คงเหลือ · ขวา: รับชำระวันนี้')}</p>{items.map((row,index)=><React.Fragment key={row.id}>{(index===0||items[index-1].status!==row.status)&&<h3 className={'record-group-heading collection-status-'+row.status}><span>{statusLabel(row.status)}</span><strong className={row.status==='fully_paid'&&Number(row.groupCollected)>0?'paid-group-total':''}>{row.status==='fully_paid'?<>{t('Collected','รับแล้ว')} {money(row.groupCollected??null)}</>:<>{t('Remaining','คงเหลือ')} {money(row.groupRemaining??null)}</>}</strong></h3>}<article className={'collection-compact-tile collection-status-'+row.status+(selected?.id===row.id?' selected':'')}><button type="button" className="collection-tile-main" data-record-id={row.id} disabled={busy} onClick={event=>{boardReturn.leave(event.currentTarget,{top:false});void loadCharges(row)}}><strong>{chatMarkShown(chatSeen,row.id,row.chatSummaryAt,chatNow,row.chatSeenAt,chatSession)?<NameWithChatMark name={row.displayName}/>:row.displayName}</strong>{chatMarkShown(chatSeen,row.id,row.chatSummaryAt,chatNow,row.chatSeenAt,chatSession)&&<span className="visually-hidden">{t(', New group chat summary',', มีสรุปแชทกลุ่มใหม่')}</span>}<span className={row.amountRemaining!==null&&Number(row.amountRemaining)===0?'zero-currency':''}>{money(row.amountRemaining)}</span><span className="collection-tile-status">{row.prepaidOnly?t('Paid in advance','ชำระล่วงหน้าแล้ว')+(row.prepaidSource==='rebate_offset'?t(' · rebate offset',' · หักค่าแนะนำ'):'')+(row.prepaidPaymentDate?' · '+date(row.prepaidPaymentDate):''):row.status==='long_overdue'||row.status==='overdue'?<StatusLine row={row} thai={thai}/>:statusLabel(row.status)}</span></button><div className="collection-tile-right"><span className="visually-hidden">{t('Paid amount','ยอดชำระ')}</span><strong className={rowPaid(row)!==null&&Number(rowPaid(row))===0?'zero-currency':Number(rowPaid(row))>0?'positive-paid':''}>{money(rowPaid(row))}</strong>{(()=>{
           // R160 (owner, 14 November 2026): the detail header's blue chat button on the tile, left of Receive. A sibling of
           // the tile button (opening it never opens the borrower); shown to read-only users too and offline from the bundle.

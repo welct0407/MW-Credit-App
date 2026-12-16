@@ -1,4 +1,5 @@
 import {Icon} from './Icon';
+import {ListPlaceholder} from './ReadFailure';
 import {HeaderBack} from './HeaderBack';
 import {RecordAction} from './RecordAction';
 import {OperationConfirm} from './OperationConfirm';
@@ -136,5 +137,7 @@ export function ReferrerRecords({access,thai,initialReferrerId,initialSettlement
      supersedes that read (generation), so a tap is never dropped, as Clear filter in Expenses (R185). */}
   {rows.map(row=><button type="button" className="borrower-card referrer-row" key={row.id} data-record-id={row.id} onClick={event=>openReferrer(row.id,event.currentTarget)}><span className="referrer-row-name">{borrowerLabel(row.name,row.description)}{row.terms.custom&&<small>{row.terms.rate}% · {t('max ','สูงสุด ')+wholeBaht(row.terms.cap)}</small>}</span>
    <span className="referrer-row-figures"><span className={Number(row.unpaidAmount)>0?'referrer-unpaid':'referrer-unpaid muted'}>{unpaidLine(row)}</span><span className={row.accruingLoanCount===0?'muted':undefined}>{accruingLine(row)}</span></span></button>)}
+  {/* R225 (UX-APPLE-FEEDBACK-01): placeholder rows until the list's first answer. */}
+  {!list&&!error&&<ListPlaceholder/>}
   {list&&!rows.length&&!busy&&<p className={owedShown&&!query?'live-empty':undefined} role={owedShown&&!query?'status':undefined}>{query?t('No referrers match.','ไม่พบผู้แนะนำที่ตรงกัน'):owedShown?t('No rebates owed.','ไม่มีค่าแนะนำค้างจ่าย'):t('No referrers yet.','ยังไม่มีผู้แนะนำ')}</p>}</section>;
 }

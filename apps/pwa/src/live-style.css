@@ -1,22 +1,36 @@
 @import "./chat/chat.css";
 .live-shell { --section-heading-fill: var(--theme-section-fill, #e6e6e6); --group-heading-fill: var(--theme-group-fill, #f0f0f0); }
 /* Field summaries inherit this hierarchy; specialized detail views keep their own sizes. */
-:where(.live-shell) dt{font-size:var(--text-meta,14px);font-weight:400;color:#565656;line-height:1.5}
-:where(.live-shell) dd{font-size:var(--text-body,16px);font-weight:600;color:#202124;line-height:1.5;margin:4px 0 14px;overflow-wrap:anywhere}
+:where(.live-shell) dt{font-size:var(--type-subhead);font-weight:400;color:#565656;line-height:1.5}
+:where(.live-shell) dd{font-size:var(--type-body);font-weight:600;color:#202124;line-height:1.5;margin:4px 0 14px;overflow-wrap:anywhere}
 :where(.live-shell) :is(span,output,a).borrower-field-value{font-weight:600}
-:where(.live-shell) .field-title{font-size:14px;color:#565656}
-:where(.live-shell) .field-summary{font-size:14px;color:#565656;overflow-wrap:anywhere}
-:where(.live-shell) .field-summary-value{font-size:16px;font-weight:600;color:#202124}
+:where(.live-shell) .field-title{font-size:var(--type-subhead);color:#565656}
+:where(.live-shell) .field-summary{font-size:var(--type-subhead);color:#565656;overflow-wrap:anywhere}
+:where(.live-shell) .field-summary-value{font-size:var(--type-body);font-weight:600;color:#202124}
 .live-shell .topbar { border: 0; gap: 16px; padding: 6px 16px; flex: 0 0 auto; min-height: 60px; }
 /* V169: with a theme colour the filled header keeps the environment visible as a 4px top strip, an inset shadow that takes no
    layout height, so the header is the same height with or without a theme (the default stays borderless). On a light fill (dark
    header text) a 1px separator in the text colour under the strip keeps it visible (Echo THEME-UX-12). */
 :root[data-theme-colour] .live-shell .topbar { box-shadow: inset 0 4px 0 var(--brand-primary), inset 0 5px 0 var(--theme-strip-separator, transparent); }
 .live-brand { display: flex; align-items: center; gap: 10px; min-width: 0; margin-right: auto; }
-.live-shell .live-brand h1 { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif; font-size: var(--text-section, 22px); font-weight: 600; line-height: 1.4; letter-spacing: normal; margin: 0; }
+.live-shell .live-brand h1 { font-size: var(--type-title2); font-weight: 600; line-height: 1.4; letter-spacing: normal; margin: 0; }
 .live-shell main { max-width: none; min-width: 0; margin: 0; width: 100%; align-self: stretch; justify-self: stretch; padding: 16px; }
 .live-empty { padding: 0 24px 24px; }
-.live-scope { font-size: 14px; color: #565656; line-height: 1.5; margin: 24px 0; }
+/* R225 (UX-APPLE-FEEDBACK-01/03): placeholder rows until a list's first answer (still bars: nothing moves, so reduced motion
+   needs no rule), and one centred state when the read failed with nothing saved. */
+.list-placeholder { display: grid; gap: 0; margin: 0 0 12px; }
+.list-placeholder-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 0 12px; border-bottom: 1px solid #e1e4e8; }
+.list-placeholder-row > span { display: block; height: .75em; border-radius: 6px; background: #e8e8ed; }
+.list-placeholder-row > span:first-child { flex: 0 1 55%; }
+.list-placeholder-row > span:last-child { flex: 0 0 20%; }
+.load-failure { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 24px; text-align: center; }
+.load-failure h3 { margin: 0; font-size: var(--type-headline); }
+.load-failure p { margin: 0; color: #5f5f64; font-size: var(--type-subhead); }
+.load-failure .read-error-reference { justify-content: center; }
+.load-failure > button { min-height: 44px; margin-top: 4px; }
+/* R225 (UX-APPLE-TYPE-01): amounts in list rows keep their digits aligned in the system font. */
+.collection-tile-main > span, .collection-tile-right strong, .charge-row-right strong, .borrower-tile-main strong, .borrower-tile-main > span > span, .card-amount strong { font-variant-numeric: tabular-nums; }
+.live-scope { font-size: var(--type-subhead); color: #565656; line-height: 1.5; margin: 24px 0; }
 .live-shell .borrower-card { cursor: pointer; }
 .live-shell .detail-panel p { overflow-wrap: anywhere; }
 @media (max-width: 400px) {
@@ -25,22 +39,22 @@
 }
 .related-loans { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border-tint); }
 .related-loans-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: baseline; padding: 14px 16px; background: var(--section-heading-fill); border: 1px solid var(--border-tint); color: #303030; }
-.related-loans-heading h3 { margin: 0; font-size: 20px; }
-.related-loans-heading > span { font-size: 14px; line-height: 1.5; color: #565656; }
+.related-loans-heading h3 { margin: 0; font-size: var(--type-title3); }
+.related-loans-heading > span { font-size: var(--type-subhead); line-height: 1.5; color: #565656; }
 .loan-record-list { border-bottom: 1px solid var(--border-tint); }
 .loan-record { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 0; border: 0; border-top: 1px solid var(--border-tint); background: transparent; text-align: left; }
 .loan-record:hover { background: var(--surface-selected); }
 .loan-record-main, .loan-record-amount { min-width: 0; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
 .loan-record-main { flex: 1; }
-.loan-record-main strong { font-size: 16px; }
-.loan-record-main span, .loan-record-amount span { font-size: 14px; line-height: 1.5; }
+.loan-record-main strong { font-size: var(--type-body); }
+.loan-record-main span, .loan-record-amount span { font-size: var(--type-subhead); line-height: 1.5; }
 .loan-record-amount { flex: 0 1 150px; text-align: right; }
-.loan-record-amount strong { font-size: 20px; }
-.loan-detail h4 { font-size: 18px; overflow-wrap: anywhere; margin: 18px 0; }
+.loan-record-amount strong { font-size: var(--type-title3); }
+.loan-detail h4 { font-size: var(--type-headline); overflow-wrap: anywhere; margin: 18px 0; }
 .loan-detail dl { margin: 0; }
 .loan-detail dl > div { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; border-top: 1px solid var(--border-tint); padding: 12px 0; }
-.loan-detail dt { flex: 1 1 160px; color: #565656; font-size: 14px; }
-.loan-detail dd { flex: 1 1 110px; margin: 0; text-align: right; font-size: 16px; overflow-wrap: anywhere; }
+.loan-detail dt { flex: 1 1 160px; color: #565656; font-size: var(--type-subhead); }
+.loan-detail dd { flex: 1 1 110px; margin: 0; text-align: right; font-size: var(--type-body); overflow-wrap: anywhere; }
 .loan-detail > button { margin-top: 18px; }
 .loan-read-error { margin: 16px 0; }
 @media (max-width: 400px) {
@@ -53,11 +67,11 @@
   .live-shell .work-grid:not(.has-detail) > .detail-panel.unselected { display: none; }
   .live-shell .work-grid > .list-panel, .live-shell .work-grid > .detail-panel { min-width: 0; min-height: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 }
-.live-shell .record-group-heading { font-size: 18px; margin: 0; padding: 14px 16px; border-block: 1px solid var(--border-tint); color: #303030; background: var(--group-heading-fill); }
+.live-shell .record-group-heading { font-size: var(--type-headline); margin: 0; padding: 14px 16px; border-block: 1px solid var(--border-tint); color: #303030; background: var(--group-heading-fill); }
 .live-shell .borrower-card.inactive, .loan-record.closed { background: #e9e9e9; color: #333; }
 .live-shell .borrower-card.inactive:hover, .live-shell .borrower-card.inactive.selected, .loan-record.closed:hover { background: #dedede; }
 .live-shell .list-foot { flex-wrap: wrap; gap: 12px; }
-.live-page-status { font-size: 14px; color: #565656; }
+.live-page-status { font-size: var(--type-subhead); color: #565656; }
 .live-shell .record-group-heading.group-inactive { background: #d4d4d4; }
 .live-shell .record-group-heading.group-unknown { background: #e2e2e2; }
 .live-shell .record-group-heading.collection-status-not_paid>span{color:#c62828}.live-shell .record-group-heading.collection-status-overdue>span{color:#7b1fa2}.live-shell .record-group-heading.collection-status-long_overdue>span{color:#37474f}.live-shell .record-group-heading.collection-status-partially_paid>span{color:#a05000}.live-shell .record-group-heading.collection-status-fully_paid>span{color:#237b39}
@@ -68,18 +82,18 @@
 .collection-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; margin: 12px 0; }
 @media (max-width: 600px) { .collection-amounts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .collection-amounts > div:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 .collection-amounts > div { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; text-align: left; }
-.collection-amounts dt { font-size: 14px; color: #565656; line-height: 1.3; overflow-wrap: anywhere; }
-.collection-amounts dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.collection-amounts dt { font-size: var(--type-subhead); color: #565656; line-height: 1.3; overflow-wrap: anywhere; }
+.collection-amounts dd { margin: 0; font-size: var(--type-headline); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .collection-amounts dd.collection-amount-unavailable { white-space: normal; overflow-wrap: anywhere; }
 /* R211 (Echo R211-PAY-UX-1 to 6): a sixth item, Proposed account, after Closing amount today: six fill 3+3 above 600px and
    2+2+2 at 600px and below. Its value is an account name, not money: it wraps, normal weight, no tabular figures; No
    proposal today in grey. */
 .collection-amounts > div.collection-proposed-account dd { white-space: normal; overflow-wrap: anywhere; font-weight: 400; font-variant-numeric: normal; }
 .collection-amounts dd.collection-proposal-none { color: #565656; }
-.collection-charge dt { font-size: 14px; color: #565656; }
+.collection-charge dt { font-size: var(--type-subhead); color: #565656; }
 /* R199 (Echo LT-1 to LT-8, COL-LT-1): the recent payment lights, oldest first, display only. */
 .payment-lights-section { margin: 4px 0 12px; min-width: 0; }
-.payment-lights-level-4 .payment-lights-heading { font-size: 14px; color: #565656; font-weight: 400; margin: 0 0 6px; }
+.payment-lights-level-4 .payment-lights-heading { font-size: var(--type-subhead); color: #565656; font-weight: 400; margin: 0 0 6px; }
 .payment-lights-level-3 .payment-lights-heading { margin-bottom: 8px; }
 /* E-R199-1: the reserved height only while the record loads, so Unavailable and No due dates yet leave no blank space. */
 .payment-lights-section[aria-busy="true"] .payment-lights-body { min-height: 62px; }
@@ -91,18 +105,18 @@
 .payment-light-on-time { background: #2E9D67; color: #fff; }
 .payment-light-late { background: #E6A23C; color: #202124; }
 .payment-light-overdue { background: #D9534F; color: #fff; }
-.payment-light-date { display: flex; flex-direction: column; align-items: center; font-size: 12px; color: #565656; line-height: 1.2; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
-.payment-lights-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: #565656; }
+.payment-light-date { display: flex; flex-direction: column; align-items: center; font-size: var(--type-caption1); color: #565656; line-height: 1.2; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
+.payment-lights-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: var(--type-caption1); color: #565656; }
 .payment-lights-legend > span { display: inline-flex; align-items: center; gap: 4px; }
 .payment-lights-legend .payment-light { width: 14px; height: 14px; }
 .payment-lights-legend .payment-light .app-icon { width: 10px; height: 10px; }
-.payment-lights-note { font-size: 14px; color: #565656; }
+.payment-lights-note { font-size: var(--type-subhead); color: #565656; }
 .collection-charge { padding: 18px 0; border-bottom: 1px solid var(--border-tint); }
-.collection-charge h4 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
+.collection-charge h4 { margin: 0 0 12px; font-size: var(--type-headline); overflow-wrap: anywhere; }
 .collection-charge dl { margin: 0; }
 .collection-charge dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 8px 0; }
-.collection-charge dd { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
-.collection-update { display: flex; align-items: center; gap: 9px; width: 44px; min-width: 44px; min-height: 44px; justify-content: center; font-size: 14px; }
+.collection-charge dd { margin: 0; font-size: var(--type-body); overflow-wrap: anywhere; }
+.collection-update { display: flex; align-items: center; gap: 9px; width: 44px; min-width: 44px; min-height: 44px; justify-content: center; font-size: var(--type-subhead); }
 .collection-spinner { display: inline-block; flex: 0 0 18px; width: 18px; height: 18px; line-height: 18px; text-align: center; }
 .collection-spinner { border: 2px solid #aaa; border-top-color: #333; border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) { .collection-spinner { animation: collection-spin 0.8s linear infinite; } }
@@ -112,21 +126,21 @@
 @media (hover: hover) { .collection-charge-row:hover { background: var(--surface-selected); } }
 .collection-charge-row:has(> .charge-tile-action:active:not(:disabled)) { background: var(--surface-selected); }
 .collection-charge-row > span { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.collection-charge-row span span { font-size: 14px; color: #565656; }
-.collection-charge-row strong { font-size: 16px; overflow-wrap: anywhere; }
-.collection-charge-detail h3 { font-size: 18px; overflow-wrap: anywhere; }
+.collection-charge-row span span { font-size: var(--type-subhead); color: #565656; }
+.collection-charge-row strong { font-size: var(--type-body); overflow-wrap: anywhere; }
+.collection-charge-detail h3 { font-size: var(--type-headline); overflow-wrap: anywhere; }
 .collection-charge-detail dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-tint); }
-.collection-charge-detail dt { font-size: 14px; color: #565656; }
-.collection-charge-detail dd { margin: 0; font-size: 16px; }
+.collection-charge-detail dt { font-size: var(--type-subhead); color: #565656; }
+.collection-charge-detail dd { margin: 0; font-size: var(--type-body); }
 .upcoming-charges { margin-top: 24px; }
 .upcoming-date-row { display: flex; justify-content: space-between; gap: 20px; width: 100%; padding: 16px 0; border: 0; border-bottom: 1px solid var(--border-tint); background: #fff; text-align: left; }
 .upcoming-date-row:hover { background: var(--surface-selected); }
 .upcoming-date-row > span { display: flex; flex-direction: column; gap: 6px; }
-.upcoming-date-row span span { font-size: 14px; color: #565656; }
-.upcoming-date-row strong { font-size: 16px; }
+.upcoming-date-row span span { font-size: var(--type-subhead); color: #565656; }
+.upcoming-date-row strong { font-size: var(--type-body); }
 
 .live-vertical-nav { display: flex; flex-direction: column; gap: 6px; padding: 12px; }
-.live-vertical-nav button { display: flex; align-items: center; gap: 10px; text-align: left; min-height: 48px; padding: 10px 14px; border: 0; border-radius: 5px; background: transparent; color: #333; font-size: 16px; }
+.live-vertical-nav button { display: flex; align-items: center; gap: 10px; text-align: left; min-height: 48px; padding: 10px 14px; border: 0; border-radius: 5px; background: transparent; color: #333; font-size: var(--type-body); }
 .live-vertical-nav button:hover, .live-vertical-nav button[aria-current="page"] { background: #e6e6e6; }
 .live-vertical-nav button[aria-current="page"] { box-shadow: inset 3px 0 #666; font-weight: 600; }
 .live-desktop-nav { display: flex; flex-direction: column; border-right: 1px solid #999; background: #fff; overflow-y: auto; }
@@ -153,8 +167,8 @@
   .live-shell main { padding: 12px; }
 }
 
-.live-nav-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px; width: 24px; font-size: 24px; line-height: 1; }
-.live-nav-collapse { display: block; min-width: 48px; min-height: 44px; margin: 8px 12px 0 auto; border: 1px solid #999; border-radius: 5px; background: #fff; font-size: 24px; }
+.live-nav-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px; width: 24px; font-size: var(--type-title2); line-height: 1; }
+.live-nav-collapse { display: block; min-width: 48px; min-height: 44px; margin: 8px 12px 0 auto; border: 1px solid #999; border-radius: 5px; background: #fff; font-size: var(--type-title2); }
 @media (min-width: 1051px) {
   .live-body.nav-collapsed:has(.live-desktop-nav) { grid-template-columns: 72px minmax(0, 1fr); }
   .nav-collapsed .live-desktop-nav .live-vertical-nav { padding: 8px; }
@@ -171,7 +185,7 @@
 .live-account-controls { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px; margin-top: auto; border-top: 1px solid #999; }
 .live-account-controls .language { justify-content: center; }
 .live-account-signout, .live-account-icon { min-height: 44px; }
-.live-account-icon { font-size: 20px; }
+.live-account-icon { font-size: var(--type-title3); }
 .live-bottom-nav { display: none; }
 @media (min-width: 1051px) {
   .nav-collapsed .live-account-controls { padding: 8px; align-items: center; }
@@ -180,7 +194,7 @@
 }
 @media (max-width: 1050px) {
   .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(64px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--theme-fill, var(--brand-primary)); color: var(--theme-on-fill, var(--header-foreground)); border-top: 1px solid currentColor; }
-  .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 6px; border: 0; background: transparent; color: var(--theme-on-fill, var(--header-foreground)); font-size: 14px; }
+  .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 6px; border: 0; background: transparent; color: var(--theme-on-fill, var(--header-foreground)); font-size: var(--type-subhead); }
   .live-bottom-nav button[aria-current="page"] { box-shadow: inset 0 -3px currentColor; font-weight: 700; }
   .live-shell:has(.live-bottom-nav) main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
   html:has(.live-shell .live-bottom-nav) { scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
@@ -192,14 +206,14 @@
 .live-brand h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-brand > div { min-width: 0; }
 .live-header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.live-header-refresh { width: 44px; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; font-size: 26px; }
+.live-header-refresh { width: 44px; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; font-size: var(--type-title1); }
 @media (hover: hover) { .live-header-refresh:hover { background: rgb(255 255 255 / 20%); } }
 @media (max-width: 1050px) { .live-brand .brand-logo { width: 32px; height: 32px; } }
 
 .live-pwa-controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .live-pwa-controls button, .live-pwa-controls summary { min-height: 44px; }
 .live-pwa-controls summary { cursor: pointer; padding: 10px 4px; }
-.live-pwa-controls p { font-size: 14px; overflow-wrap: anywhere; }
+.live-pwa-controls p { font-size: var(--type-subhead); overflow-wrap: anywhere; }
 .live-pwa-controls summary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 @media (min-width: 1051px) { .nav-collapsed .live-pwa-controls { width: 48px; } }
 @media (max-width: 1050px) {
@@ -208,13 +222,13 @@
 }
 
 .live-search { margin: 0; display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; grid-column: 1 / -1; }
-.live-search button { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--theme-on-fill, var(--header-foreground)); font-size: 24px; }
-.live-search input { flex: 1; width: 0; min-width: 0; height: 44px; padding: 6px 10px; border: 1px solid #666; border-radius: 4px; font-size: 16px; background: #fff; color: #222; }
+.live-search button { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--theme-on-fill, var(--header-foreground)); font-size: var(--type-title2); }
+.live-search input { flex: 1; width: 0; min-width: 0; height: 44px; padding: 6px 10px; border: 1px solid #666; border-radius: 4px; font-size: var(--type-body); background: #fff; color: #222; }
 .live-search button:hover { background: rgb(255 255 255 / 12%); }
 
 .live-search input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 
-.read-error-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; font-size: 14px; }
+.read-error-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; font-size: var(--type-subhead); }
 .read-error-reference > span { min-width: 0; overflow-wrap: anywhere; }
 .read-error-reference code { font-size: inherit; user-select: text; }
 
@@ -230,7 +244,7 @@
 
 .selected-payment .payment-received-input{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.payment-received-input input{min-height:44px;min-width:0;flex:1;width:120px}
 .selected-payment .allocation-summary{display:grid;grid-template-columns:auto minmax(0,1fr) 44px;gap:8px;padding:4px 8px}
-.allocation-summary output{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-weight:400;text-align:right}.allocation-summary output>span{font-size:14px;color:#565656}.allocation-summary output strong{display:block;overflow-wrap:anywhere;font-size:16px;color:#202124}
+.allocation-summary output{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-weight:400;text-align:right}.allocation-summary output>span{font-size:var(--type-subhead);color:#565656}.allocation-summary output strong{display:block;overflow-wrap:anywhere;font-size:var(--type-body);color:#202124}
 @media(max-width:600px){.selected-payment .allocation-summary{grid-template-columns:minmax(0,1fr) 44px;gap:0 8px}.allocation-summary output{grid-column:1/-1;grid-row:2;text-align:left;padding-bottom:4px}.allocation-summary>.icon-action{grid-column:2;grid-row:1}.allocation-summary>button:first-child{justify-self:start}}
 
 .selected-payment .payment-allocation-row{border-bottom:1px solid #888}.selected-payment .payment-allocation-row:last-child{border-bottom:0}
@@ -240,19 +254,19 @@
 
 .borrower-record{min-width:0;overflow-y:auto;padding:8px}.borrower-record form{max-width:800px;margin:0}.borrower-record label{display:block;margin:12px 0}.borrower-record input:not([type=checkbox]),.borrower-record select,.borrower-record textarea{display:block;width:100%;min-width:0;min-height:44px;font:inherit}.borrower-field-value{display:block;white-space:pre-wrap;overflow-wrap:anywhere}.borrower-record .borrower-summary p{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 
-.borrower-record>.related-loans-heading{display:flex;justify-content:flex-start;align-items:center;flex-wrap:nowrap;gap:8px;padding:0;background:#fff;border:0}.borrower-record>.related-loans-heading h2{min-width:0;margin:0;font-size:20px;overflow-wrap:anywhere}.borrower-record>.related-loans-heading .icon-action{flex:0 0 44px}
+.borrower-record>.related-loans-heading{display:flex;justify-content:flex-start;align-items:center;flex-wrap:nowrap;gap:8px;padding:0;background:#fff;border:0}.borrower-record>.related-loans-heading h2{min-width:0;margin:0;font-size:var(--type-title3);overflow-wrap:anywhere}.borrower-record>.related-loans-heading .icon-action{flex:0 0 44px}
 
 .standalone-records{min-width:0;overflow-wrap:anywhere}.standalone-records .person{min-width:0;display:flex;flex-direction:column}.standalone-records .card-amount{min-width:0}
 @media(min-width:1051px){.standalone-records{height:100%;overflow-y:auto;scrollbar-gutter:stable}}
 
-.dashboard-record{font-size:18px}.dashboard-record dt{font-size:1rem;color:#555}.dashboard-record dd{font-size:1.35rem;font-weight:600;margin:4px 0 14px;font-variant-numeric:tabular-nums}.dashboard-record h2{font-size:1.4rem}.dashboard-record h3{font-size:1.15rem}
-.payment-borrower-group>summary,.payment-month-group>summary{min-height:44px;padding:10px 12px;cursor:pointer;background:#eee;border-bottom:1px solid #ccc;font-weight:600;overflow-wrap:anywhere}.payment-month-group{margin-left:12px}.payment-month-group>summary{background:#f5f5f5}.payment-month-group>summary span+span{margin-left:12px;font-weight:400}.payment-record dt{color:#666;font-size:.9rem;font-weight:400}.payment-record dd{color:#202124;font-size:1.05rem;font-weight:600;margin:4px 0 14px}.payment-record .related-loans-heading h2{flex:1;min-width:0}
+.dashboard-record{font-size:var(--type-headline)}.dashboard-record dt{font-size:var(--type-body);color:#555}.dashboard-record dd{font-size:var(--type-title3);font-weight:600;margin:4px 0 14px;font-variant-numeric:tabular-nums}.dashboard-record h2{font-size:var(--type-title2)}.dashboard-record h3{font-size:var(--type-headline)}
+.payment-borrower-group>summary,.payment-month-group>summary{min-height:44px;padding:10px 12px;cursor:pointer;background:#eee;border-bottom:1px solid #ccc;font-weight:600;overflow-wrap:anywhere}.payment-month-group{margin-left:12px}.payment-month-group>summary{background:#f5f5f5}.payment-month-group>summary span+span{margin-left:12px;font-weight:400}.payment-record dt{color:#666;font-size:var(--type-subhead);font-weight:400}.payment-record dd{color:#202124;font-size:var(--type-body);font-weight:600;margin:4px 0 14px}.payment-record .related-loans-heading h2{flex:1;min-width:0}
 
 
-.root-record-heading{border:1px solid #ccc;border-radius:8px;background:#f2f2f2;padding:0 8px;margin-bottom:8px;min-height:44px}.root-record-heading h2{font-size:18px;margin:0}.payment-compact-row{min-height:44px;padding:8px 12px;justify-content:space-between}.payment-status-posted{color:#188038}.payment-status-error{color:#b3261e}
+.root-record-heading{border:1px solid #ccc;border-radius:8px;background:#f2f2f2;padding:0 8px;margin-bottom:8px;min-height:44px}.root-record-heading h2{font-size:var(--type-headline);margin:0}.payment-compact-row{min-height:44px;padding:8px 12px;justify-content:space-between}.payment-status-posted{color:#188038}.payment-status-error{color:#b3261e}
 /* R120: the inline rebate-term error (BR-1) uses the error colour above, spaced like the help line; the Loan Close basis line
    takes its own row under the legend of the offset choice (LC-4). */
-.borrower-record .term-error{font-size:14px;line-height:1.5;margin:4px 0 12px}
+.borrower-record .term-error{font-size:var(--type-subhead);line-height:1.5;margin:4px 0 12px}
 .rebate-options>.rebate-basis{flex-basis:100%;margin:0 0 6px}.payment-status-processing{color:#9a6700}.payment-status-unknown{color:#666}.dashboard-record{display:flex;flex-direction:column;gap:16px}.dashboard-section{border:1px solid #ccc;border-radius:10px;padding:16px;background:#fff;box-shadow:0 1px 3px #00000012}.dashboard-section>h2:first-child{margin-top:0}
 /* Native transition snapshots paint above DOM z-index; keep app chrome in its own stationary layers. */
 :root:has(.live-shell){view-transition-name:none}
@@ -276,13 +290,13 @@
 .payment-directory>.payment-borrower-group:last-of-type{border-radius:0 0 8px 8px;overflow:hidden}
 .live-shell .borrower-card.payment-compact-row{grid-template-columns:minmax(0,1fr) max-content}
 .live-shell .payment-compact-row .payment-date-account{display:flex;gap:8px;min-width:0;white-space:normal;align-items:center}
-.payment-date-account time{white-space:nowrap}.payment-date-account>span{overflow-wrap:anywhere;font-size:14px;color:#555}
+.payment-date-account time{white-space:nowrap}.payment-date-account>span{overflow-wrap:anywhere;font-size:var(--type-subhead);color:#555}
 .borrower-tile{display:flex;align-items:center;border-bottom:1px solid #ddd;background:white;min-width:0}
 .borrower-tile.inactive{background:#e9e9e9}.borrower-tile.selected{box-shadow:inset 3px 0 #f58220}
 .borrower-tile-main{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:10px;flex:1;min-width:0;background:transparent;border:0;border-radius:0;padding:8px 10px;text-align:left;color:inherit}
 .borrower-tile-main>span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.borrower-tile-main>strong{text-align:right;align-self:center}.borrower-tile>.icon-action{flex:0 0 44px}
 /* biome-ignore lint/complexity/noImportantStyles: profit and recovery status colours must win over the table, cell and link colours they are shown in */
-.profit-positive{color:#126b30!important}.profit-negative{color:#c62828!important}.recovery-low{color:#b85c00!important}.recovery-middle{color:#9a7800!important}.recovery-covered{color:#00838f!important}.recovery-closed{color:#777!important;font-style:italic}
+.profit-positive{color:#126b30!important}.profit-negative{color:#c62828!important}.recovery-low{color:#b85c00!important}.recovery-middle{color:#9a7800!important}.recovery-covered{color:#00838f!important}.recovery-closed{color:#5f5f64!important;font-style:italic}
 .borrower-record>.related-loans-heading h2{flex:1;min-width:0;text-align:left}
 .borrower-record form>.related-loans{grid-column:1/-1}.loan-record-main{min-width:0}.loan-record-main>strong{overflow-wrap:anywhere}.loan-record-amount{flex:0 0 auto;text-align:right}
 
@@ -304,16 +318,16 @@
 .borrower-direct-actions{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;gap:2px}
 .borrower-direct-actions button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:44px;padding:6px;border:0;background:transparent;color:inherit;font:inherit}
 .borrower-direct-actions svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.borrower-record form>label{font-size:14px;color:#666}
-.borrower-record .borrower-field-value:not(dd),.borrower-record form input:not([type=checkbox]):not([type=radio]),.borrower-record form select,.borrower-record form textarea{font-size:16px;color:#202124}
+.borrower-record form>label{font-size:var(--type-subhead);color:#666}
+.borrower-record .borrower-field-value:not(dd),.borrower-record form input:not([type=checkbox]):not([type=radio]),.borrower-record form select,.borrower-record form textarea{font-size:var(--type-body);color:#202124}
 .borrower-record form>label>.field-title{font-size:inherit;color:inherit}
 /* R122: New borrower English name with "Translate from Thai" on its label line; the input keeps the full width. */
-.borrower-english-name{margin:12px 0}.english-name-line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}.english-name-line>label{font-size:14px;color:#666;margin:0;min-width:0;overflow-wrap:anywhere}.borrower-record .transliterate-button{flex:0 0 auto;min-height:44px;min-width:44px;padding:8px 12px;white-space:normal}
-.management-reference>button:first-child,.management-reference-option,.management-expense-reference>button:first-child,.management-expense-reference>.borrower-card{font-size:16px}
-.selected-payment input:not([type=checkbox]):not([type=radio]),.selected-payment select,.selected-payment textarea,.payment-result textarea{font-size:16px}
-.payment-result .payment-notes-title{display:block;font-size:14px;color:#565656}
-.borrower-record .borrower-summary p{font-size:14px;color:#666}.borrower-record .borrower-summary p>strong{font-size:16px;color:#202124}
-@media(max-width:1050px){.borrower-direct-actions button>span{display:none}.borrower-direct-actions{gap:0}.borrower-record>.related-loans-heading:has(.borrower-direct-actions) h2{font-size:17px;line-height:1.3}}
+.borrower-english-name{margin:12px 0}.english-name-line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}.english-name-line>label{font-size:var(--type-subhead);color:#666;margin:0;min-width:0;overflow-wrap:anywhere}.borrower-record .transliterate-button{flex:0 0 auto;min-height:44px;min-width:44px;padding:8px 12px;white-space:normal}
+.management-reference>button:first-child,.management-reference-option,.management-expense-reference>button:first-child,.management-expense-reference>.borrower-card{font-size:var(--type-body)}
+.selected-payment input:not([type=checkbox]):not([type=radio]),.selected-payment select,.selected-payment textarea,.payment-result textarea{font-size:var(--type-body)}
+.payment-result .payment-notes-title{display:block;font-size:var(--type-subhead);color:#565656}
+.borrower-record .borrower-summary p{font-size:var(--type-subhead);color:#666}.borrower-record .borrower-summary p>strong{font-size:var(--type-body);color:#202124}
+@media(max-width:1050px){.borrower-direct-actions button>span{display:none}.borrower-direct-actions{gap:0}.borrower-record>.related-loans-heading:has(.borrower-direct-actions) h2{font-size:var(--type-headline);line-height:1.3}}
 
 @media(max-width:600px){
  .borrower-record>.related-loans-heading:has(.borrower-direct-actions){display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 4px}
@@ -323,21 +337,21 @@
 
 .borrower-directory>.root-record-heading{margin-bottom:0;border-radius:8px 8px 0 0}.borrower-directory>.record-group-heading{margin-top:0;margin-bottom:0}
 .live-shell .borrower-card.expense-tile,.live-shell .borrower-card.upcoming-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:12px;padding:10px 12px}
-.expense-tile>span,.upcoming-row>span{min-width:0;overflow-wrap:anywhere}.expense-tile small,.upcoming-row small{display:block;font-size:14px;color:#666;margin-top:4px}.expense-tile>strong,.upcoming-row>strong{white-space:nowrap;text-align:right}
-.expense-records dt,.cash-workspace dt{font-size:14px;color:#666}.expense-records dd,.cash-workspace dd{font-size:17px;color:#202124;margin:4px 0 14px;overflow-wrap:anywhere}.expense-records dd>.text-action{font-size:inherit;padding:0;text-align:left}
+.expense-tile>span,.upcoming-row>span{min-width:0;overflow-wrap:anywhere}.expense-tile small,.upcoming-row small{display:block;font-size:var(--type-subhead);color:#666;margin-top:4px}.expense-tile>strong,.upcoming-row>strong{white-space:nowrap;text-align:right}
+.expense-records dt,.cash-workspace dt{font-size:var(--type-subhead);color:#666}.expense-records dd,.cash-workspace dd{font-size:var(--type-headline);color:#202124;margin:4px 0 14px;overflow-wrap:anywhere}.expense-records dd>.text-action{font-size:inherit;padding:0;text-align:left}
 .cash-statement-paper{margin-top:20px;padding:20px;border:1px solid #ccc;background:white;box-shadow:0 2px 8px #00000012}.cash-statement-paper>h3{margin:0 0 6px}.cash-statement-paper>dl{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:4px 16px;border-top:2px solid #555;border-bottom:1px solid #aaa;padding:12px 0}.cash-statement-paper>dl dd{text-align:right;margin:0}.cash-statement-paper>.collection-charge{border:0;border-bottom:1px solid #ddd;border-radius:0;padding:12px 0}.cash-statement-paper pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:600px){.cash-statement-paper{padding:12px}}
 
-.upcoming-event dt{font-size:14px;color:#666}.upcoming-event dd{font-size:17px;margin:4px 0 14px;color:#202124}
+.upcoming-event dt{font-size:var(--type-subhead);color:#666}.upcoming-event dd{font-size:var(--type-headline);margin:4px 0 14px;color:#202124}
 
-.live-shell .borrower-card.expense-tile,.live-shell .borrower-card.upcoming-row{min-height:44px;padding:6px 10px;gap:8px}.expense-tile small,.upcoming-row small{margin-top:2px;font-size:14px;line-height:1.35}
+.live-shell .borrower-card.expense-tile,.live-shell .borrower-card.upcoming-row{min-height:44px;padding:6px 10px;gap:8px}.expense-tile small,.upcoming-row small{margin-top:2px;font-size:var(--type-subhead);line-height:1.35}
 .expense-directory>.section-heading.root-record-heading{margin:0;border-radius:8px 8px 0 0}.expense-directory>.expense-tile{margin:0;border-radius:0;border:1px solid #ccc;border-top:0}.expense-directory>.expense-tile:last-of-type{border-radius:0 0 8px 8px}
-.upcoming-directory>.related-loans-heading,.upcoming-event>.related-loans-heading{min-height:44px;padding:0;gap:4px}.upcoming-directory h2,.upcoming-event h2{margin:0}.upcoming-directory>h3{font-size:15px;margin:6px 0;padding:4px 8px;background:#f2f2f2}.upcoming-event dl{margin:8px 0}.upcoming-event dd{margin:2px 0 8px}
+.upcoming-directory>.related-loans-heading,.upcoming-event>.related-loans-heading{min-height:44px;padding:0;gap:4px}.upcoming-directory h2,.upcoming-event h2{margin:0}.upcoming-directory>h3{font-size:var(--type-subhead);margin:6px 0;padding:4px 8px;background:#f2f2f2}.upcoming-event dl{margin:8px 0}.upcoming-event dd{margin:2px 0 8px}
 /* biome-ignore lint/complexity/noImportantStyles: money-in and money-out colours must win over the table, cell and link colours they are shown in */
-.cash-report-layout{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,2fr);gap:16px;align-items:start}.cash-report-controls{min-width:0}.cash-report-layout .cash-statement-paper{margin:0 0 12px}.cash-report-controls label{display:block;margin:10px 0;font-size:14px;color:#666}.cash-report-controls select,.cash-report-controls input{display:block;width:100%;min-height:44px;font:inherit;font-size:16px}.money-in{color:#16803b!important}.money-out{color:#c62828!important}.cash-table-scroll{max-width:100%;overflow:auto}.cash-transactions table{width:100%;border-collapse:collapse;font-size:14px}.cash-transactions th,.cash-transactions td{text-align:left;padding:8px 6px;border-bottom:1px solid #ddd;vertical-align:top}.cash-transactions th{font-size:14px;color:#666;background:#f5f5f5}.cash-transactions td:nth-last-child(-n+2){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.cash-transactions td:first-child{white-space:nowrap}.cash-transactions td small{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;color:#666}.cash-transactions .text-action{padding:0;text-align:left}.cash-dashboard-card{margin-bottom:16px}
-@media(max-width:800px){.cash-report-layout{grid-template-columns:minmax(0,1fr)}.cash-transactions table{font-size:14px}.cash-transactions th,.cash-transactions td{padding:6px 4px}.cash-transactions .text-action{font-size:14px}}
+.cash-report-layout{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,2fr);gap:16px;align-items:start}.cash-report-controls{min-width:0}.cash-report-layout .cash-statement-paper{margin:0 0 12px}.cash-report-controls label{display:block;margin:10px 0;font-size:var(--type-subhead);color:#666}.cash-report-controls select,.cash-report-controls input{display:block;width:100%;min-height:44px;font:inherit;font-size:var(--type-body)}.money-in{color:#16803b!important}.money-out{color:#c62828!important}.cash-table-scroll{max-width:100%;overflow:auto}.cash-transactions table{width:100%;border-collapse:collapse;font-size:var(--type-subhead)}.cash-transactions th,.cash-transactions td{text-align:left;padding:8px 6px;border-bottom:1px solid #ddd;vertical-align:top}.cash-transactions th{font-size:var(--type-subhead);color:#666;background:#f5f5f5}.cash-transactions td:nth-last-child(-n+2){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.cash-transactions td:first-child{white-space:nowrap}.cash-transactions td small{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--type-subhead);color:#666}.cash-transactions .text-action{padding:0;text-align:left}.cash-dashboard-card{margin-bottom:16px}
+@media(max-width:800px){.cash-report-layout{grid-template-columns:minmax(0,1fr)}.cash-transactions table{font-size:var(--type-subhead)}.cash-transactions th,.cash-transactions td{padding:6px 4px}.cash-transactions .text-action{font-size:var(--type-subhead)}}
 
-.loan-direct-actions{flex-wrap:wrap}.loan-direct-actions button>span[aria-hidden]{display:inline;font-size:22px;line-height:1}.loan-direct-actions button>span:not([aria-hidden]){font-size:14px}@media(max-width:1050px){.loan-direct-actions button>span[aria-hidden]{display:inline}.loan-direct-actions button>span:not([aria-hidden]){display:none}}
+.loan-direct-actions{flex-wrap:wrap}.loan-direct-actions button>span[aria-hidden]{display:inline;font-size:var(--type-title2);line-height:1}.loan-direct-actions button>span:not([aria-hidden]){font-size:var(--type-subhead)}@media(max-width:1050px){.loan-direct-actions button>span[aria-hidden]{display:inline}.loan-direct-actions button>span:not([aria-hidden]){display:none}}
 
 /* Compact collection and receiving controls. */
 /* ":not(#_)" adds one ID-level weight (no element has id "_"), so a rule that must win over every class-based rule does so without !important. */
@@ -349,7 +363,7 @@
 
 .selected-payment .payment-selection-header .allocation-auto-button{background:#fff;border:1px solid #9b5a13;border-radius:6px;color:#713c00;padding:8px 12px;min-height:44px;font-weight:600;box-shadow:0 1px 2px #00000014}.selected-payment .payment-selection-header .allocation-auto-button:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959;box-shadow:none;opacity:1}
 
-.record-group-heading[class*="collection-status-"]{justify-content:flex-start}.record-group-heading[class*="collection-status-"]>strong{font-size:.9em;background:#dfe3e6;border-radius:10px;padding:1px 7px}.collection-tile-right{gap:5px}.collection-tile-right .icon-action svg{width:20px;height:20px}.selected-payment .payment-selection-header .icon-action{border:1px solid #9a9a9a;border-radius:5px;background:#fff}.payment-allocation-row>label>span{font-size:14px}.collection-name-link{border:0;background:none;font-weight:700;font-size:19px;text-align:left;padding:0;min-height:44px;overflow-wrap:anywhere}.collection-note{margin:8px 0}.collection-note label{display:block;font-size:14px}.collection-note textarea{display:block;width:100%;min-height:64px}.collection-note small{display:block}.collection-charge-row:not(#_){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:8px 10px}.charge-row-left,.charge-row-right{flex-direction:column;gap:4px}.charge-row-left:not(#_),.charge-row-right:not(#_){display:flex}.charge-row-left{align-items:flex-start;min-width:0}.charge-row-left strong{overflow-wrap:anywhere}.charge-row-right{align-items:flex-end;white-space:nowrap}.charge-remaining{color:#c62828}.charge-received{color:#237b39}.collection-charges-heading,.upcoming-charges .related-loans-heading{min-height:44px;padding:4px 10px}.upcoming-table-head,.upcoming-summary-table .upcoming-date-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:6px 10px;margin:0;min-height:44px}.upcoming-table-head{min-height:32px;background:#f1f2f3;font-size:14px}.upcoming-summary-table .upcoming-date-row{width:100%;border:0;border-bottom:1px solid #ddd;border-radius:0}.upcoming-summary-table .upcoming-date-row>span{display:block}
+.record-group-heading[class*="collection-status-"]{justify-content:flex-start}.record-group-heading[class*="collection-status-"]>strong{font-size:.9em;background:#dfe3e6;border-radius:10px;padding:1px 7px}.collection-tile-right{gap:5px}.collection-tile-right .icon-action svg{width:20px;height:20px}.selected-payment .payment-selection-header .icon-action{border:1px solid #9a9a9a;border-radius:5px;background:#fff}.payment-allocation-row>label>span{font-size:var(--type-subhead)}.collection-name-link{border:0;background:none;font-weight:700;font-size:var(--type-headline);text-align:left;padding:0;min-height:44px;overflow-wrap:anywhere}.collection-note{margin:8px 0}.collection-note label{display:block;font-size:var(--type-subhead)}.collection-note textarea{display:block;width:100%;min-height:64px}.collection-note small{display:block}.collection-charge-row:not(#_){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:8px 10px}.charge-row-left,.charge-row-right{flex-direction:column;gap:4px}.charge-row-left:not(#_),.charge-row-right:not(#_){display:flex}.charge-row-left{align-items:flex-start;min-width:0}.charge-row-left strong{overflow-wrap:anywhere}.charge-row-right{align-items:flex-end;white-space:nowrap}.charge-remaining{color:#c62828}.charge-received{color:#237b39}.collection-charges-heading,.upcoming-charges .related-loans-heading{min-height:44px;padding:4px 10px}.upcoming-table-head,.upcoming-summary-table .upcoming-date-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:6px 10px;margin:0;min-height:44px}.upcoming-table-head{min-height:32px;background:#f1f2f3;font-size:var(--type-subhead)}.upcoming-summary-table .upcoming-date-row{width:100%;border:0;border-bottom:1px solid #ddd;border-radius:0}.upcoming-summary-table .upcoming-date-row>span{display:block}
 
 .record-group-heading[class*="collection-status-"]>strong{font-weight:400;color:#63676b;background:#e6e8ea}.collection-name-link,.record-field-link,.borrower-record dd button,.borrower-record dd a,.borrower-field-value button,.borrower-field-value a,.borrower-record a.ig-group-link{text-decoration:underline;text-underline-offset:3px}.record-field-link{border:0;background:none;padding:0;text-align:left;color:inherit;min-height:32px;overflow-wrap:anywhere}.charge-loan-link{font-weight:400}.upcoming-table-head,.upcoming-summary-table .upcoming-date-row{grid-template-columns:90px minmax(0,1fr);text-align:left}.upcoming-summary-table .upcoming-date-row>strong,.upcoming-table-head>span:last-child{text-align:left;justify-self:start}
 
@@ -358,11 +372,11 @@
 /* Match both sidebar states, including two-line navigation labels. */
 .live-desktop-nav .live-vertical-nav,.nav-collapsed .live-desktop-nav .live-vertical-nav{padding:12px 8px;flex-shrink:0}.live-desktop-nav .live-vertical-nav button{height:64px;min-height:64px;max-height:64px;flex-shrink:0;box-sizing:border-box;line-height:20px}.live-desktop-nav .live-nav-collapse{margin-top:8px;margin-bottom:0}.collection-workspace .record-group-heading>.paid-group-total{color:#237b39}.collection-workspace .charge-row-right>.charge-remaining{color:#c62828}.collection-workspace .charge-row-right>.charge-received{color:#237b39}.collection-workspace .charge-row-right>.zero-currency,.collection-workspace .zero-currency{color:#000}.collection-charge-row{position:relative}.collection-charge-row>.charge-row-left,.collection-charge-row>.charge-row-right{pointer-events:none}.collection-charge-row .charge-loan-link{position:relative;z-index:2;pointer-events:none}.collection-charge-row .charge-loan-text{pointer-events:auto;display:flex;align-items:center}.collection-charge-row>.charge-tile-action{position:absolute;inset:0;z-index:1;width:100%;height:100%;border:0;border-radius:0;background:transparent;padding:0;cursor:pointer}.collection-charge-row>.charge-tile-action:focus-visible{outline:2px solid #bf6900;outline-offset:-2px}
 
-.collection-note textarea{font-family:inherit;font-size:18px;line-height:1.4}#root{touch-action:pan-x pan-y}
+.collection-note textarea{font-family:inherit;font-size:var(--type-headline);line-height:1.4}#root{touch-action:pan-x pan-y}
 /* R146 group chat summary: a plain section with the note's spacing (no border, shadow or tint); neutral speaker tags. */
 .collection-chat-summary{margin:8px 0;overflow-wrap:anywhere}
 .collection-chat-heading{display:flex;flex-wrap:nowrap;align-items:center;gap:8px}
-.collection-chat-heading h3{margin:0;font-size:20px;min-width:0}
+.collection-chat-heading h3{margin:0;font-size:var(--type-title3);min-width:0}
 /* R165 (Echo UX 03-05): the title and the Shared group tag wrap inside their own box; the 44px Refresh button keeps the
    right of the row at 320px in Thai, with the icon-action look (no extra spacing). */
 .collection-chat-title{display:flex;flex:1 1 auto;min-width:0;flex-wrap:wrap;align-items:center;gap:8px}
@@ -372,11 +386,11 @@
 .collection-chat-refresh:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959}
 .collection-chat-refresh .collection-spinner{vertical-align:middle}
 .collection-chat-summary .collection-chat-refresh-status{color:#555}
-.collection-chat-meta{font-size:14px;line-height:1.4;color:#555;margin:2px 0}
+.collection-chat-meta{font-size:var(--type-subhead);line-height:1.4;color:#555;margin:2px 0}
 .collection-chat-headline{margin:4px 0;line-height:1.4}
 .collection-chat-points{list-style:none;margin:4px 0;padding:0;display:grid;gap:4px}
 .collection-chat-points li{display:flex;align-items:flex-start;gap:8px;line-height:1.4}
-.collection-chat-points .expense-payee-tag{margin-top:1px;white-space:nowrap;font-size:13px;padding:2px 8px}
+.collection-chat-points .expense-payee-tag{margin-top:1px;white-space:nowrap;font-size:var(--type-footnote);padding:2px 8px}
 .collection-chat-text{min-width:0}
 /* R150 (owner, 13 November 2026): one colour per speaker role on the point tags and on the role in the last-message line.
    Tune the six values here; each is at least 4.5:1 on the white panel and none is a payment-status colour (#c62828,
@@ -393,7 +407,7 @@
 .collection-chat-points li.collection-chat-latest-point{border-left:3px solid var(--chat-role-business);padding-left:6px}
 /* R158: Open chat in the Collection page header, after the borrower's name: link colour and underline, the chat icon and
    a 44px target that never wraps; the visible text names it (title gives the full purpose). */
-.payment-context .collection-header-chat{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:44px;min-width:44px;padding:0 4px;white-space:nowrap;font-size:16px;text-underline-offset:3px}
+.payment-context .collection-header-chat{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:44px;min-width:44px;padding:0 4px;white-space:nowrap;font-size:var(--type-body);text-underline-offset:3px}
 .collection-header-chat .collection-header-chat-icon{width:18px;height:18px;flex:0 0 18px}
 /* R158 UX-HDR-CHAT-02: at 480px and below the icon alone, in the same bordered 44px frame as Payment history (secondary-button
    border, radius and background; 24px icon), so it reads as a tappable action (blue icon, no underline); aria-label and title name it. */
@@ -427,7 +441,7 @@
 .borrower-list-chat:not(.borrower-list-command) .borrower-tile-main:last-child{margin-right:44px}
 /* UX-R161-RO-01: a read-only user's borrower details: the name flexible, the chat button (44px) on its line, right. */
 .borrower-readonly-heading{display:flex;align-items:center;gap:8px}
-.borrower-readonly-heading>h2{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;font-size:24px;line-height:1.4}
+.borrower-readonly-heading>h2{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;font-size:var(--type-title2);line-height:1.4}
 /* R154 UX-BRW-IGLINK-01: a refused Save scrolls the failing field's label to the top, below the sticky header. */
 .borrower-record form>label{scroll-margin-top:calc(var(--live-header-height,60px) + 12px)}
 .borrower-record a.ig-group-link{color:var(--accent,#0b57d0);overflow-wrap:anywhere;word-break:break-all}
@@ -447,9 +461,9 @@ input[inputmode=numeric]::placeholder{color:#767676;opacity:1}
 
 .management-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}.management-cards article{background:white;border:1px solid #ddd;border-radius:8px;padding:16px}
 
-.management-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.management-chart{background:white;border:1px solid #ddd;border-radius:8px;padding:12px;min-width:0}.management-pie{width:170px;height:170px;border-radius:50%;margin:12px auto}.management-line-chart{display:block;width:100%;height:auto}.management-chart table{width:100%;font-size:14px}.management-chart th{text-align:left;font-weight:400}.management-chart td{text-align:right;white-space:nowrap}
+.management-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.management-chart{background:white;border:1px solid #ddd;border-radius:8px;padding:12px;min-width:0}.management-pie{width:170px;height:170px;border-radius:50%;margin:12px auto}.management-line-chart{display:block;width:100%;height:auto}.management-chart table{width:100%;font-size:var(--type-subhead)}.management-chart th{text-align:left;font-weight:400}.management-chart td{text-align:right;white-space:nowrap}
 
-.management-inactive{color:#707070;background:#f4f4f4}.management-position>article{margin-bottom:1rem}.management-position h2{font-size:1.15rem}.management-position .management-chart>article+article{border-top:1px solid #ddd;margin-top:.75rem;padding-top:.75rem}
+.management-inactive{color:#707070;background:#f4f4f4}.management-position>article{margin-bottom:1rem}.management-position h2{font-size:var(--type-headline)}.management-position .management-chart>article+article{border-top:1px solid #ddd;margin-top:.75rem;padding-top:.75rem}
 
 /* Management uses the same workflows on narrow screens; only presentation changes. */
 .management-workspace,.management-position,.management-cards>article{min-width:0;max-width:100%}
@@ -479,18 +493,18 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* Partner cards retain the AppSheet pool-share and settlement summaries. */
 .partner-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px}
 .partner-card{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:18px;border:1px solid #d2d2d2;border-radius:10px;background:#fff;text-align:left;color:inherit;min-width:0}
-.partner-card>span,.partner-card-name{max-width:100%;overflow-wrap:anywhere}.partner-card-name{font-size:22px}.partner-card-profit{font-size:15px}
+.partner-card>span,.partner-card-name{max-width:100%;overflow-wrap:anywhere}.partner-card-name{font-size:var(--type-title2)}.partner-card-profit{font-size:var(--type-subhead)}
 .partner-share{width:142px;height:142px;border-radius:50%;align-self:center;display:grid;place-items:center;margin-top:4px;flex-shrink:0}
-.partner-share>span{width:108px;height:108px;border-radius:50%;background:white;display:grid;place-items:center;font-size:24px;font-weight:700}.partner-share-label{align-self:center;font-size:14px;color:#5e5e5e}
+.partner-share>span{width:108px;height:108px;border-radius:50%;background:white;display:grid;place-items:center;font-size:var(--type-title2);font-weight:700}.partner-share-label{align-self:center;font-size:var(--type-subhead);color:#5e5e5e}
 .management-workspace .borrower-record dl,.management-financial-workspace .borrower-record dl{gap:18px 28px}
-.management-workspace .borrower-record dt,.management-financial-workspace .borrower-record dt{font-size:14px;color:#626262;margin-bottom:5px}
-.management-workspace .borrower-record dd,.management-financial-workspace .borrower-record dd{font-size:18px;line-height:1.45;margin-left:0}
+.management-workspace .borrower-record dt,.management-financial-workspace .borrower-record dt{font-size:var(--type-subhead);color:#626262;margin-bottom:5px}
+.management-workspace .borrower-record dd,.management-financial-workspace .borrower-record dd{font-size:var(--type-headline);line-height:1.45;margin-left:0}
 .management-financial-workspace .borrower-card>span{display:flex;flex-direction:column;gap:7px;min-width:0}
 .management-workspace .borrower-direct-actions button,.management-financial-workspace .borrower-direct-actions button,.management-related-actions>button{border:1px solid #bdbdbd;border-radius:6px;background:#fff7ec;padding:8px 12px;min-height:44px;color:#713900}
 .management-workspace .borrower-direct-actions button:disabled,.management-financial-workspace .borrower-direct-actions button:disabled{background:#f1f1f1;color:#777;opacity:.65}
 .management-related-actions{grid-column:1/-1;gap:10px;flex-wrap:wrap}
 
-.management-reference .management-reference-option{min-height:44px;padding:6px 10px;margin:3px 0;gap:10px}.management-reference-option small{font-size:14px}
+.management-reference .management-reference-option{min-height:44px;padding:6px 10px;margin:3px 0;gap:10px}.management-reference-option small{font-size:var(--type-subhead)}
 
 .live-menu-toggle.has-back{display:block;min-width:44px;min-height:44px;padding:8px}
 
@@ -499,7 +513,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .related-loans-heading>h2,.root-record-heading>h2,.payment-context>strong{flex:1 1 160px;min-width:0;text-align:left;overflow-wrap:anywhere}
 .borrower-direct-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto}
 .record-action{align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;border-radius:6px;color:inherit}.record-action:not(#_){display:inline-flex;border:1px solid #bcbcbc;background:#fff;padding:7px 10px}
-.record-action-icon{display:inline-flex;align-items:center;justify-content:center;font-size:20px}.record-action-icon svg{width:21px;height:21px}.record-action-label{font-size:14px;white-space:normal}.record-action:disabled{opacity:.5}
+.record-action-icon{display:inline-flex;align-items:center;justify-content:center;font-size:var(--type-title3)}.record-action-icon svg{width:21px;height:21px}.record-action-label{font-size:var(--type-subhead);white-space:normal}.record-action:disabled{opacity:.5}
 @media(max-width:1050px){
  .record-action-label:not(#_){display:none}.record-action{width:44px;flex:0 0 44px}.record-action:not(#_){padding:7px}.record-action-icon:not(#_){display:inline-flex}
  .borrower-record>.related-loans-heading:has(.borrower-direct-actions){display:flex;grid-template-columns:none}
@@ -524,7 +538,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 }
 .cash-accounts-layout{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr);gap:16px;align-items:start}.cash-accounts-layout>section{min-width:0}
 .cash-holder-choice{display:flex;align-items:center;gap:6px}.cash-holder-choice>.borrower-card{flex:1;min-width:0}.cash-holder-choice>.record-action{flex-shrink:0}
-.management-position table{width:100%;border-collapse:collapse;font-size:14px}.management-position th,.management-position td{padding:10px;border-bottom:1px solid #ddd;text-align:right;white-space:nowrap}.management-position th:first-child,.management-position td:first-child{text-align:left}.management-position th{font-weight:600;background:#f2f2f2}.management-position .cash-table-scroll{margin-bottom:18px}.management-position .record-field-link{min-height:44px}
+.management-position table{width:100%;border-collapse:collapse;font-size:var(--type-subhead)}.management-position th,.management-position td{padding:10px;border-bottom:1px solid #ddd;text-align:right;white-space:nowrap}.management-position th:first-child,.management-position td:first-child{text-align:left}.management-position th{font-weight:600;background:#f2f2f2}.management-position .cash-table-scroll{margin-bottom:18px}.management-position .record-field-link{min-height:44px}
 @media(max-width:1050px){.cash-accounts-layout{grid-template-columns:minmax(0,1fr)}}
 
 @media(min-width:1051px){.cash-accounts-layout .record-action.icon-action{width:auto;max-width:none;flex:0 0 auto}.cash-accounts-layout .record-action.icon-action:not(#_){padding:7px 10px}}
@@ -533,15 +547,15 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .cash-position-holder td{font-weight:700;background:#f2f2f2}.cash-holder-toggle{border:0;background:transparent;padding:4px 0;min-height:44px;font:inherit;font-weight:700;text-align:left}.cash-position-account td{font-weight:400}.cash-position-account td:first-child{padding-left:30px}.cash-position-account .record-field-link{font-weight:400}.cash-ledger-row{cursor:pointer}.cash-ledger-row:hover{background:#fff6e8}.cash-ledger-row:focus-visible{outline:2px solid #a65700;outline-offset:-2px}
 
 .management-position .cash-ledger-table{table-layout:fixed}.cash-ledger-table th:first-child{width:25%}.cash-ledger-table th:last-child{width:29%}.management-position .cash-ledger-counterparty{white-space:normal;text-align:left;overflow-wrap:anywhere}.cash-ledger-counterparty>span{display:block}
-@media(max-width:1050px){.management-position .cash-ledger-table th,.management-position .cash-ledger-table td{padding:8px 5px;font-size:14px}.cash-ledger-row>td:first-child>span{display:block;margin-top:3px}.management-position .cash-ledger-table td:last-child{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}}
+@media(max-width:1050px){.management-position .cash-ledger-table th,.management-position .cash-ledger-table td{padding:8px 5px;font-size:var(--type-subhead)}.cash-ledger-row>td:first-child>span{display:block;margin-top:3px}.management-position .cash-ledger-table td:last-child{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}}
 
 .cash-holder-choice.is-selected{background:#fff0dd;box-shadow:inset 3px 0 #b75b00;border-radius:5px}.cash-holder-choice.is-selected>.borrower-card{background:transparent;font-weight:700}.cash-selected-holder-heading{scroll-margin-top:80px}.cash-mobile-position{display:none}
-@media(max-width:1050px){.cash-desktop-position{display:none}.cash-mobile-position{display:block}.cash-mobile-position-heading,.cash-mobile-holder,.cash-mobile-account{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,44%);gap:10px;align-items:center;width:100%;box-sizing:border-box;padding:8px;border-bottom:1px solid #ddd}.cash-mobile-position-heading{font-size:14px;background:#f4f4f4}.cash-mobile-holder{font:inherit;font-weight:700;border:0;border-bottom:1px solid #ddd;background:#eee;min-height:44px;text-align:left}.cash-mobile-position-heading>span:last-child,.cash-mobile-holder>strong,.cash-mobile-account>span{text-align:right;overflow-wrap:anywhere}.cash-mobile-holder>span,.cash-mobile-account>button{min-width:0;overflow-wrap:anywhere}.cash-mobile-account{padding-left:24px}.cash-mobile-account>button{text-align:left;font-weight:400;white-space:normal}.cash-position-more{margin-top:12px}.cash-position-more>summary{min-height:44px;cursor:pointer;padding:10px 8px}.cash-position-more>small{display:block;color:#666;margin-bottom:8px}}
+@media(max-width:1050px){.cash-desktop-position{display:none}.cash-mobile-position{display:block}.cash-mobile-position-heading,.cash-mobile-holder,.cash-mobile-account{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,44%);gap:10px;align-items:center;width:100%;box-sizing:border-box;padding:8px;border-bottom:1px solid #ddd}.cash-mobile-position-heading{font-size:var(--type-subhead);background:#f4f4f4}.cash-mobile-holder{font:inherit;font-weight:700;border:0;border-bottom:1px solid #ddd;background:#eee;min-height:44px;text-align:left}.cash-mobile-position-heading>span:last-child,.cash-mobile-holder>strong,.cash-mobile-account>span{text-align:right;overflow-wrap:anywhere}.cash-mobile-holder>span,.cash-mobile-account>button{min-width:0;overflow-wrap:anywhere}.cash-mobile-account{padding-left:24px}.cash-mobile-account>button{text-align:left;font-weight:400;white-space:normal}.cash-position-more{margin-top:12px}.cash-position-more>summary{min-height:44px;cursor:pointer;padding:10px 8px}.cash-position-more>small{display:block;color:#666;margin-bottom:8px}}
 @media(max-width:1050px){.cash-position-more .cash-position-tree th:first-child,.cash-position-more .cash-position-tree td:first-child{position:sticky;left:0;background:#fff;z-index:1}.cash-position-more .cash-position-tree .cash-position-holder td:first-child{background:#f2f2f2}}
 
 /* Tablet presentation is width based; orientation never remounts a workspace. */
 @media(min-width:768px){
- .live-shell input:not([type=checkbox]):not([type=radio]),.live-shell select,.live-shell textarea{font-size:16px;max-width:100%;box-sizing:border-box}
+ .live-shell input:not([type=checkbox]):not([type=radio]),.live-shell select,.live-shell textarea{font-size:var(--type-body);max-width:100%;box-sizing:border-box}
  .live-shell .topbar{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-top:max(6px,env(safe-area-inset-top))}
  .live-shell main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
  .live-shell button,.live-shell summary{touch-action:manipulation}
@@ -553,13 +567,13 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
  .live-shell main{height:auto;min-height:0;overflow:visible;padding-bottom:max(24px,env(safe-area-inset-bottom))}
  .live-shell .work-grid,.live-shell .collection-workspace{height:auto;min-height:0}
  .live-shell .work-grid>.list-panel,.live-shell .work-grid>.detail-panel,.live-shell .standalone-records,.live-shell .borrower-record,.live-shell .selected-payment{height:auto;max-height:none;overflow-y:visible}
- .live-shell .record-action-label,.live-shell .borrower-direct-actions .record-action-label{font-size:14px}.live-shell .record-action-label:not(#_),.live-shell .borrower-direct-actions .record-action-label:not(#_){display:inline}
+ .live-shell .record-action-label,.live-shell .borrower-direct-actions .record-action-label{font-size:var(--type-subhead)}.live-shell .record-action-label:not(#_),.live-shell .borrower-direct-actions .record-action-label:not(#_){display:inline}
  .live-shell .record-action,.live-shell .record-action.icon-action,.cash-accounts-layout .record-action.icon-action{width:auto;max-width:100%;flex:0 1 auto;min-height:44px}.live-shell .record-action:not(#_),.live-shell .record-action.icon-action:not(#_),.cash-accounts-layout .record-action.icon-action:not(#_){padding:7px 10px}
  .live-shell .borrower-direct-actions{gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
  .live-shell .related-loans-heading,.live-shell .payment-context{flex-wrap:wrap}
  /* UPC-HEAD-01: the Upcoming headings keep their 20px at every width; the other section headings take the tablet 19px. */
  .live-shell .related-loans-heading>h2{flex:1 1 220px}
- .live-shell :not(.upcoming-directory,.upcoming-event)>.related-loans-heading>h2:not(#_){font-size:19px}
+ .live-shell :not(.upcoming-directory,.upcoming-event)>.related-loans-heading>h2:not(#_){font-size:var(--type-headline)}
  .live-shell .borrower-record form{max-width:900px}
  .live-shell .management-reference{min-width:0;max-width:100%}
  .live-shell .management-reference-option{min-height:44px;white-space:normal;overflow-wrap:anywhere}
@@ -594,15 +608,15 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
  .live-shell .dashboard-record>.dashboard-section:first-of-type{grid-column:1/-1}
  .live-shell .dashboard-section dl:has(>div){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;margin-block:12px}
  .live-shell .dashboard-section dl>div{min-width:0}
- .live-shell .dashboard-section dt{font-size:15px;line-height:1.35;overflow-wrap:anywhere}
- .live-shell .dashboard-section dd{margin:4px 0 0;font-size:22px;line-height:1.3;overflow-wrap:anywhere}
+ .live-shell .dashboard-section dt{font-size:var(--type-subhead);line-height:1.35;overflow-wrap:anywhere}
+ .live-shell .dashboard-section dd{margin:4px 0 0;font-size:var(--type-title2);line-height:1.3;overflow-wrap:anywhere}
  .live-shell .dashboard-section h3{margin:18px 0 8px}
  .live-shell .dashboard-section:not(:first-of-type) dl:has(>div){grid-template-columns:minmax(0,1fr)}
 }
 
 
 /* Approved pinned-page interpretation and caption fit; financial values are unchanged. */
-.list-meaning-legend{font-size:14px;line-height:1.4;color:#555;margin:8px 10px;overflow-wrap:anywhere}
+.list-meaning-legend{font-size:var(--type-subhead);line-height:1.4;color:#555;margin:8px 10px;overflow-wrap:anywhere}
 .payment-status-symbol{display:inline-block;font-size:.85em;min-width:1em;margin-right:5px;text-align:center}
 .record-action.destructive-action{color:#b3261e}.record-action.destructive-action:not(#_){border-color:#b3261e}
 .borrower-direct-actions .record-action.destructive-action{color:#b3261e;margin-inline-start:12px}
@@ -610,10 +624,10 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .borrower-record form>label>input[type=checkbox]{width:24px;height:24px;flex:0 0 24px;margin:0}
 /* R201: the loan name fills the link box (at least 44px tall, the text centred) and never reaches past it; blank space beside the box opens the charge. */
 .collection-charge-row .charge-loan-link{min-height:44px;display:grid}
-.collection-tile-status{font-size:14px;color:#4a4a4a;font-weight:400}
+.collection-tile-status{font-size:var(--type-subhead);color:#4a4a4a;font-weight:400}
 /* R190 COL-LATE-03: a tile status line wraps only at its " · " separators. */
 .collection-tile-status-part{white-space:nowrap}
-.cash-date-picker{position:relative;display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 10px;border:1px solid #767676;border-radius:4px;background:#fff;font-size:16px;color:#202124}
+.cash-date-picker{position:relative;display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 10px;border:1px solid #767676;border-radius:4px;background:#fff;font-size:var(--type-body);color:#202124}
 .cash-date-picker input[type=date]{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer}
 .cash-date-picker:focus-within{outline:2px solid #bf6900;outline-offset:2px}
 .cash-dashboard-card>summary{display:flex;align-items:center;min-height:44px;cursor:pointer}.cash-dashboard-card>summary>h2{margin:0}
@@ -622,11 +636,11 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .form-sticky-actions{display:flex;gap:8px}.form-sticky-actions>button{min-height:44px}
 @media(max-width:1050px){.borrower-record:has(>form>.form-sticky-actions){overflow:visible}.live-shell :is(.list-panel,.detail-panel,.standalone-records):has(.form-sticky-actions){overflow:clip}.form-sticky-actions{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:3;display:flex;gap:8px;margin:12px -8px 0;padding:8px;background:#fff;border-top:1px solid #ccc}.form-sticky-actions>button{flex:1;min-height:44px}}
 .close-summary{padding:12px;border:1px solid #ccc;border-radius:8px;background:#f7f8f9}
-.close-summary .close-basis{font-size:14px;line-height:1.5;margin:-4px 0 12px;color:#5f6368}
+.close-summary .close-basis{font-size:var(--type-subhead);line-height:1.5;margin:-4px 0 12px;color:#5f6368}
 .close-summary dl{display:flex;flex-wrap:wrap;gap:16px 32px;margin:0}.close-summary dd{margin:4px 0;font-weight:600}.close-summary dl>div:last-child dd{font-size:1.3em}
-.dashboard-secondary>h3,.live-shell .dashboard-section .dashboard-secondary>h3{font-size:1.15rem;font-weight:600;margin-top:1.5rem}
+.dashboard-secondary>h3,.live-shell .dashboard-section .dashboard-secondary>h3{font-size:var(--type-headline);font-weight:600;margin-top:1.5rem}
 /* R116: the Monthly Forecast basis note (realized and projected profit are before principal write-offs). */
-.dashboard-note,.live-shell .dashboard-section .dashboard-note{margin:-4px 0 8px;font-size:.85rem;line-height:1.35;color:#555}
+.dashboard-note,.live-shell .dashboard-section .dashboard-note{margin:-4px 0 8px;font-size:var(--type-footnote);line-height:1.35;color:#555}
 @media(min-width:768px){
  .live-shell .record-action,.live-shell .borrower-record .record-action.icon-action{width:auto;max-width:100%;flex:0 1 auto}.live-shell .record-action:not(#_),.live-shell .borrower-record .record-action.icon-action:not(#_){padding:7px 10px}
  .live-shell .record-action-label{overflow-wrap:normal;word-break:normal}.live-shell .record-action-label:not(#_){display:inline}
@@ -644,16 +658,16 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
 .payment-record>.related-loans-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.payment-record>.related-loans-heading>h2{flex:1 1 160px;min-width:0;margin-right:8px}.payment-direct-actions{position:static;max-width:100%;flex-wrap:wrap;margin-left:auto}
 
-.field-help{font-size:14px;line-height:1.5;margin:4px 0 12px;color:#444}.field-help output{font-weight:600}
+.field-help{font-size:var(--type-subhead);line-height:1.5;margin:4px 0 12px;color:#444}.field-help output{font-weight:600}
 /* R122 (Echo R122-NEW-07): the translate error keeps the error red over .field-help. */
 .field-help.translate-error{color:#b3261e}
 .referrer-truncated{display:block}
 .referrer-results{display:flex;flex-direction:column;gap:4px;max-height:264px;overflow-y:auto;margin:4px 0 12px;border:1px solid #ccc;border-radius:4px;padding:4px}.referrer-result{min-height:44px;text-align:left;background:#fff;border:0;border-radius:4px;padding:8px;font:inherit;color:inherit;overflow-wrap:anywhere}.referrer-result:hover,.referrer-result:focus-visible{background:#eef3fb}.referrer-result[aria-pressed=true]{font-weight:600;background:#e6efe6}
-.settlement-status{width:fit-content;border:1px solid #ccc;border-radius:4px;padding:1px 6px;color:#444;background:#f2f2f2;font-size:14px}.settlement-status:not(#_){display:inline-block}
-.chart-tick{font-size:16px;fill:#444;font-variant-numeric:tabular-nums}.analytics-pie-legend{list-style:none;padding:0;margin:12px 0;font-size:14px}.analytics-pie-legend li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:baseline;margin:6px 0}.analytics-pie-legend li>span:nth-child(2){overflow-wrap:anywhere}.pie-swatch{width:12px;height:12px;display:inline-block;border:1px solid #777}.analytics-pie-legend strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.settlement-status{width:fit-content;border:1px solid #ccc;border-radius:4px;padding:1px 6px;color:#444;background:#f2f2f2;font-size:var(--type-subhead)}.settlement-status:not(#_){display:inline-block}
+.chart-tick{font-size:var(--type-body);fill:#444;font-variant-numeric:tabular-nums}.analytics-pie-legend{list-style:none;padding:0;margin:12px 0;font-size:var(--type-subhead)}.analytics-pie-legend li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:baseline;margin:6px 0}.analytics-pie-legend li>span:nth-child(2){overflow-wrap:anywhere}.pie-swatch{width:12px;height:12px;display:inline-block;border:1px solid #777}.analytics-pie-legend strong{white-space:nowrap;font-variant-numeric:tabular-nums}
 
 .notification-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.notifications-record ul{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:6px}.notifications-record .borrower-card.notification-history-row{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:44px;padding:8px 12px;border:1px solid var(--border-tint,#dedede);border-radius:6px;font:inherit;color:inherit}.notification-history-row>*{min-width:0;overflow-wrap:anywhere}.notification-history-row>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}.notification-history-row>small{font-size:14px;line-height:1.5;color:#444}
+.notifications-record ul{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:6px}.notifications-record .borrower-card.notification-history-row{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:44px;padding:8px 12px;border:1px solid var(--border-tint,#dedede);border-radius:6px;font:inherit;color:inherit}.notification-history-row>*{min-width:0;overflow-wrap:anywhere}.notification-history-row>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}.notification-history-row>small{font-size:var(--type-subhead);line-height:1.5;color:#444}
 
 .collection-note textarea{overflow-y:hidden;resize:none}
 .collection-receipt-gallery{display:flex;gap:12px;overflow-x:auto;max-width:100%;padding-block:4px 12px;overscroll-behavior-x:contain}
@@ -662,35 +676,35 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .collection-receipt-image img{display:block;width:100%;height:360px;object-fit:contain}
 .selected-payment .payment-receipt-preview,.receipt-control .payment-receipt-preview{display:block;width:100%;height:auto;max-width:640px;max-height:none;object-fit:contain;margin-block:12px}
 .payment-receipt-slot{position:relative;width:100%;max-width:640px;min-height:64px}
-.selected-payment .payment-receipt-remove,.receipt-control .payment-receipt-remove{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:44px;height:44px;min-width:44px;padding:0;border:1px solid #666;border-radius:50%;background:#fff;color:#222;font-size:28px;line-height:1;box-shadow:0 1px 5px #0003}
+.selected-payment .payment-receipt-remove,.receipt-control .payment-receipt-remove{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:44px;height:44px;min-width:44px;padding:0;border:1px solid #666;border-radius:50%;background:#fff;color:#222;font-size:var(--type-title1);line-height:1;box-shadow:0 1px 5px #0003}
 
 .live-shell .borrower-card.loan-related-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 10px}
 .loan-related-date{display:flex;flex-direction:column;gap:2px;min-width:0;text-align:left}
 .loan-related-date small{overflow-wrap:anywhere}
 .loan-related-amounts{display:flex;gap:12px;flex-shrink:0;text-align:right;font-variant-numeric:tabular-nums}
 .loan-related-amounts>span{display:flex;flex-direction:column;gap:2px}
-.loan-related-amounts small{font-size:14px;font-weight:400}
+.loan-related-amounts small{font-size:var(--type-subhead);font-weight:400}
 
 .waiting-sync-button{position:relative}
-.waiting-sync-badge{position:absolute;top:-7px;right:-7px;display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#b3261e;color:#fff;border:2px solid #fff;font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none}
+.waiting-sync-badge{position:absolute;top:-7px;right:-7px;display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#b3261e;color:#fff;border:2px solid #fff;font-size:var(--type-caption2);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none}
 
 /* Keep the refresh action recognizable; shape and text distinguish failure. */
 .live-header-refresh.refresh-failed { position: relative; }
-.refresh-failure-badge { position: absolute; top: 1px; right: 0; min-width: 17px; height: 17px; border-radius: 50%; background: #8b1a1a; color: white; border: 1px solid white; font: bold 13px/15px sans-serif; text-align: center; }
+.refresh-failure-badge { position: absolute; top: 1px; right: 0; min-width: 1.31em; height: 1.31em; border-radius: 50%; background: #8b1a1a; color: white; border: 1px solid white; font-size: var(--type-footnote); font-weight: 700; line-height: 1.15em; text-align: center; }
 
 /* HDR-SYNC-06: a fixed 88px cell, so the search icon never moves between the bar, the time and a failed section. */
 .header-sync-cell { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; width: 88px; flex: 0 0 88px; min-height: 44px; }
 /* HDR-SYNC-03: the cell always holds the hidden sync live region; without a visible status it takes no space. */
 .header-sync-cell:not(:has(.live-sync-status)) { display: contents; }
 /* HDR-SYNC-02: text never exceeds two lines; Thai keeps the section name whole (.sync-section). */
-.live-sync-status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 88px; padding: 2px 4px; font-size: 13px; line-height: 1.15; text-align: right; font-variant-numeric: tabular-nums; }
+.live-sync-status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 88px; padding: 2px 4px; font-size: var(--type-footnote); line-height: 1.15; text-align: right; font-variant-numeric: tabular-nums; }
 .live-sync-status.failed { font-weight: 700; padding: 2px 0; }
 /* R133 SYNC-ACT-UX-1: the activity beside a spinning refresh icon reads in the normal colour and weight (never stale or failed). */
 .live-sync-status.activity { color: inherit; font-weight: 400; }
 .sync-section { display: inline-block; }
 /* HDR-SYNC-PCT-01: the percentage stacks above the bar, both right-aligned. */
 .live-sync-status.syncing { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px; padding: 0 4px; }
-.live-sync-status.syncing .header-load-percent { font-size: 12px; line-height: 14px; font-weight: 600; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.live-sync-status.syncing .header-load-percent { font-size: var(--type-caption1); line-height: 14px; font-weight: 600; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .live-sync-status.syncing .header-load-progress { width: 60px; height: 6px; flex: 0 0 auto; border-radius: 3px; }
 /* R185 UXR-NAV-04: "Saved changes: none" reads at full contrast; it is an entry, not a disabled control. */
 .waiting-sync-button.all-synced { opacity: 1; }
@@ -716,7 +730,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .sync-toast.late-charge-toast { bottom: calc(16px + env(safe-area-inset-bottom)); }
 .sync-toast.late-charge-toast.refused { background: #fdecea; color: #8b1a1a; }
 .sync-toast.data-check-toast { bottom: 64px; background: #fdecea; color: #8b1a1a; }
-.sync-toast { position: fixed; z-index: 46; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); margin: 0; padding: 8px 12px; border-radius: 6px; background: #e6f4ea; color: #1e4620; font-size: 14px; box-shadow: 0 2px 8px rgb(0 0 0 / 25%); transition: opacity 150ms; }
+.sync-toast { position: fixed; z-index: 46; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); margin: 0; padding: 8px 12px; border-radius: 6px; background: #e6f4ea; color: #1e4620; font-size: var(--type-subhead); box-shadow: 0 2px 8px rgb(0 0 0 / 25%); transition: opacity 150ms; }
 .sync-toast.idle { opacity: 0; pointer-events: none; }
 .live-shell:has(.live-bottom-nav) .sync-toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
 /* UX-CHK-01: above the bottom navigation the data-check toast still stacks above SyncedToast (one toast line + gap). */
@@ -730,10 +744,10 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .header-load-progress::-webkit-progress-value { background: #252525; border-radius: 3px; }
 @media (prefers-reduced-motion: no-preference) { .header-load-progress::-webkit-progress-value { transition: width 180ms ease; } }
 .header-load-progress::-moz-progress-bar { background: #252525; border-radius: 3px; }
-.offline-mode-status,.offline-preparation-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:8px 12px;border-radius:6px;font-size:14px;line-height:1.4}
+.offline-mode-status,.offline-preparation-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:8px 12px;border-radius:6px;font-size:var(--type-subhead);line-height:1.4}
 .offline-mode-status{background:#fff3e0;color:#5c2e00;border:1px solid #b75b00}
 .offline-preparation-status{background:#f2f2f2;color:#303030}
-.offline-preparation-status>button{min-height:44px;padding:8px 14px;border:1px solid #9a9a9a;border-radius:5px;background:#fff;font-size:14px}
+.offline-preparation-status>button{min-height:44px;padding:8px 14px;border:1px solid #9a9a9a;border-radius:5px;background:#fff;font-size:var(--type-subhead)}
 
 /* Only the modal drawer moves; the workspace and fixed navigation stay put. */
 .live-menu-dialog { transform: translateX(var(--drawer-offset, 0px)); }
@@ -755,7 +769,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* The shared pull strip precedes the header; fixed footer positioning is unchanged. */
 .workspace-pull-feedback{height:var(--workspace-pull,0px);flex:0 0 var(--workspace-pull,0px);overflow:hidden;display:flex;justify-content:center;align-items:center;background:#fff;color:#303030;pointer-events:none}
-.workspace-pull-cue{display:flex;align-items:center;gap:8px;font-size:14px;line-height:1.5}
+.workspace-pull-cue{display:flex;align-items:center;gap:8px;font-size:var(--type-subhead);line-height:1.5}
 .workspace-pull-cue.armed{font-weight:600}
 @media(min-width:1051px) and (max-width:1199px){.live-desktop-nav{top:calc(var(--live-header-height,60px) + var(--workspace-pull,0px))}}
 /* The page scrolls below 1200px, so a record section brought into view (Related loans, Upcoming) clears the sticky header,
@@ -766,8 +780,8 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:1051px) and (max-width:1199px){.live-desktop-nav .live-nav-collapse{box-shadow:0 -4px 0 12px #fff}}
 @media(prefers-reduced-motion:no-preference){.live-shell[data-pull-phase="settling"] .workspace-pull-feedback{transition:height 180ms ease-out,flex-basis 180ms ease-out}.live-shell[data-pull-phase="settling"] .live-desktop-nav{transition:top 180ms ease-out}}
 
-.app-update-status{font-size:14px;line-height:1.3;max-width:260px;color:inherit}
-.app-update-banner{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:8px 12px;border-radius:6px;border:1px solid #9a9a9a;background:#fff;color:#303030;font-size:14px;line-height:1.4}.app-update-banner>span{flex:1 1 180px}.app-update-banner>button{min-height:44px}
+.app-update-status{font-size:var(--type-subhead);line-height:1.3;max-width:260px;color:inherit}
+.app-update-banner{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:8px 12px;border-radius:6px;border:1px solid #9a9a9a;background:#fff;color:#303030;font-size:var(--type-subhead);line-height:1.4}.app-update-banner>span{flex:1 1 180px}.app-update-banner>button{min-height:44px}
 
 @media(max-width:1050px){
  .live-shell .topbar:has(.app-update-status){padding-bottom:28px}
@@ -785,12 +799,13 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .selected-payment .allocation-summary{grid-template-columns:auto 44px minmax(0,1fr) auto}
 @media(max-width:600px){.selected-payment .allocation-summary{grid-template-columns:minmax(0,1fr) 44px auto}}
 @media(max-width:1050px){.selected-payment .payment-charge-scroll{max-height:none;overflow:visible}}
-.request-reference>summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+/* R225 (UX-APPLE-A11Y-02): the Analytics "Values" disclosure is a 44px target with the same turning marker. */
+.request-reference>summary,.management-chart details>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;list-style:none}.management-chart details>summary::-webkit-details-marker{display:none}
 
 /* W5 shell: sign-out separated from language, sidebar fits 1280×800, signed-out card. */
 .live-account-signout-group{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding-top:12px;border-top:1px solid #ccc}
-.live-desktop-nav .live-account-controls{gap:8px}
-.live-account-signout-note{margin:0;font-size:14px;line-height:1.4;color:#444;overflow-wrap:anywhere}
+.live-desktop-nav .live-account-controls{gap:8px;font-size:var(--type-subhead)}.live-desktop-nav .live-account-controls button:not(.live-account-icon){font-size:inherit}/* R225: the sidebar's account controls use the subhead style, so their labels stay on one line and the 1280×800 sidebar fits at the default text size. */
+.live-account-signout-note{margin:0;font-size:var(--type-subhead);line-height:1.4;color:#444;overflow-wrap:anywhere}
 @media(min-width:1051px){.nav-collapsed .live-account-signout-group{align-items:center}}
 /* R129: ten workspace items (Referrers added) still fit 1280×800: each item keeps the 44 px touch target, 2 px apart. */
 .live-desktop-nav .live-vertical-nav button{height:auto;min-height:44px;max-height:none;padding:4px 14px}
@@ -798,29 +813,29 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .live-shell .topbar:not(:has(.live-menu-toggle)) .live-brand{grid-column:1/3}
 .access-language{display:flex;gap:8px;margin:16px 0 0;padding:0;border:0;min-width:0}
 @media(min-width:1051px){.access-blocked .access-language{display:none}}
-.sign-in-failure{margin:12px 0 0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.sign-in-failure{margin:12px 0 0;font-size:var(--type-subhead);line-height:1.5;overflow-wrap:anywhere}
 
 /* W5 E re-check corrections. */
 @media(max-width:1050px){html:has(.form-sticky-actions),html:has(.live-shell .live-bottom-nav):has(.form-sticky-actions){scroll-padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
 .live-account-signout:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959}
-.request-reference>summary::before,.cash-dashboard-card>summary::before{content:'▸';margin-inline-end:8px}
-.request-reference[open]>summary::before,.cash-dashboard-card[open]>summary::before{content:'▾'}
+.request-reference>summary::before,.cash-dashboard-card>summary::before,.management-chart details>summary::before{content:'▸';margin-inline-end:8px}
+.request-reference[open]>summary::before,.cash-dashboard-card[open]>summary::before,.management-chart details[open]>summary::before{content:'▾'}
 /* Decorative disclosure marker: empty alternative text where supported, so it is not read out. */
-@supports (content:'x'/''){.request-reference>summary::before,.cash-dashboard-card>summary::before{content:'▸'/''}.request-reference[open]>summary::before,.cash-dashboard-card[open]>summary::before{content:'▾'/''}}
+@supports (content:'x'/''){.request-reference>summary::before,.cash-dashboard-card>summary::before,.management-chart details>summary::before{content:'▸'/''}.request-reference[open]>summary::before,.cash-dashboard-card[open]>summary::before,.management-chart details[open]>summary::before{content:'▾'/''}}
 @media(max-width:600px){.app-update-banner>span{flex-basis:100%}}
 /* R072 About: the expanded sidebar shows About as an icon beside the language choice. */
 .live-account-row{display:flex;gap:8px;align-items:stretch}.live-account-row>.language{flex:1;min-width:0}.live-account-row>.live-account-icon{flex:0 0 44px;min-width:44px;padding:0;display:flex;align-items:center;justify-content:center}
 /* R072 About: card rows follow .loan-detail dl; at phone width the label sits above its left-aligned value. */
-.about-record{max-width:800px}.about-identity{display:flex;align-items:center;gap:10px;margin:8px 0 4px}.about-identity img{width:40px;height:40px;object-fit:contain}.about-identity strong{font-size:18px}.about-environment-tag{padding:2px 8px;border:1px solid currentColor;border-radius:4px;font-size:13px;font-weight:600}
-.about-record>section{margin-top:20px}.about-record h3{margin:0 0 4px;font-size:17px}.about-record dl{margin:0}
+.about-record{max-width:800px}.about-identity{display:flex;align-items:center;gap:10px;margin:8px 0 4px}.about-identity img{width:40px;height:40px;object-fit:contain}.about-identity strong{font-size:var(--type-headline)}.about-environment-tag{padding:2px 8px;border:1px solid currentColor;border-radius:4px;font-size:var(--type-footnote);font-weight:600}
+.about-record>section{margin-top:20px}.about-record h3{margin:0 0 4px;font-size:var(--type-headline)}.about-record dl{margin:0}
 .about-record dl>div{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;border-top:1px solid var(--border-tint);padding:12px 0}
-.about-record dt{flex:1 1 160px;color:#565656;font-size:14px}.about-record dd{flex:3 1 110px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin:0;text-align:right;font-size:16px;overflow-wrap:anywhere}
+.about-record dt{flex:1 1 160px;color:#565656;font-size:var(--type-subhead)}.about-record dd{flex:3 1 110px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin:0;text-align:right;font-size:var(--type-body);overflow-wrap:anywhere}
 .about-record code{user-select:all;overflow-wrap:anywhere}.about-record .secondary-button{min-height:44px;text-decoration:none}
 .about-copy{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:20px}.about-copy textarea{flex:1 1 100%;min-width:0;font:inherit;font-family:monospace}
-.about-troubleshooting>h3{margin:0;padding-bottom:4px;border-bottom:1px solid var(--border-tint)}.about-troubleshooting>p{margin:12px 0 0;color:#565656;font-size:14px}.about-troubleshooting .about-copy{margin-top:12px}.about-troubleshooting .about-copy>button{min-height:44px}.about-troubleshooting .about-copy>button:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959;box-shadow:none;cursor:not-allowed}.about-unavailable{color:#565656;font-size:14px}
+.about-troubleshooting>h3{margin:0;padding-bottom:4px;border-bottom:1px solid var(--border-tint)}.about-troubleshooting>p{margin:12px 0 0;color:#565656;font-size:var(--type-subhead)}.about-troubleshooting .about-copy{margin-top:12px}.about-troubleshooting .about-copy>button{min-height:44px}.about-troubleshooting .about-copy>button:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959;box-shadow:none;cursor:not-allowed}.about-unavailable{color:#565656;font-size:var(--type-subhead)}
 /* V169 About > Appearance: the theme colour radio group (44px targets; the selection is a check mark and bold text). */
 .theme-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 12px;margin:0;padding:8px 0 0;border:0;border-top:1px solid var(--border-tint);min-width:0}
-.theme-options legend{padding:0;color:#565656;font-size:14px}
+.theme-options legend{padding:0;color:#565656;font-size:var(--type-subhead)}
 /* Echo THEME-UX-9/10: beat .borrower-record label{display:block;margin} and .borrower-record input:not([type=checkbox]){display:block;
    width:100%;min-height:44px} so each option stays one compact row, and the app-wide warning-brown radio accent. */
 .about-record .theme-option{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;padding:0 4px;cursor:pointer;overflow-wrap:anywhere}
@@ -828,17 +843,19 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .theme-option.selected{font-weight:700}
 .theme-swatch{flex:none;width:28px;height:28px;border:1px solid #5f6368;border-radius:50%;box-sizing:border-box;background:#fff}
 .theme-swatch-environment{background:var(--brand-primary)}
-.theme-check{margin-left:auto;font-size:18px;line-height:1}
+.theme-check{margin-left:auto;font-size:var(--type-headline);line-height:1}
 .theme-options:disabled .theme-option{cursor:not-allowed;color:#595959}
 .theme-custom{grid-column:1/-1;display:grid;gap:4px;padding:4px 0 8px}
-.about-record .theme-custom label{margin:0;font-size:14px;color:#565656}
+.about-record .theme-custom label{margin:0;font-size:var(--type-subhead);color:#565656}
 /* Echo THEME-UX-11: field, then its error, then the button. */
 .theme-custom-row{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .about-record .theme-custom input{box-sizing:border-box;width:100%;max-width:320px;min-width:0;min-height:44px;padding:6px 10px;border:1px solid #666;border-radius:4px;font:inherit;font-family:monospace}
 .theme-custom input[aria-invalid=true]{border-color:#b3261e;box-shadow:0 0 0 1px #b3261e}
-.theme-custom-error{margin:0;color:#b3261e;font-size:14px}
-.theme-custom-hint{margin:0;color:#565656;font-size:14px}
-.theme-status{margin:8px 0 0;font-size:14px}
+.theme-custom-error{margin:0;color:#b3261e;font-size:var(--type-subhead)}
+.theme-custom-hint{margin:0;color:#565656;font-size:var(--type-subhead)}
+/* R225 About > Appearance > Text size (UX-APPLE-A11Y-01): the same radio rows as the theme colour, under it. */
+.text-size-options{margin-top:12px}.text-size-options>.theme-custom-hint{grid-column:1/-1;padding:4px 4px 8px}
+.theme-status{margin:8px 0 0;font-size:var(--type-subhead)}
 .access-blocked .access-about{margin-top:8px}
 @media(max-width:650px){.about-record dl>div{flex-direction:column;align-items:stretch;gap:4px}.about-record dt,.about-record dd{flex:none}.about-record dd{justify-content:flex-start;text-align:left}.about-record .secondary-button,.about-troubleshooting .about-copy>button{width:100%}}
 /* R075 slip recognition notes: wrap long references and labels, 44px targets. */
@@ -856,8 +873,8 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 html:has(.live-shell),html:has(.live-shell) body{overflow-x:clip;overscroll-behavior-x:none}
 /* CHAT-NAV-1 (R090): five bottom items must fit 320-430 px in English and Thai without wrapping or overlap. */
 @media(max-width:1050px){.live-bottom-nav button{min-width:0}.live-bottom-nav .live-nav-label{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
-@media(max-width:430px){.live-bottom-nav button{padding:6px 2px;font-size:12px}}
-@media(max-width:360px){.live-bottom-nav button{padding:6px 1px;font-size:11px}}
+@media(max-width:430px){.live-bottom-nav button{padding:6px 2px;font-size:var(--type-caption1)}}
+@media(max-width:360px){.live-bottom-nav button{padding:6px 1px;font-size:var(--type-caption2)}}
 /* R095: payer lines on the borrower record, wrapped and never truncated; the borrower's own line marked muted. */
 .borrower-record .payer-lines{white-space:pre-line}
 /* BORR-02: with no payer name yet, the hint sits on its own line under the label, as a value does. */
@@ -866,9 +883,9 @@ html:has(.live-shell),html:has(.live-shell) body{overflow-x:clip;overscroll-beha
 .charge-prepaid-note{color:#565656}
 
 /* R101: the next-charge pill in Receive payment (same pill as the collection group count). */
-.next-charge-badge{background:#dfe3e6;border-radius:10px;padding:1px 7px;font-size:13px;display:inline-block;width:fit-content}
+.next-charge-badge{background:#dfe3e6;border-radius:10px;padding:1px 7px;font-size:var(--type-footnote);display:inline-block;width:fit-content}
 /* R109-UX-B01, L01: a principal loss on a loan (open with kept charges, or Defaulted in the closed list). */
-.loan-loss-badge{background:#fdecea;color:#b3261e;border-radius:10px;padding:1px 7px;font-size:13px;display:inline-block;width:fit-content}
+.loan-loss-badge{background:#fdecea;color:#b3261e;border-radius:10px;padding:1px 7px;font-size:var(--type-footnote);display:inline-block;width:fit-content}
 .loan-loss-line{margin:4px 0 8px}.nowrap{white-space:nowrap}
 /* R109-UX-P02: the Default Loan sheet's position box has no total; every figure reads the same size. */
 .loan-default .close-summary dl>div:last-child dd{font-size:inherit}
@@ -877,7 +894,7 @@ html:has(.live-shell),html:has(.live-shell) body{overflow-x:clip;overscroll-beha
 .selected-payment .payment-charge-scroll .next-charge-help{padding:0 8px 0 12px;margin-bottom:4px}
 .selected-payment .next-charge-badge-line{display:block;margin-top:2px}
 /* R110 Pay Forward: the Remainder block reuses the Loan Type choice; its previews, loan select and split amount sit under it. */
-.remainder-options>label{flex-direction:column;gap:4px}.remainder-options small{font-size:13px;color:#4a5560}
+.remainder-options>label{flex-direction:column;gap:4px}.remainder-options small{font-size:var(--type-footnote);color:#4a5560}
 .remainder-options .field-title{border:0;padding:0;text-align:left;font-weight:700}.remainder-options>label:has(select),.remainder-split{flex-basis:100%}
 .remainder-split{display:flex;gap:6px;align-items:flex-end}.remainder-split input{position:static;opacity:1;width:auto;height:auto}
 /* R114 (Echo): the Remainder fieldset never grows past its container (a fieldset's min-width is its content by default); the
@@ -887,7 +904,7 @@ html:has(.live-shell),html:has(.live-shell) body{overflow-x:clip;overscroll-beha
 @media (max-width:600px){.remainder-split>label,.remainder-split>button{flex-basis:100%}}
 .forward-run>summary{cursor:pointer;padding:6px 0;font-weight:700}
 @media (max-width:600px){.remainder-options>label{flex-basis:100%}}.remainder-options small{overflow-wrap:anywhere}
-.due-only-offline{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.loan-paid-through{font-size:13px;color:#4a5560}
+.due-only-offline{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.loan-paid-through{font-size:var(--type-footnote);color:#4a5560}
 /* R104 (UPC-02, UPC-R01, UPC-R03): Record charge is a full-width icon-and-text button under its row at every width; its offline help sits directly below it. */
 .upcoming-charges .upcoming-record-charge{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin-top:8px;white-space:normal}
 .upcoming-charges .upcoming-record-charge svg{width:21px;height:21px}
@@ -896,10 +913,10 @@ html:has(.live-shell),html:has(.live-shell) body{overflow-x:clip;overscroll-beha
 main .borrower-record>.related-loans-heading:has(>.loan-direct-actions){flex-wrap:wrap}
 main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;flex-basis:100%;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;margin-left:0}
 /* R115 Daily cash withdrawal: date and time on one row; account table on desktop, stacked cards on phone. */
-.daily-cash-withdrawal form{display:flex;flex-direction:column;gap:10px}.dcw-when{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}.dcw-when>label,.dcw-when>.dcw-time{display:flex;flex-direction:column;gap:4px;margin:0}.dcw-when>.dcw-time{border:0;padding:0;min-width:0}.dcw-when>label{flex:0 0 164px;min-width:0}.dcw-when .cash-date-picker{gap:8px}.dcw-when .cash-date-text{flex:1;text-align:center;white-space:nowrap}.dcw-when .cash-date-picker .app-icon{flex:0 0 20px;width:20px;height:20px;color:#565656}.dcw-when .field-title{font-size:14px;color:#565656;font-weight:400;white-space:nowrap}.dcw-when .field-title::after{content:none}.dcw-time-selects{display:flex;align-items:center;gap:4px}.daily-cash-withdrawal .dcw-time-selects select{-webkit-appearance:none;appearance:none;display:block;box-sizing:border-box;width:72px;min-width:0;height:44px;min-height:44px;margin:0;padding:0 26px 0 10px;border:1px solid #767676;border-radius:4px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23565656' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 8px center/12px 12px;font-size:16px;color:#202124;text-align:center;text-align-last:center}.daily-cash-withdrawal .dcw-time-selects select:focus{outline:2px solid #bf6900;outline-offset:2px}.daily-cash-withdrawal input,.daily-cash-withdrawal select{min-height:44px;font:inherit;font-size:16px}.dcw-asof{margin:0;color:#555}.dcw-lines.is-loading{opacity:.5}.dcw-table{width:100%;border-collapse:collapse;font-size:14px}.dcw-table th,.dcw-table td{padding:8px;border-bottom:1px solid #ddd;text-align:right;vertical-align:top}.dcw-table thead th{background:#f2f2f2;font-weight:600}.dcw-table th:first-child{text-align:left;overflow-wrap:anywhere}.dcw-amount{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}.daily-cash-withdrawal .dcw-amount input:not([type=checkbox]){display:inline-block;width:9em;flex:0 0 9em;text-align:right}.dcw-amount{flex-wrap:nowrap}.dcw-max{color:#555}.dcw-amount .text-action{min-height:44px}.dcw-negative{color:#c62828}.dcw-table small{display:block}.dcw-total{margin:0;font-weight:600}.dcw-summary>div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #ddd;padding:6px 0}.dcw-summary dd{margin:0;text-align:right;white-space:nowrap}
-@media(max-width:650px){.dcw-table thead{display:none}.dcw-table,.dcw-table tbody,.dcw-table tr,.dcw-table th,.dcw-table td{display:block;width:100%;box-sizing:border-box}.dcw-table tr{border:1px solid #ddd;border-radius:8px;margin-bottom:10px;padding:4px 8px}.dcw-table th[scope=row]{border-bottom:1px solid #eee;font-size:16px}.dcw-table td{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:0;text-align:right}.dcw-table td::before{content:attr(data-label);color:#555;text-align:left}.dcw-amount{flex:1 1 auto}.dcw-summary>div{flex-wrap:wrap}.dcw-summary dd{white-space:normal}}
+.daily-cash-withdrawal form{display:flex;flex-direction:column;gap:10px}.dcw-when{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}.dcw-when>label,.dcw-when>.dcw-time{display:flex;flex-direction:column;gap:4px;margin:0}.dcw-when>.dcw-time{border:0;padding:0;min-width:0}.dcw-when>label{flex:0 0 164px;min-width:0}.dcw-when .cash-date-picker{gap:8px}.dcw-when .cash-date-text{flex:1;text-align:center;white-space:nowrap}.dcw-when .cash-date-picker .app-icon{flex:0 0 20px;width:20px;height:20px;color:#565656}.dcw-when .field-title{font-size:var(--type-subhead);color:#565656;font-weight:400;white-space:nowrap}.dcw-when .field-title::after{content:none}.dcw-time-selects{display:flex;align-items:center;gap:4px}.daily-cash-withdrawal .dcw-time-selects select{-webkit-appearance:none;appearance:none;display:block;box-sizing:border-box;width:72px;min-width:0;height:44px;min-height:44px;margin:0;padding:0 26px 0 10px;border:1px solid #767676;border-radius:4px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23565656' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 8px center/12px 12px;font-size:var(--type-body);color:#202124;text-align:center;text-align-last:center}.daily-cash-withdrawal .dcw-time-selects select:focus{outline:2px solid #bf6900;outline-offset:2px}.daily-cash-withdrawal input,.daily-cash-withdrawal select{min-height:44px;font:inherit;font-size:var(--type-body)}.dcw-asof{margin:0;color:#555}.dcw-lines.is-loading{opacity:.5}.dcw-table{width:100%;border-collapse:collapse;font-size:var(--type-subhead)}.dcw-table th,.dcw-table td{padding:8px;border-bottom:1px solid #ddd;text-align:right;vertical-align:top}.dcw-table thead th{background:#f2f2f2;font-weight:600}.dcw-table th:first-child{text-align:left;overflow-wrap:anywhere}.dcw-amount{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}.daily-cash-withdrawal .dcw-amount input:not([type=checkbox]){display:inline-block;width:9em;flex:0 0 9em;text-align:right}.dcw-amount{flex-wrap:nowrap}.dcw-max{color:#555}.dcw-amount .text-action{min-height:44px}.dcw-negative{color:#c62828}.dcw-table small{display:block}.dcw-total{margin:0;font-weight:600}.dcw-summary>div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #ddd;padding:6px 0}.dcw-summary dd{margin:0;text-align:right;white-space:nowrap}
+@media(max-width:650px){.dcw-table thead{display:none}.dcw-table,.dcw-table tbody,.dcw-table tr,.dcw-table th,.dcw-table td{display:block;width:100%;box-sizing:border-box}.dcw-table tr{border:1px solid #ddd;border-radius:8px;margin-bottom:10px;padding:4px 8px}.dcw-table th[scope=row]{border-bottom:1px solid #eee;font-size:var(--type-body)}.dcw-table td{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:0;text-align:right}.dcw-table td::before{content:attr(data-label);color:#555;text-align:left}.dcw-amount{flex:1 1 auto}.dcw-summary>div{flex-wrap:wrap}.dcw-summary dd{white-space:normal}}
 /* R115: Collection and Borrowers list every borrower (up to the 100-row API cap) with a count line instead of a pager. */
-.list-panel>.list-count{margin:8px 10px 0;padding:0;color:#555;font-size:14px;line-height:1.4}
+.list-panel>.list-count{margin:8px 10px 0;padding:0;color:#555;font-size:var(--type-subhead);line-height:1.4}
 /* R118 late charges (Echo LC-COL-1/2/6, LC-REC-1, LC-PAY-2): the Collection row's own late-charge line sits above the row's
    full-row details button; the details value lines up its amount and stepper; Receive payment labels stack for a Thai wrap. */
 /* R201: the full-width line passes taps on its blank part to the charge; its controls (disabled ones too) and alert keep them. */
@@ -918,7 +935,7 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 .referrer-search{display:block;margin:0 0 8px}.referrer-search input{width:100%;box-sizing:border-box;min-height:44px}
 .live-shell .borrower-card.referrer-row,.live-shell .borrower-card.referrer-line{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:4px 12px;align-items:center;min-height:44px;text-align:left;width:100%}
 .referrer-row-name,.referrer-line>span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
-.referrer-row-name small,.referrer-line small{font-size:13px;color:#4a5560}
+.referrer-row-name small,.referrer-line small{font-size:var(--type-footnote);color:#4a5560}
 .referrer-row-figures{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-variant-numeric:tabular-nums;text-align:right}
 .referrer-unpaid{font-weight:700}.referrer-row-figures .muted{font-weight:400;color:#5f6b76}.referrer-referee small .muted{color:#5f6b76;font-style:italic}
 .referrer-terms{margin-bottom:2px}.referrer-terms-link{margin:0 0 8px}
@@ -928,13 +945,13 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 @media (max-width:600px){.live-shell .borrower-card.referrer-row{grid-template-columns:1fr}.referrer-row-figures{align-items:flex-start;text-align:left}}
 .referrer-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
 .referrer-tile{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid #d5dbe0;border-radius:6px;background:#fff;min-width:0}
-.referrer-tile span{font-size:13px;color:#4a5560;overflow-wrap:anywhere}.referrer-tile strong{font-size:1.2rem;font-variant-numeric:tabular-nums}
+.referrer-tile span{font-size:var(--type-footnote);color:#4a5560;overflow-wrap:anywhere}.referrer-tile strong{font-size:var(--type-headline);font-variant-numeric:tabular-nums}
 @media (min-width:1024px){.referrer-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .referrer-pay{display:block;width:100%;min-height:44px;margin:8px 0 12px}
 .referrer-owed{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
 /* Echo BR-1: the Referrer page action keeps its caption on phones. */
 .referrer-owed .record-action:not(#_){width:auto;flex:0 0 auto;padding:7px 10px}.live-shell .referrer-owed .record-action-label:not(#_),.referrer-owed .record-action-label:not(#_){display:inline}
-.rebate-chip{display:inline-block;margin-top:2px;font-size:13px;font-weight:600;color:#3c4650}.rebate-chip-pending{color:#8a4b00}
+.rebate-chip{display:inline-block;margin-top:2px;font-size:var(--type-footnote);font-weight:600;color:#3c4650}.rebate-chip-pending{color:#8a4b00}
 /* R140 (V142, Echo EXP-PEND-9): Mark as paid on a pending manual expense, full width and at least 44px, the primary action colours. */
 .expense-mark-paid{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin:8px 0 0;padding:8px 14px;border:1px solid #713c00;border-radius:6px;background:#713c00;color:#fff;font:inherit;font-weight:600;text-decoration:none}
 /* R140 EXP-PEND-13: the list tile's grey small text must not hide a pending chip (manual expense or referral rebate). */
@@ -947,31 +964,31 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 /* R140 (owner, 11 November 2026): the borrower type-ahead's options (combobox listbox), 44px rows, the active row highlighted. */
 .expense-payee-results [role=option]{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:6px 10px;border:1px solid #d5dbe0;border-radius:6px;cursor:pointer;overflow-wrap:anywhere;color:var(--accent,#0b57d0)}
 .expense-payee-results [role=option].active,.expense-payee-results [role=option]:hover{background:var(--accent-soft,#eef3fd);border-color:var(--accent,#0b57d0)}.borrower-typeahead-hint{margin:6px 0 0}
-.expense-payee-tag{flex:0 0 auto;font-size:12px;font-weight:600;color:#565656;border:1px solid #c8cdd2;border-radius:10px;padding:1px 8px}
+.expense-payee-tag{flex:0 0 auto;font-size:var(--type-caption1);font-weight:600;color:#565656;border:1px solid #c8cdd2;border-radius:10px;padding:1px 8px}
 .expense-payee-chosen{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:0;overflow-wrap:anywhere}.expense-payee-chosen small{color:#565656}
 .expense-tile>span{min-width:0}
 /* R140 (Echo EXP-REC-1 to 14): the expense record: summary card, Mark as paid under it, grouped rows, two columns from 900px. */
 .expense-summary{border:1px solid #d5dbe0;border-radius:8px;padding:8px 8px 10px 12px;margin-bottom:10px;background:#fafbfc}
-.expense-summary-top{display:flex;align-items:center;gap:8px}.expense-summary-top h2{flex:1;min-width:0;margin:0;font-size:18px;overflow-wrap:anywhere}
-.expense-summary-amount{font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}.expense-summary-actions{display:flex;gap:2px}
+.expense-summary-top{display:flex;align-items:center;gap:8px}.expense-summary-top h2{flex:1;min-width:0;margin:0;font-size:var(--type-headline);overflow-wrap:anywhere}
+.expense-summary-amount{font-size:var(--type-title2);font-variant-numeric:tabular-nums;white-space:nowrap}.expense-summary-actions{display:flex;gap:2px}
 .expense-summary-actions .icon-action{min-width:44px;min-height:44px}
 .expense-summary-line{margin:4px 0 0;color:#444;overflow-wrap:anywhere}.expense-summary-line .rebate-chip{margin-top:0}
 .rebate-chip-paid{color:#256029}
 .borrower-record button.expense-mark-paid{margin:0 0 12px;text-decoration:none}
-.expense-detail-groups{display:grid;gap:4px 24px}.expense-detail-group h3{margin:14px 0 6px;font-size:16px}
-.expense-detail-group dl{margin:0}.expense-split-line,.expense-cash-row{margin:2px 0}.expense-split-basis{margin:4px 0 0;font-size:14px;color:#565656}
+.expense-detail-groups{display:grid;gap:4px 24px}.expense-detail-group h3{margin:14px 0 6px;font-size:var(--type-body)}
+.expense-detail-group dl{margin:0}.expense-split-line,.expense-cash-row{margin:2px 0}.expense-split-basis{margin:4px 0 0;font-size:var(--type-subhead);color:#565656}
 .expense-settlement-link{display:block;margin-top:4px}
-.expense-record-info,.expense-record-info dl{font-size:14px;color:#565656}.expense-record-note{margin:6px 0 0;font-size:14px;color:#565656}
+.expense-record-info,.expense-record-info dl{font-size:var(--type-subhead);color:#565656}.expense-record-note{margin:6px 0 0;font-size:var(--type-subhead);color:#565656}
 @media (min-width:900px){.expense-detail-groups{grid-template-columns:1fr 1fr;align-items:start}.borrower-record button.expense-mark-paid{max-width:320px}}
 /* R140 (Echo EXP-NEW-1 to 16): the expense create and edit form and its review. */
 .expense-form .related-loans-heading.expense-form-heading,.borrower-record>.related-loans-heading.expense-form-heading{background:transparent}
 .expense-form .sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-.expense-form-group{margin:0 0 8px}.expense-form-group>h3{margin:14px 0 6px;font-size:16px}
-.field-error{margin:4px 0 0;font-size:14px;color:#b3261e}
+.expense-form-group{margin:0 0 8px}.expense-form-group>h3{margin:14px 0 6px;font-size:var(--type-body)}
+.field-error{margin:4px 0 0;font-size:var(--type-subhead);color:#b3261e}
 .expense-amount-input{display:flex;align-items:center;gap:6px}.expense-amount-input>span{font-weight:600}.expense-amount-input input{flex:1}
 .expense-negative{display:flex;align-items:center;gap:8px;min-height:44px}.expense-negative input{width:auto;min-height:0}
-.expense-draft-restored{margin:4px 0 8px;font-size:14px;color:#565656}
-.expense-clear{font-size:22px;line-height:1}
+.expense-draft-restored{margin:4px 0 8px;font-size:var(--type-subhead);color:#565656}
+.expense-clear{font-size:var(--type-title2);line-height:1}
 .expense-form-actions>button:first-child{flex:1}
 .expense-form-actions>.operation-confirm-primary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid #713c00;border-radius:6px;background:#713c00;color:#fff;font-weight:600}
 .expense-form-actions>.operation-confirm-primary:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959}
@@ -987,14 +1004,14 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 @media (min-width:900px){.expense-form .expense-payment-options{max-width:480px}}
 /* EXP-NEW-23: type-ahead rows: at most two lines, the English name smaller on the second, each with an ellipsis. */
 .borrower-typeahead-names{display:flex;flex-direction:column;min-width:0;flex:1}.borrower-typeahead-name,.borrower-typeahead-description{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.borrower-typeahead-description{font-size:13px;color:#4a5560}.borrower-typeahead-separator{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.borrower-typeahead-description{font-size:var(--type-footnote);color:#4a5560}.borrower-typeahead-separator{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (min-width:900px){.expense-form-actions>button:first-child{flex:0 1 320px}.expense-form input:not([type=checkbox]):not([type=radio]),.expense-form select,.expense-form textarea{max-width:480px}.expense-form .expense-amount-input{max-width:480px}}.expense-tile .expense-chip-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.expense-tile .expense-tile-payee{color:#666;font-weight:400}
 /* R140 EXP-PEND-16: Pending is disabled for an amount of zero or less; the rollover-day disabled look. */
 .expense-payment-options input:disabled+span{color:#8a8f94;background:#f2f2f2;border-color:#d5dbe0;cursor:not-allowed}.expense-mark-paid:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959}
 .rebate-settle-list{min-width:0;max-width:100%;border:1px solid #d5dbe0;border-radius:6px;padding:4px 10px}
 /* Echo PAY-1: beat .borrower-record label{display:block;margin:12px 0} so each tick row stays one row of 44 px or more. */
 .borrower-record label.rebate-settle-row{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px;align-items:center;min-height:44px;margin:0;border-bottom:1px solid #eef1f3}
-.rebate-settle-row:last-child{border-bottom:0}.rebate-settle-row>span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}.rebate-settle-row small{font-size:13px;color:#4a5560}
+.rebate-settle-row:last-child{border-bottom:0}.rebate-settle-row>span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}.rebate-settle-row small{font-size:var(--type-footnote);color:#4a5560}
 .rebate-settle-row>strong{font-variant-numeric:tabular-nums;text-align:right}.rebate-settle-row input[type=checkbox]{width:22px;height:22px}
 .rebate-settle-all{font-weight:600}
 /* Echo PAY-2: the footer is a .form-sticky-actions bar (above the fixed bottom navigation at 1050 px and narrower). */
@@ -1004,8 +1021,8 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 /* R184 (Echo PAY-PART-02, 04 to 06; PAY-DEST-02, 07, 08): the applied line of a tick row, the amount field's help, error and
    one-tap fix directly under the input, the offset preview (one line per loan) and the result page's two actions. */
 .rebate-settle-row small.rebate-settle-applied{color:#1f4e79;font-weight:600}
-.rebate-settle-review strong{display:flex;flex-direction:column;align-items:flex-end;text-align:right}.rebate-settle-review strong small{font-size:13px;font-weight:400;color:#4a5560}
-.borrower-record input.rebate-settle-amount{width:100%;box-sizing:border-box;min-height:44px;font-size:16px;font-variant-numeric:tabular-nums}
+.rebate-settle-review strong{display:flex;flex-direction:column;align-items:flex-end;text-align:right}.rebate-settle-review strong small{font-size:var(--type-footnote);font-weight:400;color:#4a5560}
+.borrower-record input.rebate-settle-amount{width:100%;box-sizing:border-box;min-height:44px;font-size:var(--type-body);font-variant-numeric:tabular-nums}
 .rebate-settlement-form label+.field-help{margin-top:-6px}
 .rebate-settle-error{color:#a50e0e}.rebate-settle-error .text-action,.rebate-settle-full .text-action{min-height:44px;margin-left:8px}.rebate-settle-full{margin:0}.rebate-settle-full .text-action{margin-left:0}
 .rebate-offset-run{display:block;overflow-wrap:anywhere}.rebate-offset-preview{color:#3c4650}
@@ -1018,7 +1035,7 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 .rebate-chip-part-paid{color:#8a4b00}.expense-settlement-row{margin-top:2px}.referrer-delete-blocked{color:#8a4b00}
 .destructive-note{font-weight:600;color:#a50e0e}
 .cash-rebates-payable{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:2px 12px;margin:10px 0 0;padding:8px 10px;border-top:1px solid #d5dbe0}
-.cash-rebates-payable strong{font-variant-numeric:tabular-nums}.cash-rebates-payable small{grid-column:1/-1;font-size:13px;color:#4a5560}
+.cash-rebates-payable strong{font-variant-numeric:tabular-nums}.cash-rebates-payable small{grid-column:1/-1;font-size:var(--type-footnote);color:#4a5560}
 /* R222 hotfix: the Saved changes screen (OfflinePayments) is a main child like these; without this its saved drafts were
    clipped on a wide window (also inside the signed-out access card). */
 /* R131 LRP-LAY-1: on the fixed desktop shell (main clips its overflow), the Management and Notifications workspace roots are
@@ -1038,11 +1055,11 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 .rollover-negative,.rollover-negative-message{color:#b3261e}.rollover-review-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.rollover-cash-lead strong{font-size:1.4em}
 .loan-summary{margin:8px 0}.loan-summary dd{margin:2px 0;font-weight:400}.rollover-link{margin:4px 0}.link-button{background:none;border:0;padding:0;color:var(--accent,#0b57d0);text-decoration:underline;min-height:44px;text-align:left}
 .rollover-statement .rollover-cash dt{font-size:1.1em;font-weight:700;color:#202124}.rollover-statement .rollover-cash dd{font-size:1.6em;font-weight:700;color:#202124}.rollover-statement .rollover-total :is(dt,dd){font-weight:700;color:#202124}.rollover-statement .rollover-negative :is(dt,dd),.rollover-review-row .rollover-negative{color:#b3261e}
-.rollover-statement .rollover-memo :is(dt,dd){font-size:var(--text-meta,14px);font-weight:400;color:#565656}.rollover-statement dd{margin:0}.loan-summary .loan-summary-cash{font-weight:700}.loan-summary small{display:block;font-weight:400;color:#565656}
+.rollover-statement .rollover-memo :is(dt,dd){font-size:var(--type-subhead);font-weight:400;color:#565656}.rollover-statement dd{margin:0}.loan-summary .loan-summary-cash{font-weight:700}.loan-summary small{display:block;font-weight:400;color:#565656}
 /* R136 Echo UX-23 to UX-25: the cash row's amount is the largest figure; a disabled day choice reads disabled; the instalment
    breakdown is a small indented sub-line of its row; the Thai statement headings have one weight (Thai glyphs have no bold face
    here, so a bold heading showed only its date bold). */
-.rollover-statement .rollover-cash{align-items:center}.rollover-statement dt small.field-help{display:block;margin:0;padding-left:12px;font-size:13px;line-height:1.3;color:#565656}
+.rollover-statement .rollover-cash{align-items:center}.rollover-statement dt small.field-help{display:block;margin:0;padding-left:12px;font-size:var(--type-footnote);line-height:1.3;color:#565656}
 .rollover-statement .rollover-heading dt{color:#202124}:lang(th) .rollover-statement .rollover-heading dt{font-weight:400}
 .rollover-day-options label{min-height:44px}.rollover-day-options label:has(input:disabled){color:#8a8f94;background:#f2f2f2;cursor:not-allowed}.rollover-day-options label:has(input:disabled) input{cursor:not-allowed}
 /* R141 (owner, 11 November 2026): the Cash Position "Expenses payable" and the borrower "Expenses owed" lines open the
@@ -1053,13 +1070,13 @@ button.borrower-field-value.line-action:not(#_){width:auto;padding:8px 10px;bord
 button.line-action:not(#_):hover{background:rgba(0,0,0,.04)}button.line-action:not(#_):focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 button.line-action:not(#_):disabled{cursor:default;opacity:.7}
 .expense-filter-bar{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:4px 0 8px;padding:4px 0 4px 10px;border:1px solid #d5dbe0;border-radius:8px}
-.expense-filter-bar .rebate-chip{margin-top:0;font-size:14px;overflow-wrap:anywhere}.expense-filter-total{font-variant-numeric:tabular-nums;color:#3c4650}
+.expense-filter-bar .rebate-chip{margin-top:0;font-size:var(--type-subhead);overflow-wrap:anywhere}.expense-filter-total{font-variant-numeric:tabular-nums;color:#3c4650}
 .expense-filter-bar .expense-filter-clear:not(#_){margin-left:auto;min-width:44px;min-height:44px}
 /* R156 D4/D5/D7: the Discard confirmation and the Full sync choice; native modal dialogs, actions wrap on a phone, the
    destructive choice last. */
 .saved-discard-dialog{box-sizing:border-box;width:min(440px,calc(100vw - 32px));border:1px solid #c7c7c7;border-radius:8px;padding:16px;background:#fff;color:#202124}
 .saved-discard-dialog::backdrop{background:rgb(0 0 0 / 40%)}
-.saved-discard-dialog h3{margin:0 0 8px;font-size:18px}
+.saved-discard-dialog h3{margin:0 0 8px;font-size:var(--type-headline)}
 .saved-discard-dialog p{margin:6px 0;line-height:1.45;overflow-wrap:anywhere}
 .saved-discard-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:12px}
 .saved-discard-actions button,.saved-discard-button{min-height:44px}
@@ -1083,8 +1100,8 @@ button.line-action:not(#_):disabled{cursor:default;opacity:.7}
 .payment-history-toggle[aria-expanded="true"]{background:#eef0f2;border-color:#5f6368;box-shadow:inset 0 -2px #5f6368}
 .ph-panel{grid-column:1/-1;min-width:0;margin:4px 0 8px;border-top:1px solid #d0d4d8}
 .ph-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:10px 0 6px}
-.ph-head h3{margin:0;font-size:16px;font-weight:600;color:#202124}
-.ph-month{margin:0;padding:5px 12px;font-size:14px;font-weight:600;color:#303030;background:#f0f0f0;border-block:1px solid #e1e4e8}
+.ph-head h3{margin:0;font-size:var(--type-body);font-weight:600;color:#202124}
+.ph-month{margin:0;padding:5px 12px;font-size:var(--type-subhead);font-weight:600;color:#303030;background:#f0f0f0;border-block:1px solid #e1e4e8}
 .ph-list{list-style:none;margin:0;padding:0}
 .ph-row{box-sizing:border-box;display:grid;grid-template-columns:58px minmax(0,1fr) max-content;column-gap:10px;row-gap:0;align-items:baseline;width:100%;min-height:44px;margin:0;padding:7px 12px;border:0;border-bottom:1px solid #e1e4e8;border-radius:0;background:#fff;color:#202124;font:inherit;text-align:left}
 .collection-context button.ph-row{margin:0}
@@ -1092,7 +1109,7 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:#f1f1f1}
 .ph-date{grid-column:1;grid-row:1;font-weight:600;white-space:nowrap}
 .ph-account{grid-column:2;grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#303030}
 .ph-amount{grid-column:3;grid-row:1;font-weight:600;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
-.ph-meta{grid-column:2/-1;grid-row:2;display:flex;gap:6px;min-width:0;font-size:14px;line-height:1.35;color:#555}
+.ph-meta{grid-column:2/-1;grid-row:2;display:flex;gap:6px;min-width:0;font-size:var(--type-subhead);line-height:1.35;color:#555}
 .ph-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ph-receipt{flex:0 0 auto;white-space:nowrap}
 .ph-flag{flex:0 0 auto;display:inline-flex;align-items:center;gap:3px;font-weight:600;white-space:nowrap}
@@ -1117,7 +1134,7 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:#f1f1f1}
 .primary-button{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin-top:12px;padding:8px 14px;border:1px solid #713c00;border-radius:6px;background:#713c00;color:#fff;font-weight:600}
 .primary-button:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959}
 /* UXR-AUTH-01: the only action on the signed-out card. */
-.primary-button.sign-in-button{min-height:48px;font-size:17px}
+.primary-button.sign-in-button{min-height:48px;font-size:var(--type-headline)}
 /* UXR-FORM-01: one text-field look instead of each browser's default border and 1 px padding; selects keep theirs. Fully
    :where()-wrapped (no specificity), so the invalid border, the cash date overlay and the chat composer keep their rules. */
 :where(.live-shell main :is(input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color],[type=hidden]),textarea)){border:1px solid #b9bfc5;border-radius:6px;padding:8px 12px;background-color:#fff;color:#222;min-height:44px;box-sizing:border-box}
@@ -1130,9 +1147,9 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:#f1f1f1}
 .payment-allocation-row input:not([type=checkbox]),.payment-received-input input{padding-inline:8px}
 /* UXR-DATE-01: the app-format date beside a native date field (the field keeps the device's own format). */
 /* It follows the field's label, so the label names only the field. */
-.date-shown{display:block;margin:-8px 0 12px;font-size:14px;color:#565656;white-space:nowrap}
+.date-shown{display:block;margin:-8px 0 12px;font-size:var(--type-subhead);color:#565656;white-space:nowrap}
 /* UXR-FORM-02: what still keeps Review disabled, under the Received / Allocated / Remaining bar. */
-.review-help{margin:6px 8px 8px;padding:6px 10px;font-size:14px;line-height:1.4;color:#5a4a00;background:#fff8e1;border:1px solid #ecd9a0;border-radius:6px;overflow-wrap:anywhere}
+.review-help{margin:6px 8px 8px;padding:6px 10px;font-size:var(--type-subhead);line-height:1.4;color:#5a4a00;background:#fff8e1;border:1px solid #ecd9a0;border-radius:6px;overflow-wrap:anywhere}
 /* UXR-FORM-03: an error reads as an error (the .field-error red). Only un-classed p/div alerts, :where()-wrapped, so the
    classed alerts keep their own looks. */
 :where(.live-shell main :is(p,div)[role=alert]:not([class],:empty)){display:block;margin:8px 0;padding:10px 12px 10px 14px;border:1px solid #f0c4c0;border-left:4px solid #b3261e;border-radius:6px;background:#fdf3f2;color:#7a1c16;font-weight:500}
@@ -1140,7 +1157,7 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:#f1f1f1}
 /* UXR-NAV-01: on phones the page title may take two lines at 18 px instead of being cut off. */
 @media (max-width:480px){
  .live-shell .live-brand{gap:6px}
- .live-shell .live-brand h1{font-size:18px;line-height:1.2;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+ .live-shell .live-brand h1{font-size:var(--type-headline);line-height:1.2;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 }
 /* UXR-NAV-02: the expanded desktop sidebar is 220 px, so English labels never wrap; Thai labels may still wrap. */
 @media (min-width:1200px){
@@ -1155,18 +1172,18 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:#f1f1f1}
 @media (max-width:399px){
  .live-shell .dashboard-section dl:has(>.dashboard-wide){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;margin-block:10px}
  .live-shell .dashboard-section dl:has(>.dashboard-wide)>div{min-width:0;display:flex;flex-direction:column;justify-content:space-between}
- .live-shell .dashboard-section dl:has(>.dashboard-wide) dt{font-size:14px;line-height:1.3}
- .live-shell .dashboard-section dl:has(>.dashboard-wide) dd{margin:2px 0 0;font-size:21px;line-height:1.25;overflow-wrap:anywhere}
+ .live-shell .dashboard-section dl:has(>.dashboard-wide) dt{font-size:var(--type-subhead);line-height:1.3}
+ .live-shell .dashboard-section dl:has(>.dashboard-wide) dd{margin:2px 0 0;font-size:var(--type-title3);line-height:1.25;overflow-wrap:anywhere}
 }
 /* R186 UXR186-DASH-01: a half is (width − 90)/2 px; -฿1,250,000 needs 134px at 21px (from 358px wide) and 128px at 20px (from
    346px), so only below 360px the pair's figures drop to 18px (115px, fits at 320px). From 360px they keep the 21px DASH-01
    size and the 20px typography minimum. */
-@media (max-width:359px){.live-shell .dashboard-section dl:has(>.dashboard-wide) dd{font-size:18px}}
+@media (max-width:359px){.live-shell .dashboard-section dl:has(>.dashboard-wide) dd{font-size:var(--type-headline)}}
 @media (min-width:400px) and (max-width:767px){
  .live-shell .dashboard-section dl:has(>div){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;margin-block:10px}
  .live-shell .dashboard-section dl:has(>div)>div{min-width:0}
- .live-shell .dashboard-section dl:has(>div) dt{font-size:14px;line-height:1.3}
- .live-shell .dashboard-section dl:has(>div) dd{margin:2px 0 0;font-size:21px;line-height:1.25;overflow-wrap:anywhere}
+ .live-shell .dashboard-section dl:has(>div) dt{font-size:var(--type-subhead);line-height:1.3}
+ .live-shell .dashboard-section dl:has(>div) dd{margin:2px 0 0;font-size:var(--type-title3);line-height:1.25;overflow-wrap:anywhere}
 }
 /* UXR-DASH-02: from 1200 px the first card's figures use four columns; the cash-pool figures sit side by side. */
 @media (min-width:1200px){
@@ -1175,12 +1192,12 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:#f1f1f1}
 }
 /* UXR-COLL-01: each charge row names its two amounts. */
 .collection-charge-row .charge-row-right{display:grid;justify-items:end;gap:2px}
-.charge-amount-label{font-weight:400;font-size:13px;color:#555}
+.charge-amount-label{font-weight:400;font-size:var(--type-footnote);color:#555}
 /* UXR-PAY-01: the borrower row's latest payment line. */
-.payment-group-meta{display:block;margin:2px 0 0;font-size:13px;font-weight:400;color:#555}
+.payment-group-meta{display:block;margin:2px 0 0;font-size:var(--type-footnote);font-weight:400;color:#555}
 /* UXR-PAY-02: the page position on the left, Next with its caption. */
 .compact-pager.has-page{align-items:center}
-.compact-pager-page{margin-right:auto;font-size:14px;color:#555}
+.compact-pager-page{margin-right:auto;font-size:var(--type-subhead);color:#555}
 .compact-pager .compact-pager-next{width:auto;padding:0 10px;gap:4px}
 /* UXR-REC-01: on phones the borrower and loan record actions keep their captions, three to a row; Delete reads red. */
 .live-shell .borrower-direct-actions .borrower-detail-chat:has(>.record-action-label){width:auto;gap:6px;padding:0 10px}
@@ -1189,7 +1206,7 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:#f1f1f1}
  .live-shell .record-captioned-actions :is(.record-action,.borrower-detail-chat):not(#_){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:auto;height:auto;min-width:0;min-height:58px;flex:1 1 auto;margin:0;padding:6px 4px;background:#fff;text-decoration:none}
  .live-shell .record-captioned-actions .record-action:not(#_){border:1px solid #c9ced3;border-radius:8px}
  /* The chat link keeps its own R161 border (blue group, pink direct message). */
- .live-shell .record-captioned-actions .record-action-label:not(#_){display:block;font-size:12px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+ .live-shell .record-captioned-actions .record-action-label:not(#_){display:block;font-size:var(--type-caption1);line-height:1.2;text-align:center;overflow-wrap:anywhere}
  .live-shell .record-captioned-actions .destructive-action:not(#_){border-color:#b3261e;color:#b3261e}
 }
 /* UXR-MGMT-01: Analytics actions keep their captions on phones (headings with one action stay icon-only). */
@@ -1197,7 +1214,7 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:#f1f1f1}
  .live-shell main[data-workspace=management] header.related-loans-heading:has(.record-action+.record-action){flex-wrap:wrap}
  .live-shell main[data-workspace=management] header.related-loans-heading>.borrower-direct-actions:has(.record-action+.record-action):not(#_){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%;flex-basis:100%}
  .live-shell main[data-workspace=management] .borrower-direct-actions:has(.record-action+.record-action) .record-action:not(#_){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:auto;min-height:62px;padding:6px 4px;text-align:center}
- .live-shell main[data-workspace=management] .borrower-direct-actions:has(.record-action+.record-action) .record-action-label:not(#_){display:block;font-size:12px;line-height:1.2;text-align:center}
+ .live-shell main[data-workspace=management] .borrower-direct-actions:has(.record-action+.record-action) .record-action-label:not(#_){display:block;font-size:var(--type-caption1);line-height:1.2;text-align:center}
 }
 /* UXR-MGMT-02: Contributions and Settlements rows: amount on the right, compact height (as Expenses rows). */
 .management-financial-workspace .borrower-card{justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;min-height:60px}
@@ -1216,7 +1233,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 /* R186 (owner): the receipt status line of Receive payment and Close loan, a toned box with a leading icon (spinner while in
    progress; the spinner turns only without prefers-reduced-motion). Text on fill: info 9.3:1, success 7.5:1, warning 8.2:1,
    neutral 11.8:1. Empty, it takes no space and draws nothing but stays the same live region. */
-.receipt-status{display:flex;align-items:flex-start;gap:8px;margin:8px 0;padding:10px 12px;border:1px solid transparent;border-left-width:4px;border-radius:6px;font-size:15px;line-height:1.4;font-weight:600;overflow-wrap:anywhere}
+.receipt-status{display:flex;align-items:flex-start;gap:8px;margin:8px 0;padding:10px 12px;border:1px solid transparent;border-left-width:4px;border-radius:6px;font-size:var(--type-subhead);line-height:1.4;font-weight:600;overflow-wrap:anywhere}
 .receipt-status:empty{display:block;margin:0;padding:0;border:0;background:none}
 .receipt-status[data-tone=info]{background:#e8f1fb;border-color:#b9d2ef;border-left-color:#1a5fb4;color:#123f73}
 .receipt-status[data-tone=success]{background:#e9f6ee;border-color:#b7dfc4;border-left-color:#16803b;color:#0f5a2a}
@@ -1232,25 +1249,25 @@ p.cash-table-empty{margin:0;padding:8px 0}
 /* R202 Review page (UX_Design.md). Text is at least 14px and pills 13px; tap areas are at least 44px, action buttons 48px.
    A state is never colour alone: every tone comes with an icon or a word. */
 .live-nav-icon{position:relative}
-.live-nav-count{position:absolute;top:-7px;left:calc(100% - 9px);box-sizing:border-box;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#fff;color:#a50e0e;font-size:12px;font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
+.live-nav-count{position:absolute;top:-7px;left:calc(100% - 9px);box-sizing:border-box;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#fff;color:#a50e0e;font-size:var(--type-caption1);font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
 .live-vertical-nav .live-nav-count{background:#a50e0e;color:#fff}
 .review-workspace{min-width:0;background:#fff}
 .review-tabs{display:flex;border-bottom:1px solid #ccc;background:#fff}
-.review-tabs button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:8px;border:0;border-bottom:3px solid transparent;background:none;color:#565656;font-size:16px}
+.review-tabs button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:8px;border:0;border-bottom:3px solid transparent;background:none;color:#565656;font-size:var(--type-body)}
 .review-tabs button[aria-selected=true]{border-bottom-color:var(--brand-primary);color:#202124;font-weight:700}
-.review-tab-count{min-width:22px;padding:1px 7px;border-radius:11px;background:var(--brand-primary);color:var(--header-foreground,#fff);font-size:13px;font-weight:700;line-height:20px}
-.review-intro{margin:0;padding:10px 16px;font-size:14px;line-height:1.5;color:#565656}
-.review-empty{padding:24px 16px;font-size:16px}
+.review-tab-count{min-width:22px;padding:1px 7px;border-radius:11px;background:var(--brand-primary);color:var(--header-foreground,#fff);font-size:var(--type-footnote);font-weight:700;line-height:20px}
+.review-intro{margin:0;padding:10px 16px;font-size:var(--type-subhead);line-height:1.5;color:#565656}
+.review-empty{padding:24px 16px;font-size:var(--type-body)}
 .review-list{list-style:none;margin:0;padding:0}
-.review-row{display:grid;grid-template-columns:44px minmax(0,1fr) max-content;gap:10px;align-items:center;width:100%;min-height:64px;padding:10px 12px;border:0;border-bottom:1px solid #d8dde2;background:#fff;color:#202124;text-align:left;font-size:14px}
+.review-row{display:grid;grid-template-columns:44px minmax(0,1fr) max-content;gap:10px;align-items:center;width:100%;min-height:64px;padding:10px 12px;border:0;border-bottom:1px solid #d8dde2;background:#fff;color:#202124;text-align:left;font-size:var(--type-subhead)}
 .review-row:hover{background:#f6f7f8}
 .review-thumb{display:flex;align-items:center;justify-content:center;width:44px;height:56px;border:1px solid #c8cdd2;border-radius:4px;background:#f1f3f4;color:#70757a;overflow:hidden}
 .review-thumb img{width:100%;height:100%;object-fit:cover}.review-thumb svg{width:22px;height:22px}
-.review-row-main{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.review-row-main>strong{font-size:16px}.review-row-main>span{color:#565656;line-height:1.4}
+.review-row-main{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.review-row-main>strong{font-size:var(--type-body)}.review-row-main>span{color:#565656;line-height:1.4}
 .review-row-wait{display:inline-flex;align-items:center;gap:4px}.review-row-wait svg,.review-urgent svg{width:15px;height:15px;flex:none}
-.review-row-side{display:grid;gap:3px;justify-items:end;text-align:right;white-space:nowrap}.review-row-side>strong{font-size:17px;font-variant-numeric:tabular-nums}.review-row-side>span{color:#565656}
+.review-row-side{display:grid;gap:3px;justify-items:end;text-align:right;white-space:nowrap}.review-row-side>strong{font-size:var(--type-headline);font-variant-numeric:tabular-nums}.review-row-side>span{color:#565656}
 .review-urgent,.review-row-side>span.review-urgent{display:inline-flex;align-items:center;gap:3px;color:#a50e0e;font-weight:700}
-.review-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:6px;background:#e8eaed;color:#303030;font-size:13px;font-weight:700;line-height:1.5;white-space:nowrap}
+.review-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:6px;background:#e8eaed;color:#303030;font-size:var(--type-footnote);font-weight:700;line-height:1.5;white-space:nowrap}
 .review-pill svg{width:15px;height:15px}
 .review-pill-approve,.review-pill-manual{background:#e6f4ea;color:#0d652d}.review-pill-options{background:var(--accent-soft,#e8f0fe);color:var(--accent,#0b57d0)}.review-pill-close{background:#fef0e0;color:#8a4b00}.review-pill-hold{background:#fce8e6;color:#a50e0e}.review-pill-updated{background:#fff4ce;color:#5f4b00}
 /* R215 (MINE): my own answer is solid green with a tick (never colour alone); another reviewer's waiting answer is grey. */
@@ -1260,71 +1277,71 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-detail .review-mine-line{display:flex;gap:6px;align-items:center;margin:10px 0 0;color:#0d652d;font-weight:700}.review-mine-line svg{flex:none;width:20px;height:20px}
 /* R215 (LINK): the Review page stays mounted, hidden, during a visit to Collection; shown, the host adds no box. */
 .review-host:not([hidden]){display:contents}
-.review-facts dd>.review-collection-link{display:flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--accent,#0b57d0);font-size:14px;font-weight:400;text-decoration:underline;text-align:left}
+.review-facts dd>.review-collection-link{display:flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--accent,#0b57d0);font-size:var(--type-subhead);font-weight:400;text-decoration:underline;text-align:left}
 .review-tone-good{color:#0d652d}.review-tone-bad{color:#a50e0e}.review-tone-warn{color:#8a4b00}.review-tone-muted{color:#565656}
 .review-result-icon{display:flex;align-items:center;justify-content:center;width:44px}.review-result-icon svg{width:28px;height:28px}
-.review-detail{font-size:15px;line-height:1.5}.review-detail p{margin:4px 0}
-.review-detail .review-status-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 4px;font-size:14px}.review-status-rest{margin-left:auto;color:#565656}
-.review-notice{margin:6px 0 10px;font-size:17px;overflow-wrap:anywhere}
+.review-detail{font-size:var(--type-subhead);line-height:1.5}.review-detail p{margin:4px 0}
+.review-detail .review-status-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 4px;font-size:var(--type-subhead)}.review-status-rest{margin-left:auto;color:#565656}
+.review-notice{margin:6px 0 10px;font-size:var(--type-headline);overflow-wrap:anywhere}
 .review-card{margin:10px 0;padding:12px;border:1px solid #c8cdd2;border-radius:8px;background:#fff;overflow-wrap:anywhere}
-.review-card h3{margin:0 0 8px;font-size:17px}
+.review-card h3{margin:0 0 8px;font-size:var(--type-headline)}
 .review-receipt{display:grid;grid-template-columns:minmax(96px,34%) minmax(0,1fr);gap:12px;align-items:start}
-.review-receipt-open{display:grid;gap:4px;width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--accent,#0b57d0);font-size:14px;text-decoration:underline}
+.review-receipt-open{display:grid;gap:4px;width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--accent,#0b57d0);font-size:var(--type-subhead);text-decoration:underline}
 .review-receipt-open img{width:100%;max-height:220px;object-fit:contain;border:1px solid #c8cdd2;border-radius:4px;background:#f1f3f4}
-.review-image-missing{display:grid;gap:6px;place-items:center;min-height:120px;padding:8px;border:1px dashed #9aa0a6;border-radius:4px;background:#f1f3f4;color:#565656;font-size:14px;text-align:center}
-.review-image-missing .text-action{min-height:44px;font-size:15px}
-.review-facts{margin:0;display:grid;gap:6px}.review-facts dt{font-size:14px;color:#565656}.review-facts dd{margin:0;font-size:16px;font-weight:600;color:#202124;overflow-wrap:anywhere}
-.review-facts dd.review-amount{font-size:24px;font-variant-numeric:tabular-nums}.review-facts dd.review-reference{font-weight:400;word-break:break-all}
-.review-unverified{color:#8a4b00;font-weight:700;font-size:14px}
+.review-image-missing{display:grid;gap:6px;place-items:center;min-height:120px;padding:8px;border:1px dashed #9aa0a6;border-radius:4px;background:#f1f3f4;color:#565656;font-size:var(--type-subhead);text-align:center}
+.review-image-missing .text-action{min-height:44px;font-size:var(--type-subhead)}
+.review-facts{margin:0;display:grid;gap:6px}.review-facts dt{font-size:var(--type-subhead);color:#565656}.review-facts dd{margin:0;font-size:var(--type-body);font-weight:600;color:#202124;overflow-wrap:anywhere}
+.review-facts dd.review-amount{font-size:var(--type-title2);font-variant-numeric:tabular-nums}.review-facts dd.review-reference{font-weight:400;word-break:break-all}
+.review-unverified{color:#8a4b00;font-weight:700;font-size:var(--type-subhead)}
 .review-lines{padding-left:28px}.review-lines li{margin:3px 0}.review-lines li.review-line-warn{list-style:none;margin-left:-22px;display:flex;gap:6px;align-items:flex-start;color:#8a4b00;font-weight:600}.review-line-warn svg{flex:none;width:18px;height:18px;margin-top:2px}
 /* RV-IMPL-01: the action bar is a direct child of its section; on a phone the section must not be its own scroll container,
    or the bar's bottom offset lifts it over the last lines (as EXP-NEW-18). */
 @media(max-width:1050px){.borrower-record:has(>.review-actions){overflow:visible}}
 .review-approval{background:#e6f4ea;border-color:#188038;color:#0d3d1e}
 .review-held-reason{background:#fce8e6;border-color:#c5221f}
-.review-detail .review-banner,.review-workspace .review-banner{display:flex;gap:8px;align-items:flex-start;margin:10px 0;padding:10px 12px;border:1px solid #9aa0a6;border-radius:8px;background:#f1f3f4;font-size:15px;overflow-wrap:anywhere}
+.review-detail .review-banner,.review-workspace .review-banner{display:flex;gap:8px;align-items:flex-start;margin:10px 0;padding:10px 12px;border:1px solid #9aa0a6;border-radius:8px;background:#f1f3f4;font-size:var(--type-subhead);overflow-wrap:anywhere}
 .review-banner>svg{flex:none;width:22px;height:22px;margin-top:1px}.review-banner .collection-spinner{flex:none;margin-top:3px}
 .review-banner-info{background:var(--accent-soft,#e8f0fe);border-color:var(--accent,#0b57d0);color:var(--accent-strong,#0a3a8c)}.review-banner-warn{background:#fff4ce;border-color:#8a4b00;color:#4d3800}
 .review-result{background:#fff}.review-result.review-tone-good{border-color:#188038;background:#e6f4ea}.review-result.review-tone-bad{border-color:#c5221f;background:#fce8e6}.review-result.review-tone-warn{border-color:#8a4b00;background:#fff4ce}
 .review-result p{color:#202124}.review-result-text{white-space:pre-line}
-.review-options{margin:12px 0;padding:0;border:0;min-width:0}.review-options legend{padding:0;margin-bottom:6px;font-weight:700;font-size:16px}
-.borrower-record label.review-option{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;min-height:48px;margin:8px 0;padding:12px;border:2px solid #c8cdd2;border-radius:8px;background:#fff;font-size:15px;color:#202124;overflow-wrap:anywhere}
+.review-options{margin:12px 0;padding:0;border:0;min-width:0}.review-options legend{padding:0;margin-bottom:6px;font-weight:700;font-size:var(--type-body)}
+.borrower-record label.review-option{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;min-height:48px;margin:8px 0;padding:12px;border:2px solid #c8cdd2;border-radius:8px;background:#fff;font-size:var(--type-subhead);color:#202124;overflow-wrap:anywhere}
 .borrower-record .review-option input[type=radio]{width:22px;height:22px;min-height:0;margin:1px 0 0;accent-color:#188038}
 .borrower-record label.review-option.chosen{border-color:#188038;background:#f1f8f3}
-.review-notes p{font-size:14px;color:#444}
+.review-notes p{font-size:var(--type-subhead);color:#444}
 .review-recheck{margin-top:14px;padding-top:12px;border-top:1px solid #c8cdd2}
-.review-detail .secondary-button{min-height:48px;padding:8px 14px;border:1px solid var(--accent,#0b57d0);border-radius:8px;background:#fff;color:var(--accent,#0b57d0);font-size:16px;font-weight:600;text-decoration:none}
+.review-detail .secondary-button{min-height:48px;padding:8px 14px;border:1px solid var(--accent,#0b57d0);border-radius:8px;background:#fff;color:var(--accent,#0b57d0);font-size:var(--type-body);font-weight:600;text-decoration:none}
 .review-detail .secondary-button:disabled,.review-primary:disabled{border-color:#bfc3c7;background:#f2f2f2;color:#595959}
 .review-own .secondary-button,.review-recheck .secondary-button,.review-back-list{width:100%;margin-top:10px}
 .review-detail .review-danger-outline:not(:disabled){border-color:#b3261e;color:#b3261e}
-.review-primary{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;border:1px solid #188038;border-radius:8px;background:#188038;color:#fff;font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.review-primary{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;border:1px solid #188038;border-radius:8px;background:#188038;color:#fff;font-size:var(--type-body);font-weight:700;overflow-wrap:anywhere}
 .review-primary.review-danger:not(:disabled){border-color:#b3261e;background:#b3261e}
 .review-designate .review-primary{width:100%;margin-top:8px}
-.review-chosen-borrower{display:grid;gap:2px;padding:8px 10px;border-left:4px solid #188038;background:#f1f8f3}.review-chosen-borrower span{color:#565656;font-size:14px}
+.review-chosen-borrower{display:grid;gap:2px;padding:8px 10px;border-left:4px solid #188038;background:#f1f8f3}.review-chosen-borrower span{color:#565656;font-size:var(--type-subhead)}
 .review-actions{flex-wrap:wrap;align-items:center;padding-bottom:16px}.review-actions>button{flex:1 1 120px;min-height:48px}.review-actions>.review-primary{flex:2 1 160px}
-.review-actions-note{flex:1 0 100%;font-size:14px;color:#565656;text-align:center}
+.review-actions-note{flex:1 0 100%;font-size:var(--type-subhead);color:#565656;text-align:center}
 @media(min-width:1051px){.review-actions{position:sticky;bottom:0;z-index:3;margin:12px -8px 0;padding:8px;background:#fff;border-top:1px solid #ccc}.review-workspace,.review-detail{max-width:760px}}
 .review-viewer{box-sizing:border-box;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#111;color:#fff}
 .review-viewer[open]{display:flex;flex-direction:column}.review-viewer::backdrop{background:#000}
 .review-viewer-bar{display:flex;align-items:center;gap:4px;padding:calc(4px + env(safe-area-inset-top)) 6px 4px}
-.review-viewer-bar button{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:24px;background:transparent;color:#fff;font-size:24px}
-.review-viewer-bar button[aria-pressed=true]{background:#fff3}.review-viewer-bar button:focus-visible{outline:3px solid #fff;outline-offset:-5px}.review-viewer-title{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.review-viewer-bar button{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:24px;background:transparent;color:#fff;font-size:var(--type-title2)}
+.review-viewer-bar button[aria-pressed=true]{background:#fff3}.review-viewer-bar button:focus-visible{outline:3px solid #fff;outline-offset:-5px}.review-viewer-title{flex:1;min-width:0;font-size:var(--type-subhead);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .review-viewer-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pan-x pan-y pinch-zoom}
 .review-viewer-image{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:0;border:0;background:none}
 .review-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;transition:transform .15s}
 .review-viewer-stage.zoomed{align-items:flex-start;justify-content:flex-start}.review-viewer-stage.zoomed .review-viewer-image{width:220%;height:auto;flex:none}.review-viewer-stage.zoomed img{max-width:none;max-height:none;width:100%}
 .review-viewer-sheet{padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:#fff;color:#202124;border-radius:12px 12px 0 0}
-.review-viewer-facts{margin:0 0 8px;font-size:15px;line-height:1.5}.review-viewer-facts strong{font-size:18px}
-.review-viewer-actions{display:flex;gap:8px}.review-viewer-actions>button{flex:1;min-height:48px;border-radius:8px;font-size:16px;font-weight:600}
+.review-viewer-facts{margin:0 0 8px;font-size:var(--type-subhead);line-height:1.5}.review-viewer-facts strong{font-size:var(--type-headline)}
+.review-viewer-actions{display:flex;gap:8px}.review-viewer-actions>button{flex:1;min-height:48px;border-radius:8px;font-size:var(--type-body);font-weight:600}
 .review-viewer-actions>.secondary-button{border:1px solid var(--accent,#0b57d0);background:#fff;color:var(--accent,#0b57d0)}.review-viewer-actions>.review-danger-outline:not(:disabled){border-color:#b3261e;color:#b3261e}
 @media(max-width:360px){.review-row{grid-template-columns:40px minmax(0,1fr) max-content;gap:8px;padding:10px 8px}.review-thumb{width:40px}.review-receipt{grid-template-columns:minmax(88px,34%) minmax(0,1fr)}}
 /* R206 (Echo BCG-UX-1 to BCG-UX-4): the borrower's BCG category, a pill at the right end of the name line; the name wraps, the pill never shrinks. On the borrower page the actions take their
    own row, so the line holds back, name and pill at every width (no shift when the pill appears). */
 /* span.: above .related-loans-heading>span (14px grey), the borrower page's heading rule. */
-span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;box-sizing:border-box;height:36px;padding:0 12px 0 6px;border:1px solid #dadce0;border-radius:18px;background:#f1f3f4;color:#202124;font-size:15px;font-weight:500;line-height:1.2}
+span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;box-sizing:border-box;height:36px;padding:0 12px 0 6px;border:1px solid #dadce0;border-radius:18px;background:#f1f3f4;color:#202124;font-size:var(--type-subhead);font-weight:500;line-height:1.2}
 .borrower-bcg-badge>.bcg-icon{flex:none;display:block;width:24px;height:24px}
 /* R207 (Echo direction A): a light grey pill, the icon and a near-black label; 40px tall with a 28px icon from 768px. */
-@media(min-width:768px){span.borrower-bcg-badge{height:40px;padding:0 14px 0 6px;border-radius:20px;font-size:16px}.borrower-bcg-badge>.bcg-icon{width:28px;height:28px}}
+@media(min-width:768px){span.borrower-bcg-badge{height:40px;padding:0 14px 0 6px;border-radius:20px;font-size:var(--type-body)}.borrower-bcg-badge>.bcg-icon{width:28px;height:28px}}
 .borrower-record>.related-loans-heading.borrower-record-heading{flex-wrap:wrap}
 .borrower-record>.related-loans-heading.borrower-record-heading>h2{flex:1 1 0;min-width:0}
 .borrower-record>.related-loans-heading.borrower-record-heading>.borrower-direct-actions{flex:1 0 100%;flex-basis:100%;max-width:100%;margin-left:0;justify-content:flex-end}
@@ -1346,20 +1363,20 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 /* R210 (AIM-10): an AI flag in the borrower form: the text left, the switch right. */
 .borrower-record form>label:has(>.switch){display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
 /* R210 (AIM-02 to AIM-06): Borrowers > AI settings. */
-.borrower-ai-settings .ai-settings-search{display:block;margin:12px 16px;font-size:14px;color:#666}
-.borrower-ai-settings .ai-settings-search input{display:block;width:100%;margin-top:4px;font-size:16px;min-height:44px}
+.borrower-ai-settings .ai-settings-search{display:block;margin:12px 16px;font-size:var(--type-subhead);color:#666}
+.borrower-ai-settings .ai-settings-search input{display:block;width:100%;margin-top:4px;font-size:var(--type-body);min-height:44px}
 .borrower-ai-settings>.field-help,.borrower-ai-settings>.live-empty{margin:8px 16px}
 .borrower-ai-settings .ai-settings-heading{display:grid;grid-template-columns:minmax(0,1fr) 76px 76px;align-items:center;gap:0}
 .borrower-ai-settings .ai-settings-heading>h3{margin:0;font-size:inherit;font-weight:inherit;overflow-wrap:anywhere}
 .borrower-ai-settings .ai-settings-heading>h3>strong{font-size:.8em;font-weight:400;color:#4a4f54;background:#ffffffb3;border-radius:10px;padding:1px 7px}
-.borrower-ai-settings .ai-settings-column{font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.borrower-ai-settings .ai-settings-column{font-size:var(--type-footnote);line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .borrower-ai-settings .ai-settings-table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff}
 .borrower-ai-settings .ai-settings-table td,.borrower-ai-settings .ai-settings-table tbody th{height:52px;padding:4px 0;border-bottom:1px solid #d8dde2;vertical-align:middle}
 .borrower-ai-settings .ai-settings-table td{width:76px;text-align:center}
 .borrower-ai-settings .ai-settings-table td:last-child{width:92px;padding-right:16px}
 .borrower-ai-settings .ai-settings-name{padding-left:16px;text-align:left;font-weight:600;overflow-wrap:anywhere}
 .borrower-ai-settings .ai-settings-row.inactive .ai-settings-name>span{color:#5f6368}
-.borrower-ai-settings .ai-settings-line{margin:2px 0 0;font-size:13px;font-weight:400;color:#63676b}
+.borrower-ai-settings .ai-settings-line{margin:2px 0 0;font-size:var(--type-footnote);font-weight:400;color:#63676b}
 .borrower-ai-settings .ai-settings-error{color:#c62828}
 /* R210-AIM-18: table-layout:fixed takes its widths from the columns (the header row is visually hidden): 76px, then 76px plus the 16px right padding, as the heading grid. AIM-21: a passing notice, not the permanent note. */
 .borrower-ai-settings .ai-settings-col{width:76px}.borrower-ai-settings .ai-settings-col-last{width:92px}

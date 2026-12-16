@@ -9,6 +9,8 @@ import { chatMarkShown } from './chat-seen';
 import type { GroupChatRefresh } from './chat-refresh';
 import { useOnline } from './online-status';
 import { previewReadAdapter, toPreviewBorrower, previewBusinessDate as sampleDate, type PreviewAccessState, type PreviewBorrower as Borrower } from './preview-session';
+import {applyTextSize,readTextSize} from './text-size';
+import './tokens.css';
 import './style.css';
 const prodLogoUrl = new URL('./assets/loan-manager-logo-prod-pink.png', import.meta.url).href;
 const devLogoUrl = new URL('./assets/loan-manager-logo-dev-orange.png', import.meta.url).href;
@@ -461,4 +463,6 @@ function App() {
     </div>
   </div>;
 }
+// R225: this device's Text Size is applied before the first render.
+applyTextSize(readTextSize());
 createRoot(document.getElementById('root')!).render(<App />);
