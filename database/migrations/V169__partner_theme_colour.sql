@@ -12,12 +12,12 @@
 --     22023. Language and the statement context are written as before.
 --  4. pwa_preference_version_v2: the hash gains "themeColour" only while the colour is not NULL, so every existing
 --     preference version (all NULL after this migration) is unchanged.
--- Signatures, owners, grants, security, volatility, configuration and comments of the three routines are unchanged (proved
+--  5. pwa_apply_management_v2: the partner version (sha256 of to_jsonb of the row) leaves theme_colour out, as
+--     services/business/management.mjs does, so a theme change never conflicts with an open partner form or a queued
+--     partner.update, and every partner version is unchanged by this migration.
+-- Signatures, owners, grants, security, volatility, configuration and comments of the four routines are unchanged (proved
 -- below). Grants: none. The application roles read and write "Partners" at table level; the column-granted owners (notify,
 -- chat) and the reader login get nothing for this column.
--- Side effect, as after V161 for borrowers: the management partner version (sha256 of to_jsonb of the whole row, in
--- pwa_apply_management_v2 and services/business/management.mjs alike) changes once for every partner, because the row gains
--- "theme_colour": null; a partner form opened before the migration gets source_conflict and re-reads.
 -- Rollback: a later migration restores the V168 bodies; the column stays (NULL reads as the environment colour).
 
 DO $preflight$
@@ -26,13 +26,13 @@ BEGIN
  IF current_database() NOT IN ('loan_manager_dev','payment_rehearsal','loan_manager_prod') THEN RAISE EXCEPTION 'Unsupported application database'; END IF;
  IF EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public."Partners"'::regclass AND attname='theme_colour' AND attnum>0 AND NOT attisdropped) THEN
   problems:=problems||'V169: "Partners".theme_colour already exists'::text; END IF;
- FOR r IN SELECT x AS routine FROM unnest(ARRAY['public.pwa_submit_operation_v2(text)','public.pwa_apply_preference_v2(text)','public.pwa_preference_version_v2(text)']) x LOOP
+ FOR r IN SELECT x AS routine FROM unnest(ARRAY['public.pwa_submit_operation_v2(text)','public.pwa_apply_preference_v2(text)','public.pwa_preference_version_v2(text)','public.pwa_apply_management_v2(text)']) x LOOP
   IF to_regprocedure(r.routine) IS NULL THEN problems:=problems||format('V169: %s is missing',r.routine);
   ELSIF position('V169' IN pg_get_functiondef(r.routine::regprocedure))>0 THEN problems:=problems||format('V169: %s is already patched',r.routine); END IF;
  END LOOP;
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND rolsuper) THEN
   -- Replacing a routine needs its owner's authority (the owner window of the release).
-  FOR r IN SELECT DISTINCT pg_get_userbyid(p.proowner) AS owner FROM pg_proc p WHERE p.oid IN ('public.pwa_submit_operation_v2(text)'::regprocedure,'public.pwa_apply_preference_v2(text)'::regprocedure,'public.pwa_preference_version_v2(text)'::regprocedure) LOOP
+  FOR r IN SELECT DISTINCT pg_get_userbyid(p.proowner) AS owner FROM pg_proc p WHERE p.oid IN ('public.pwa_submit_operation_v2(text)'::regprocedure,'public.pwa_apply_preference_v2(text)'::regprocedure,'public.pwa_preference_version_v2(text)'::regprocedure,'public.pwa_apply_management_v2(text)'::regprocedure) LOOP
    IF NOT pg_has_role(current_user,r.owner,'USAGE') THEN problems:=problems||format('%s cannot replace routines owned by %s (owner window required)',current_user,r.owner); END IF;
   END LOOP;
  END IF;
@@ -44,12 +44,13 @@ END $preflight$;
 CREATE TEMP TABLE v169_routines ON COMMIT DROP AS
  SELECT r.name AS routine,pg_get_userbyid(p.proowner) AS owner,coalesce(p.proacl,acldefault('f',p.proowner)) AS effective,
   p.prosecdef AS definer,p.provolatile AS volatile,p.proconfig AS config,obj_description(p.oid,'pg_proc') AS comment
- FROM unnest(ARRAY['public.pwa_submit_operation_v2(text)','public.pwa_apply_preference_v2(text)','public.pwa_preference_version_v2(text)']) r(name)
+ FROM unnest(ARRAY['public.pwa_submit_operation_v2(text)','public.pwa_apply_preference_v2(text)','public.pwa_preference_version_v2(text)','public.pwa_apply_management_v2(text)']) r(name)
  JOIN pg_proc p ON p.oid=r.name::regprocedure;
 
--- Preference versions before the change; the self-check proves every one is unchanged.
+-- Preference and partner (management) versions before the change; the self-check proves every one is unchanged.
 CREATE TEMP TABLE v169_versions ON COMMIT DROP AS
- SELECT "Row ID" AS id,public.pwa_preference_version_v2("Row ID") AS version FROM public."Partners";
+ SELECT "Row ID" AS id,public.pwa_preference_version_v2("Row ID") AS version,encode(sha256(convert_to(to_jsonb(p)::text,'UTF8')),'hex') AS partner_version
+ FROM public."Partners" p;
 
 -- 1. The column.
 ALTER TABLE public."Partners" ADD COLUMN theme_colour text NULL CONSTRAINT "Partners_theme_colour_check" CHECK (theme_colour ~ '^#[0-9a-f]{6}$');
@@ -91,6 +92,11 @@ SELECT pg_temp.v169_patch('public.pwa_preference_version_v2(text)',ARRAY[
  $n$ -- V169: the theme colour is part of the version only while it is set.
  SELECT encode(sha256(convert_to((jsonb_build_object('partnerId',p."Row ID",'language',p."Language Preference",'context',to_jsonb(c))||CASE WHEN p.theme_colour IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('themeColour',p.theme_colour) END)::text,'UTF8')),'hex')$n$]);
 
+-- 5. The partner version leaves the theme colour out (services/business/management.mjs hashes the same jsonb).
+SELECT pg_temp.v169_patch('public.pwa_apply_management_v2(text)',ARRAY[
+ $o$ ELSIF kind='partner' THEN SELECT to_jsonb(t) INTO snapshot FROM public."Partners" t WHERE t."Row ID"=target FOR UPDATE;$o$,
+ $n$ ELSIF kind='partner' THEN SELECT to_jsonb(t)-'theme_colour' INTO snapshot FROM public."Partners" t WHERE t."Row ID"=target FOR UPDATE; /* V169: the theme colour is a preference, not part of the partner version */$n$]);
+
 -- Self-check.
 DO $check$
 DECLARE bad text;
@@ -100,9 +106,9 @@ BEGIN
    OR obj_description(p.oid,'pg_proc') IS DISTINCT FROM o.comment
    OR (SELECT array_agg(a.grantee::text||':'||a.privilege_type ORDER BY a.grantee,a.privilege_type) FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee<>p.proowner)
     IS DISTINCT FROM (SELECT array_agg(a.grantee::text||':'||a.privilege_type ORDER BY a.grantee,a.privilege_type) FROM aclexplode(o.effective) a WHERE a.grantee<>p.proowner);
- IF bad IS NOT NULL OR (SELECT count(*) FROM v169_routines)<>3 THEN RAISE EXCEPTION 'V169 changed the owner, privileges, attributes or comment of %',coalesce(bad,'an unexpected routine set'); END IF;
- SELECT string_agg(r,', ') INTO bad FROM unnest(ARRAY['public.pwa_submit_operation_v2(text)','public.pwa_apply_preference_v2(text)','public.pwa_preference_version_v2(text)']) r
-  WHERE position('V169' IN pg_get_functiondef(r::regprocedure))=0 OR position('themeColour' IN pg_get_functiondef(r::regprocedure))=0;
+ IF bad IS NOT NULL OR (SELECT count(*) FROM v169_routines)<>4 THEN RAISE EXCEPTION 'V169 changed the owner, privileges, attributes or comment of %',coalesce(bad,'an unexpected routine set'); END IF;
+ SELECT string_agg(r,', ') INTO bad FROM unnest(ARRAY['public.pwa_submit_operation_v2(text)','public.pwa_apply_preference_v2(text)','public.pwa_preference_version_v2(text)','public.pwa_apply_management_v2(text)']) r
+  WHERE position('V169' IN pg_get_functiondef(r::regprocedure))=0 OR position(CASE WHEN r LIKE '%management%' THEN '-''theme_colour''' ELSE 'themeColour' END IN pg_get_functiondef(r::regprocedure))=0;
  IF bad IS NOT NULL THEN RAISE EXCEPTION 'V169: not patched: %',bad; END IF;
  -- The column: text, nullable, no default, its check and comment.
  IF (SELECT array_agg(format('%s:%s:%s',format_type(a.atttypid,a.atttypmod),a.attnotnull,pg_get_expr(d.adbin,d.adrelid))) FROM pg_attribute a
@@ -115,4 +121,6 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public."Partners" WHERE theme_colour IS NOT NULL) THEN RAISE EXCEPTION 'V169: an existing partner has a theme colour'; END IF;
  IF EXISTS(SELECT 1 FROM v169_versions v WHERE public.pwa_preference_version_v2(v.id) IS DISTINCT FROM v.version) THEN
   RAISE EXCEPTION 'V169: a preference version changed'; END IF;
+ IF EXISTS(SELECT 1 FROM v169_versions v JOIN public."Partners" p ON p."Row ID"=v.id WHERE encode(sha256(convert_to((to_jsonb(p)-'theme_colour')::text,'UTF8')),'hex') IS DISTINCT FROM v.partner_version) THEN
+  RAISE EXCEPTION 'V169: a partner version changed'; END IF;
 END $check$;

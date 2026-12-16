@@ -79,3 +79,21 @@ test('mirror: storage that throws or is missing is safe',()=>{
  assert.equal(readThemeMirror('uid-1',()=>{throw Error('blocked')}),null);assert.doesNotThrow(()=>writeThemeMirror('uid-1','#303030',()=>{throw Error('blocked')}));
  assert.equal(readThemeMirror('uid-1',()=>null),null);assert.doesNotThrow(()=>writeThemeMirror('uid-1','#303030',()=>null));
 });
+
+test('a mid colour where white and #202124 both fall short (#3c78c3): black text, at least 4.5:1',()=>{
+ const v=deriveTheme('#3c78c3');
+ assert.ok(contrastRatio('#ffffff','#3c78c3')<4.5&&contrastRatio('#202124','#3c78c3')<4.5,'the case the rule exists for');
+ assert.equal(v['--theme-on-fill'],'#000000');assert.ok(contrastRatio(v['--theme-on-fill'],'#3c78c3')>=4.5);
+});
+
+test('every colour of a coarse RGB grid (step 15) gets header text and an accent of at least 4.5:1',()=>{
+ const channel=[];for(let c=0;c<=255;c+=15)channel.push(c);
+ let samples=0,worstText=Infinity,worstAccent=Infinity;
+ for(const r of channel)for(const g of channel)for(const b of channel){
+  const hex='#'+[r,g,b].map(c=>c.toString(16).padStart(2,'0')).join(''),v=deriveTheme(hex);samples++;
+  const text=contrastRatio(v['--theme-on-fill'],hex),accent=contrastRatio(v['--accent'],v['--accent-soft']);
+  assert.ok(text>=4.5,hex+' header text '+text.toFixed(2));assert.ok(accent>=4.5,hex+' accent on soft '+accent.toFixed(2));
+  worstText=Math.min(worstText,text);worstAccent=Math.min(worstAccent,accent);
+ }
+ assert.equal(samples,18**3);assert.ok(worstText>=4.5&&worstAccent>=4.5);
+});

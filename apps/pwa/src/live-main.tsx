@@ -663,13 +663,13 @@ function App() {
     preparingSync.current={repository,task};try{await task}finally{if(preparingSync.current?.task===task)preparingSync.current=null}
   }
   const preferenceSave=usePreferenceSave(commandAccess,thai);
-  // V169 theme colour: an optimistic choice while its save runs, else a queued (not blocked) preference that carries
+  // V169 theme colour: an optimistic choice (of this account) while its save runs, else a queued (not blocked) preference that carries
   // themeColour, else the server value read for this account, else the account's mirror. Applied on <html> and mirrored per
   // account; sign-out clears the variables and keeps the mirror.
-  const themeUid=user?.uid??null,[themeServer,setThemeServer]=useState<{uid:string;value:string|null}|null>(null),[themeChoice,setThemeChoice]=useState<{value:string|null}|null>(null);
+  const themeUid=user?.uid??null,[themeServer,setThemeServer]=useState<{uid:string;value:string|null}|null>(null),[themeChoice,setThemeChoice]=useState<{uid:string;value:string|null}|null>(null);
   const themeMirror=useMemo(()=>themeUid?readThemeMirror(themeUid):null,[themeUid]),themeInputs=preferenceSave.pending?.command?.inputs;
   const pendingTheme:string|null|undefined=!preferenceSave.pendingBlocked&&themeInputs&&Object.hasOwn(themeInputs,'themeColour')&&(themeInputs.themeColour===null||validThemeColour(themeInputs.themeColour))?themeInputs.themeColour:undefined;
-  const effectiveTheme=!themeUid?null:themeChoice?themeChoice.value:pendingTheme!==undefined?pendingTheme:themeServer?.uid===themeUid?themeServer.value:themeMirror;
+  const effectiveTheme=!themeUid?null:themeChoice?.uid===themeUid?themeChoice.value:pendingTheme!==undefined?pendingTheme:themeServer?.uid===themeUid?themeServer.value:themeMirror;
   const themeRow=useRef<{uid:string;requestId:string;value:string|null}|null>(null),themeShownFor=useRef<string|null>(null);
   if(themeUid&&pendingTheme!==undefined)themeRow.current={uid:themeUid,requestId:preferenceSave.pending.command.requestId,value:pendingTheme};
   useLayoutEffect(()=>{
@@ -681,10 +681,10 @@ function App() {
   useEffect(()=>{if(!themeUid)return;const synced=(event:Event)=>{const detail=(event as CustomEvent).detail,row=themeRow.current;if(detail?.kind==='synced'&&row&&row.uid===themeUid&&detail.requestId===row.requestId)setThemeServer({uid:row.uid,value:row.value})};window.addEventListener('mw-offline-sync-outcome',synced);return()=>window.removeEventListener('mw-offline-sync-outcome',synced)},[themeUid]);
   async function chooseTheme(value:string|null){
     const owner=user;if(!owner||!commandAccess?.ownerTesting||preferenceSave.blocked||(value!==null&&!validThemeColour(value)))return;
-    setThemeChoice({value});
+    setThemeChoice({uid:owner.uid,value});
     try{const result=await preferenceSave.save({themeColour:value});if(result.kind==='synced'&&currentUser.current===owner)setThemeServer({uid:owner.uid,value})}
     catch{/* The hook shows why; the server value shows again. */}
-    finally{setThemeChoice(null)}
+    finally{setThemeChoice(current=>current?.uid===owner.uid?null:current)}
   }
   const appearance=user&&commandAccess?.ownerTesting?{value:effectiveTheme,choose:(value:string|null)=>{void chooseTheme(value)},disabled:preferenceSave.blocked,message:preferenceSave.message}:undefined;
   useEffect(()=>{const language=preferenceSave.pending?.command?.inputs?.language;if(language){languageRevision.current++;setThai(language==='ไทย');document.documentElement.lang=language==='ไทย'?'th':'en'}},[preferenceSave.pending]);

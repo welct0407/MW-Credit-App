@@ -22,7 +22,7 @@ export const THEME_VARIABLES=['--theme-fill','--theme-on-fill','--accent','--acc
 export type ThemeVariables=Record<typeof THEME_VARIABLES[number],string>;
 /** Set on <html> while a colour is applied; the stylesheet shows the environment border on the filled header with it. */
 export const THEME_ATTRIBUTE='data-theme-colour';
-const DARK_TEXT='#202124',LIGHT_TEXT='#ffffff',MINIMUM=4.5;
+const DARK_TEXT='#202124',BLACK='#000000',LIGHT_TEXT='#ffffff',MINIMUM=4.5;
 
 export const validThemeColour=(value:unknown):value is string=>typeof value==='string'&&THEME_PATTERN.test(value);
 /** A typed custom colour: surrounding spaces and the leading # are optional and letters may be upper case; the result is the
@@ -42,16 +42,18 @@ const linear=(channel:number)=>{const c=channel/255;return c<=0.04045?c/12.92:((
 export const luminance=(hex:string)=>{const [r,g,b]=rgb(hex).map(linear);return 0.2126*r+0.7152*g+0.0722*b};
 export function contrastRatio(a:string,b:string){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05)}
 
-/** The variables for colour X: the fill is X; text on it is white when white reaches 4.5:1, else near-black; the soft accent
+/** The variables for colour X: the fill is X; text on it is white when white reaches 4.5:1, else the near-black #202124 when
+ * it reaches 4.5:1, else whichever of white and black contrasts more (at least about 4.58:1 for every colour); the soft accent
  * is 10% X in white; the accent is X darkened in 10% steps until it reaches 4.5:1 on the soft tint; the strong accent is the
  * accent with 35% black; the section and group heading fills are 16% and 8% X in white. */
+const onFill=(hex:string)=>{const white=contrastRatio(LIGHT_TEXT,hex);if(white>=MINIMUM)return LIGHT_TEXT;if(contrastRatio(DARK_TEXT,hex)>=MINIMUM)return DARK_TEXT;return contrastRatio(BLACK,hex)>white?BLACK:LIGHT_TEXT};
 export function deriveTheme(hex:string):ThemeVariables{
  if(!validThemeColour(hex))throw Error('invalid_theme_colour');
  const soft=mix(hex,'#ffffff',0.1);
  let accent=hex;for(let step=1;step<=10&&contrastRatio(accent,soft)<MINIMUM;step++)accent=mix(hex,'#000000',1-step/10);
  return {
   '--theme-fill':hex,
-  '--theme-on-fill':contrastRatio(LIGHT_TEXT,hex)>=MINIMUM?LIGHT_TEXT:DARK_TEXT,
+  '--theme-on-fill':onFill(hex),
   '--accent':accent,
   '--accent-soft':soft,
   '--accent-strong':mix(accent,'#000000',0.65),

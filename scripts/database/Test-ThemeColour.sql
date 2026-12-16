@@ -7,7 +7,8 @@
 --  2. Set a colour; 3. a command without themeColour keeps it (and still writes the language); 4. null clears it and the
 --     version is again the V168 formula; 5. a stale version is source_conflict and writes nothing; 6. uppercase, short,
 --     named and non-string colours are refused by the canonical gate (22023) and by the apply function (22023);
---  7. a direct UPDATE outside the pattern hits the CHECK (23514).
+--  7. a direct UPDATE outside the pattern hits the CHECK (23514); 8. the partner (management) version leaves the colour
+--     out: unchanged by V169 and by a colour, so a partner.update with the V168 version still applies after a theme change.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'loan_manager_dev' OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet THEN RAISE EXCEPTION 'Disposable loopback database required'; END IF;
@@ -19,8 +20,13 @@ CREATE FUNCTION pg_temp.tc_v168(id text) RETURNS text LANGUAGE sql AS $f$
  SELECT encode(sha256(convert_to(jsonb_build_object('partnerId',p."Row ID",'language',p."Language Preference",'context',to_jsonb(c))::text,'UTF8')),'hex')
  FROM public."Partners" p LEFT JOIN public."Cash Statement Context" c ON c."Ref Partner"=p."Row ID" WHERE p."Row ID"=id $f$;
 
+-- The partner version as services/business/management.mjs computes it from V169 on.
+CREATE FUNCTION pg_temp.tc_partner_version(id text) RETURNS text LANGUAGE sql AS $f$
+ SELECT encode(sha256(convert_to((to_jsonb(p)-'theme_colour')::text,'UTF8')),'hex') FROM public."Partners" p WHERE p."Row ID"=id $f$;
+
 -- 1. The upgrade kept every version.
 DO $$ BEGIN
+ PERFORM pg_temp.tc_assert(NOT EXISTS(SELECT 1 FROM theme_fixture.before b WHERE pg_temp.tc_partner_version(b.id) IS DISTINCT FROM b.partner_version),'1: V169 left the partner versions unchanged');
  PERFORM pg_temp.tc_assert((SELECT count(*) FROM theme_fixture.before)=2,'1: the V168 fixture is present');
  PERFORM pg_temp.tc_assert(NOT EXISTS(SELECT 1 FROM theme_fixture.before b WHERE public.pwa_preference_version_v2(b.id) IS DISTINCT FROM b.version),'1: V169 left the preference versions unchanged');
  PERFORM pg_temp.tc_assert(NOT EXISTS(SELECT 1 FROM public."Partners" WHERE theme_colour IS NOT NULL),'1: every partner reads the environment colour');
@@ -130,6 +136,30 @@ BEGIN
  END LOOP;
  UPDATE public."Partners" SET theme_colour='#ffd54f' WHERE "Row ID"='TC-B';
  PERFORM pg_temp.tc_assert((SELECT theme_colour FROM public."Partners" WHERE "Row ID"='TC-B')='#ffd54f','7: a lowercase colour is stored');
+END $$;
+-- 8. The partner version: TC-B now has a colour (7) and still hashes as at V168; partner.update with that version applies.
+CREATE FUNCTION pg_temp.tc_management(inputs jsonb,expected text) RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE r jsonb;
+BEGIN
+ EXECUTE 'SET LOCAL ROLE mw_app_dev_journal_owner';
+ BEGIN r:=public.pwa_apply_management_v2(jsonb_build_object('contractVersion',2,'requestId','c1690000-0000-4000-8000-0000000000b1',
+  'actor',jsonb_build_object('issuer','https://securetoken.google.com/clever-oasis-508610-n7','subject','tc-owner','partnerId','TC-A','loginEmail','tc-actor@example.invalid'),
+  'command',jsonb_build_object('schemaVersion',1,'operation','partner.update','targetType','partner','targetId','TC-B','expectedVersion',expected,'predecessorRequestId',NULL,'inputs',inputs),'receipt',NULL)::text);
+ EXCEPTION WHEN OTHERS THEN EXECUTE 'RESET ROLE'; RAISE; END;
+ EXECUTE 'RESET ROLE';
+ RETURN r;
+END $f$;
+DO $$
+DECLARE v168 text:=(SELECT partner_version FROM theme_fixture.before WHERE id='TC-B');
+ inputs jsonb:='{"partnerName":"Synthetic theme partner renamed","partnerRole":"B","loginEmail":null,"email":null,"instagramUsername":null,"languagePreference":null,"igIntegrationEnabled":false,"aiReviewer":false}';
+BEGIN
+ PERFORM pg_temp.tc_assert((SELECT theme_colour FROM public."Partners" WHERE "Row ID"='TC-B')='#ffd54f' AND pg_temp.tc_partner_version('TC-B')=v168,'8: a colour leaves the partner version as at V168');
+ PERFORM pg_temp.tc_management(inputs,v168);
+ PERFORM pg_temp.tc_assert((SELECT "Partner Name"='Synthetic theme partner renamed' AND theme_colour='#ffd54f' FROM public."Partners" WHERE "Row ID"='TC-B'),'8: partner.update with the pre-colour version applied and kept the colour');
+ UPDATE public."Partners" SET theme_colour='#303030' WHERE "Row ID"='TC-B';
+ PERFORM pg_temp.tc_management(inputs||'{"partnerName":"Synthetic theme partner again"}',pg_temp.tc_partner_version('TC-B'));
+ BEGIN PERFORM pg_temp.tc_management(inputs,v168);RAISE EXCEPTION 'FAILED: 8: a stale partner version was accepted';
+ EXCEPTION WHEN SQLSTATE 'P5B01' THEN NULL; END;
 END $$;
 ROLLBACK;
 \echo 'V169 theme colour checks passed'

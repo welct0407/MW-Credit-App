@@ -3732,7 +3732,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(public.pwa_lock_key_v1('management:'||kind,target));
  IF kind='cash-holder' THEN SELECT to_jsonb(t) INTO snapshot FROM public."Cash Holders" t WHERE t."Row ID"=target FOR UPDATE;
  ELSIF kind='cash-account' THEN SELECT to_jsonb(t) INTO snapshot FROM public."Cash Accounts" t WHERE t."Row ID"=target FOR UPDATE;
- ELSIF kind='partner' THEN SELECT to_jsonb(t) INTO snapshot FROM public."Partners" t WHERE t."Row ID"=target FOR UPDATE;
+ ELSIF kind='partner' THEN SELECT to_jsonb(t)-'theme_colour' INTO snapshot FROM public."Partners" t WHERE t."Row ID"=target FOR UPDATE; /* V169: the theme colour is a preference, not part of the partner version */
  ELSE RAISE EXCEPTION USING ERRCODE='22023';END IF;
  version:=encode(sha256(convert_to(snapshot::text,'UTF8')),'hex');
  IF split_part(op,'.',2)='create' THEN IF snapshot IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE='P5B01';END IF;
