@@ -28,7 +28,7 @@ The independent snapshot check flagged `Pending Charges EOD` and `Unsettled Prof
 The verifier: revert `3bfb4a92`. The rows: restore from the backups above only if the owner decides; a refresh of the same dates reproduces them.
 
 ## Open questions
-None. The Daily Capital Employed yield question of the R221 note is unchanged.
+None. The Daily Capital Employed yield question of the R221 note was answered by Will on 16 December 2026: the change is the intended meaning.
 
 ## Remaining work
 None. The 41 PROD `Unsettled Profit EOD` differences were all verifier false alarms: the new verifier flagged no `Unsettled Profit EOD` date. Its 9 flagged dates were the stale 7 to 15 September `Pending Charges EOD` rows, now refreshed (0 flagged afterwards).

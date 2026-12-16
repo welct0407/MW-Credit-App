@@ -31,8 +31,8 @@ Owner request of 16 December 2026 (Will): "fix the snapshot principal returned w
 V168 is applied in DEV and PROD, so roll forward: a later migration restores the V165 body of `refresh_daily_analytics_scoped`, and an explicit refresh restates the stored rows. The verified pre-V168 backups are `prod-promotion-c7dd7fd5d1674104b4d59af991685d77` (PROD) and `dev-refresh-1c7c5c74d8bc4b47bce8fdcb63c81d86` (DEV); restore only on a separate owner decision. Services: `production.activation.before-r221` and `dev.activation.before-r221` (R220 images); Hosting PROD `74825a42cb403587`, DEV `505c6b28ef0bbbeb`.
 
 ## Open questions
-- Daily Capital Employed falls by the write-off on the 13 dates, so its yield rises slightly (display figure only): whether that is the intended meaning has been asked of Will.
-- The independent snapshot check flags `Pending Charges EOD` (52 PROD dates, 56 DEV dates) and `Unsettled Profit EOD` (41 PROD dates). V168 does not write those columns, so the differences predate R221: follow-ups awaiting Will's decision.
+- Daily Capital Employed falls by the write-off on the 13 dates, so its yield rises slightly (display figure only): Will confirmed on 16 December 2026 that this is the intended meaning ("yes, that's the intended meaning").
+- The independent snapshot check flags `Pending Charges EOD` (52 PROD dates, 56 DEV dates) and `Unsettled Profit EOD` (41 PROD dates). V168 does not write those columns, so the differences predate R221; resolved by the [verifier note](CHANGE_NOTES_SNAPSHOT_VERIFIER_LATE_CHARGES_2026-12-16.md).
 
 ## Remaining work
 - Owner acceptance of R221 (written into the next closure or product pull request).
