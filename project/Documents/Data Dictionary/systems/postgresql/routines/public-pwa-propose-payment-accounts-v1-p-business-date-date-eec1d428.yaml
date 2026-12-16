@@ -7,9 +7,17 @@
   "scope": "production"
 "verification":
   "status": "documented"
-  "source": "database/migrations/V162__payment_account_proposals.sql"
-  "coverage": "R211 (V162, applied to DEV and PROD on 5 December 2026) definition taken from the migration source, reviewed and tested on a disposable\
-    \ cluster, not captured; a PROD capture refreshes it after promotion."
+  "source": "outputs/dictionary-r220-20261216/production-postgresql-observations.json"
+  "coverage": "catalog metadata"
+  "previous_record":
+    "commit": "7bd8320ffb641764b7e08741e2199b995d8cfa7d"
+    "path": "Documents/Data Dictionary/systems/postgresql/routines/public-pwa-propose-payment-accounts-v1-p-business-date-date-eec1d428.yaml"
+    "identity":
+      "system": "postgresql"
+      "component": "loan_manager_prod"
+      "kind": "routine"
+      "name": "public.pwa_propose_payment_accounts_v1(p_business_date date)"
+      "scope": "production"
 "content":
   "definition":
     "schema": "public"
@@ -19,8 +27,12 @@
     "arguments_with_defaults": "p_business_date date"
     "result": "integer"
     "definition": |
-      CREATE OR REPLACE FUNCTION public.pwa_propose_payment_accounts_v1(p_business_date date) RETURNS integer
-      LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $function$
+      CREATE OR REPLACE FUNCTION public.pwa_propose_payment_accounts_v1(p_business_date date)
+       RETURNS integer
+       LANGUAGE plpgsql
+       SECURITY DEFINER
+       SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+      AS $function$
       DECLARE scb_id text; ttb_id text; scb_total numeric:=0; ttb_total numeric:=0; r record; chosen text; why text; added integer; inserted integer:=0;
       BEGIN
        IF p_business_date IS NULL OR NOT isfinite(p_business_date) THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
