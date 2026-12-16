@@ -4,6 +4,8 @@
 -- refresh stored it; current_date-3 rises by the legacy pair (40 -> 70) and current_date by the df10: default (-40 -> 0);
 -- the lc7: date and the other dates keep their value; "Interest Received" - "Business Expenses" - write-offs = "Net Profit";
 -- a fresh refresh reproduces the restated rows; the column comment is set. Rolled back; the fixture schema is dropped.
+-- R221 (V168, later in the chain to the head) also restated "Principal Returned" on the same write-off dates (30 -> 0 and
+-- 40 -> 0): it is exempt from the unchanged-columns check and asserted to equal the non-write-off principal of each date.
 BEGIN;
 SET LOCAL TIME ZONE 'Asia/Bangkok';
 CREATE FUNCTION pg_temp.gi_assert(ok boolean,label text) RETURNS void LANGUAGE plpgsql AS $$
@@ -11,8 +13,16 @@ BEGIN IF ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAILED: %',label; END IF
 SELECT pg_temp.gi_assert((SELECT max(version::int) FROM public.flyway_schema_history WHERE success)>=165
  AND (SELECT count(*) FROM r216_fixture.before)=(SELECT count(*) FROM "Daily Analytics") AND (SELECT count(*) FROM "Daily Analytics")=6,'fixture: six snapshot dates, V165 applied');
 SELECT pg_temp.gi_assert(NOT EXISTS(SELECT 1 FROM r216_fixture.before b FULL JOIN "Daily Analytics" a USING("Snapshot Date")
-  WHERE (to_jsonb(a)-'Interest Received') IS DISTINCT FROM (to_jsonb(b)-'Interest Received')),
- 'every column but Interest Received unchanged on every row, Generated At included');
+  WHERE (to_jsonb(a)-'Interest Received'-'Principal Returned') IS DISTINCT FROM (to_jsonb(b)-'Interest Received'-'Principal Returned')),
+ 'every column but Interest Received (and V168''s Principal Returned) unchanged on every row, Generated At included');
+SELECT pg_temp.gi_assert((SELECT array_agg(a."Principal Returned"::numeric-b."Principal Returned"::numeric ORDER BY "Snapshot Date")
+  FROM "Daily Analytics" a JOIN r216_fixture.before b USING("Snapshot Date"))=ARRAY[0,0,-30,0,0,-40]::numeric[]
+ AND (SELECT array_agg("Principal Returned"::numeric ORDER BY "Snapshot Date") FROM "Daily Analytics" WHERE "Snapshot Date">=current_date-3)=ARRAY[0,15,0,0]::numeric[]
+ AND NOT EXISTS(SELECT 1 FROM "Daily Analytics" a WHERE a."Principal Returned"::numeric IS DISTINCT FROM
+  (SELECT coalesce(sum(r."Principal Paid"::numeric),0) FROM "Repayments" r LEFT JOIN "Charges" c ON c."Row ID"=r."Ref Charges"
+   WHERE r."Payment Date"=a."Snapshot Date" AND NOT public.is_principal_writeoff(r."Row ID",r."Ref Payment",r."Principal Paid"::numeric,r."Interest Paid"::numeric,
+    r."Ref Charges",c."Principal Due"::numeric,c."Interest Due"::numeric,(SELECT count(*) FROM "Repayments" n WHERE n."Ref Charges"=c."Row ID")))),
+ 'V168: Principal Returned is the non-write-off principal of each date (legacy pair 30 and df10: 40 removed, lc7: 15 kept)');
 SELECT pg_temp.gi_assert((SELECT array_agg(a."Interest Received"::numeric-b."Interest Received"::numeric ORDER BY "Snapshot Date")
   FROM "Daily Analytics" a JOIN r216_fixture.before b USING("Snapshot Date"))=ARRAY[0,0,30,0,0,40]::numeric[],
  'restated by the write-off of the date only: +30 (legacy pair) and +40 (df10:); lc7: and other dates unchanged');
