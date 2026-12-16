@@ -18,7 +18,7 @@ WITH loan_totals AS (
 )
 SELECT "Borrower",principal AS "Outstanding Principal",interest_30d AS "Profit 30D",
        payments_30d AS "Payments 30D",principal_rank AS "Principal Rank",profit_rank AS "Profit Rank",
-       CASE WHEN principal_rank<=4 THEN "Borrower" ELSE 'Others' END AS "Principal Group",
-       CASE WHEN profit_rank<=4 THEN "Borrower" ELSE 'Others' END AS "Profit Group",
-       least(principal_rank,5) AS "Principal Group Order",least(profit_rank,5) AS "Profit Group Order"
+       CASE WHEN principal_rank<=10 THEN "Borrower" ELSE 'Others' END AS "Principal Group",
+       CASE WHEN profit_rank<=10 THEN "Borrower" ELSE 'Others' END AS "Profit Group",
+       least(principal_rank,11) AS "Principal Group Order",least(profit_rank,11) AS "Profit Group Order"
 FROM ranked
