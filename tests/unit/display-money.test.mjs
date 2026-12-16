@@ -6,8 +6,9 @@ test('whole baht puts the sign before the symbol, rounds to an integer with thou
  assert.equal(wholeBaht('1234.5'),'฿1,235');assert.equal(wholeBaht(0),'฿0');assert.equal(wholeBaht('-20.4'),'-฿20');assert.equal(wholeBaht('-1200'),'-฿1,200');assert.equal(wholeBaht(-0.4),'฿0');
  assert.equal(wholeBaht(null),'—');assert.equal(wholeBaht(undefined),'—');
 });
-test('R194: an expense cost reads red, a net expense credit "+฿" in profit green, a value rounding to zero ฿0 in #222, missing a dash',()=>{
- for(const [cost,text,tone] of [['100','฿100','#b3261e'],[1234.5,'฿1,235','#b3261e'],['-100','+฿100','#188038'],[-1200,'+฿1,200','#188038'],[0,'฿0','#222'],['0.4','฿0','#222'],[-0.4,'฿0','#222'],[null,'—',undefined],[undefined,'—',undefined]]){
+// R225 B2: the tones are the colour role tokens (tokens.css), so dark appearance supplies its own values.
+test('R194: an expense cost reads in the negative role, a net expense credit "+฿" in the positive role, a value rounding to zero ฿0 in the label colour, missing a dash',()=>{
+ for(const [cost,text,tone] of [['100','฿100','var(--negative)'],[1234.5,'฿1,235','var(--negative)'],['-100','+฿100','var(--positive)'],[-1200,'+฿1,200','var(--positive)'],[0,'฿0','var(--label)'],['0.4','฿0','var(--label)'],[-0.4,'฿0','var(--label)'],[null,'—',undefined],[undefined,'—',undefined]]){
   assert.equal(costBaht(cost),text,String(cost));assert.equal(costTone(cost),tone,String(cost));
  }
 });

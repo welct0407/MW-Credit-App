@@ -1,8 +1,8 @@
-// V169 per-account theme colour: the derived variables, the presets' contrast, applying and clearing on the root element,
+// V169 per-account theme colour (R225 B2: both appearances from one pure derivation): the derived variables, the presets' contrast, applying and clearing on the root element,
 // and the per-account localStorage mirror (injectable storage, as startup-timing.ts; blocked storage is safe).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const {THEME_PRESETS,THEME_VARIABLES,THEME_ATTRIBUTE,deriveTheme,contrastRatio,applyThemeColour,normalizeThemeColour,validThemeColour,readThemeMirror,writeThemeMirror,themeMirrorKey}=await import('../../apps/pwa/src/theme-colour.ts');
+const {THEME_PRESETS,THEME_VARIABLES,THEME_ATTRIBUTE,LIGHT_SURFACES,DARK_SURFACES,deriveTheme,contrastRatio,applyThemeColour,normalizeThemeColour,validThemeColour,readThemeMirror,writeThemeMirror,themeMirrorKey}=await import('../../apps/pwa/src/theme-colour.ts');
 
 const memory=()=>{const values=new Map();return {values,getItem:key=>values.has(key)?values.get(key):null,setItem:(key,value)=>{values.set(key,String(value))},removeItem:key=>{values.delete(key)}}};
 const root=()=>{const style=new Map(),attributes=new Map();return {style:{setProperty:(name,value)=>style.set(name,value),removeProperty:name=>style.delete(name)},setAttribute:(name,value)=>attributes.set(name,value),removeAttribute:name=>attributes.delete(name),values:style,attributes}};
@@ -12,37 +12,71 @@ test('presets: eight named colours in English and Thai, lowercase hex, the owner
  assert.ok(Object.isFrozen(THEME_PRESETS)&&THEME_PRESETS.every(Object.isFrozen));
 });
 
-test('every preset reaches 4.5:1 for header text on the fill and for the accent on its soft tint',()=>{
+// R225 B2: the harder surface of each appearance for text, and every surface of it for the 3:1 button edge.
+const LIGHT_HARD='#f2f2f7',DARK_HARD='#2c2c2e';
+const mixOver=(hex,ground,share)=>'#'+[1,3,5].map(i=>{const c=Number.parseInt(hex.slice(i,i+2),16),g=Number.parseInt(ground.slice(i,i+2),16);return Math.round(c*share+g*(1-share)).toString(16).padStart(2,'0')}).join('');
+const steps=(hex,target)=>Array.from({length:11},(_,k)=>'#'+[1,3,5].map(i=>{const c=Number.parseInt(hex.slice(i,i+2),16),t=target==='#ffffff'?255:0;const share=1-k/10;return Math.round(c*share+t*(1-share)).toString(16).padStart(2,'0')}).join(''));
+/** The rules every derivation must keep, for any colour. */
+function holds(hex){
+ const v=deriveTheme(hex);
+ assert.equal(v['--tint-fill'],hex,hex+' fill');assert.equal(v['--theme-fill'],hex,hex+' header fill');assert.equal(v['--tint-on-fill'],v['--theme-on-fill'],hex);
+ assert.ok(contrastRatio(v['--tint-on-fill'],hex)>=4.5,hex+' label on the fill');
+ for(const surface of ['#ffffff',LIGHT_HARD])assert.ok(contrastRatio(v['--tint-l'],surface)>=4.5,hex+' light tint on '+surface+' '+contrastRatio(v['--tint-l'],surface).toFixed(2));
+ for(const surface of ['#1c1c1e',DARK_HARD])assert.ok(contrastRatio(v['--tint-d'],surface)>=4.5,hex+' dark tint on '+surface+' '+contrastRatio(v['--tint-d'],surface).toFixed(2));
+ // The edge is drawn exactly when the fill is under 3:1 on a surface of that appearance, in the tint of that appearance.
+ const lightEdge=LIGHT_SURFACES.some(surface=>contrastRatio(hex,surface)<3),darkEdge=DARK_SURFACES.some(surface=>contrastRatio(hex,surface)<3);
+ assert.equal(v['--tint-edge-l'],lightEdge?v['--tint-l']:'transparent',hex+' light edge');assert.equal(v['--tint-edge-d'],darkEdge?v['--tint-d']:'transparent',hex+' dark edge');
+ // UX-R225-B2-05: the soft backgrounds are 10% X in white and 10% X over the dark cell, and the tint reads on its own soft in both.
+ assert.equal(v['--tint-soft-l'],steps(hex,'#ffffff')[9],hex+' soft light');assert.equal(v['--tint-soft-d'],mixOver(hex,'#1c1c1e',0.1),hex+' soft dark');
+ assert.ok(contrastRatio(v['--tint-l'],v['--tint-soft-l'])>=4.5,hex+' light tint on its soft '+contrastRatio(v['--tint-l'],v['--tint-soft-l']).toFixed(2));
+ assert.ok(contrastRatio(v['--tint-d'],v['--tint-soft-d'])>=4.5,hex+' dark tint on its soft '+contrastRatio(v['--tint-d'],v['--tint-soft-d']).toFixed(2));
+ // The text grade is the first 10% step toward black (light) or white (dark) that reaches 4.5:1 on the harder surface and on the soft.
+ const light=steps(hex,'#000000'),dark=steps(hex,'#ffffff'),kl=light.indexOf(v['--tint-l']),kd=dark.indexOf(v['--tint-d']);
+ const short=(tint,surfaces)=>surfaces.some(surface=>contrastRatio(tint,surface)<4.5);
+ assert.ok(kl>=0&&(kl===0||short(light[kl-1],[LIGHT_HARD,v['--tint-soft-l']])),hex+' light step '+kl);assert.ok(kd>=0&&(kd===0||short(dark[kd-1],[DARK_HARD,v['--tint-soft-d']])),hex+' dark step '+kd);
+ return v;
+}
+
+test('every preset: header text and both tints reach 4.5:1; dark presets keep themselves as the light tint',()=>{
  for(const {en,hex} of THEME_PRESETS){
-  const v=deriveTheme(hex);
-  assert.equal(v['--theme-fill'],hex,en);
-  assert.ok(contrastRatio(v['--theme-on-fill'],hex)>=4.5,en+' header text');
-  assert.equal(v['--theme-on-fill'],'#ffffff',en+' is dark enough for white text');
-  assert.ok(contrastRatio(v['--accent'],v['--accent-soft'])>=4.5,en+' accent on soft');
-  assert.ok(contrastRatio(v['--accent'],'#ffffff')>=4.5,en+' accent on white');
-  assert.ok(contrastRatio(v['--accent-strong'],v['--accent-soft'])>=4.5,en+' strong accent on soft');
+  const v=holds(hex);
+  assert.equal(v['--theme-on-fill'],'#ffffff',en+' is dark enough for white text');assert.equal(v['--tint-l'],hex,en+' needs no light adjustment');
  }
 });
 
-test('a dark colour: white text, the accent is the colour itself, exact tints',()=>{
- assert.deepEqual(deriveTheme('#5b3cc4'),{'--theme-fill':'#5b3cc4','--theme-on-fill':'#ffffff','--accent':'#5b3cc4','--accent-soft':'#efecf9','--accent-strong':'#3b277f','--theme-section-fill':'#e5e0f6','--theme-group-fill':'#f2effa','--theme-strip-separator':'transparent'});
+test('a dark colour (#5b3cc4): exact values for both appearances',()=>{
+ assert.deepEqual(deriveTheme('#5b3cc4'),{'--tint-l':'#5b3cc4','--tint-d':'#9d8adc','--tint-fill':'#5b3cc4','--tint-on-fill':'#ffffff','--tint-soft-l':'#efecf9','--tint-soft-d':'#221f2f','--tint-edge-l':'transparent','--tint-edge-d':'#9d8adc','--theme-fill':'#5b3cc4','--theme-on-fill':'#ffffff','--theme-section-fill':'#e5e0f6','--theme-group-fill':'#f2effa','--theme-strip-separator':'transparent'});
  assert.deepEqual(Object.keys(deriveTheme('#5b3cc4')).sort(),[...THEME_VARIABLES].sort());
 });
 
-test('a light colour (#ffd54f): dark header text and an accent darkened in 10% steps to 4.5:1',()=>{
- const v=deriveTheme('#ffd54f');
- assert.equal(v['--theme-on-fill'],'#202124');assert.ok(contrastRatio('#202124','#ffd54f')>=4.5);assert.equal(v['--theme-strip-separator'],'#202124');
- assert.notEqual(v['--accent'],'#ffd54f');assert.ok(contrastRatio(v['--accent'],v['--accent-soft'])>=4.5);
- // The first 10% step that reaches 4.5:1: one step less does not.
- const steps=Array.from({length:11},(_,k)=>k),hex=k=>'#'+[0xff,0xd5,0x4f].map(c=>Math.round(c*(1-k/10)).toString(16).padStart(2,'0')).join('');
- const first=steps.find(k=>contrastRatio(hex(k),v['--accent-soft'])>=4.5);
- assert.equal(v['--accent'],hex(first));assert.ok(first>0&&contrastRatio(hex(first-1),v['--accent-soft'])<4.5);
+test('a light colour (#ffd54f): dark header text, the light tint darkened in steps, the colour itself in dark, an edge in light only',()=>{
+ const v=holds('#ffd54f');
+ assert.equal(v['--theme-on-fill'],'#202124');assert.equal(v['--theme-strip-separator'],'#202124');
+ assert.notEqual(v['--tint-l'],'#ffd54f');assert.equal(v['--tint-d'],'#ffd54f');assert.equal(v['--tint-edge-l'],v['--tint-l']);assert.equal(v['--tint-edge-d'],'transparent');
 });
 
-test('white: dark text, the accent ends dark enough, tints stay white',()=>{
- const v=deriveTheme('#ffffff');
- assert.equal(v['--theme-on-fill'],'#202124');assert.equal(v['--accent-soft'],'#ffffff');assert.equal(v['--theme-section-fill'],'#ffffff');assert.equal(v['--theme-group-fill'],'#ffffff');
- assert.ok(contrastRatio(v['--accent'],'#ffffff')>=4.5);assert.ok(/^#[0-9a-f]{6}$/.test(v['--accent-strong']));
+test('a mid green (#2e7d32): the light tint is darkened one step so it reads on its own soft background (UX-R225-B2-05)',()=>{
+ const v=holds('#2e7d32');
+ assert.ok(contrastRatio('#2e7d32','#f2f2f7')>=4.5&&contrastRatio('#2e7d32',v['--tint-soft-l'])<4.5,'the case the soft check exists for');
+ assert.equal(v['--tint-l'],'#29712d');assert.equal(v['--tint-soft-l'],'#eaf2eb');assert.equal(v['--tint-soft-d'],'#1e2620');
+});
+
+test('very light and very dark customs: white, black and near-greys still give readable tints in both appearances',()=>{
+ for(const hex of ['#ffffff','#fefefe','#f2f2f7','#fffde7','#000000','#010101','#1c1c1e','#2c2c2e','#303030','#0a0a40','#808080'])holds(hex);
+ const white=deriveTheme('#ffffff'),black=deriveTheme('#000000');
+ assert.equal(white['--tint-d'],'#ffffff');assert.equal(white['--tint-on-fill'],'#202124');assert.equal(white['--tint-soft-l'],'#ffffff');assert.equal(white['--theme-section-fill'],'#ffffff');
+ assert.equal(black['--tint-l'],'#000000');assert.equal(black['--tint-on-fill'],'#ffffff');assert.notEqual(black['--tint-d'],'#000000');assert.equal(black['--tint-edge-d'],black['--tint-d']);
+});
+
+test('the default environment tints in tokens.css are deriveTheme of the environment colours (DEV #e8710a, PROD #d81b60)',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const tokens=readFileSync(new URL('../../apps/pwa/src/tokens.css',import.meta.url),'utf8').replace(/\/\*[\s\S]*?\*\//g,'');
+ const block=selector=>{const start=tokens.indexOf(selector+' {');assert.ok(start>=0,selector);const body=tokens.slice(start,tokens.indexOf('}',start));return Object.fromEntries([...body.matchAll(/(--env-[a-z-]+):\s*([^;]+);/g)].map(m=>[m[1],m[2].trim()]))};
+ for(const [selector,hex] of [[':root, [data-preview-theme]','#e8710a'],['[data-preview-theme="prod"]','#d81b60']]){
+  const v=deriveTheme(hex),env=block(selector);
+  assert.equal(env['--env-fill'],hex,selector);
+  for(const name of ['--tint-l','--tint-d','--tint-fill','--tint-on-fill','--tint-soft-l','--tint-soft-d','--tint-edge-l','--tint-edge-d'])assert.equal(env['--env'+name.slice(1)],v[name],selector+' '+name);
+ }
 });
 
 test('invalid colours: derive refuses, apply clears, normalize accepts only six hex digits',()=>{
@@ -86,14 +120,9 @@ test('a mid colour where white and #202124 both fall short (#3c78c3): black text
  assert.equal(v['--theme-on-fill'],'#000000');assert.equal(v['--theme-strip-separator'],'#000000');assert.ok(contrastRatio(v['--theme-on-fill'],'#3c78c3')>=4.5);
 });
 
-test('every colour of a coarse RGB grid (step 15) gets header text and an accent of at least 4.5:1',()=>{
+test('every colour of a coarse RGB grid (step 15) keeps every rule in both appearances',()=>{
  const channel=[];for(let c=0;c<=255;c+=15)channel.push(c);
- let samples=0,worstText=Infinity,worstAccent=Infinity;
- for(const r of channel)for(const g of channel)for(const b of channel){
-  const hex='#'+[r,g,b].map(c=>c.toString(16).padStart(2,'0')).join(''),v=deriveTheme(hex);samples++;
-  const text=contrastRatio(v['--theme-on-fill'],hex),accent=contrastRatio(v['--accent'],v['--accent-soft']);
-  assert.ok(text>=4.5,hex+' header text '+text.toFixed(2));assert.ok(accent>=4.5,hex+' accent on soft '+accent.toFixed(2));
-  worstText=Math.min(worstText,text);worstAccent=Math.min(worstAccent,accent);
- }
- assert.equal(samples,18**3);assert.ok(worstText>=4.5&&worstAccent>=4.5);
+ let samples=0;
+ for(const r of channel)for(const g of channel)for(const b of channel){holds('#'+[r,g,b].map(c=>c.toString(16).padStart(2,'0')).join(''));samples++}
+ assert.equal(samples,18**3);
 });

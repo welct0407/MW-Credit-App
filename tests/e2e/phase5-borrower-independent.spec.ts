@@ -145,7 +145,7 @@ test('R153 IG Group URL: shown as a link after Instagram Username; edit sends th
  const s=await setup(page);s.borrowerItem={...record,igGroupUrl:igLink};await full(page);const region=page.getByRole('region',{name:'Borrower record',exact:true});
  const link=region.getByRole('link',{name:igLink,exact:true});await expect(link).toHaveAttribute('href',igLink);await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noopener noreferrer');
  // UX-BRW-IGURL-01: it looks like a link (link colour, underline) and is not lighter than the other values.
- expect(await link.evaluate(e=>{const s=getComputedStyle(e);return [s.color,s.textDecorationLine,s.fontWeight]})).toEqual(['rgb(11, 87, 208)','underline','600']);
+ expect(await link.evaluate(e=>{const s=getComputedStyle(e);return [s.color,s.textDecorationLine,s.fontWeight]})).toEqual(['rgb(162, 79, 7)','underline','600']);
  const labels=await region.locator('form>label').evaluateAll(es=>es.map(e=>e.childNodes[0]?.textContent?.trim()));expect(labels.indexOf('Instagram Username')).toBeGreaterThan(0);expect(labels.indexOf('IG Group URL (computer)')).toBe(labels.indexOf('Instagram Username')+1);
  await page.getByRole('button',{name:'Edit borrower',exact:true}).click();
  const input=region.getByRole('textbox',{name:'IG Group URL (computer)',exact:true});await expect(input).toHaveValue(igLink);await expect(input).toHaveAccessibleDescription('Opens the chat on a computer. Copy the chat address from instagram.com in a browser.');await expect(input).toHaveAttribute('type','url');await expect(input).toHaveAttribute('autocapitalize','none');
@@ -189,7 +189,7 @@ const igInvite='https://ig.me/j/AbCdEfGh12345678/';
 test('R154 IG Group Invite Link: after IG Group URL, shown as a link, help, the trimmed link sent right after igGroupUrl',async({page})=>{
  const s=await setup(page);s.borrowerItem={...record,igGroupUrl:igLink,igGroupInviteLink:igInvite};await full(page);const region=page.getByRole('region',{name:'Borrower record',exact:true});
  const link=region.getByRole('link',{name:igInvite,exact:true});await expect(link).toHaveAttribute('href',igInvite);await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noopener noreferrer');
- expect(await link.evaluate(e=>{const s=getComputedStyle(e);return [s.color,s.textDecorationLine,s.fontWeight]})).toEqual(['rgb(11, 87, 208)','underline','600']);
+ expect(await link.evaluate(e=>{const s=getComputedStyle(e);return [s.color,s.textDecorationLine,s.fontWeight]})).toEqual(['rgb(162, 79, 7)','underline','600']);
  const labels=await region.locator('form>label').evaluateAll(es=>es.map(e=>e.childNodes[0]?.textContent?.trim()));expect(labels.indexOf('IG Group URL (computer)')).toBeGreaterThan(0);expect(labels.indexOf('IG Group Invite Link (mobile)')).toBe(labels.indexOf('IG Group URL (computer)')+1);
  await page.getByRole('button',{name:'Edit borrower',exact:true}).click();
  const input=region.getByRole('textbox',{name:'IG Group Invite Link (mobile)',exact:true});await expect(input).toHaveValue(igInvite);await expect(input).toHaveAttribute('type','url');await expect(input).toHaveAttribute('placeholder','https://ig.me/j/…');
@@ -262,7 +262,7 @@ test('R161 borrower details: the DM button left of New loan, hidden while editin
 test('R161 borrower details: a group link wins over the DM',async({page})=>{
  const s=await setup(page);s.borrowerItem={...record,instagramUsername:'invented.handle',igGroupUrl:igLink};await full(page);
  const region=page.getByRole('region',{name:'Borrower record',exact:true}),group=region.locator('a.borrower-detail-chat');
- await expect(group).toHaveAttribute('href',igLink);await expect(group).toHaveAttribute('title','Open group chat in Instagram');expect(await group.evaluate(e=>getComputedStyle(e).color)).toBe('rgb(11, 87, 208)');
+ await expect(group).toHaveAttribute('href',igLink);await expect(group).toHaveAttribute('title','Open group chat in Instagram');expect(await group.evaluate(e=>getComputedStyle(e).color)).toBe('rgb(162, 79, 7)');
 });
 test('R161 borrower details: AI collection off shows no chat button',async({page})=>{
  const s=await setup(page);s.borrowerItem={...record,instagramUsername:'invented.handle',aiCollectionEnabled:false};await full(page);
@@ -385,7 +385,7 @@ test(`R209 the close basis line (${kind}) and the late charges row, in English a
  await fullLoan(page,s);await page.getByRole('button',{name:'Close loan',exact:true}).click();const summary=page.getByRole('region',{name:'Closing amount',exact:true});
  await expect(summary.locator('.close-basis')).toHaveText(en);await expect(summary.locator('dt')).toHaveText(['Principal','Interest','Late charges','Total']);await expect(summary.locator('dd')).toHaveText(['฿100','฿15','฿20','฿135']);
  // Under the heading, the subhead style (15 px since R225), grey.
- expect(await summary.locator('.close-basis').evaluate(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).color])).toEqual(['15px','rgb(95, 99, 104)']);
+ expect(await summary.locator('.close-basis').evaluate(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).color])).toEqual(['15px','rgb(95, 95, 100)']);
  await chooseLanguagePreservingForm(page,'ไทย');await expect(summary.locator('.close-basis')).toHaveCount(0);const thai=page.getByRole('region',{name:'ยอดปิด',exact:true});
  await expect(thai.locator('.close-basis')).toHaveText(th);await expect(thai.locator('dt')).toHaveText(['เงินต้น','ดอกเบี้ย','ค่าปรับล่าช้า','รวม']);
 });

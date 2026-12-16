@@ -69,7 +69,7 @@ test('list mark and card: hidden without a summary, everything shown without an 
  for(const id of ['chat-b','chat-c','chat-e'])await expect(tile(page,id).locator('.collection-chat-mark')).toHaveCount(0);
  // R157 (owner, 14 November 2026: "the new summary icon is not obvious enough"; Echo's variant B): a 22px blue circle with
  // the chat icon in white, a heavier stroke; still hidden from readers (the visually hidden text names it).
- expect(await tile(page,'chat-a').locator('.collection-chat-mark').evaluate(node=>{const s=getComputedStyle(node);return {background:s.backgroundColor,color:s.color,radius:s.borderTopLeftRadius,stroke:s.strokeWidth,padding:s.paddingTop}})).toEqual({background:'rgb(11, 87, 208)',color:'rgb(255, 255, 255)',radius:'50%',stroke:'2.5px',padding:'4px'});
+ expect(await tile(page,'chat-a').locator('.collection-chat-mark').evaluate(node=>{const s=getComputedStyle(node);return {background:s.backgroundColor,color:s.color,radius:s.borderTopLeftRadius,stroke:s.strokeWidth,padding:s.paddingTop}})).toEqual({background:'rgb(232, 113, 10)',color:'rgb(32, 33, 36)',radius:'50%',stroke:'2.5px',padding:'4px'});
  // The mark does not make a tile taller: a short name with the mark is as tall as a short name without it.
  {const [marked,plain]=await Promise.all([tile(page,'chat-d'),tile(page,'chat-b')].map(async locator=>(await locator.boundingBox())!.height));expect(Math.abs(marked-plain)).toBeLessThanOrEqual(1)}
  // The badge is drawn whole: inside its tile, and no clipping ancestor cuts it.
@@ -137,7 +137,7 @@ test('list mark and card: hidden without a summary, everything shown without an 
   expect(palette.behind).toBe('rgb(255, 255, 255)');expect(new Set(palette.colours).size).toBe(6);
   for(const colour of palette.colours)expect(contrast(colour,palette.behind),colour).toBeGreaterThanOrEqual(4.5);
   // Payment-status colours: not paid, partially paid (both shades), overdue, long overdue, fully paid.
-  const status=['rgb(198, 40, 40)','rgb(160, 80, 0)','rgb(184, 92, 0)','rgb(123, 31, 162)','rgb(55, 71, 79)','rgb(35, 123, 57)'];
+  const status=['rgb(179, 38, 30)','rgb(160, 80, 0)','rgb(123, 31, 162)','rgb(55, 71, 79)','rgb(20, 108, 46)'];/* R225 B2: the five --status-* roles (light). */
   for(const colour of palette.colours)for(const other of status){const [a,b]=[rgb(colour),rgb(other)];expect(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]),colour+' against '+other).toBeGreaterThan(40)}
  }
  // Plain text: a URL in the summary is not a link; long text wraps inside the panel.
@@ -250,8 +250,8 @@ test('R158 Open chat sits after the name with no summary, picks the link per dev
  // UX-HDR-CHAT-03: no aria-label beside the visible text; UX-HDR-CHAT-02: the phone's icon button, framed like Payment history.
  if(!narrow(page))expect(await link.getAttribute('aria-label')).toBeNull();else await expect(link).toHaveAttribute('aria-label',purpose.en);
  await expect(link.locator('svg')).toHaveAttribute('data-icon','chat');await expect(link.locator('svg')).toHaveAttribute('aria-hidden','true');
- expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.textDecorationLine]})).toEqual(['rgb(11, 87, 208)',narrow(page)?'none':'underline']);
- if(narrow(page))expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.borderTopWidth,s.borderTopStyle,s.borderTopColor,s.borderRadius,s.backgroundColor]})).toEqual(['1px','solid','rgb(222, 222, 222)','5px','rgb(255, 255, 255)']);
+ expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.textDecorationLine]})).toEqual(['rgb(162, 79, 7)',narrow(page)?'none':'underline']);
+ if(narrow(page))expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.borderTopWidth,s.borderTopStyle,s.borderTopColor,s.borderRadius,s.backgroundColor]})).toEqual(['1px','solid','rgba(60, 60, 67, 0.29)','5px','rgb(255, 255, 255)']);
  await expectAfterName(page,`read-only ${page.viewportSize()!.width}px`);
  // After the name, before anything else in the row.
  expect(await header(page).evaluate(row=>[...row.children].slice(1).map(child=>child.tagName.toLowerCase()+(child.classList.contains('collection-header-chat')?'.chat':'')))).toEqual(['strong','a.chat']);
@@ -300,7 +300,7 @@ test('R160 list tile chat link: device link and fallbacks, none without a valid 
  await expect(link).toHaveClass('collection-tile-chat');await expect(link).toHaveText('');
  await expect(link.locator('svg')).toHaveAttribute('data-icon','chat');await expect(link.locator('svg')).toHaveAttribute('aria-hidden','true');
  expect(await link.evaluate(node=>{const s=getComputedStyle(node),icon=getComputedStyle(node.querySelector('svg')!);return [s.color,s.textDecorationLine,s.borderTopWidth,s.borderTopStyle,s.borderTopColor,s.borderRadius,s.backgroundColor,icon.width,icon.height]}))
-  .toEqual(['rgb(11, 87, 208)','none','1px','solid','rgb(222, 222, 222)','5px','rgb(255, 255, 255)','24px','24px']);
+  .toEqual(['rgb(162, 79, 7)','none','1px','solid','rgba(60, 60, 67, 0.29)','5px','rgb(255, 255, 255)','24px','24px']);
  {const box=(await link.boundingBox())!;expect(box.width).toBeCloseTo(44,0);expect(box.height).toBeCloseTo(44,0)}
  // Fallbacks, and no element without a valid link (a script URL, a non-invite ig.me link) or without any link.
  await expect(tileChat(page,'chat-b')).toHaveAttribute('href',invite);await expect(tileChat(page,'chat-d')).toHaveAttribute('href',web);
@@ -383,7 +383,7 @@ test('R161 Collection list and header: the DM button (pink) without a group link
  {const box=(await dm.boundingBox())!;expect(box.width).toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44)}
  // A group link wins (blue, the group name); an invalid DM link: no button.
  await expect(tileChat(page,'chat-b')).toHaveAttribute('href',invite);await expect(tileChat(page,'chat-b')).toHaveAttribute('title',purpose.en);
- expect(await tileChat(page,'chat-b').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(11, 87, 208)');
+ expect(await tileChat(page,'chat-b').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(162, 79, 7)');
  await expect(tileChat(page,'chat-d')).toHaveCount(0);await expect(tileChat(page,'chat-f')).toHaveAttribute('href','https://ig.me/m/invented_f');
  // The header: the DM colour; at 480px and below the icon named by aria-label, wider the visible "Open chat"; the title says DM.
  await tile(page,'chat-c').click();await expect(page.locator('.collection-charge')).toHaveCount(1);

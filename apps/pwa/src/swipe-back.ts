@@ -34,7 +34,7 @@ function capture(shell:HTMLElement,key:string):Frame{
 }
 function layer(frame:Frame,role:string,viewport:{left:number;top:number},width:number){
  const layer=document.createElement('div');layer.dataset.backLayer=role;
- Object.assign(layer.style,{position:'absolute',inset:'0',overflow:'hidden',background:frame.background==='rgba(0, 0, 0, 0)'?'white':frame.background,transform:'translate3d(0,0,0)'});
+ Object.assign(layer.style,{position:'absolute',inset:'0',overflow:'hidden',background:frame.background==='rgba(0, 0, 0, 0)'?'var(--bg-grouped)':frame.background,transform:'translate3d(0,0,0)'});
  const clone=frame.node.cloneNode(true) as HTMLElement;clone.style.width=width+'px';clone.style.margin='0';clone.style.position='relative';clone.style.left=(frame.left-viewport.left)+'px';clone.style.top=(frame.top-viewport.top)+'px';clone.querySelectorAll<HTMLElement>('.topbar,.live-bottom-nav,:scope>header,:scope>footer').forEach(node=>{node.style.visibility='hidden'});
  const canvases=Array.from(frame.node.querySelectorAll('canvas'));clone.querySelectorAll('canvas').forEach((canvas,index)=>{if(canvases[index]?.width&&canvases[index]?.height)canvas.getContext('2d')?.drawImage(canvases[index],0,0)});
  layer.append(clone);return{layer,clone,scrolls:frame.scrolls};

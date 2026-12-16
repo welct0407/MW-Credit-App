@@ -20,8 +20,8 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 
 | Batch | Outcome | Codes | Size | Main files | Commit or run |
 | --- | --- | --- | --- | --- | --- |
-| B1 Accessibility floor and type | Text follows the iPhone text size and an in-app Text Size; system font; one type scale; contrast and naming fixes; lists do not claim empty while loading | A11Y-01, 02, 04; COLOR-03; TYPE-01, 02; FEEDBACK-01, 03 | M | `tokens.css` (new), `text-size.ts` (new), the three stylesheets, `About.tsx`, `CollectionRecords.tsx`, `ReadFailure.tsx` | `5129a168`, corrections `c6e478f5`, `5c2bb419`; verified, PR run pending |
-| B2 Colour tokens and dark | Every colour is a role token; dark follows the system; tint passes in light and dark; Dashboard figures use label colour plus signal roles | COLOR-01, 02, 04, 05; A11Y-03; THEME-UX-18 to 21 (Appearance preview) | L | `tokens.css`, the three stylesheets, `theme-colour.ts`, `About.tsx`, `Dashboard.tsx`, `ManagementAnalytics.tsx`, `offline.html` (dark rule only) | To fill |
+| B1 Accessibility floor and type | Text follows the iPhone text size and an in-app Text Size; system font; one type scale; contrast and naming fixes; lists do not claim empty while loading | A11Y-01, 02, 04; COLOR-03; TYPE-01, 02; FEEDBACK-01, 03 | M | `tokens.css` (new), `text-size.ts` (new), the three stylesheets, `About.tsx`, `CollectionRecords.tsx`, `ReadFailure.tsx` | `5129a168`, corrections `c6e478f5`, `5c2bb419`; verified; CI fix `9c8709bd`; `Development checks` run 49899871402 green |
+| B2 Colour tokens and dark | Every colour is a role token; dark follows the system; tint passes in light and dark; Dashboard figures use label colour plus signal roles | COLOR-01, 02, 04, 05; A11Y-03; THEME-UX-18 to 21 (Appearance preview) | L | `tokens.css`, the three stylesheets, `theme-colour.ts`, `About.tsx`, `Dashboard.tsx`, `ManagementAnalytics.tsx`, `offline.html` (dark rule only) | Pushed with this batch (hash at the next push or closure); verified by Chase and Echo; fixes re-run |
 | B3 Navigation and bars | Neutral translucent bars; four tabs with More; no drawer; large titles that collapse; push and back motion; DEV tag; safe areas | NAV-01, 02, 03, 05; MOTION-01; LAYOUT-01 | L | `LiveHeader.tsx`, `MoreView.tsx` (new), `live-main.tsx`, `menu-drawer.ts` (deleted), `workspace-gestures.ts`, `live-style.css`, root `index.html`, `theme-colour.ts` | To fill |
 | B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | To fill |
 | B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | To fill |
@@ -66,8 +66,59 @@ Team and models: Archie (plan), Byte (implementation), Chase (verification), Ech
 
 B1 summary: system font stack; eleven `--type-*` tokens for every font size (a unit test rejects px, rem and em); iOS root `-apple-system-body`, other roots 106.25% (17 px); per-device Text size (Default, Large, Larger, Largest = 1 to 1.5x, `mw-credit:text-size`, applied before render) in About › Appearance, also signed out; large titles and sidebar labels capped at 1.3x, tab-bar labels fixed at 12 px (11 px at 360 px or less); `.recovery-closed` #5f5f64; Values disclosure 44 px; "Copy request reference" name; Cash holder fallback "Unavailable"; placeholder rows until the first answer on seven lists (kept while a fresh read follows an empty saved answer on Collection, Loans and Payments, Expenses); Borrowers first-read failure state "Couldn't load borrowers" with Try Again; Auto-assign on one line and a static allocation summary at Larger and Largest; Amount received label on its own row, input at least 8rem at every size; iPhone hint only where `-apple-system-body` applies; Collection legend above placeholders. Size deviations from the plan: 18 to 17, 24 to 22, 35 to 50 to 34, 14 to 15. Deferred to B4: UX-R225-B1-07 (Text size as a segmented control) and B1-11 (Dashboard subsection headings at title3).
 
+B1 CI fix (commit `9c8709bd`): `system-ui` resolves to DejaVu Sans on the CI Chromium, which made the payment-command and list-return specs fail. The font stack no longer lists `system-ui`, and the R209 spec got route cleanup. `Development checks` run 49899871402 is green.
+
+B2 summary (COLOR-01, 02, 04, 05; A11Y-03): colour roles move into `tokens.css`; dark follows `prefers-color-scheme` and `prefers-contrast` is supported; `deriveTheme` returns light and dark tint values and the DEV and PROD defaults are precomputed; the About preview shows contrast. New tests: `tests/unit/colour-tokens.test.mjs` and `tests/e2e/dark-appearance-independent.spec.ts`; `tests/unit/theme-colour.test.mjs` is rewritten; twelve e2e specs had colour expectations updated. Deviations from the plan: primary buttons use the tint fill (orange with dark text in DEV, pink with white in PROD); links use the tint; Partially Paid amber is #a05000 in light and #ffb340 in dark; the warning colour stays #8a4b00; some small neutral shifts. THEME-UX-19 to 21 are deferred (to B5) because `preference-save.ts` is on the must-not-change list.
+
+B2 checks (Byte, working tree; commit to be added):
+
+| Command | Result |
+| --- | --- |
+| lint | Clean for B2; one warning and one info in untouched files (`tests/integration/agent-receipt-pay-forward-independent.test.mjs`, `tests/unit/offline-dataset-delta.test.mjs`) |
+| typecheck | Pass |
+| `npm test` | 1613 tests, 1612 pass, 0 fail, 1 skipped |
+| Focused e2e, mobile-chromium, 19 colour-sensitive and affected files | 275 passed, 7 skipped; one switch-track colour failure fixed, re-run 20 passed, 1 skipped |
+| `dark-appearance-independent` on mobile-chromium and desktop-chromium, `--repeat-each=2`; mobile-webkit | 16 passed; 4 passed |
+| `review-independent.spec.ts:213` | Failed once at line 224 ("min left"), then 3 of 3 passed; looks timing-related, Chase is checking |
+
+Chase's B2 verdict: pass with notes.
+
+- Must-not-change: `git diff` over `preference-save.ts`, `sw.js`, `vite.config.ts` and `services/` is empty.
+- `offline.html`: only a dark media rule was appended; the four PROD replacement strings are each present once; `production-build-environment.test.mjs` passes 9 of 9.
+- Contrast computed from `tokens.css` and `deriveTheme`: every role passes in both appearances except dark tertiary on #2c2c2e (4.27) and the DEV dark tint on its soft background (4.40); Byte is fixing both.
+- Dark scans on mobile-webkit (Borrowers, Expenses, Referrers, Payments, Upcoming, Cash, Management and Analytics, About, Review, about 20 harness screens) and Chat on Chromium: no defects.
+- R215 "mine" repeated 10 times on mobile-chromium and mobile-webkit: 20 of 20; the earlier `review-independent` flake did not reproduce and B2 is not implicated.
+- CI-like fonts on chromium: 114 passed.
+
+Echo's B2 verdict: no accessibility blockers; deviations (a) to (f) accepted. Fixed in B2: UX-R225-B2-01 (field borders use `--control-edge`), -02 (dark warning has its own colour, distinct from Partially Paid; Analytics action buttons no longer amber), -03 (Auto-assign border uses the tint), -04 (switch thumb white in both appearances), -05 (dark tint-soft mix lowered; test grid adds tint on tint-soft), -06 (lighter dark tertiary label).
+
+Deferred: B2-07 to B4 (status colour moves to the label or a dot, not the whole name and amount, because the tint is close to the status colours); B2-08 to B3 (PROD tab highlight); B2-09 to B4 (dark radio and checkbox edges); B2-10 to B4 (overdue light at 4.06); B2-11 to B5 (disabled Recalculate label in dark); THEME-UX-19 to 21 to B5, which needs an owner decision on touching `preference-save.ts`.
+
+B2 fixes as built:
+
+- B2-01: field and select borders use `--control-edge`.
+- B2-02: dark `--warning` is #ffd60a (soft #403a1b, edge #827015); Partially Paid stays #ffb340 (dark) and #a05000 (light); the light warning stays #8a4b00; the Analytics action buttons use the tint on tint-soft.
+- B2-03: the Auto-assign border uses the tint.
+- B2-04: the switch thumb is white.
+- B2-05: the dark tint-soft mix is 10% (DEV dark soft #30251c, 4.83:1; PROD #2f1c25). `deriveTheme` now steps the tint until it also reads on its own soft background, so a custom #2e7d32 becomes #29712d in light; the DEV and PROD tints are unchanged.
+- B2-06: dark `--label-tertiary` is #9a9aa0 (4.98:1).
+
+Test updates: the `theme-colour` grid adds "tint on soft" in both appearances; `colour-tokens` adds dark-role checks and checks that field borders use `--control-edge`.
+
+B2 re-run after the fixes (Byte):
+
+| Command | Result |
+| --- | --- |
+| lint | Clean for B2 |
+| typecheck | Pass |
+| `npm test` | 1616 tests, 1615 pass, 0 fail, 1 skipped |
+| 19 focused specs, mobile-chromium | 276 passed, 7 skipped, 0 failed |
+| `dark-appearance-independent`, mobile-webkit | 4 passed |
+
+The B2 commit hash goes in at the next push or at closure.
+
 ## Not run
-Wide browser suite (the pull request's `Development checks` is the broad run, pending). Real installed iPhone: `-apple-system-body`, Thai on iOS fonts, VoiceOver. Known: the R182 flake was a test race with the existing scroll-to-top (test fixed); a Thai desktop sticky collapse button overlap at Largest is likely pre-existing (low).
+Wide browser suite (the pull request's `Development checks` is the broad run, pending). Real installed iPhone: `-apple-system-body`, Thai on iOS fonts, VoiceOver, dark mode and status bar. B2: WebKit with the CI fonts, and dark screens with real row data. Known: the R182 flake was a test race with the existing scroll-to-top (test fixed); a Thai desktop sticky collapse button overlap at Largest is likely pre-existing (low).
 
 ## Recovery
 Git baseline `main` `be2c10c3` (R224 closure); revert the batch commits. DEV only; PROD is untouched until a separate owner promotion.

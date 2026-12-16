@@ -321,7 +321,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   // from 768px (the label is 15px, then 17px from 768px: R225 type scale); the dog icon.
   await reopen({outstandingPrincipal:'13000.00',paymentLights:[],bcgCategory:'dog'});await page.locator('.collection-context .collection-name-link').click();
   const page2=page.locator('.borrower-record .borrower-bcg-badge');await expect(page2).toHaveText('Dog');await expect(page2.locator('svg.bcg-icon[data-category="dog"]')).toBeVisible();
-  expect((await size(page2))[1]).toBe(wide?40:36);await expect(page2.locator('.bcg-badge-label')).toHaveCSS('color','rgb(32, 33, 36)');await expect(page2.locator('.bcg-badge-label')).toHaveCSS('font-size',wide?'17px':'15px');expect(await size(page2.locator('svg.bcg-icon'))).toEqual(wide?[28,28]:[24,24]);
+  expect((await size(page2))[1]).toBe(wide?40:36);await expect(page2.locator('.bcg-badge-label')).toHaveCSS('color','rgb(28, 28, 30)');await expect(page2.locator('.bcg-badge-label')).toHaveCSS('font-size',wide?'17px':'15px');expect(await size(page2.locator('svg.bcg-icon'))).toEqual(wide?[28,28]:[24,24]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/r206-collection-bcg/${info.project.name}-borrower.png`});
  });
@@ -384,7 +384,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   expect(await proposed.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   // An explicit null: no proposal today, in grey (R211-PAY-UX-4).
   await reopen({outstandingPrincipal:'13000.00',paymentLights:[],closingAmountToday:'23450',proposedPaymentAccount:null},'฿13,000');
-  await expect(proposed).toHaveText('No proposal today');await expect(proposed).toHaveClass(/collection-proposal-none/);await expect(proposed).toHaveCSS('color','rgb(86, 86, 86)');
+  await expect(proposed).toHaveText('No proposal today');await expect(proposed).toHaveClass(/collection-proposal-none/);await expect(proposed).toHaveCSS('color','rgb(95, 95, 100)');
   await page.screenshot({path:`test-results/r211-collection-proposed/${info.project.name}-none.png`,fullPage:true});
   // Thai is not asserted here: after the reopens above, this harness's preference read turns the language back before the
   // first Thai paint can be read on iPad portrait WebKit (CI run 47511880922). Echo checked both Thai strings on desktop.

@@ -8,7 +8,7 @@ import {releaseLabel,environmentLabel,copyText} from './about-details';
 import {useContextRefresh} from './context-refresh';
 import {chatDevice} from './ig-group-url';
 import {prepareTroubleshootingFile,troubleshootingAvailable,type TroubleshootingContext} from './troubleshooting-collect';
-import {THEME_PRESETS,normalizeThemeColour} from './theme-colour';
+import {THEME_PRESETS,contrastRatio,deriveTheme,normalizeThemeColour} from './theme-colour';
 import {TEXT_SIZES,applyTextSize,readTextSize,writeTextSize,type TextSize} from './text-size';
 /** One status line; the newest outcome (file or copy) replaces the previous one. */
 type Notice='copied'|'copy-failed'|'shared'|'downloaded'|'file-failed'|null;
@@ -118,8 +118,26 @@ function ThemeColourPicker({thai,appearance}:{thai:boolean;appearance:Appearance
     </div>
    </form>}
   </fieldset>
+  <TintPreview thai={thai} colour={value??(applicationEnvironment==='prod'?'#d81b60':'#e8710a')}/>
   {message&&<p className="theme-status" role="status">{message}</p>}
  </>;
+}
+
+/** R225 B2 (UX-APPLE-COLOR-05; THEME-UX-18 to 21 for the preview): the tint the app uses for text and icons with the applied
+ * colour (the environment colour when none is saved), in light and in dark, with its contrast on the harder surface of each
+ * appearance. A colour too light or too dark for text is adjusted, never refused; the note says so. Fills keep the colour. */
+function TintPreview({thai,colour}:{thai:boolean;colour:string}){
+ const t=(en:string,th:string)=>thai?th:en,v=deriveTheme(colour),light=v['--tint-l'],dark=v['--tint-d'];
+ const ratio=(a:string,b:string)=>new Intl.NumberFormat(thai?'th-TH':'en-GB',{minimumFractionDigits:1,maximumFractionDigits:1}).format(Math.floor(contrastRatio(a,b)*10)/10);
+ return <div className="theme-tint-preview">
+  <p className="theme-tint-title">{t('Text and icons','ตัวอักษรและไอคอน')}</p>
+  <div className="theme-tint-samples" aria-hidden="true">
+   <span className="theme-tint-sample" style={{color:light,background:'#f2f2f7'}}>Aa</span>
+   <span className="theme-tint-sample" style={{color:dark,background:'#2c2c2e'}}>Aa</span>
+  </div>
+  <p className="theme-custom-hint">{t(`Contrast ${ratio(light,'#f2f2f7')}:1 in light, ${ratio(dark,'#2c2c2e')}:1 in dark.`,`ความต่างของสี ${ratio(light,'#f2f2f7')}:1 ในโหมดสว่าง ${ratio(dark,'#2c2c2e')}:1 ในโหมดมืด`)}
+   {(light!==colour||dark!==colour)&&' '+t('Adjusted from the chosen colour so text stays readable.','ปรับจากสีที่เลือกเพื่อให้อ่านตัวอักษรได้ชัด')}</p>
+ </div>;
 }
 
 /** R225 (UX-APPLE-A11Y-01): Text Size for this device, one radio group like the theme colour (check mark and bold text, 44px

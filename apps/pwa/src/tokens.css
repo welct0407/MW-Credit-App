@@ -1,4 +1,5 @@
-/* R225 design tokens, imported before every other stylesheet. Batch 1: the type scale only (UX-APPLE-TYPE-02, A11Y-01).
+/* R225 design tokens, imported before every other stylesheet: the type scale (B1, UX-APPLE-TYPE-02, A11Y-01) and the colour
+   roles with their dark and increased-contrast values (B2, UX-APPLE-COLOR-01/02/04/05, A11Y-03).
    The sizes are Apple's iOS text styles at the default text size, in rem of a 17px root (written px rem / 17, so the
    default size is exact), multiplied by the in-app Text Size (About > Appearance; text-size.ts sets --text-scale on <html>).
    The root follows the iPhone text size setting through -apple-system-body (iOS only: on a Mac that keyword is 13px);
@@ -31,4 +32,191 @@
   /* Sets the family, weight and line height too; style.css sets those again on :root after this file. */
   /* biome-ignore lint/a11y/useGenericFontNames: a system text style keyword; the family list is set on :root in style.css */
   :root { font: -apple-system-body; }
+}
+
+/* R225 B2 colour roles (UX-APPLE-COLOR-01, COLOR-02). Our own values, checked for contrast (Echo's token table and the canvas);
+   not Apple's system colours. Every colour in style.css, live-style.css and chat/chat.css is one of these roles
+   (tests/unit/colour-tokens.test.mjs). Dark follows the system (prefers-color-scheme); there is no in-app switch. */
+:root {
+  color-scheme: light dark;
+  /* Grounds: the page, cells (cards, rows, fields) and elevated surfaces (dialogs, menus). */
+  --bg-grouped: #f2f2f7;
+  --bg-cell: #ffffff;
+  --bg-elevated: #ffffff;
+  /* Neutral fills: quiet (panels, chips, selected rows), muted (headings, closed records), inverse (dark chips, toasts). */
+  --fill-quiet: #f2f2f2;
+  --fill-muted: #e6e6e6;
+  --fill-inverse: #252525;
+  --fill-pressed: rgba(120, 120, 128, .16);
+  /* Labels: primary 17.0:1 on the cell; secondary 6.4:1 (5.7 on the ground); tertiary 5.2:1 (4.7 on the ground). */
+  --label: #1c1c1e;
+  --label-secondary: #5f5f64;
+  --label-tertiary: #6c6c70;
+  --on-fill: #ffffff;
+  /* Separators: hairlines; control edges for fields and buttons (at least 3:1 on the cell). */
+  --separator: rgba(60, 60, 67, .29);
+  --control-edge: #8a8a8e;
+  --shadow: rgba(0, 0, 0, .2);
+  /* Signals: text grade (4.5:1 on cell and ground), a soft background, an edge and a fill that carries white text. */
+  --positive: #146c2e;
+  --positive-soft: #e6f4ea;
+  --positive-edge: #b7dfc4;
+  --positive-fill: #146c2e;
+  --negative: #b3261e;
+  --negative-soft: #fdecea;
+  --negative-edge: #f0c4c0;
+  --negative-fill: #b3261e;
+  --warning: #8a4b00;
+  --warning-soft: #fff4ce;
+  --warning-edge: #ecd9a0;
+  --warning-fill: #713c00;
+  --info: #0b57d0;
+  --info-soft: #e8f0fe;
+  --info-edge: #9dbbe0;
+  --info-fill: #0b57d0;
+  /* The five collection statuses (names unchanged): Not Paid, Partially Paid, Overdue, Long Overdue, Paid. */
+  --status-not-paid: var(--negative);
+  --status-partial: #a05000; /* the R224 partially paid heading colour; kept apart from the partner chat role */
+  --status-overdue: #7b1fa2;
+  --status-overdue-soft: #f3e5f5;
+  --status-long-overdue: #37474f;
+  --status-long-overdue-soft: #eceff1;
+  --status-paid: var(--positive);
+  /* Chat participant roles. */
+  --chat-role-borrower: #1d5fa8;
+  --chat-role-business: #0b6b7a;
+  --chat-role-other: #666666;
+  --chat-role-other-borrower: #4a4fb0;
+  --chat-role-partner: #6a6200;
+  --chat-role-referrer: #a3336f;
+  --chat-mark: #c71585;
+  --chat-mark-edge: #f0b3d6;
+  /* Fills that keep their own colours in both appearances: the collection payment lights (on time, late, overdue) with
+     their labels, and the receipt viewer's ground and backdrop (a photo viewer stays dark). */
+  --payment-light-on-time: #2e9d67;
+  --payment-light-late: #e6a23c;
+  --payment-light-overdue: #d9534f;
+  --on-fill-dark: #202124;
+  --media-ground: #111111;
+  --media-backdrop: #000000;
+  /* Analytics series (pie and bars), in order. */
+  --chart-1: #1976a3;
+  --chart-2: #168447;
+  --chart-3: #b77b08;
+  --chart-4: #8054ad;
+  --chart-5: #c94749;
+  --chart-6: #007f83;
+  --chart-7: #796746;
+  --chart-grid: #dddddd;
+  --chart-axis: #555555;
+}
+/* Environment identity and the default tint (UX-APPLE-COLOR-05, decision 2). The environment colour fills the header strip,
+   the R224 header (until B3) and the offline page; the default tint is deriveTheme(environment colour), precomputed here
+   (tests/unit/theme-colour.test.mjs checks the values). A saved theme colour sets --tint-* on <html> (theme-colour.ts) and
+   wins; the environment defaults apply only while those are absent. data-preview-theme is on the app shell, so the
+   selection below is computed again there. */
+:root, [data-preview-theme] {
+  --env-fill: #e8710a;
+  --env-on-fill: #222222;
+  --env-tint-l: #a24f07;
+  --env-tint-d: #e8710a;
+  --env-tint-fill: #e8710a;
+  --env-tint-on-fill: #202124;
+  --env-tint-soft-l: #fdf1e7;
+  --env-tint-soft-d: #30251c;
+  --env-tint-edge-l: #a24f07;
+  --env-tint-edge-d: transparent;
+}
+[data-preview-theme="prod"] {
+  --env-fill: #d81b60;
+  --env-on-fill: #ffffff;
+  --env-tint-l: #c21856;
+  --env-tint-d: #e876a0;
+  --env-tint-fill: #d81b60;
+  --env-tint-on-fill: #ffffff;
+  --env-tint-soft-l: #fbe8ef;
+  --env-tint-soft-d: #2f1c25;
+  --env-tint-edge-l: transparent;
+  --env-tint-edge-d: #e876a0;
+}
+/* The tint in use: text and icons (--tint, 4.5:1), the soft background, the primary button fill with its label, and the
+   button edge (the tint when the fill is under 3:1 on the surface, else transparent). --accent, --accent-soft and
+   --accent-strong are the R224 names, kept as aliases through B2. */
+:root, [data-preview-theme] {
+  --tint: var(--tint-l, var(--env-tint-l));
+  --tint-soft: var(--tint-soft-l, var(--env-tint-soft-l));
+  --tint-edge: var(--tint-edge-l, var(--env-tint-edge-l));
+  --tint-button: var(--tint-fill, var(--env-tint-fill));
+  --tint-on-button: var(--tint-on-fill, var(--env-tint-on-fill));
+  --accent: var(--tint);
+  --accent-soft: var(--tint-soft);
+  --accent-strong: var(--tint);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-grouped: #000000;
+    --bg-cell: #1c1c1e;
+    --bg-elevated: #2c2c2e;
+    --fill-quiet: #2c2c2e;
+    --fill-muted: #3a3a3c;
+    --fill-inverse: #48484a;
+    --fill-pressed: rgba(120, 120, 128, .32);
+    --label: #ffffff;
+    --label-secondary: #aeaeb2;
+    --label-tertiary: #9a9aa0; /* UX-R225-B2-06: 4.98:1 on #2c2c2e */
+    --separator: rgba(84, 84, 88, .6);
+    --control-edge: #8e8e93;
+    --shadow: rgba(0, 0, 0, .6);
+    --positive: #30d158;
+    --positive-soft: #1f3927;
+    --positive-edge: #256d38;
+    --negative: #ff6961;
+    --negative-soft: #402829;
+    --negative-edge: #823f3c;
+    --warning: #ffd60a; /* UX-R225-B2-02: yellower than Partially Paid (#ffb340) */
+    --warning-soft: #403a1b;
+    --warning-edge: #827015;
+    --info: #6cb1ff;
+    --info-soft: #293442;
+    --info-edge: #405f83;
+    --status-partial: #ffb340;
+    --status-overdue: #da8fff;
+    --status-overdue-soft: #3a2e42;
+    --status-long-overdue: #b0bec5;
+    --status-long-overdue-soft: #343639;
+    --chat-role-borrower: #7fb6ff;
+    --chat-role-business: #5fd0dc;
+    --chat-role-other: #aeaeb2;
+    --chat-role-other-borrower: #a5a9ff;
+    --chat-role-partner: #d8cc5a;
+    --chat-role-referrer: #ff8cc6;
+    --chat-mark: #ff7ac8;
+    --chat-mark-edge: #7a2f5c;
+    --chart-1: #5fb3dc;
+    --chart-2: #4cc983;
+    --chart-3: #e3a93a;
+    --chart-4: #b48be0;
+    --chart-5: #ff7f80;
+    --chart-6: #3fc6c9;
+    --chart-7: #c2ad86;
+    --chart-grid: #3a3a3c;
+    --chart-axis: #aeaeb2;
+  }
+  :root, [data-preview-theme] {
+    --tint: var(--tint-d, var(--env-tint-d));
+    --tint-soft: var(--tint-soft-d, var(--env-tint-soft-d));
+    --tint-edge: var(--tint-edge-d, var(--env-tint-edge-d));
+  }
+}
+/* Increase Contrast (UX-APPLE-A11Y-03): secondary text becomes the label colour and separators solid. The bars become opaque
+   with the neutral bars in B3. */
+@media (prefers-contrast: more) {
+  :root {
+    --label-secondary: var(--label);
+    --label-tertiary: var(--label);
+    --separator: #8a8a8e;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root { --separator: #8e8e93; }
 }

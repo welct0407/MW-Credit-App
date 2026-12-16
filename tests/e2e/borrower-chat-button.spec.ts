@@ -19,7 +19,8 @@ test.beforeAll(async({},info)=>{
 test.afterAll(()=>{reader?.kill();command?.kill()});test.setTimeout(60000);
 const auth=`let listener;export const browserLocalPersistence='local',inMemoryPersistence='memory',browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){};const user={uid:'synthetic-chat-member',getIdToken:async()=>'synthetic'};export function onAuthStateChanged(a,fn){listener=fn;window.emitUser=()=>fn(user);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener(user)};export async function signOut(){listener(null)};`;
 const web='https://www.instagram.com/direct/t/100000000000001/',invite='https://ig.me/j/AbCdEfGh12345678/';
-const DM='rgb(199, 21, 133)',GROUP='rgb(11, 87, 208)',BORDER={[DM]:'rgb(240, 179, 214)',[GROUP]:'rgb(222, 222, 222)'};
+/* R225 B2: the group link uses the DEV tint (--tint) and the hairline --separator. */
+const DM='rgb(199, 21, 133)',GROUP='rgb(162, 79, 7)',BORDER={[DM]:'rgb(240, 179, 214)',[GROUP]:'rgba(60, 60, 67, 0.29)'};
 const purpose={dm:{en:'Open Instagram direct message',th:'เปิดแชทส่วนตัวใน Instagram'},group:{en:'Open group chat in Instagram',th:'เปิดแชทกลุ่มใน Instagram'}};
 const longThai='ผู้กู้ตัวอย่างชื่อยาวมากสำหรับทดสอบปุ่มแชท';
 // The borrowers: detail records (instagramUsername, aiCollectionEnabled, group links) and the list rows the read service

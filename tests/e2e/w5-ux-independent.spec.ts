@@ -52,7 +52,7 @@ test('W5 receiving shows a labelled Review, a hint for Auto-assign, captions in 
  const review=page.getByRole('button',{name:'Review payment',exact:true});await expect(review).toHaveText('Review');const box=(await review.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(90);
  await expect(page.getByRole('button',{name:'Clear draft',exact:true})).toHaveText('Clear draft');
  const auto=page.getByRole('button',{name:'Auto-assign',exact:true});await expect(auto).toBeDisabled();await expect(auto).toHaveAccessibleDescription('Enter the amount received to use Auto-assign.');
- expect(await auto.evaluate(e=>({color:getComputedStyle(e).color,opacity:getComputedStyle(e).opacity}))).toEqual({color:'rgb(89, 89, 89)',opacity:'1'});
+ expect(await auto.evaluate(e=>({color:getComputedStyle(e).color,opacity:getComputedStyle(e).opacity}))).toEqual({color:'rgb(95, 95, 100)',opacity:'1'});
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await expect(auto).toBeEnabled();await expect(page.locator('#auto-assign-help')).toHaveCount(0);
  await page.locator('.payment-allocation-row input[type=checkbox]').first().check();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('w5-A');await review.click();
  const screen=page.locator('.selected-payment');await expect(page.getByRole('button',{name:'Confirm payment',exact:true})).toBeVisible();

@@ -61,7 +61,7 @@ test('R182 payment history opens as a list under month headings and the same but
  await page.getByRole('button',{name:'Next payment history page',exact:true}).click();await expect(rows(page)).toHaveCount(2);
  // A payment without a date is grouped under "No date"; a cancelled one is flagged in grey.
  await expect(page.locator('.ph-month')).toHaveText(['September 2026','No date']);await expect(rows(page).nth(1).locator('.ph-flag')).toHaveText('Cancelled');
- expect(await rows(page).nth(1).locator('.ph-flag').evaluate(e=>[getComputedStyle(e).color,e.querySelector('svg')])).toEqual(['rgb(102, 102, 102)',null]);
+ expect(await rows(page).nth(1).locator('.ph-flag').evaluate(e=>[getComputedStyle(e).color,e.querySelector('svg')])).toEqual(['rgb(95, 95, 100)',null]);
  await pagedInView(page);
  await page.getByRole('button',{name:'Previous payment history page',exact:true}).click();await expect(rows(page)).toHaveCount(7);await pagedInView(page);
  await page.getByRole('button',{name:'Next payment history page',exact:true}).click();await expect(rows(page)).toHaveCount(2);await pagedInView(page);
