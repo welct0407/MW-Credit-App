@@ -380,8 +380,12 @@ if(args.includes('--refine')){
 }
 const dashQuery=(dash,dc,parameters=[])=>api('POST',`dashboard/${dash}/dashcard/${dc.id}/card/${dc.card_id}/query`,{parameters});
 if(args.includes('--verify')){
- await assertSource();const state=read('state'),{baseline,live:d3}=await guardDashboard3(),d=await api('GET','dashboard/'+state.dashboard);
- const checks=[],fail=(name,detail)=>checks.push({name,passed:false,detail}),pass=(name,detail)=>checks.push({name,passed:true,...(detail?{detail}:{})});
+ // 16 Dec 2026: without the private dashboard 3 baseline (gone since the decommission) the checks that compare with dashboard 3
+ // are listed as skipped, never as passed; the rest (structure, self-contained mappings, execution, Compare, links) run.
+ await assertSource();const state=read('state'),hasBaseline=fs.existsSync(`${priv}/dashboard-3-before.json`);
+ const {baseline,live:d3}=hasBaseline?await guardDashboard3():(await assertDashboard3Archived(),{baseline:null,live:null}),d=await api('GET','dashboard/'+state.dashboard);
+ const checks=[],skipped=[],fail=(name,detail)=>checks.push({name,passed:false,detail}),pass=(name,detail)=>checks.push({name,passed:true,...(detail?{detail}:{})});
+ const skip=name=>skipped.push({name,reason:'needs the private dashboard-3-before.json'});
  // Structure
  const tabKey=Object.fromEntries(Object.entries(state.tabs).map(([k,v])=>[v,k]));
  let missing=0;for(const t of layout.tabs)for(const p of t.placements){const card=p.reuse_card_id??state.questions[p.new_question]??null;if(!d.dashcards.some(c=>c.dashboard_tab_id===state.tabs[t.key]&&c.row===p.row&&c.col===p.col&&c.size_x===p.size_x&&c.size_y===p.size_y&&c.card_id===card))missing++;}
@@ -389,6 +393,7 @@ if(args.includes('--verify')){
  const sameParams=JSON.stringify(d.parameters.map(p=>p.id))===JSON.stringify(layout.parameters.map(p=>p.id));
  (d.tabs.length===want.tabs&&d.dashcards.length===want.placements&&sameParams&&!missing&&d.width===layout.dashboard.width?pass:fail)('structure',{want,tabs:d.tabs.length,placements:d.dashcards.length,parameters:d.parameters.length,parameterIdsMatch:sameParams,unmatched:missing,width:d.width});
  // Mapping parity: reused cards carry the dashboard-3 targets after id substitution
+ if(!baseline)skip('mapping parity');else{
  let parity=0,parityChecked=0;
  for(const c of d.dashcards.filter(c=>c.card_id&&!Object.values(state.questions).includes(c.card_id))){
   parityChecked++;const p=layout.tabs.find(t=>t.key===tabKey[c.dashboard_tab_id]).placements.find(p=>p.row===c.row&&p.col===c.col);
@@ -398,16 +403,18 @@ if(args.includes('--verify')){
   if(JSON.stringify([...new Set(want)].sort())!==JSON.stringify(got.sort())){parity++;if(parity<5)fail('mapping '+c.card_id,{want,got});}
  }
  (parity?fail:pass)('mapping parity',{checked:parityChecked,mismatched:parity});
+ }
  // New questions map exactly the spec's mappings within the placement's filters (copies: the origin's dashboard-3 targets)
  const specs=questions(await liveSources(),state,baseline),byId=new Map(Object.entries(state.questions).map(([k,v])=>[v,specs.find(q=>q.key===k)]));let newBad=[];
- for(const c of d.dashcards.filter(c=>byId.has(c.card_id))){
+ for(const c of d.dashcards.filter(c=>byId.has(c.card_id)&&(baseline||!byId.get(c.card_id).baselineNeeds.length))){
   const q=byId.get(c.card_id),p=layout.tabs.find(t=>t.key===tabKey[c.dashboard_tab_id]).placements.find(p=>p.row===c.row&&p.col===c.col);
   const want=p.params.filter(k=>q.mappings[k]).map(k=>JSON.stringify([k,q.mappings[k]])).sort(),got=c.parameter_mappings.map(m=>JSON.stringify([m.parameter_id,m.target])).sort();
   if(JSON.stringify(want)!==JSON.stringify(got))newBad.push({key:q.key,want,got});
  }
  const unmappedKeys=['today.attention','collection.board','collection.people','collection.lane-not-paid','collection.lane-partial','collection.lane-overdue','collection.lane-long-overdue','collection.lane-paid'];
  const mappedAnyway=d.dashcards.filter(c=>(unmappedKeys.map(k=>state.questions[k]).includes(c.card_id)||c.card_id===64)&&c.parameter_mappings.length).map(c=>c.card_id);
- (newBad.length||mappedAnyway.length?fail:pass)('new-question mappings; attention, board, people, lanes and 64 map nothing',{mismatched:newBad,mappedAnyway});
+ (newBad.length||mappedAnyway.length?fail:pass)('new-question mappings'+(baseline?'':' (self-contained questions only)')+'; attention, board, people, lanes and 64 map nothing',{mismatched:newBad,mappedAnyway});
+ if(!baseline)skip('new-question mappings copied from dashboard 3');
  // Execution with default filters
  const defaults=d.parameters.filter(p=>p.default!==undefined).map(p=>({id:p.id,type:p.type,value:p.default}));
  const results=new Map();let errors=0;const failed=[];
@@ -417,7 +424,29 @@ if(args.includes('--verify')){
   if(r.status!=='completed'){errors++;failed.push({tab:tabKey[c.dashboard_tab_id],card:c.card_id,error:String(r.error).slice(0,160)});}
  }
  (errors?fail:pass)('execution',{dashcards:results.size,errors,failed});
+ // 16 Dec 2026: Compare tab (counts and booleans only).
+ {const tab=d.tabs.find(t=>t.id===state.tabs.compare),perf=d.tabs.find(t=>t.id===state.tabs.performance),keys=Object.keys(layout.new_questions).filter(k=>k.startsWith('compare.'));
+  const on=d.dashcards.filter(c=>c.dashboard_tab_id===tab?.id),byKey=k=>on.find(c=>c.card_id===state.questions[k]),rows=k=>results.get(byKey(k)?.id)?.data?.rows??[];
+  const filters=['period','compare-to','compare-range'],ct=d.parameters.find(p=>p.id==='compare-to');
+  const st={tabAfterPerformance:!!tab&&tab.position===perf.position+1,placements:on.length,wantPlacements:layout.tabs.find(t=>t.key==='compare').placements.length,
+   questionsPlacedOnce:keys.every(k=>on.filter(c=>c.card_id===state.questions[k]).length===1),questions:keys.length,
+   mapsPeriodCompareToRange:keys.every(k=>JSON.stringify(byKey(k)?.parameter_mappings.map(m=>m.parameter_id).sort())===JSON.stringify([...filters].sort())),
+   compareToStaticList:JSON.stringify(ct?.values_source_config?.values)===JSON.stringify(layout.parameters.find(p=>p.id==='compare-to').static_values)&&JSON.stringify(ct?.default)===JSON.stringify(['Same days last month']),
+   eachRanOnDefaults:keys.every(k=>results.get(byKey(k)?.id)?.status==='completed')};
+  (st.tabAfterPerformance&&st.placements===st.wantPlacements&&st.questionsPlacedOnce&&st.mapsPeriodCompareToRange&&st.compareToStaticList&&st.eachRanOnDefaults?pass:fail)('compare tab',st);
+  const near=(a,b)=>a===b||(a!=null&&b!=null&&Math.abs(Number(a)-Number(b))<0.005),t=rows('compare.table'),row=m=>t.find(r=>r[0]===m)??[];
+  const perfDc=d.dashcards.find(c=>c.card_id===state.questions['perf.vs-previous']),pr=m=>(results.get(perfDc?.id)?.data?.rows??[]).find(r=>r[0]===m)??[];
+  const card=k=>rows(k)[0]??[];
+  const rc={tableRows:t.length,rangeRows:rows('compare.range').length,
+   cardsEqualTable:near(card('compare.interest')[1],row('Gross interest')[2])&&near(card('compare.interest')[2],row('Gross interest')[3])&&near(card('compare.disbursed')[1],row('Principal issued')[2])&&near(card('compare.disbursed')[2],row('Principal issued')[3])&&near(card('compare.overdue')[1],row('Overdue (as now recorded)')[2])&&near(card('compare.overdue')[2],row('Overdue (as now recorded)')[3])&&near(card('compare.collections')[1],Number(row('Gross interest')[2])+Number(row('Principal returned')[2])),
+   thisEqualsPerformanceTable:['Gross interest','Principal issued','Loans issued','Principal returned'].every(m=>near(row(m)[2],pr(m)[1])),
+   changePctBlankWhenCompareZeroOrBlank:t.every(r=>Number(r[3])!==0&&r[3]!==null||r[1]===null)};
+  const today=await dashQuery(state.dashboard,byKey('compare.table'),[{id:'period',type:'date/all-options',value:'thismonth',target:byKey('compare.table').parameter_mappings.find(m=>m.parameter_id==='period').target}]);
+  const health=(await api('POST','dataset',native('SELECT sum(overdue_amount) FROM public.reporting_charge_payment_health_v1 WHERE is_overdue',[]))).data.rows[0][0];
+  rc.overdueTodayEqualsChargeHealth=near(today.data.rows.find(r=>r[0]==='Overdue (as now recorded)')?.[2],health);
+  (rc.tableRows===17&&rc.rangeRows===1&&rc.cardsEqualTable&&rc.thisEqualsPerformanceTable&&rc.changePctBlankWhenCompareZeroOrBlank&&rc.overdueTodayEqualsChargeHealth?pass:fail)('compare values',rc);}
  // Reused values against dashboard 3 at the same moment (up to ten per tab)
+ if(!baseline)skip('reused values equal dashboard 3; reconciliations of the other new questions');else{
  const oldParams=new Map(baseline.parameters.map(p=>[p.id,p]));let sampled=0,diff=[];
  for(const t of layout.tabs){
   const cs=d.dashcards.filter(c=>c.dashboard_tab_id===state.tabs[t.key]&&c.card_id&&c.card_id!==276&&!Object.values(state.questions).includes(c.card_id)).slice(0,10);
@@ -573,13 +602,14 @@ if(args.includes('--verify')){
  const measures={'Net capital ฿':'Net capital ฿','Net earned to date ฿':'Net earned ฿','Completed payouts ฿':'Paid ฿','Pending settlements ฿':'Pending ฿','Net available ฿':'Net available ฿'};
  const cells=q330.flatMap(r=>Object.entries(measures).map(([m,col])=>[m,r.Partner,r[col]]));
  (stm.length===cells.length&&cells.every(([m,p,v])=>near(stm.find(x=>x.Measure===m&&x.Partner===p)?.['Amount ฿'],v))?pass:fail)('partners.statement',{cells:stm.length,partners:q330.length,everyCellEquals330:cells.every(([m,p,v])=>near(stm.find(x=>x.Measure===m&&x.Partner===p)?.['Amount ฿'],v))});
+ }
  // Click-through and preservation
  const links=d.dashcards.flatMap(c=>JSON.stringify(c.visualization_settings).match(/dashboard\/\d+\?tab=\d+[^"\\]*/g)??[]);
  (links.length&&links.every(l=>l.startsWith(`dashboard/${state.dashboard}?tab=`))?pass:fail)('links target the proposed dashboard',{links:links.length,toDashboard3:links.filter(l=>l.startsWith('dashboard/3?')).length});
- pass('dashboard 3 archived',{frozenDashcards:d3.dashcards.length,tabs:d3.tabs.length,parameters:d3.parameters.length});
+ pass('dashboard 3 archived',d3?{frozenDashcards:d3.dashcards.length,tabs:d3.tabs.length,parameters:d3.parameters.length}:{frozenBaseline:'absent'});
  const saved={dashboard:state.dashboard,collection:state.collection,tabs:d.tabs.map(({id,name,position})=>({id,name,position,key:tabKey[id]})),parameters:d.parameters,questions:await Promise.all(Object.entries(state.questions).map(async([key,id])=>{const c=await api('GET','card/'+id);return {key,id,name:c.name,display:c.display,description:c.description,dataset_query:c.dataset_query,visualization_settings:c.visualization_settings};})),layout:shape(d).map(c=>({...c,visualization_settings:redact(c.visualization_settings)}))};
  save('saved',saved);
  const passed=checks.every(c=>c.passed);
- save('verification',{at:new Date().toISOString(),passed,checks,financialValuesPublished:false});
- console.log(JSON.stringify({passed,failed:checks.filter(c=>!c.passed)},null,1));
+ save('verification',{at:new Date().toISOString(),passed,checks,...(skipped.length?{skipped}:{}),financialValuesPublished:false});
+ console.log(JSON.stringify({passed,checks:checks.length,failed:checks.filter(c=>!c.passed),skipped:skipped.map(x=>x.name)},null,1));
 }

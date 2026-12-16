@@ -33,45 +33,51 @@
       "key": "performance"
     },
     {
+      "id": 387,
+      "name": "Compare",
+      "position": 5,
+      "key": "compare"
+    },
+    {
       "id": 380,
       "name": "Borrowers",
-      "position": 5,
+      "position": 6,
       "key": "borrowers"
     },
     {
       "id": 381,
       "name": "Borrower Health",
-      "position": 6,
+      "position": 7,
       "key": "health"
     },
     {
       "id": 382,
       "name": "Borrower Detail",
-      "position": 7,
+      "position": 8,
       "key": "borrower-detail"
     },
     {
       "id": 383,
       "name": "Collection",
-      "position": 8,
+      "position": 9,
       "key": "collection"
     },
     {
       "id": 384,
       "name": "Partners",
-      "position": 9,
+      "position": 10,
       "key": "partners"
     },
     {
       "id": 385,
       "name": "Forecast & Plan",
-      "position": 10,
+      "position": 11,
       "key": "forecast"
     },
     {
       "id": 386,
       "name": "Data health",
-      "position": 11,
+      "position": 12,
       "key": "data-health"
     }
   ],
@@ -399,6 +405,32 @@
       "id": "plan-reserve",
       "name": "Plan · cash reserve ฿",
       "slug": "plan_reserve"
+    },
+    {
+      "slug": "compare_to",
+      "values_query_type": "list",
+      "default": [
+        "Same days last month"
+      ],
+      "name": "Compare to",
+      "type": "string/=",
+      "sectionId": "string",
+      "values_source_type": "static-list",
+      "id": "compare-to",
+      "values_source_config": {
+        "values": [
+          "Same days last month",
+          "Previous period of equal length",
+          "Custom"
+        ]
+      }
+    },
+    {
+      "id": "compare-range",
+      "name": "Compare range · Custom only",
+      "slug": "compare_range",
+      "type": "date/all-options",
+      "sectionId": "date"
     }
   ],
   "questions": [
@@ -3576,6 +3608,689 @@
         },
         "graph.metrics": [
           "Expenses"
+        ]
+      }
+    },
+    {
+      "key": "compare.range",
+      "id": 425,
+      "name": "Compare · ranges",
+      "display": "table",
+      "description": "Loan Reports · proposed (compare.range). One row: the This and Compare ranges actually used (always printed), the day count of each, the Compare to mode and a Status: \"Period still open\" when This ends today, and why a side is blank (non-continuous, future, before the reporting calendar, missing Custom range, missing end-of-day snapshot). Basis: public.reporting_statement_calendar; public.reporting_daily_snapshot.",
+      "dataset_query": {
+        "stages": [
+          {
+            "template-tags": [
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-period",
+                "name": "period",
+                "display-name": "Period",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "5c081a09-650a-48fa-adc5-8561ebe4c90b",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-compare-range",
+                "name": "compare_range",
+                "display-name": "Compare range",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "56d25e0e-9e31-40a5-8919-6d740402f5be",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "display-name": "Compare to",
+                "id": "lrp-compare-to",
+                "name": "compare_to",
+                "type": "text"
+              }
+            ],
+            "lib/type": "mbql.stage/native",
+            "native": "WITH clock AS (SELECT public.olap_reporting_date() today),\n available AS (SELECT min(\"Date\") starts FROM public.reporting_statement_calendar),\n picked AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{period}} --]] d.\"Date\" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)\n ), custom AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{compare_range}} --]] false\n ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),\n sel AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM picked),\n cus AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM custom),\n this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m\n FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),\n cmp AS (\n SELECT t.*,c.n cn,\n CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)\n WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,\n CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1\n WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date\n THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,\n CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous\n FROM this t CROSS JOIN cus c\n ), r AS (\n SELECT c.*,\n c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,\n c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,\n concat_ws(' · ',\n CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'\n WHEN c.s>c.today THEN 'Period is in the future: blank'\n WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'\n WHEN c.e=c.today THEN 'Period still open' END,\n CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL\n WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'\n WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'\n WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'\n WHEN c.cs>c.today THEN 'Compare range is in the future: blank'\n WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status\n FROM cmp c\n ), periods AS (\n SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)\n ),\n snap AS (SELECT DISTINCT s.\"Snapshot Date\" d FROM public.reporting_daily_snapshot s)\nSELECT CASE WHEN r.continuous THEN to_char(r.s,'FMDD Mon YYYY')||' – '||to_char(r.e,'FMDD Mon YYYY') END AS \"This\",\n CASE WHEN r.continuous AND r.ccontinuous AND r.cs IS NOT NULL THEN to_char(r.cs,'FMDD Mon YYYY')||' – '||to_char(r.ce,'FMDD Mon YYYY') END AS \"Compare\",\n CASE WHEN r.continuous AND r.ccontinuous AND r.cs IS NOT NULL THEN (r.e-r.s+1)||' vs '||(r.ce-r.cs+1)||' days' WHEN r.continuous THEN (r.e-r.s+1)||' days' END AS \"Days\",\n r.m AS \"Compare to\",\n nullif(concat_ws(' · ',nullif(r.status,''),\n CASE WHEN r.tok AND r.e<r.today AND NOT EXISTS (SELECT 1 FROM snap WHERE d=r.e) THEN 'No end-of-day snapshot for '||to_char(r.e,'FMDD Mon')||': position blank' END,\n CASE WHEN r.cok AND r.ce<r.today AND NOT EXISTS (SELECT 1 FROM snap WHERE d=r.ce) THEN 'No end-of-day snapshot for '||to_char(r.ce,'FMDD Mon')||': position blank' END),'') AS \"Status\"\nFROM r"
+          }
+        ],
+        "lib/type": "mbql/query",
+        "database": 2
+      },
+      "visualization_settings": {
+        "table.pivot": false,
+        "table.column_widths": [
+          190,
+          190,
+          110,
+          170
+        ]
+      }
+    },
+    {
+      "key": "compare.collections",
+      "id": 426,
+      "name": "Collections · this and compare",
+      "display": "smartscalar",
+      "description": "Loan Reports · proposed (compare.collections). Interest Paid + Principal Paid on model 71 by Payment Date for This and Compare; includes rebate offsets and net-offs. Basis: model 71 Repayment Ledger (posting basis).",
+      "dataset_query": {
+        "stages": [
+          {
+            "template-tags": [
+              {
+                "type": "card",
+                "id": "lrp-model-71",
+                "name": "#71",
+                "display-name": "Model 71",
+                "card-id": 71
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-period",
+                "name": "period",
+                "display-name": "Period",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "0b8bb79a-b720-444f-b6ab-430ff1236cf2",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-compare-range",
+                "name": "compare_range",
+                "display-name": "Compare range",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "c83d4fde-c0c3-4fd8-aee8-91877c4714e2",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "display-name": "Compare to",
+                "id": "lrp-compare-to",
+                "name": "compare_to",
+                "type": "text"
+              }
+            ],
+            "lib/type": "mbql.stage/native",
+            "native": "WITH clock AS (SELECT public.olap_reporting_date() today),\n available AS (SELECT min(\"Date\") starts FROM public.reporting_statement_calendar),\n picked AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{period}} --]] d.\"Date\" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)\n ), custom AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{compare_range}} --]] false\n ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),\n sel AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM picked),\n cus AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM custom),\n this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m\n FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),\n cmp AS (\n SELECT t.*,c.n cn,\n CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)\n WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,\n CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1\n WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date\n THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,\n CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous\n FROM this t CROSS JOIN cus c\n ), r AS (\n SELECT c.*,\n c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,\n c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,\n concat_ws(' · ',\n CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'\n WHEN c.s>c.today THEN 'Period is in the future: blank'\n WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'\n WHEN c.e=c.today THEN 'Period still open' END,\n CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL\n WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'\n WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'\n WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'\n WHEN c.cs>c.today THEN 'Compare range is in the future: blank'\n WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status\n FROM cmp c\n ), periods AS (\n SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)\n ),\n sides AS (SELECT p.* FROM periods p WHERE p.ok),\n v AS (SELECT p.p,(SELECT coalesce(sum(coalesce(x.\"Interest Paid\",0)+coalesce(x.\"Principal Paid\",0)),0) FROM {{#71}} x WHERE x.\"Payment Date\" BETWEEN p.s AND p.e) amount FROM sides p)\nSELECT r.e AS \"Date\",(SELECT amount FROM v WHERE p='this') AS \"This\",(SELECT amount FROM v WHERE p='compare') AS \"Compare\" FROM r"
+          }
+        ],
+        "lib/type": "mbql/query",
+        "database": 2
+      },
+      "visualization_settings": {
+        "scalar.field": "This",
+        "scalar.compact_primary_number": false,
+        "scalar.comparisons": [
+          {
+            "id": "compare",
+            "type": "anotherColumn",
+            "column": "Compare",
+            "label": "Compare"
+          }
+        ],
+        "column_settings": {
+          "[\"name\",\"This\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          },
+          "[\"name\",\"Compare\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          }
+        }
+      }
+    },
+    {
+      "key": "compare.interest",
+      "id": 427,
+      "name": "Gross interest · this and compare",
+      "display": "smartscalar",
+      "description": "Loan Reports · proposed (compare.interest). Interest Paid on model 71 by Payment Date for This and Compare. Basis: model 71 Repayment Ledger (as question 217).",
+      "dataset_query": {
+        "stages": [
+          {
+            "template-tags": [
+              {
+                "type": "card",
+                "id": "lrp-model-71",
+                "name": "#71",
+                "display-name": "Model 71",
+                "card-id": 71
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-period",
+                "name": "period",
+                "display-name": "Period",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "03062e44-c276-4201-83d6-c06e39e07291",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-compare-range",
+                "name": "compare_range",
+                "display-name": "Compare range",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "765b25b1-fa60-4e8b-b184-68c0802e5642",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "display-name": "Compare to",
+                "id": "lrp-compare-to",
+                "name": "compare_to",
+                "type": "text"
+              }
+            ],
+            "lib/type": "mbql.stage/native",
+            "native": "WITH clock AS (SELECT public.olap_reporting_date() today),\n available AS (SELECT min(\"Date\") starts FROM public.reporting_statement_calendar),\n picked AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{period}} --]] d.\"Date\" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)\n ), custom AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{compare_range}} --]] false\n ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),\n sel AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM picked),\n cus AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM custom),\n this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m\n FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),\n cmp AS (\n SELECT t.*,c.n cn,\n CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)\n WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,\n CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1\n WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date\n THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,\n CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous\n FROM this t CROSS JOIN cus c\n ), r AS (\n SELECT c.*,\n c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,\n c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,\n concat_ws(' · ',\n CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'\n WHEN c.s>c.today THEN 'Period is in the future: blank'\n WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'\n WHEN c.e=c.today THEN 'Period still open' END,\n CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL\n WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'\n WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'\n WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'\n WHEN c.cs>c.today THEN 'Compare range is in the future: blank'\n WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status\n FROM cmp c\n ), periods AS (\n SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)\n ),\n sides AS (SELECT p.* FROM periods p WHERE p.ok),\n v AS (SELECT p.p,(SELECT coalesce(sum(x.\"Interest Paid\"),0) FROM {{#71}} x WHERE x.\"Payment Date\" BETWEEN p.s AND p.e) amount FROM sides p)\nSELECT r.e AS \"Date\",(SELECT amount FROM v WHERE p='this') AS \"This\",(SELECT amount FROM v WHERE p='compare') AS \"Compare\" FROM r"
+          }
+        ],
+        "lib/type": "mbql/query",
+        "database": 2
+      },
+      "visualization_settings": {
+        "scalar.field": "This",
+        "scalar.compact_primary_number": false,
+        "scalar.comparisons": [
+          {
+            "id": "compare",
+            "type": "anotherColumn",
+            "column": "Compare",
+            "label": "Compare"
+          }
+        ],
+        "column_settings": {
+          "[\"name\",\"This\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          },
+          "[\"name\",\"Compare\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          }
+        }
+      }
+    },
+    {
+      "key": "compare.disbursed",
+      "id": 428,
+      "name": "Principal issued · this and compare",
+      "display": "smartscalar",
+      "description": "Loan Reports · proposed (compare.disbursed). Principal Amount on model 70 by Loan Date for This and Compare. Basis: model 70 Loan Book (as question 218).",
+      "dataset_query": {
+        "stages": [
+          {
+            "template-tags": [
+              {
+                "type": "card",
+                "id": "lrp-model-70",
+                "name": "#70",
+                "display-name": "Model 70",
+                "card-id": 70
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-period",
+                "name": "period",
+                "display-name": "Period",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "4bcd4216-2a03-4c1c-972d-da5505343e6c",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-compare-range",
+                "name": "compare_range",
+                "display-name": "Compare range",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "68fb9256-98d0-42eb-b749-e9dcc027b43d",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "display-name": "Compare to",
+                "id": "lrp-compare-to",
+                "name": "compare_to",
+                "type": "text"
+              }
+            ],
+            "lib/type": "mbql.stage/native",
+            "native": "WITH clock AS (SELECT public.olap_reporting_date() today),\n available AS (SELECT min(\"Date\") starts FROM public.reporting_statement_calendar),\n picked AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{period}} --]] d.\"Date\" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)\n ), custom AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{compare_range}} --]] false\n ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),\n sel AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM picked),\n cus AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM custom),\n this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m\n FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),\n cmp AS (\n SELECT t.*,c.n cn,\n CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)\n WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,\n CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1\n WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date\n THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,\n CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous\n FROM this t CROSS JOIN cus c\n ), r AS (\n SELECT c.*,\n c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,\n c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,\n concat_ws(' · ',\n CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'\n WHEN c.s>c.today THEN 'Period is in the future: blank'\n WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'\n WHEN c.e=c.today THEN 'Period still open' END,\n CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL\n WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'\n WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'\n WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'\n WHEN c.cs>c.today THEN 'Compare range is in the future: blank'\n WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status\n FROM cmp c\n ), periods AS (\n SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)\n ),\n sides AS (SELECT p.* FROM periods p WHERE p.ok),\n v AS (SELECT p.p,(SELECT coalesce(sum(x.\"Principal Amount\"),0) FROM {{#70}} x WHERE x.\"Loan Date\" BETWEEN p.s AND p.e) amount FROM sides p)\nSELECT r.e AS \"Date\",(SELECT amount FROM v WHERE p='this') AS \"This\",(SELECT amount FROM v WHERE p='compare') AS \"Compare\" FROM r"
+          }
+        ],
+        "lib/type": "mbql/query",
+        "database": 2
+      },
+      "visualization_settings": {
+        "scalar.field": "This",
+        "scalar.compact_primary_number": false,
+        "scalar.comparisons": [
+          {
+            "id": "compare",
+            "type": "anotherColumn",
+            "column": "Compare",
+            "label": "Compare"
+          }
+        ],
+        "column_settings": {
+          "[\"name\",\"This\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          },
+          "[\"name\",\"Compare\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          }
+        }
+      }
+    },
+    {
+      "key": "compare.overdue",
+      "id": 429,
+      "name": "Overdue (as now recorded) · this and compare",
+      "display": "smartscalar",
+      "description": "Loan Reports · proposed (compare.overdue). Overdue at the end of This and of Compare, rebuilt with the charge-health rule; colours switched (a rise is red). Basis: olap_charges_analytics and olap_repayments_analytics (rule of reporting_charge_payment_health_v1).",
+      "dataset_query": {
+        "stages": [
+          {
+            "template-tags": [
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-period",
+                "name": "period",
+                "display-name": "Period",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "c1e6fe2a-4741-4e60-abd2-f76af262554b",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-compare-range",
+                "name": "compare_range",
+                "display-name": "Compare range",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "145e209f-870f-451a-84b0-ea6507e5c63d",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "display-name": "Compare to",
+                "id": "lrp-compare-to",
+                "name": "compare_to",
+                "type": "text"
+              }
+            ],
+            "lib/type": "mbql.stage/native",
+            "native": "WITH clock AS (SELECT public.olap_reporting_date() today),\n available AS (SELECT min(\"Date\") starts FROM public.reporting_statement_calendar),\n picked AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{period}} --]] d.\"Date\" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)\n ), custom AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{compare_range}} --]] false\n ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),\n sel AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM picked),\n cus AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM custom),\n this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m\n FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),\n cmp AS (\n SELECT t.*,c.n cn,\n CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)\n WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,\n CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1\n WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date\n THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,\n CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous\n FROM this t CROSS JOIN cus c\n ), r AS (\n SELECT c.*,\n c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,\n c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,\n concat_ws(' · ',\n CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'\n WHEN c.s>c.today THEN 'Period is in the future: blank'\n WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'\n WHEN c.e=c.today THEN 'Period still open' END,\n CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL\n WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'\n WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'\n WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'\n WHEN c.cs>c.today THEN 'Compare range is in the future: blank'\n WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status\n FROM cmp c\n ), periods AS (\n SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)\n ),\n sides AS (SELECT p.* FROM periods p WHERE p.ok),\n v AS (SELECT p.p,(SELECT sum(x.left_due) FROM (\n SELECT greatest(c.\"Principal Due\"::numeric-coalesce(sum(y.\"Principal Paid\"::numeric),0),0)\n +greatest(c.\"Interest Due\"::numeric-coalesce(sum(y.\"Interest Paid\"::numeric),0),0)\n +greatest(c.\"Late Charge Due\"::numeric-coalesce(sum(y.\"Late Charge Paid\"::numeric),0),0) left_due\n FROM public.olap_charges_analytics c LEFT JOIN public.olap_repayments_analytics y ON y.\"Ref Charges\"=c.\"Row ID\" AND y.\"Payment Date\"<=p.e\n WHERE c.\"Charge Date\"<p.e AND c.\"Principal Due\"::numeric>=0 AND c.\"Interest Due\"::numeric>=0\n AND c.\"Principal Due\"::numeric+c.\"Interest Due\"::numeric+c.\"Late Charge Due\"::numeric>0\n GROUP BY c.\"Row ID\",c.\"Principal Due\",c.\"Interest Due\",c.\"Late Charge Due\") x WHERE x.left_due>0.005) amount FROM sides p)\nSELECT r.e AS \"Date\",(SELECT amount FROM v WHERE p='this') AS \"This\",(SELECT amount FROM v WHERE p='compare') AS \"Compare\" FROM r"
+          }
+        ],
+        "lib/type": "mbql/query",
+        "database": 2
+      },
+      "visualization_settings": {
+        "scalar.field": "This",
+        "scalar.compact_primary_number": false,
+        "scalar.comparisons": [
+          {
+            "id": "compare",
+            "type": "anotherColumn",
+            "column": "Compare",
+            "label": "Compare"
+          }
+        ],
+        "scalar.switch_positive_negative": true,
+        "column_settings": {
+          "[\"name\",\"This\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          },
+          "[\"name\",\"Compare\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          }
+        }
+      }
+    },
+    {
+      "key": "compare.table",
+      "id": 430,
+      "name": "Compare · this period and the comparison",
+      "display": "table",
+      "description": "Loan Reports · proposed (compare.table). One row per measure in three groups (hidden Group column): Flows (Gross interest, Late charges, Principal issued, Loans issued, Principal returned, Net principal deployed, Loans closed, Expenses, Write-offs, Net profit), Cash (Cash in, Cash out, Net cash movement; gross, All accounts) and End of period (Outstanding principal, Active loans, Active borrowers, Overdue (as now recorded)). Columns Measure, Change % (Change ÷ |Compare|, blank when Compare is 0 or blank), This, Compare, Change, Effect (🟢 Better / 🔴 Worse / ⚪ Same by the measure's good direction; blank for measures without one unless equal). Costs are positive amounts. Basis: models 70 Loan Book, 71 Repayment Ledger, 186 Income Events; reporting_cash_period (snippet 3); reporting_daily_snapshot; charge-health rule.",
+      "dataset_query": {
+        "stages": [
+          {
+            "template-tags": [
+              {
+                "type": "card",
+                "id": "lrp-model-71",
+                "name": "#71",
+                "display-name": "Model 71",
+                "card-id": 71
+              },
+              {
+                "type": "card",
+                "id": "lrp-model-70",
+                "name": "#70",
+                "display-name": "Model 70",
+                "card-id": 70
+              },
+              {
+                "type": "card",
+                "id": "lrp-model-186",
+                "name": "#186",
+                "display-name": "Model 186",
+                "card-id": 186
+              },
+              {
+                "type": "card",
+                "id": "lrp-model-73",
+                "name": "#73",
+                "display-name": "Model 73",
+                "card-id": 73
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-period",
+                "name": "period",
+                "display-name": "Period",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "bbb11b7a-e261-444a-aacc-028760df2aab",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-compare-range",
+                "name": "compare_range",
+                "display-name": "Compare range",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "0147be8f-2e5b-4c97-b2f1-4f18c7d63523",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "display-name": "Compare to",
+                "id": "lrp-compare-to",
+                "name": "compare_to",
+                "type": "text"
+              }
+            ],
+            "lib/type": "mbql.stage/native",
+            "native": "WITH clock AS (SELECT public.olap_reporting_date() today),\n available AS (SELECT min(\"Date\") starts FROM public.reporting_statement_calendar),\n picked AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{period}} --]] d.\"Date\" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)\n ), custom AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{compare_range}} --]] false\n ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),\n sel AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM picked),\n cus AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM custom),\n this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m\n FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),\n cmp AS (\n SELECT t.*,c.n cn,\n CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)\n WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,\n CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1\n WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date\n THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,\n CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous\n FROM this t CROSS JOIN cus c\n ), r AS (\n SELECT c.*,\n c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,\n c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,\n concat_ws(' · ',\n CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'\n WHEN c.s>c.today THEN 'Period is in the future: blank'\n WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'\n WHEN c.e=c.today THEN 'Period still open' END,\n CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL\n WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'\n WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'\n WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'\n WHEN c.cs>c.today THEN 'Compare range is in the future: blank'\n WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status\n FROM cmp c\n ), periods AS (\n SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)\n ),\n sides AS (SELECT p.* FROM periods p WHERE p.ok),\n r71 AS (SELECT p.p,coalesce(sum(x.\"Interest Paid\"),0) interest,coalesce(sum(x.\"Principal Paid\"),0) returned\n FROM sides p LEFT JOIN {{#71}} x ON x.\"Payment Date\" BETWEEN p.s AND p.e GROUP BY p.p),\n l70 AS (SELECT p.p,(SELECT coalesce(sum(x.\"Principal Amount\"),0) FROM {{#70}} x WHERE x.\"Loan Date\" BETWEEN p.s AND p.e) issued,\n (SELECT count(*) FROM {{#70}} x WHERE x.\"Loan Date\" BETWEEN p.s AND p.e)::numeric loans,\n (SELECT count(*) FROM {{#70}} x WHERE x.\"Close Date\" BETWEEN p.s AND p.e)::numeric closed FROM sides p),\n e186 AS (SELECT p.p,coalesce(sum(x.\"Income\"),0) income,abs(coalesce(sum(x.\"Expenses\"),0)) expenses,\n abs(coalesce(sum(x.\"Principal Write-offs\"),0)) writeoffs,coalesce(sum(x.\"Late Charges Received\"),0) late\n FROM sides p LEFT JOIN {{#186}} x ON x.\"Date\" BETWEEN p.s AND p.e GROUP BY p.p),\n cash AS (SELECT p.p,CASE WHEN p.s>=c.\"Available From\" THEN c.\"Money In\" END cash_in,CASE WHEN p.s>=c.\"Available From\" THEN c.\"Money Out\" END cash_out\n FROM sides p LEFT JOIN LATERAL public.reporting_cash_period(p.s,p.e,'__ALL__') c ON true),\n pos AS (SELECT p.p,CASE WHEN p.e=(SELECT today FROM clock) THEN (SELECT o.\"Outstanding Principal\" FROM {{#73}} o LIMIT 1) ELSE (SELECT s.\"Outstanding Principal EOD\"::numeric FROM public.reporting_daily_snapshot s WHERE s.\"Snapshot Date\"=p.e ORDER BY s.\"Generated At\" DESC NULLS LAST LIMIT 1) END principal,CASE WHEN p.e=(SELECT today FROM clock) THEN (SELECT o.\"Active Loans\"::numeric FROM {{#73}} o LIMIT 1) ELSE (SELECT s.\"Active Loans EOD\"::numeric FROM public.reporting_daily_snapshot s WHERE s.\"Snapshot Date\"=p.e ORDER BY s.\"Generated At\" DESC NULLS LAST LIMIT 1) END loans,CASE WHEN p.e=(SELECT today FROM clock) THEN (SELECT count(DISTINCT b.\"Borrower ID\")::numeric FROM {{#70}} b WHERE b.\"Loan Status\"='Active') ELSE (SELECT s.\"Active Borrowers EOD\"::numeric FROM public.reporting_daily_snapshot s WHERE s.\"Snapshot Date\"=p.e ORDER BY s.\"Generated At\" DESC NULLS LAST LIMIT 1) END borrowers,(SELECT sum(x.left_due) FROM (\n SELECT greatest(c.\"Principal Due\"::numeric-coalesce(sum(y.\"Principal Paid\"::numeric),0),0)\n +greatest(c.\"Interest Due\"::numeric-coalesce(sum(y.\"Interest Paid\"::numeric),0),0)\n +greatest(c.\"Late Charge Due\"::numeric-coalesce(sum(y.\"Late Charge Paid\"::numeric),0),0) left_due\n FROM public.olap_charges_analytics c LEFT JOIN public.olap_repayments_analytics y ON y.\"Ref Charges\"=c.\"Row ID\" AND y.\"Payment Date\"<=p.e\n WHERE c.\"Charge Date\"<p.e AND c.\"Principal Due\"::numeric>=0 AND c.\"Interest Due\"::numeric>=0\n AND c.\"Principal Due\"::numeric+c.\"Interest Due\"::numeric+c.\"Late Charge Due\"::numeric>0\n GROUP BY c.\"Row ID\",c.\"Principal Due\",c.\"Interest Due\",c.\"Late Charge Due\") x WHERE x.left_due>0.005) overdue FROM sides p),\n m AS (\n SELECT v.ord,v.grp,v.measure,v.dir,max(v.amount) FILTER (WHERE t.p='this') cur,max(v.amount) FILTER (WHERE t.p='compare') cmp\n FROM periods t LEFT JOIN r71 USING (p) LEFT JOIN l70 USING (p) LEFT JOIN e186 USING (p) LEFT JOIN cash USING (p) LEFT JOIN pos USING (p)\n CROSS JOIN LATERAL (VALUES\n (1,'Flows','Gross interest',1,r71.interest),\n (2,'Flows','Late charges',1,e186.late),\n (3,'Flows','Principal issued',1,l70.issued),\n (4,'Flows','Loans issued',1,l70.loans),\n (5,'Flows','Principal returned',1,r71.returned),\n (6,'Flows','Net principal deployed',0,l70.issued-r71.returned),\n (7,'Flows','Loans closed',0,l70.closed),\n (8,'Flows','Expenses',-1,e186.expenses),\n (9,'Flows','Write-offs',-1,e186.writeoffs),\n (10,'Flows','Net profit',1,e186.income-e186.expenses-e186.writeoffs),\n (11,'Cash','Cash in',0,cash.cash_in),\n (12,'Cash','Cash out',0,cash.cash_out),\n (13,'Cash','Net cash movement',0,cash.cash_in-cash.cash_out),\n (14,'End of period','Outstanding principal',1,pos.principal),\n (15,'End of period','Active loans',1,pos.loans),\n (16,'End of period','Active borrowers',1,pos.borrowers),\n (17,'End of period','Overdue (as now recorded)',-1,pos.overdue)) v(ord,grp,measure,dir,amount)\n GROUP BY v.ord,v.grp,v.measure,v.dir\n )\nSELECT measure AS \"Measure\",CASE WHEN cmp<>0 THEN (cur-cmp)/abs(cmp) END AS \"Change %\",cur AS \"This\",cmp AS \"Compare\",\n cur-cmp AS \"Change\",CASE WHEN cur IS NULL OR cmp IS NULL THEN NULL WHEN round(cur)=round(cmp) THEN '⚪ Same' WHEN dir=0 THEN NULL WHEN sign(cur-cmp)=dir THEN '🟢 Better' ELSE '🔴 Worse' END AS \"Effect\",grp AS \"Group\" FROM m ORDER BY ord"
+          }
+        ],
+        "lib/type": "mbql/query",
+        "database": 2
+      },
+      "visualization_settings": {
+        "table.pivot": false,
+        "table.columns": [
+          {
+            "name": "Measure",
+            "enabled": true
+          },
+          {
+            "name": "Change %",
+            "enabled": true
+          },
+          {
+            "name": "This",
+            "enabled": true
+          },
+          {
+            "name": "Compare",
+            "enabled": true
+          },
+          {
+            "name": "Change",
+            "enabled": true
+          },
+          {
+            "name": "Effect",
+            "enabled": true
+          },
+          {
+            "name": "Group",
+            "enabled": false
+          }
+        ],
+        "table.column_widths": [
+          190
+        ],
+        "column_settings": {
+          "[\"name\",\"This\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          },
+          "[\"name\",\"Compare\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          },
+          "[\"name\",\"Change\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          },
+          "[\"name\",\"Change %\"]": {
+            "number_style": "percent",
+            "decimals": 1,
+            "number_separators": ".,"
+          }
+        }
+      }
+    },
+    {
+      "key": "compare.pace",
+      "id": 431,
+      "name": "Compare · cumulative collections pace",
+      "display": "line",
+      "description": "Loan Reports · proposed (compare.pace). Cumulative Interest Paid + Principal Paid (model 71) by day number of each range: This (to today) and Compare as two lines. Basis: model 71 Repayment Ledger.",
+      "dataset_query": {
+        "stages": [
+          {
+            "template-tags": [
+              {
+                "type": "card",
+                "id": "lrp-model-71",
+                "name": "#71",
+                "display-name": "Model 71",
+                "card-id": 71
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-period",
+                "name": "period",
+                "display-name": "Period",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "fde67874-a7c1-4af9-8d2d-4db7fbc68932",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "widget-type": "date/all-options",
+                "id": "lrp-compare-range",
+                "name": "compare_range",
+                "display-name": "Compare range",
+                "type": "dimension",
+                "dimension": [
+                  "field",
+                  {
+                    "base-type": "type/Date",
+                    "lib/uuid": "fcae262a-cd6c-4057-865d-82a2b8226aa8",
+                    "effective-type": "type/Date"
+                  },
+                  82
+                ],
+                "alias": "d.\"Date\""
+              },
+              {
+                "display-name": "Compare to",
+                "id": "lrp-compare-to",
+                "name": "compare_to",
+                "type": "text"
+              }
+            ],
+            "lib/type": "mbql.stage/native",
+            "native": "WITH clock AS (SELECT public.olap_reporting_date() today),\n available AS (SELECT min(\"Date\") starts FROM public.reporting_statement_calendar),\n picked AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{period}} --]] d.\"Date\" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)\n ), custom AS (\n SELECT d.\"Date\" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS \"Date\") d\n WHERE [[{{compare_range}} --]] false\n ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),\n sel AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM picked),\n cus AS (SELECT min(\"Date\") s,max(\"Date\") e,count(*)::int n FROM custom),\n this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m\n FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),\n cmp AS (\n SELECT t.*,c.n cn,\n CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)\n WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,\n CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1\n WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date\n THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,\n CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous\n FROM this t CROSS JOIN cus c\n ), r AS (\n SELECT c.*,\n c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,\n c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,\n concat_ws(' · ',\n CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'\n WHEN c.s>c.today THEN 'Period is in the future: blank'\n WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'\n WHEN c.e=c.today THEN 'Period still open' END,\n CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL\n WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'\n WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'\n WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'\n WHEN c.cs>c.today THEN 'Compare range is in the future: blank'\n WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status\n FROM cmp c\n ), periods AS (\n SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)\n ),\n days AS (SELECT p.p,g.d::date d,(g.d::date-p.s+1) day_no FROM periods p CROSS JOIN LATERAL generate_series(p.s,p.e,INTERVAL '1 day') g(d) WHERE p.ok),\n paid AS (SELECT x.\"Payment Date\" d,sum(coalesce(x.\"Interest Paid\",0)+coalesce(x.\"Principal Paid\",0)) amount FROM {{#71}} x\n WHERE x.\"Payment Date\" BETWEEN (SELECT min(d) FROM days) AND (SELECT max(d) FROM days) GROUP BY 1),\n cum AS (SELECT y.p,y.day_no,sum(coalesce(z.amount,0)) OVER (PARTITION BY y.p ORDER BY y.day_no) amount FROM days y LEFT JOIN paid z ON z.d=y.d)\nSELECT day_no AS \"Day\",max(amount) FILTER (WHERE p='this') AS \"This\",max(amount) FILTER (WHERE p='compare') AS \"Compare\"\nFROM cum GROUP BY day_no ORDER BY day_no"
+          }
+        ],
+        "lib/type": "mbql/query",
+        "database": 2
+      },
+      "visualization_settings": {
+        "graph.dimensions": [
+          "Day"
+        ],
+        "graph.show_values": false,
+        "graph.x_axis.title_text": "Day of period",
+        "graph.y_axis.title_enabled": false,
+        "graph.colors": [
+          "#509EE3",
+          "#949AAB"
+        ],
+        "series_settings": {
+          "This": {
+            "color": "#509EE3"
+          },
+          "Compare": {
+            "color": "#949AAB",
+            "line.style": "dashed"
+          }
+        },
+        "column_settings": {
+          "[\"name\",\"This\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          },
+          "[\"name\",\"Compare\"]": {
+            "number_style": "decimal",
+            "decimals": 0,
+            "number_separators": ".,",
+            "compact": false
+          }
+        },
+        "graph.metrics": [
+          "This",
+          "Compare"
         ]
       }
     }
@@ -11610,6 +12325,414 @@
           }
         },
         "text": "Profit = gross interest before expenses · definitions in card descriptions."
+      }
+    },
+    {
+      "id": 9449,
+      "card_id": 425,
+      "dashboard_tab_id": 387,
+      "row": 0,
+      "col": 0,
+      "size_x": 24,
+      "size_y": 3,
+      "series": [],
+      "parameter_mappings": [
+        {
+          "parameter_id": "period",
+          "card_id": 425,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "period"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-to",
+          "card_id": 425,
+          "target": [
+            "variable",
+            [
+              "template-tag",
+              "compare_to"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-range",
+          "card_id": 425,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "compare_range"
+            ]
+          ]
+        }
+      ],
+      "visualization_settings": {
+        "card.title": "Ranges compared",
+        "card.description": "Both ranges actually used, their days and why a side is blank."
+      }
+    },
+    {
+      "id": 9450,
+      "card_id": 426,
+      "dashboard_tab_id": 387,
+      "row": 3,
+      "col": 0,
+      "size_x": 6,
+      "size_y": 3,
+      "series": [],
+      "parameter_mappings": [
+        {
+          "parameter_id": "period",
+          "card_id": 426,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "period"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-to",
+          "card_id": 426,
+          "target": [
+            "variable",
+            [
+              "template-tag",
+              "compare_to"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-range",
+          "card_id": 426,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "compare_range"
+            ]
+          ]
+        }
+      ],
+      "visualization_settings": {
+        "card.title": "Collections"
+      }
+    },
+    {
+      "id": 9451,
+      "card_id": 427,
+      "dashboard_tab_id": 387,
+      "row": 3,
+      "col": 6,
+      "size_x": 6,
+      "size_y": 3,
+      "series": [],
+      "parameter_mappings": [
+        {
+          "parameter_id": "period",
+          "card_id": 427,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "period"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-to",
+          "card_id": 427,
+          "target": [
+            "variable",
+            [
+              "template-tag",
+              "compare_to"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-range",
+          "card_id": 427,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "compare_range"
+            ]
+          ]
+        }
+      ],
+      "visualization_settings": {
+        "card.title": "Gross interest"
+      }
+    },
+    {
+      "id": 9452,
+      "card_id": 428,
+      "dashboard_tab_id": 387,
+      "row": 3,
+      "col": 12,
+      "size_x": 6,
+      "size_y": 3,
+      "series": [],
+      "parameter_mappings": [
+        {
+          "parameter_id": "period",
+          "card_id": 428,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "period"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-to",
+          "card_id": 428,
+          "target": [
+            "variable",
+            [
+              "template-tag",
+              "compare_to"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-range",
+          "card_id": 428,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "compare_range"
+            ]
+          ]
+        }
+      ],
+      "visualization_settings": {
+        "card.title": "Disbursed"
+      }
+    },
+    {
+      "id": 9453,
+      "card_id": 429,
+      "dashboard_tab_id": 387,
+      "row": 3,
+      "col": 18,
+      "size_x": 6,
+      "size_y": 3,
+      "series": [],
+      "parameter_mappings": [
+        {
+          "parameter_id": "period",
+          "card_id": 429,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "period"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-to",
+          "card_id": 429,
+          "target": [
+            "variable",
+            [
+              "template-tag",
+              "compare_to"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-range",
+          "card_id": 429,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "compare_range"
+            ]
+          ]
+        }
+      ],
+      "visualization_settings": {
+        "card.title": "Overdue · period end",
+        "card.description": "Overdue as now recorded at each end date; a rise shows red."
+      }
+    },
+    {
+      "id": 9454,
+      "card_id": 430,
+      "dashboard_tab_id": 387,
+      "row": 6,
+      "col": 0,
+      "size_x": 24,
+      "size_y": 11,
+      "series": [],
+      "parameter_mappings": [
+        {
+          "parameter_id": "period",
+          "card_id": 430,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "period"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-to",
+          "card_id": 430,
+          "target": [
+            "variable",
+            [
+              "template-tag",
+              "compare_to"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-range",
+          "card_id": 430,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "compare_range"
+            ]
+          ]
+        }
+      ],
+      "visualization_settings": {
+        "card.title": "This period and the comparison",
+        "card.description": "Flows, then cash, then end of period. Costs are positive; Effect reads the good direction."
+      }
+    },
+    {
+      "id": 9455,
+      "card_id": 431,
+      "dashboard_tab_id": 387,
+      "row": 17,
+      "col": 0,
+      "size_x": 24,
+      "size_y": 7,
+      "series": [],
+      "parameter_mappings": [
+        {
+          "parameter_id": "period",
+          "card_id": 431,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "period"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-to",
+          "card_id": 431,
+          "target": [
+            "variable",
+            [
+              "template-tag",
+              "compare_to"
+            ]
+          ]
+        },
+        {
+          "parameter_id": "compare-range",
+          "card_id": 431,
+          "target": [
+            "dimension",
+            [
+              "template-tag",
+              "compare_range"
+            ]
+          ]
+        }
+      ],
+      "visualization_settings": {
+        "card.title": "Collections pace · cumulative by day"
+      }
+    },
+    {
+      "id": 9456,
+      "card_id": null,
+      "dashboard_tab_id": 387,
+      "row": 24,
+      "col": 0,
+      "size_x": 24,
+      "size_y": 2,
+      "series": [],
+      "parameter_mappings": [],
+      "visualization_settings": {
+        "card.background": false,
+        "text.align_vertical": "top",
+        "virtual_card": {
+          "display": "text",
+          "visualization_settings": {
+            "text": "Repayments include rebate offsets and net-offs; they cannot be split.",
+            "text.align_vertical": "top"
+          }
+        },
+        "text": "Repayments include rebate offsets and net-offs; they cannot be split."
+      }
+    },
+    {
+      "id": 9457,
+      "card_id": null,
+      "dashboard_tab_id": 387,
+      "row": 26,
+      "col": 0,
+      "size_x": 24,
+      "size_y": 2,
+      "series": [],
+      "parameter_mappings": [],
+      "visualization_settings": {
+        "card.background": false,
+        "text.align_vertical": "top",
+        "virtual_card": {
+          "display": "text",
+          "visualization_settings": {
+            "text": "Cash in and out are gross: offsets and net-offs book both ways.",
+            "text.align_vertical": "top"
+          }
+        },
+        "text": "Cash in and out are gross: offsets and net-offs book both ways."
+      }
+    },
+    {
+      "id": 9458,
+      "card_id": null,
+      "dashboard_tab_id": 387,
+      "row": 28,
+      "col": 0,
+      "size_x": 24,
+      "size_y": 2,
+      "series": [],
+      "parameter_mappings": [],
+      "visualization_settings": {
+        "card.background": false,
+        "text.align_vertical": "top",
+        "virtual_card": {
+          "display": "text",
+          "visualization_settings": {
+            "text": "Blank = no data (before 1 Aug 2026) · Overdue uses charges as now recorded.",
+            "text.align_vertical": "top"
+          }
+        },
+        "text": "Blank = no data (before 1 Aug 2026) · Overdue uses charges as now recorded."
       }
     }
   ]

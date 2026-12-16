@@ -32,7 +32,14 @@
     "income.expense-detail-desc": 420,
     "cashflow.transactions-desc": 421,
     "income.daily-signed": 422,
-    "income.expense-categories-signed": 423
+    "income.expense-categories-signed": 423,
+    "compare.range": 425,
+    "compare.collections": 426,
+    "compare.interest": 427,
+    "compare.disbursed": 428,
+    "compare.overdue": 429,
+    "compare.table": 430,
+    "compare.pace": 431
   },
   "tabs": {
     "today": 375,
@@ -46,7 +53,8 @@
     "collection": 383,
     "partners": 384,
     "forecast": 385,
-    "data-health": 386
+    "data-health": 386,
+    "compare": 387
   },
   "dashboard": 32
 }
