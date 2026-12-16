@@ -1,8 +1,10 @@
 import {normalizeSearchQuery} from '../api/search-query.mjs';
 import {validBorrowerId} from './borrowers.mjs';
 const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
-const version=alias=>`encode(sha256(convert_to(to_jsonb(${alias})::text,'UTF8')),'hex') version`;
-const partnerProjection=`p."Row ID" id,p."Partner Name" label,p."Partner Role" AS "partnerRole",p."Login Email" AS "loginEmail",p."Email" email,p."Instagram Username" AS "instagramUsername",p."Language Preference" AS "languagePreference",p."IG Integration Enabled" AS "igIntegrationEnabled",p."AI Reviewer" AS "aiReviewer",${version('p')}`;
+// V169: a partner's theme_colour is a preference, not part of the partner version (pwa_apply_management_v2 hashes the same
+// jsonb); removing an absent key is a no-op, so a database before V169 hashes as before.
+const version=(alias,without='')=>`encode(sha256(convert_to((to_jsonb(${alias})${without})::text,'UTF8')),'hex') version`;
+const partnerProjection=`p."Row ID" id,p."Partner Name" label,p."Partner Role" AS "partnerRole",p."Login Email" AS "loginEmail",p."Email" email,p."Instagram Username" AS "instagramUsername",p."Language Preference" AS "languagePreference",p."IG Integration Enabled" AS "igIntegrationEnabled",p."AI Reviewer" AS "aiReviewer",${version('p',"-'theme_colour'")}`;
 const accountProjection=`a."Row ID" id,a."Account Label" label,a."Ref Cash Holder" AS "holderId",h."Holder Name" AS "holderLabel",a."Bank Name" AS "bankName",a."Account Number" AS "accountNumber",a."Alternative Account Number" AS "alternativeAccountNumber",a."Default Account" AS "isDefault",a."Active" active,a."Sort Order" AS "sortOrder",a."Created At"::text AS "createdAt",${version('a')}`;
 const holderProjection=`h."Row ID" id,h."Holder Name" label,h."Active" active,h."Sort Order" AS "sortOrder",h."Created At"::text AS "createdAt",${version('h')}`;
 /** Existing source rows only. Owner/current-partner verification remains in the shared store. */

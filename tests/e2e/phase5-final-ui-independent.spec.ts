@@ -1,7 +1,7 @@
 import {test,expect,chromium,devices,type Page} from './fixtures/test';
 import sharp from 'sharp';import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 const fixtureEnvironment=process.env.PWA_TEST_MODE==='live-prod'?'prod':'dev',fixtureMode=fixtureEnvironment==='prod'?'live-prod':'live-dev',fixtureHost=fixtureEnvironment==='prod'?'lm.mw-credit.com':'dev-lm.mw-credit.com',fixtureReadHost='mw-credit-app-read-'+fixtureEnvironment+'-test.run.app',fixtureCommandHost='mw-credit-app-command-'+fixtureEnvironment+'-test.run.app';
-import {spawnSync} from 'node:child_process';import{mkdtempSync,rmSync}from'node:fs';import{tmpdir}from'node:os';import{join}from'node:path';import{startCanonicalFixture,fixtureLaunchArgs,assertServed}from'./fixtures/canonical-server';import{chooseLanguage,chooseLanguagePreservingForm,openPayments}from'./live-controls';
+import {spawnSync} from 'node:child_process';import{mkdtempSync,rmSync}from'node:fs';import{tmpdir}from'node:os';import{join}from'node:path';import{startCanonicalFixture,fixtureLaunchArgs,assertServed}from'./fixtures/canonical-server';import{chooseLanguage,chooseLanguagePreservingForm,openPayments,signOut}from'./live-controls';
 // These specs launch Chromium themselves (the live-dev fixture needs --host-resolver-rules), so the WebKit project would only repeat a Chromium run.
 test.skip(({browserName})=>browserName==='webkit','Launches Chromium directly; covered by the Chromium projects');
 let fixture:any,root:string,owned=false,mobile=false;test.beforeEach(async({},info)=>{mobile=info.project.name.startsWith('mobile')});
@@ -449,4 +449,60 @@ test(`R122 Cash statement From / To follows the viewer language (${th??'no Thai'
   await chooseSettledLanguage(page,'ไทย');await expect(cell).toHaveText(expected[1]);
   await chooseSettledLanguage(page,'EN');await expect(cell).toHaveText(expected[0]);
  }finally{statementBorrower=null;await context.close()}
+});
+
+// V169 per-account theme colour (About > Appearance): the colour fills the header and the bottom navigation while a 4px top
+// strip (an inset shadow, no layout height) stays the environment colour; the server value survives a reload (mirror and /api/preferences); a light custom colour
+// gets dark header text; Environment colour restores the default look; sign-out clears the variables and shows no picker.
+test('V169 theme colour fills the header with the environment strip, survives reload, adapts text and clears; signed out has no picker',async()=>{
+ const {context,page,s}=await launch();
+ try{
+  const env=fixtureEnvironment==='prod'?'rgb(216, 27, 96)':'rgb(232, 113, 10)',violet='rgb(91, 60, 196)',mirrorKey='mw-credit:theme:'+uid;
+  const chrome=()=>page.evaluate(()=>{const style=(selector:string)=>{const e=document.querySelector(selector);if(!e)return null;const c=getComputedStyle(e);return {fill:c.backgroundColor,strip:c.boxShadow,width:c.borderTopWidth,height:e.getBoundingClientRect().height,text:c.color}};return {header:style('.live-shell .topbar'),nav:style('.live-bottom-nav'),attribute:document.documentElement.getAttribute('data-theme-colour'),inline:document.documentElement.style.getPropertyValue('--theme-fill')}});
+  const openAbout=async()=>{await page.getByRole('button',{name:'Open navigation',exact:true}).click();await page.getByRole('button',{name:'About',exact:true}).filter({visible:true}).click();await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible()};
+  const group=page.getByRole('group',{name:'Theme colour',exact:true}),radio=(name:string)=>group.getByRole('radio',{name,exact:true});
+  // The default is today's look: the environment fill, no header border and no strip; the strip never changes the header height.
+  const plain=(await chrome()).header!;expect(plain).toMatchObject({fill:env,width:'0px',strip:'none'});
+  const separated=(line:string)=>`${env} 0px 4px 0px 0px inset, ${line} 0px 5px 0px 0px inset`,strip=separated('rgba(0, 0, 0, 0)'),height=plain.height;
+  await openAbout();await expect(page.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await expect(radio('Environment colour')).toBeChecked();
+  // Echo THEME-UX-9: every option is one compact row (radio, round swatch and name side by side), not a stacked block.
+  const rows=await group.locator('.theme-option').evaluateAll(options=>options.map(o=>{const r=o.getBoundingClientRect(),s=o.querySelector('.theme-swatch')!.getBoundingClientRect(),i=o.querySelector('input')!.getBoundingClientRect();return {height:r.height,swatch:s.width,radio:i.width}}));
+  expect(rows).toHaveLength(10);for(const row of rows){expect(row.height).toBeLessThan(60);expect(row.swatch).toBeGreaterThanOrEqual(20);expect(row.radio).toBeLessThanOrEqual(24)}
+  await radio('Violet').check();
+  await expect.poll(()=>s.preferenceWrites.length).toBe(1);
+  expect(s.preferenceWrites[0].inputs).toEqual({language:'English',statementAccountId:'C-account',statementDate:'2026-10-09',themeColour:'#5b3cc4'});
+  await expect.poll(async()=>(await chrome()).header).toMatchObject({fill:violet,strip,width:'0px',height,text:'rgb(255, 255, 255)'});
+  await expect(radio('Violet')).toBeChecked();await expect(group.locator('.theme-option.selected')).toHaveText(/^Violet✓$/);
+  // Echo THEME-UX-10: the chosen radio uses the theme accent, not the app-wide warning brown.
+  expect(await radio('Violet').evaluate(e=>getComputedStyle(e).accentColor)).toBe(violet);
+  await expect.poll(()=>page.evaluate(key=>localStorage.getItem(key),mirrorKey)).toBe('#5b3cc4');
+  // A reload paints the mirror and keeps the server value; the bottom navigation is filled too.
+  await page.reload();await expect(page.locator('.live-body')).toBeVisible();
+  await expect.poll(async()=>(await chrome()).header).toMatchObject({fill:violet,strip,width:'0px',height});
+  const nav=(await chrome()).nav;if(nav)expect(nav).toMatchObject({fill:violet,text:'rgb(255, 255, 255)'});
+  // Custom: inline validation, then a light colour normalized to lowercase gets dark header text.
+  await openAbout();await expect(radio('Violet')).toBeChecked();
+  await radio('Custom').check();const field=page.getByLabel('Custom colour (#rrggbb)',{exact:true});
+  await field.fill('#FFD54');await page.getByRole('button',{name:'Use colour',exact:true}).click();
+  const error=page.getByText('Enter six hex digits, for example #5b3cc4.',{exact:true});await expect(error).toBeVisible();await expect(field).toHaveAttribute('aria-describedby','about-theme-custom-error');
+  // Echo THEME-UX-11: the error sits between the field and the button.
+  {const [f,e,b]=await Promise.all([field.boundingBox(),error.boundingBox(),page.getByRole('button',{name:'Use colour',exact:true}).boundingBox()]);expect(e!.y).toBeGreaterThanOrEqual(f!.y+f!.height);expect(b!.y).toBeGreaterThanOrEqual(e!.y+e!.height)}
+ await expect(field).toHaveAttribute('aria-invalid','true');expect(s.preferenceWrites).toHaveLength(1);
+  await field.fill('#FFD54F');await page.getByRole('button',{name:'Use colour',exact:true}).click();
+  await expect.poll(()=>s.preferenceWrites.length).toBe(2);expect(s.preferenceWrites[1].inputs.themeColour).toBe('#ffd54f');
+  await expect.poll(async()=>(await chrome()).header).toMatchObject({fill:'rgb(255, 213, 79)',strip:separated('rgb(32, 33, 36)'),height,text:'rgb(32, 33, 36)'});
+  await expect(field).toHaveValue('#ffd54f');await expect(radio('Custom')).toBeChecked();
+  // Environment colour clears every variable: today's look again.
+  await radio('Environment colour').check();
+  await expect.poll(()=>s.preferenceWrites.length).toBe(3);expect(s.preferenceWrites[2].inputs.themeColour).toBeNull();
+  await expect.poll(chrome).toMatchObject({header:{fill:env,width:'0px',strip:'none',height},attribute:null,inline:''});
+  // Sign-out clears the applied colour and keeps the account's mirror; signed out, About has no picker.
+  await radio('Teal').check();await expect.poll(()=>s.preferenceWrites.length).toBe(4);await expect.poll(async()=>(await chrome()).attribute).toBe('#0b6e78');
+  await signOut(page);await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();
+  await expect.poll(async()=>{const c=await chrome();return [c.attribute,c.inline]}).toEqual([null,'']);
+  expect(await page.evaluate(key=>localStorage.getItem(key),mirrorKey)).toBe('#0b6e78');
+  await page.locator('.access-blocked').getByRole('button',{name:'About',exact:true}).click();await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible();
+  await expect(page.getByRole('group',{name:'Theme colour',exact:true})).toHaveCount(0);await expect(page.getByRole('heading',{name:'Appearance',exact:true})).toHaveCount(0);
+  expect(s.posts).toEqual([]);
+ }finally{await context.close()}
 });

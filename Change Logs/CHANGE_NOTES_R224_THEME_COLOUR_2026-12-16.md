@@ -1,0 +1,76 @@
+# Change notes — R224 theme colour per account (V169), 16 December 2026
+
+## Purpose
+Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R224 product work. The work started as R223 and moved to R224 because R223 was frozen for the Hosting-only Saved changes scroll fix (owner-authorized PROD scope). It was held until the R222 release (tag R222 on `49bcd56c`, closure PR #469, `main` `a17a718`; `main` merged into the branch at `360f9a2`) and then until the R223 release (tag R223 on `2e107baa`, PR #470; closure PR #472, `main` `e60c613a`), at the owner's instruction. PR #471 merged `main` at the R224 merge commit (the merge commit that carries these records). Status: verified locally; applied to DEV on 16 December 2026 (V169 installed 14:10:46Z after a verified backup at V168); PROD awaiting owner instruction.
+
+## Changes
+Owner decisions of 16 December 2026 (Will):
+- Offer an Appearance section on About with "Environment colour" (the default, today's look), 8 presets and a custom `#rrggbb`. Presets: Blue `#0b57d0`, Navy `#1f3a70`, Indigo `#3f51b5`, Teal `#0b6e78`, Violet `#5b3cc4`, Plum `#7a3b7d`, Slate `#3c4a5c`, Charcoal `#303030`.
+- Save the choice per user account, not per device. Echo's per-device recommendations were superseded by this choice. The owner's choice of per-account persistence authorizes the new column.
+- Scope "accent plus header": the colour fills the header and bottom navigation, tints the section and group heading fills, and drives the accent family.
+- Custom colours are not restricted ("don't block, leave custom colours open"). The environment stays identifiable through the status-bar `theme-color`, the 4px environment strip at the top of the header and the DEV tag.
+- The environment stays visible: the status-bar `theme-color` stays orange (DEV) or pink (PROD), as do the 4px environment strip at the top of the header and the DEV tag.
+
+Design (Archie, Byte, Echo):
+- Database: `database/migrations/V169__partner_theme_colour.sql` adds the nullable column `theme_colour` to `public."Partners"` with CHECK `^#[0-9a-f]{6}$` (null means Environment colour). V169 patches four routines. It replaces `pwa_submit_operation_v2` (the canonical gate, which accepted exactly three preference fields; it now accepts the optional `themeColour`, placed last, and a command without it produces the same text as before, so journaled commands replay unchanged), `pwa_apply_preference_v2` (the key is optional and backward compatible: absent keeps the stored value, JSON null clears it to the environment colour) `pwa_preference_version_v2` (the hash includes the colour only when non-null, so existing versions do not change) and `pwa_apply_management_v2` (the partner version excludes the theme colour).
+- Services: `services/contracts/preference-command.mjs` gains an optional `themeColour`; the read in `services/business/preferences.mjs` returns `themeColour` through `to_jsonb(p)->>'theme_colour'`, so integration tests pinned to older migrations read null. The chat planner never sends `themeColour`; `services/chat/assets/schema-digest.json` was regenerated.
+- PWA: `apps/pwa/src/theme-colour.ts` computes the derived colours (header text, accent text, tints) so contrast is at least 4.5:1; a light custom colour is therefore never rejected. Header text on a custom colour is white if it reaches 4.5:1, otherwise `#202124` if it reaches 4.5:1, otherwise whichever of white or black gives more contrast; a full RGB grid at step 15 reaches 4.5:1 for both the on-fill text and the accent on its soft tint. An unsaved theme choice belongs to one account and is ignored for any other. A per-account localStorage mirror is applied before React renders, so there is no flash at start-up. Saving uses the offline-capable `preference.update`. Read-only users have no picker, because preference saving needs command access; the picker shows only when signed in with command access.
+- Header border: the live app header has no border today (`.live-shell .topbar{border:0}`), so the 4px environment-colour strip is drawn only while a theme colour is set, as an inset shadow, so the header height is identical with and without a theme. The default look is unchanged.
+- Partner version: the theme colour is excluded from the partner management version in both places (`services/business/management.mjs` hashes `to_jsonb(p)-'theme_colour'`, and SQL does the same in `pwa_apply_management_v2`). The upgrade therefore changes no partner version, and a theme change never conflicts with a partner edit.
+- Tests: new SQL test files `scripts/database/Test-ThemeColour-Before.sql` and `scripts/database/Test-ThemeColour.sql`, wired into `scripts/database/Test-CI.ps1` on both CI routes; the `Test-DevTestPartner.sql` expectation is updated; new unit test `tests/unit/partner-version-theme.test.mjs`.
+- UX: Echo's codes THEME-UX-1 to THEME-UX-8. Echo's visual check at `bb0713f` found THEME-UX-9 (must-fix: the picker layout was overridden by `.borrower-record` rules) and THEME-UX-10, 11 and 12; all are fixed in `9ff384a`, together with the new `--theme-strip-separator` variable and the compact-row e2e assertion. Echo's re-check on `360f9a2` is pending.
+- Forge: not applicable (no infrastructure change).
+
+Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `database/README.md`, `docs/Development_Read_Service.md`, `project/Documents/Development_Changes.md`. Also updated: `project/Documents/Release_Tracker.md`. `project/Documents/Environment_Inventory.md` changes after promotion; the Data Dictionary follows a PROD capture (see Not run).
+
+## Checks
+| Command | Result |
+| --- | --- |
+| `npm run lint` | The same two pre-existing findings (`1040b00`, Byte) |
+| `npm run typecheck` | Pass (`1040b00`, Byte) |
+| Focused unit tests | 32 pass, 0 fail, 1 skip (`1040b00`, Byte) |
+| `npm test` (full) | 1593 pass, 0 fail, 1 skip (`1040b00`, Byte) |
+| Theme SQL test (`Test-ThemeColour.sql`, disposable) | Pass (`1040b00`, Byte) |
+| Full `Test-StatementBatch` on disposable | Pass; 169 migrations, schema matches `public-functions.sql` (`1040b00`, Byte) |
+| e2e V169, desktop and mobile Chromium | 2 passed (`1040b00`, Byte) |
+| `npm run check:docs` | Pass (records commit after `1040b00`) |
+| Visual check (Echo) at `bb0713f` | THEME-UX-9 to 12 found, fixed in `9ff384a` |
+| Visual re-check (Echo) at `360f9a2` (iPhone WebKit; desktop Chromium while HEAD was `6a63fc2`, records only) | THEME-UX-9 to 12 pass; Thai at 430px passes; no new findings |
+| Final review (Chase), `bb0713f..9ff384a` and the merged tree `360f9a2` | Pass, no findings; the R2 hash text is consistent between `management.mjs` and `pwa_apply_management_v2` |
+| `npm run typecheck` at `360f9a2` (Chase) | Pass |
+| `npm test` at `360f9a2` (Chase) | 1599 tests, 1598 pass, 0 fail, 1 skip |
+| e2e V169 at `360f9a2`, mobile and desktop Chromium (Chase) | Pass |
+| Reused by Chase | lint, focused unit tests, theme SQL and full `Test-StatementBatch` from Byte at `1040b00` and `9ff384a` |
+| PR #471 `Development checks` on `d591dfb` | Pass: all shards including the iPhone and iPad WebKit shards, database rebuilds, lint, test; mergeable clean |
+| Re-check on the R224 merge | Pending (CI on the next push) |
+
+## Review
+Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (the Dashboard `#1a73e8` and the `#2563eb` focus outlines) is left unchanged by intent.
+
+## Not run
+- Data Dictionary (`public."Partners"`, the two preference functions): by convention it is updated from a PROD capture after promotion (as for R220), not from source; pending.
+- iPhone WebKit for the new e2e: `phase5-final-ui-independent.spec.ts` skips WebKit ("Launches Chromium directly") and only Chromium is installed in this session.
+- The phase6-management integration test and the en_US collation SQL run: not run locally; the PR's CI covers both.
+- Echo did not check the R222 Saved changes screen under a theme (no fixture with a saved change).
+- WebKit for the V169 e2e (the phase5 spec skips WebKit by design) and real devices: unverified.
+- The pull request's `Development checks` (including the en_US collation): pending.
+
+## Recovery
+Before promotion, revert the Git commits (`bb0713f`, `1040b00`, `9ff384a` and the records). After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
+
+## Open questions
+- None. Deploy order at promotion (confirmed by Byte): database first (V169, verified backup required, before any service that sends `themeColour`), then the read and command services, then Hosting.
+
+## Remaining work
+- Byte: V169, contract, read, PWA files and tests (one writer of source). The PR's `Development checks`, then the DEV apply.
+- Dewey, after promotion: the Environment Inventory pins, the PROD-capture Data Dictionary update and the promotion record.
+
+## DEV deployment record (Forge, 16 December 2026 UTC)
+Package `63e36986` (PR #471 head, the merge of `main` `e60c613a`; not merged to `main`). Owner authority: "ok, deploy R224 to DEV once CI passes" (Will, 16 December 2026, relayed by the orchestrator), DEV only; no PROD read or write, forced notification, job run or financial write. CI: PR #471 `Development checks` run 49810580981 on `63e36986`, green (check, lint and every e2e shard including the iPhone and iPad WebKit shards; test, lab and database stages by evidence reuse). Targets verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, `loan_manager_dev`, services `mw-credit-app-{read,command,chat,notify,jobs}-dev`, site `mw-credit-app-dev-737787224638`, Terraform state `mw-credit-app-tfstate-737787224638/development`. There is no DEV agent.
+- Pre-check (read-only, 13:5xZ): DEV Flyway head 168 (168 rows, 0 failed; V168 checksum 1974048087), no `Partners.theme_colour`; services on R221 `47ffed16…` (read `00129-ttl`, command `00146-vt8`, chat `00098-knj`, notify `00038-6vq`, jobs `00038-sv9`); Hosting `bb9ed518079b10ce` (R223); no DEV Cloud Run ERROR since 09:35Z. V169 routine owners in DEV: `pwa_submit_operation_v2` is owned by `mw_app_dev_journal_owner`; the other three routines and `"Partners"` are owned by `postgres`.
+- Backup `dev-refresh-7ab53585a0ab41a6b3c93c7f4eb9d272` at V168 (observed 13:58:15Z, dump sha256 `68211e58…23fb`, 45 tables, archive listing and isolated restore passed, all full-content fingerprints matched).
+- The six DEV owner windows (notify, jobs, ledger, changes, journal, chat) opened 14:10:30Z and were restored 14:19:15Z (standing `postgres` memberships back to INHERIT FALSE, SET FALSE; no owner keeps CREATE on `public`). V169 installed at 14:10:46Z (4,635 ms, checksum -1359145441) by `Invoke-Flyway.ps1 -Environment development migrate` from the clean checkout at `63e36986`; migrate 14:10:34Z to 14:18:34Z; post-migrate reconcile applied, 0 violations; `validate` passed (170 entries). Release manifest written from DEV (`Invoke-CloudFlyway.py prepare`, 169 migrations, commit `63e36986`, validation reference "PR #471 Development checks run 49810580981 on 63e36986", sha256 `70bfdd91…f5c5`); `verify --target dev` then passed (schema 169, nothing pending, 0 writes). Readback: `theme_colour` text, nullable, CHECK `^#[0-9a-f]{6}$`, no partner holds a value. V169 sha256 `e64525ee…2e51`.
+- Image `mw-credit-app/api@sha256:ca982c028b5cc6a2c95df68df23cc4cc1de7cf6cd6a6dc01894234fdf336590a` (Cloud Build `82cd2bdc`, `cloudbuild-command.yaml` as `mw-credit-app-build`, `_MW_RELEASE=R224`, `git archive` of `63e36986`, container smoke passed). The generic derivation (`genericRoleClosures`/`genericChangedRoles`, R221 `7a7950d6` to `63e36986`) gives read, command and chat: the only image inputs changed are `services/business/management.mjs`, `services/business/preferences.mjs`, `services/contracts/preference-command.mjs` and `services/chat/assets/schema-digest.json`, each reached by those three entry points; notify and jobs stay on R221. Terraform image-only plan 0/3/0 (read, command, chat `image` only; plan sha256 `8a29e4e7…8615`) applied 14:20:58Z to 14:21:26Z; activation published (generation `1797430896531606`); re-plan clean. Revisions: read `00130-9wf`, command `00147-z6c`, chat `00099-ln7` (100%); notify `00038-6vq` and jobs `00038-sv9` unchanged on `47ffed16…`.
+- Hosting `bb9ed518079b10ce` to `6fbfbc3561dae048` (release `1797430975093000`, public version `8b98f6440843202659cf46a8`, entry `/assets/index-CEsO_vCS.js`, label R224) 14:22:46Z to 14:22:55Z, built in a clean Git clone at `63e36986` with `MW_RELEASE_NUMBER=R224` (`.env.live-dev` written from Secret Manager and the live bundle, all nine settings equal to the live R223 bundle, shredded after the build); `--check` 18 files.
+- Verification (read-only): `/health` R224 `63e36986` on read, command and chat; dev-lm, web.app and firebaseapp.com serve R224 (index 200, entry carries commit `63e3698`, `sw.js` no-store); unauthenticated `/api/session` (read and command), `/api/preferences` and `/api/chat/models` 401 `sign_in_required`; no DEV Cloud Run ERROR or 5xx since 14:10Z (read 14:24Z). Not checked here: a signed-in theme save and read (the owner's hands-on check).
+- Rollback: `dev.activation.before-r224` (read, command and chat on R221 `47ffed16…`; notify and jobs unchanged) and Hosting `bb9ed518079b10ce`. V169 stays (nullable, unused by older code; forward only); the restore point is the backup above. Evidence: `promotion-packages/r224/` (private).

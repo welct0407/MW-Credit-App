@@ -15,7 +15,7 @@ CREATE TEMP TABLE dtp_first ON COMMIT DROP AS SELECT (SELECT count(*) FROM publi
 DO $$ BEGIN
  IF (SELECT to_jsonb(p)-'Row ID' FROM public."Partners" p WHERE "Row ID"='claude-dev-test') IS DISTINCT FROM
    '{"Partner Name":"Claude Code (DEV test)","Partner Role":"Test","Login Email":"claude-test@example.invalid","Email":null,"Instagram Username":null,
-     "Language Preference":"English","IG Integration Enabled":false,"AI Reviewer":false}'::jsonb THEN RAISE EXCEPTION 'DEV test Partner values'; END IF;
+     "Language Preference":"English","IG Integration Enabled":false,"AI Reviewer":false,"theme_colour":null}'::jsonb THEN RAISE EXCEPTION 'DEV test Partner values'; END IF;
  IF (SELECT count(*) FROM public."Partners" WHERE "Row ID"='claude-dev-test')<>1 THEN RAISE EXCEPTION 'one DEV test Partner'; END IF;
  IF (SELECT count(*) FROM public.pwa_row_changes WHERE table_name='Partners')<>(SELECT changes FROM dtp_first) THEN RAISE EXCEPTION 'a second run must write nothing'; END IF;
 END $$;

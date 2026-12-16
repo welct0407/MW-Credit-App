@@ -8,12 +8,16 @@ import {releaseLabel,environmentLabel,copyText} from './about-details';
 import {useContextRefresh} from './context-refresh';
 import {chatDevice} from './ig-group-url';
 import {prepareTroubleshootingFile,troubleshootingAvailable,type TroubleshootingContext} from './troubleshooting-collect';
+import {THEME_PRESETS,normalizeThemeColour} from './theme-colour';
 /** One status line; the newest outcome (file or copy) replaces the previous one. */
 type Notice='copied'|'copy-failed'|'shared'|'downloaded'|'file-failed'|null;
 /** Web Share with files where the device offers it (asked once with an empty file of the same type); otherwise a download. */
+/** V169 Appearance: the signed-in partner's theme colour (null is the environment colour), saved as a preference. Given
+ * only with command access, which the preference save requires. */
+export type AppearanceControl={value:string|null;choose:(value:string|null)=>void;disabled:boolean;message:string};
 const canShareFiles=()=>{try{return typeof navigator.share==='function'&&!!navigator.canShare?.({files:[new File([''],'mw-credit-troubleshooting.txt',{type:'text/plain'})]})}catch{return false}};
 /** R072 About: release, build and device facts for support, available signed in or out; nothing that writes. The troubleshooting file is encrypted for the owner only. */
-export function About({pwa,thai,email,signedIn,logo,hasCommandAccess,pendingVisible,online,onReviewSaved,troubleshooting}:{pwa:ReturnType<typeof usePwa>;thai:boolean;email:string|null;signedIn:boolean;logo:string;hasCommandAccess:boolean;pendingVisible:number;online:boolean;onReviewSaved?:()=>void;troubleshooting:()=>TroubleshootingContext}){
+export function About({pwa,thai,email,signedIn,logo,hasCommandAccess,pendingVisible,online,onReviewSaved,troubleshooting,appearance}:{pwa:ReturnType<typeof usePwa>;thai:boolean;email:string|null;signedIn:boolean;logo:string;hasCommandAccess:boolean;pendingVisible:number;online:boolean;onReviewSaved?:()=>void;troubleshooting:()=>TroubleshootingContext;appearance?:AppearanceControl}){
  const t=(en:string,th:string)=>thai?th:en;
  const [build,setBuild]=useState<string|null|undefined>(undefined),[notice,setNotice]=useState<Notice>(null),fallback=useRef<HTMLTextAreaElement|null>(null),generation=useRef(0);
  const readBuild=()=>{const current=++generation.current;setBuild(undefined);void readRunningBuildVersion().then(value=>{if(current===generation.current)setBuild(value)})};
@@ -51,6 +55,7 @@ export function About({pwa,thai,email,signedIn,logo,hasCommandAccess,pendingVisi
    {!signedIn?row(t('Account','บัญชี'),t('Not signed in','ยังไม่ได้ลงชื่อเข้าใช้')):email&&row(t('Signed in as','ลงชื่อเข้าใช้เป็น'),email)}
    {signedIn&&row(t('Access','สิทธิ์'),hasCommandAccess?t('Can record payments','บันทึกรับชำระได้'):t('Read-only','อ่านอย่างเดียว'))}
   </dl></section>
+  {signedIn&&appearance&&<ThemeColourPicker thai={thai} appearance={appearance}/>}
   <section><h3>{t('This device','อุปกรณ์นี้')}</h3><dl>
    {row(t('App mode','รูปแบบแอป'),standalone?t('Installed app','แอปที่ติดตั้งแล้ว'):t('Browser tab','แท็บเบราว์เซอร์'))}
    {row(t('Connection','การเชื่อมต่อ'),online?t('Online','ออนไลน์'):t('Offline','ออฟไลน์'))}
@@ -68,5 +73,45 @@ export function About({pwa,thai,email,signedIn,logo,hasCommandAccess,pendingVisi
    </div>
    {failedSaves>0&&<p className="about-troubleshooting-ready">{thai?'ไฟล์พร้อมแล้ว · มีรายการที่บันทึกไม่สำเร็จ '+failedSaves+' รายการ':'File ready · includes '+failedSaves+' failed '+(failedSaves===1?'save':'saves')}</p>}
   </section>
+ </section>;
+}
+
+/** V169: "Environment colour", the eight presets and a custom #rrggbb, as one radio group. The selection shows as a check mark
+ * and bold text, not colour alone; every option is a 44px target. A choice applies at once and saves through the preference
+ * (the caller reverts to the server value when the save is blocked or fails); the group is disabled while a preference waits. */
+function ThemeColourPicker({thai,appearance}:{thai:boolean;appearance:AppearanceControl}){
+ const t=(en:string,th:string)=>thai?th:en;
+ const {value,choose,disabled,message}=appearance,preset=THEME_PRESETS.some(p=>p.hex===value),saved=value!==null&&!preset;
+ const [customOpen,setCustomOpen]=useState(false),[text,setText]=useState(saved?value:''),[invalid,setInvalid]=useState(false),field=useRef<HTMLInputElement|null>(null);
+ // biome-ignore lint/correctness/useExhaustiveDependencies: a saved custom colour (also one restored after a refused save) refills the field
+ useEffect(()=>{if(saved){setText(value);setInvalid(false)}},[value]);
+ const pick=(next:string|null)=>{setCustomOpen(false);setInvalid(false);if(next!==value)choose(next)};
+ const apply=()=>{const next=normalizeThemeColour(text);if(next===null){setInvalid(true);field.current?.focus();return}setText(next);setInvalid(false);setCustomOpen(false);if(next!==value)choose(next)};
+ const option=(key:string,hex:string|null,label:string,selected:boolean)=><label key={key} className={'theme-option'+(selected?' selected':'')}>
+  <input type="radio" name="about-theme-colour" checked={selected} onChange={()=>pick(hex)}/>
+  <span className={'theme-swatch'+(hex===null?' theme-swatch-environment':'')} style={hex?{background:hex}:undefined} aria-hidden="true"/>
+  <span className="theme-option-label">{label}</span>{selected&&<span className="theme-check" aria-hidden="true">✓</span>}
+ </label>;
+ const customSelected=customOpen||saved;
+ return <section className="about-appearance"><h3>{t('Appearance','รูปลักษณ์')}</h3>
+  <fieldset className="theme-options" disabled={disabled}>
+   <legend>{t('Theme colour','สีธีม')}</legend>
+   {option('environment',null,t('Environment colour','สีตามสภาพแวดล้อม'),value===null&&!customOpen)}
+   {THEME_PRESETS.map(p=>option(p.id,p.hex,thai?p.th:p.en,value===p.hex&&!customOpen))}
+   <label className={'theme-option'+(customSelected?' selected':'')}>
+    <input type="radio" name="about-theme-colour" checked={customSelected} onChange={()=>{setCustomOpen(true);setInvalid(false);requestAnimationFrame(()=>field.current?.focus())}}/>
+    <span className="theme-swatch" style={saved?{background:value}:undefined} aria-hidden="true"/>
+    <span className="theme-option-label">{t('Custom','กำหนดเอง')}</span>{customSelected&&<span className="theme-check" aria-hidden="true">✓</span>}
+   </label>
+   {customSelected&&<form className="theme-custom" noValidate onSubmit={event=>{event.preventDefault();apply()}}>
+    <label htmlFor="about-theme-custom">{t('Custom colour (#rrggbb)','สีที่กำหนดเอง (#rrggbb)')}</label>
+    <div className="theme-custom-row">
+     <input id="about-theme-custom" ref={field} type="text" inputMode="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={9} placeholder="#5b3cc4" value={text} aria-invalid={invalid||undefined} aria-describedby={invalid?'about-theme-custom-error':undefined} onChange={event=>{setText(event.target.value);setInvalid(false)}}/>
+     {invalid&&<p id="about-theme-custom-error" className="theme-custom-error">{t('Enter six hex digits, for example #5b3cc4.','กรอกเลขฐานสิบหก 6 หลัก เช่น #5b3cc4')}</p>}
+     <button type="submit" className="secondary-button">{t('Use colour','ใช้สีนี้')}</button>
+    </div>
+   </form>}
+  </fieldset>
+  {message&&<p className="theme-status" role="status">{message}</p>}
  </section>;
 }

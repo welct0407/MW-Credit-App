@@ -3732,7 +3732,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(public.pwa_lock_key_v1('management:'||kind,target));
  IF kind='cash-holder' THEN SELECT to_jsonb(t) INTO snapshot FROM public."Cash Holders" t WHERE t."Row ID"=target FOR UPDATE;
  ELSIF kind='cash-account' THEN SELECT to_jsonb(t) INTO snapshot FROM public."Cash Accounts" t WHERE t."Row ID"=target FOR UPDATE;
- ELSIF kind='partner' THEN SELECT to_jsonb(t) INTO snapshot FROM public."Partners" t WHERE t."Row ID"=target FOR UPDATE;
+ ELSIF kind='partner' THEN SELECT to_jsonb(t)-'theme_colour' INTO snapshot FROM public."Partners" t WHERE t."Row ID"=target FOR UPDATE; /* V169: the theme colour is a preference, not part of the partner version */
  ELSE RAISE EXCEPTION USING ERRCODE='22023';END IF;
  version:=encode(sha256(convert_to(snapshot::text,'UTF8')),'hex');
  IF split_part(op,'.',2)='create' THEN IF snapshot IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE='P5B01';END IF;
@@ -3914,7 +3914,7 @@ END $$;
 CREATE FUNCTION public.pwa_apply_preference_v2(canonical text) RETURNS jsonb
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'public'
-    AS $$
+    AS $_$
 DECLARE e jsonb:=canonical::jsonb;c jsonb:=e->'command';i jsonb:=c->'inputs';target text:=c->>'targetId';today date:=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date;
 BEGIN
  IF (current_database() NOT IN ('loan_manager_dev','payment_rehearsal','loan_manager_prod') OR current_user<>CASE current_database() WHEN 'loan_manager_prod' THEN 'mw_app_prod_journal_owner' ELSE 'mw_app_dev_journal_owner' END) OR target IS DISTINCT FROM e#>>'{actor,partnerId}' OR c->>'operation'<>'preference.update' THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Own preferences required';END IF;
@@ -3923,10 +3923,12 @@ BEGIN
  IF public.pwa_preference_version_v2(target) IS DISTINCT FROM c->>'expectedVersion' THEN RAISE EXCEPTION USING ERRCODE='P5B01';END IF;
  IF i->>'statementAccountId' IS NOT NULL AND i->>'statementAccountId' IS DISTINCT FROM (SELECT "Ref Cash Account"::text FROM public."Cash Statement Context" WHERE "Ref Partner"=target) AND NOT EXISTS(SELECT 1 FROM public."Cash Accounts" WHERE "Row ID"=i->>'statementAccountId' AND "Active" IS TRUE) THEN RAISE EXCEPTION USING ERRCODE='P5B04';END IF;
  IF i->>'statementDate' IS NOT NULL AND i->>'statementDate' IS DISTINCT FROM (SELECT "Statement Date"::text FROM public."Cash Statement Context" WHERE "Ref Partner"=target) AND (i->>'statementDate')::date NOT BETWEEN today-14 AND today THEN RAISE EXCEPTION USING ERRCODE='P5B08';END IF;
- UPDATE public."Partners" SET "Language Preference"=i->>'language' WHERE "Row ID"=target;
+ -- V169: the theme colour changes only when themeColour is present; null clears it (the environment colour).
+ IF i?'themeColour' AND i->'themeColour'<>'null'::jsonb AND (jsonb_typeof(i->'themeColour')<>'string' OR i->>'themeColour'!~'^#[0-9a-f]{6}$') THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='Invalid theme colour';END IF;
+ UPDATE public."Partners" SET "Language Preference"=i->>'language',theme_colour=CASE WHEN i?'themeColour' THEN i->>'themeColour' ELSE theme_colour END WHERE "Row ID"=target;
  INSERT INTO public."Cash Statement Context"("Ref Partner","Ref Cash Account","Statement Date") VALUES(target,i->>'statementAccountId',(i->>'statementDate')::date) ON CONFLICT("Ref Partner") DO UPDATE SET "Ref Cash Account"=EXCLUDED."Ref Cash Account","Statement Date"=EXCLUDED."Statement Date";
  RETURN jsonb_build_object('operation','preference.update','targetType','preference','targetId',target,'paymentId',NULL,'plan',NULL,'predecessorRequestId',NULL,'sourceCreatedBy',NULL);
-END $$;
+END $_$;
 
 
 --
@@ -6862,7 +6864,8 @@ CREATE FUNCTION public.pwa_preference_version_v2(id text) RETURNS text
     LANGUAGE sql STABLE
     SET search_path TO 'pg_catalog', 'public'
     AS $_$
- SELECT encode(sha256(convert_to(jsonb_build_object('partnerId',p."Row ID",'language',p."Language Preference",'context',to_jsonb(c))::text,'UTF8')),'hex') FROM public."Partners" p LEFT JOIN public."Cash Statement Context" c ON c."Ref Partner"=p."Row ID" WHERE p."Row ID"=$1;
+ -- V169: the theme colour is part of the version only while it is set.
+ SELECT encode(sha256(convert_to((jsonb_build_object('partnerId',p."Row ID",'language',p."Language Preference",'context',to_jsonb(c))||CASE WHEN p.theme_colour IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('themeColour',p.theme_colour) END)::text,'UTF8')),'hex') FROM public."Partners" p LEFT JOIN public."Cash Statement Context" c ON c."Ref Partner"=p."Row ID" WHERE p."Row ID"=$1;
 $_$;
 
 
@@ -7985,10 +7988,10 @@ BEGIN
  IF jsonb_typeof(i) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'inputs';END IF;
  IF split_part(op,'.',1) IN('cash-openings','assessment','analytics') THEN input_text:=public.pwa_management_tools_text_v2(op,i);ELSIF split_part(op,'.',1) IN('capital-contribution','settlement','cash-movement','cash-withdrawal') THEN input_text:=public.pwa_management_financial_text_v2(op,i);ELSIF split_part(op,'.',1) IN('cash-holder','cash-account','partner') THEN input_text:=public.pwa_management_input_text_v2(op,i);
  ELSIF op='preference.update' THEN
- IF (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(i) key) IS DISTINCT FROM ARRAY['language','statementAccountId','statementDate'] OR jsonb_typeof(i->'language') IS DISTINCT FROM 'string' OR i->>'language' NOT IN('English','ไทย') OR jsonb_typeof(i->'statementAccountId') NOT IN('string','null') OR jsonb_typeof(i->'statementDate') NOT IN('string','null') THEN RAISE EXCEPTION 'preference fields';END IF;
+ IF (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(i-'themeColour') key) IS DISTINCT FROM ARRAY['language','statementAccountId','statementDate'] /* V169: optional themeColour */ OR (i?'themeColour' AND i->'themeColour'<>'null'::jsonb AND (jsonb_typeof(i->'themeColour')<>'string' OR i->>'themeColour'!~'^#[0-9a-f]{6}$')) OR jsonb_typeof(i->'language') IS DISTINCT FROM 'string' OR i->>'language' NOT IN('English','ไทย') OR jsonb_typeof(i->'statementAccountId') NOT IN('string','null') OR jsonb_typeof(i->'statementDate') NOT IN('string','null') THEN RAISE EXCEPTION 'preference fields';END IF;
  IF i->'statementAccountId'<>'null'::jsonb AND (octet_length(i->>'statementAccountId') NOT BETWEEN 1 AND 256 OR i->>'statementAccountId'~'[[:cntrl:]]') THEN RAISE EXCEPTION 'preference account';END IF;
  IF i->'statementDate'<>'null'::jsonb AND (i->>'statementDate'!~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR ((i->>'statementDate')::date)::text<>i->>'statementDate') THEN RAISE EXCEPTION 'preference date';END IF;
- input_text:='{"language":'||to_json(i->>'language')::text||',"statementAccountId":'||coalesce(to_json(i->>'statementAccountId')::text,'null')||',"statementDate":'||coalesce(to_json(i->>'statementDate')::text,'null')||'}';
+ input_text:='{"language":'||to_json(i->>'language')::text||',"statementAccountId":'||coalesce(to_json(i->>'statementAccountId')::text,'null')||',"statementDate":'||coalesce(to_json(i->>'statementDate')::text,'null')||CASE WHEN i?'themeColour' THEN ',"themeColour":'||coalesce(to_json(i->>'themeColour')::text,'null') ELSE '' END||'}';
  ELSIF op IN('expense.create','expense.update') THEN
  keys:=ARRAY['expenseDate','category','amount','payeeName','relatedBorrowerId','relatedLoanId','notes','paidByAccountId']||CASE WHEN i ? 'payeeBorrowerId' THEN ARRAY['payeeBorrowerId'] ELSE ARRAY[]::text[] END||CASE WHEN i ? 'paidDate' THEN ARRAY['paidDate'] ELSE ARRAY[]::text[] END; /* R140 V143: the optional payee borrower, last */ /* R140 V144: then the optional paid date */
  IF (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(i) key) IS DISTINCT FROM (SELECT array_agg(key ORDER BY key) FROM unnest(keys) key) THEN RAISE EXCEPTION 'expense keys';END IF;
