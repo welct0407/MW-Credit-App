@@ -25,13 +25,13 @@ test('every preset reaches 4.5:1 for header text on the fill and for the accent 
 });
 
 test('a dark colour: white text, the accent is the colour itself, exact tints',()=>{
- assert.deepEqual(deriveTheme('#5b3cc4'),{'--theme-fill':'#5b3cc4','--theme-on-fill':'#ffffff','--accent':'#5b3cc4','--accent-soft':'#efecf9','--accent-strong':'#3b277f','--theme-section-fill':'#e5e0f6','--theme-group-fill':'#f2effa'});
+ assert.deepEqual(deriveTheme('#5b3cc4'),{'--theme-fill':'#5b3cc4','--theme-on-fill':'#ffffff','--accent':'#5b3cc4','--accent-soft':'#efecf9','--accent-strong':'#3b277f','--theme-section-fill':'#e5e0f6','--theme-group-fill':'#f2effa','--theme-strip-separator':'transparent'});
  assert.deepEqual(Object.keys(deriveTheme('#5b3cc4')).sort(),[...THEME_VARIABLES].sort());
 });
 
 test('a light colour (#ffd54f): dark header text and an accent darkened in 10% steps to 4.5:1',()=>{
  const v=deriveTheme('#ffd54f');
- assert.equal(v['--theme-on-fill'],'#202124');assert.ok(contrastRatio('#202124','#ffd54f')>=4.5);
+ assert.equal(v['--theme-on-fill'],'#202124');assert.ok(contrastRatio('#202124','#ffd54f')>=4.5);assert.equal(v['--theme-strip-separator'],'#202124');
  assert.notEqual(v['--accent'],'#ffd54f');assert.ok(contrastRatio(v['--accent'],v['--accent-soft'])>=4.5);
  // The first 10% step that reaches 4.5:1: one step less does not.
  const steps=Array.from({length:11},(_,k)=>k),hex=k=>'#'+[0xff,0xd5,0x4f].map(c=>Math.round(c*(1-k/10)).toString(16).padStart(2,'0')).join('');
@@ -83,7 +83,7 @@ test('mirror: storage that throws or is missing is safe',()=>{
 test('a mid colour where white and #202124 both fall short (#3c78c3): black text, at least 4.5:1',()=>{
  const v=deriveTheme('#3c78c3');
  assert.ok(contrastRatio('#ffffff','#3c78c3')<4.5&&contrastRatio('#202124','#3c78c3')<4.5,'the case the rule exists for');
- assert.equal(v['--theme-on-fill'],'#000000');assert.ok(contrastRatio(v['--theme-on-fill'],'#3c78c3')>=4.5);
+ assert.equal(v['--theme-on-fill'],'#000000');assert.equal(v['--theme-strip-separator'],'#000000');assert.ok(contrastRatio(v['--theme-on-fill'],'#3c78c3')>=4.5);
 });
 
 test('every colour of a coarse RGB grid (step 15) gets header text and an accent of at least 4.5:1',()=>{

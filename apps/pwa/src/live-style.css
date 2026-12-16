@@ -9,8 +9,9 @@
 :where(.live-shell) .field-summary-value{font-size:16px;font-weight:600;color:#202124}
 .live-shell .topbar { border: 0; gap: 16px; padding: 6px 16px; flex: 0 0 auto; min-height: 60px; }
 /* V169: with a theme colour the filled header keeps the environment visible as a 4px top strip, an inset shadow that takes no
-   layout height, so the header is the same height with or without a theme (the default stays borderless). */
-:root[data-theme-colour] .live-shell .topbar { box-shadow: inset 0 4px 0 var(--brand-primary); }
+   layout height, so the header is the same height with or without a theme (the default stays borderless). On a light fill (dark
+   header text) a 1px separator in the text colour under the strip keeps it visible (Echo THEME-UX-12). */
+:root[data-theme-colour] .live-shell .topbar { box-shadow: inset 0 4px 0 var(--brand-primary), inset 0 5px 0 var(--theme-strip-separator, transparent); }
 .live-brand { display: flex; align-items: center; gap: 10px; min-width: 0; margin-right: auto; }
 .live-shell .live-brand h1 { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif; font-size: var(--text-section, 22px); font-weight: 600; line-height: 1.4; letter-spacing: normal; margin: 0; }
 .live-shell main { max-width: none; min-width: 0; margin: 0; width: 100%; align-self: stretch; justify-self: stretch; padding: 16px; }
@@ -817,17 +818,20 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* V169 About > Appearance: the theme colour radio group (44px targets; the selection is a check mark and bold text). */
 .theme-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 12px;margin:0;padding:8px 0 0;border:0;border-top:1px solid var(--border-tint);min-width:0}
 .theme-options legend{padding:0;color:#565656;font-size:14px}
-.theme-option{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 4px;cursor:pointer;overflow-wrap:anywhere}
-.theme-option input{width:20px;height:20px;margin:0;flex:none}
+/* Echo THEME-UX-9/10: beat .borrower-record label{display:block;margin} and .borrower-record input:not([type=checkbox]){display:block;
+   width:100%;min-height:44px} so each option stays one compact row, and the app-wide warning-brown radio accent. */
+.about-record .theme-option{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;padding:0 4px;cursor:pointer;overflow-wrap:anywhere}
+.about-record .theme-option input[type=radio]{display:inline-block;width:20px;height:20px;min-height:0;margin:0;flex:none;accent-color:var(--accent,#252525)}
 .theme-option.selected{font-weight:700}
 .theme-swatch{flex:none;width:28px;height:28px;border:1px solid #5f6368;border-radius:50%;box-sizing:border-box;background:#fff}
 .theme-swatch-environment{background:var(--brand-primary)}
 .theme-check{margin-left:auto;font-size:18px;line-height:1}
 .theme-options:disabled .theme-option{cursor:not-allowed;color:#595959}
 .theme-custom{grid-column:1/-1;display:grid;gap:4px;padding:4px 0 8px}
-.theme-custom label{font-size:14px;color:#565656}
-.theme-custom-row{display:flex;flex-wrap:wrap;gap:8px}
-.theme-custom input{flex:1 1 140px;min-width:0;min-height:44px;padding:6px 10px;border:1px solid #666;border-radius:4px;font:inherit;font-family:monospace}
+.about-record .theme-custom label{margin:0;font-size:14px;color:#565656}
+/* Echo THEME-UX-11: field, then its error, then the button. */
+.theme-custom-row{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.about-record .theme-custom input{box-sizing:border-box;width:100%;max-width:320px;min-width:0;min-height:44px;padding:6px 10px;border:1px solid #666;border-radius:4px;font:inherit;font-family:monospace}
 .theme-custom input[aria-invalid=true]{border-color:#b3261e;box-shadow:0 0 0 1px #b3261e}
 .theme-custom-error{margin:0;color:#b3261e;font-size:14px}
 .theme-status{margin:8px 0 0;font-size:14px}

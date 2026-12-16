@@ -107,9 +107,9 @@ function ThemeColourPicker({thai,appearance}:{thai:boolean;appearance:Appearance
     <label htmlFor="about-theme-custom">{t('Custom colour (#rrggbb)','สีที่กำหนดเอง (#rrggbb)')}</label>
     <div className="theme-custom-row">
      <input id="about-theme-custom" ref={field} type="text" inputMode="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={9} placeholder="#5b3cc4" value={text} aria-invalid={invalid||undefined} aria-describedby={invalid?'about-theme-custom-error':undefined} onChange={event=>{setText(event.target.value);setInvalid(false)}}/>
+     {invalid&&<p id="about-theme-custom-error" className="theme-custom-error">{t('Enter six hex digits, for example #5b3cc4.','กรอกเลขฐานสิบหก 6 หลัก เช่น #5b3cc4')}</p>}
      <button type="submit" className="secondary-button">{t('Use colour','ใช้สีนี้')}</button>
     </div>
-    {invalid&&<p id="about-theme-custom-error" className="theme-custom-error">{t('Enter six hex digits, for example #5b3cc4.','กรอกเลขฐานสิบหก 6 หลัก เช่น #5b3cc4')}</p>}
    </form>}
   </fieldset>
   {message&&<p className="theme-status" role="status">{message}</p>}

@@ -463,13 +463,18 @@ test('V169 theme colour fills the header with the environment strip, survives re
   const group=page.getByRole('group',{name:'Theme colour',exact:true}),radio=(name:string)=>group.getByRole('radio',{name,exact:true});
   // The default is today's look: the environment fill, no header border and no strip; the strip never changes the header height.
   const plain=(await chrome()).header!;expect(plain).toMatchObject({fill:env,width:'0px',strip:'none'});
-  const strip=`${env} 0px 4px 0px 0px inset`,height=plain.height;
+  const separated=(line:string)=>`${env} 0px 4px 0px 0px inset, ${line} 0px 5px 0px 0px inset`,strip=separated('rgba(0, 0, 0, 0)'),height=plain.height;
   await openAbout();await expect(page.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await expect(radio('Environment colour')).toBeChecked();
+  // Echo THEME-UX-9: every option is one compact row (radio, round swatch and name side by side), not a stacked block.
+  const rows=await group.locator('.theme-option').evaluateAll(options=>options.map(o=>{const r=o.getBoundingClientRect(),s=o.querySelector('.theme-swatch')!.getBoundingClientRect(),i=o.querySelector('input')!.getBoundingClientRect();return {height:r.height,swatch:s.width,radio:i.width}}));
+  expect(rows).toHaveLength(10);for(const row of rows){expect(row.height).toBeLessThan(60);expect(row.swatch).toBeGreaterThanOrEqual(20);expect(row.radio).toBeLessThanOrEqual(24)}
   await radio('Violet').check();
   await expect.poll(()=>s.preferenceWrites.length).toBe(1);
   expect(s.preferenceWrites[0].inputs).toEqual({language:'English',statementAccountId:'C-account',statementDate:'2026-10-09',themeColour:'#5b3cc4'});
   await expect.poll(async()=>(await chrome()).header).toMatchObject({fill:violet,strip,width:'0px',height,text:'rgb(255, 255, 255)'});
   await expect(radio('Violet')).toBeChecked();await expect(group.locator('.theme-option.selected')).toHaveText(/^Violet✓$/);
+  // Echo THEME-UX-10: the chosen radio uses the theme accent, not the app-wide warning brown.
+  expect(await radio('Violet').evaluate(e=>getComputedStyle(e).accentColor)).toBe(violet);
   await expect.poll(()=>page.evaluate(key=>localStorage.getItem(key),mirrorKey)).toBe('#5b3cc4');
   // A reload paints the mirror and keeps the server value; the bottom navigation is filled too.
   await page.reload();await expect(page.locator('.live-body')).toBeVisible();
@@ -479,10 +484,13 @@ test('V169 theme colour fills the header with the environment strip, survives re
   await openAbout();await expect(radio('Violet')).toBeChecked();
   await radio('Custom').check();const field=page.getByLabel('Custom colour (#rrggbb)',{exact:true});
   await field.fill('#FFD54');await page.getByRole('button',{name:'Use colour',exact:true}).click();
-  await expect(page.getByText('Enter six hex digits, for example #5b3cc4.',{exact:true})).toBeVisible();await expect(field).toHaveAttribute('aria-invalid','true');expect(s.preferenceWrites).toHaveLength(1);
+  const error=page.getByText('Enter six hex digits, for example #5b3cc4.',{exact:true});await expect(error).toBeVisible();await expect(field).toHaveAttribute('aria-describedby','about-theme-custom-error');
+  // Echo THEME-UX-11: the error sits between the field and the button.
+  {const [f,e,b]=await Promise.all([field.boundingBox(),error.boundingBox(),page.getByRole('button',{name:'Use colour',exact:true}).boundingBox()]);expect(e!.y).toBeGreaterThanOrEqual(f!.y+f!.height);expect(b!.y).toBeGreaterThanOrEqual(e!.y+e!.height)}
+ await expect(field).toHaveAttribute('aria-invalid','true');expect(s.preferenceWrites).toHaveLength(1);
   await field.fill('#FFD54F');await page.getByRole('button',{name:'Use colour',exact:true}).click();
   await expect.poll(()=>s.preferenceWrites.length).toBe(2);expect(s.preferenceWrites[1].inputs.themeColour).toBe('#ffd54f');
-  await expect.poll(async()=>(await chrome()).header).toMatchObject({fill:'rgb(255, 213, 79)',strip,height,text:'rgb(32, 33, 36)'});
+  await expect.poll(async()=>(await chrome()).header).toMatchObject({fill:'rgb(255, 213, 79)',strip:separated('rgb(32, 33, 36)'),height,text:'rgb(32, 33, 36)'});
   await expect(field).toHaveValue('#ffd54f');await expect(radio('Custom')).toBeChecked();
   // Environment colour clears every variable: today's look again.
   await radio('Environment colour').check();
