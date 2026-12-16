@@ -5,6 +5,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {CommandAccess} from './SelectedCharges';
 import {beginRequest} from './request-activity';
 import {useDomainDraft} from './domain-draft';
+import {draftLimitMessage} from './draft-state';
 import {displayDate,displayDateWithYear} from './display-date';
 import {loanTypeLabel,loanValidation,stepMoney,stepInterval,dailyPercentage,instalmentSchedule,termDays,dueDateHelper,dailyPaymentHelper,INSTALMENT} from './loan-form-values';
 import {wholeNumberProps,normalizeWhole} from './whole-number-input';
@@ -101,6 +102,7 @@ export function LoanRollover({access,item,sourceKey,thai,onBack,onApplied}:{acce
  const schedule=instalment&&fields&&day?instalmentSchedule(fields.principal,fields.dailyPayment,day,fields.dueDate):null;
  return <section className="borrower-record" aria-label={t('Rollover loan','ต่อสัญญาใหม่')} aria-busy={busy}><div className="related-loans-heading"><HeaderBack navigationKey="loan-rollover" className="icon-action" aria-label={t('Back to loan details','กลับรายละเอียดสินเชื่อ')} onClick={onBack}><Icon name="back"/></HeaderBack><h2>{t('Rollover loan','ต่อสัญญาใหม่')} · {borrower}</h2></div>
   {error&&<p role="alert">{error}</p>}
+  {draft.error&&<p role="alert">{draft.error==='limit'?draftLimitMessage(thai):t('Draft not saved. Keep this form open.','ยังไม่ได้บันทึกร่าง โปรดเปิดหน้านี้ไว้')}</p>}
   {preview&&!preview.eligible&&<p role="alert">{ineligibleReason(preview.reason,thai)}</p>}
   {preview?.eligible&&fields&&<form onSubmit={e=>{e.preventDefault();review()}}>
    <fieldset className="loan-type-options rollover-day-options"><legend>{t('Loan Date','วันที่กู้')} *</legend>{[[preview.today,t('Today','วันนี้')],[preview.yesterday,t('Yesterday','เมื่อวาน')]].map(([value,label])=><label key={value}><input type="radio" name="rollover-day" disabled={!!preview.source?.loanDate&&value<preview.source.loanDate} checked={day===value} onChange={()=>{setDay(value);requote(value,penalty)}}/><span>{label} · <span className="nowrap">{dmy(value,thai)}</span></span></label>)}</fieldset>

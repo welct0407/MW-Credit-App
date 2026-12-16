@@ -3,6 +3,7 @@ import {Icon} from './Icon';
 import {ReceiptPicker} from './ReceiptPicker';
 import {readOfflineDataset} from './offline-dataset';
 import {syncSavedRequest,savedRejectionMessage,isBusyOutcome} from './offline-sync';
+import {draftFailure,draftLimitMessage,type DraftFailure} from './draft-state';
 import {RecordAction} from './RecordAction';
 import {HeaderBack} from './HeaderBack';
 import {displayTimestamp,displayValue} from './display-date';
@@ -62,7 +63,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted}:{access
  const [draft,setDraft]=useState<Draft|null>(null),[selected,setSelected]=useState<string[]>([]),[account,setAccount]=useState(''),[notes,setNotes]=useState('');
  const [state,setState]=useState<'loading'|'edit'|'review'|'sending'|'unknown'|'busy'|'posted'|'rejected'|'conflict'|'error'|'queued'>('loading');
  useAppUpdateBlock(['loading','edit','review','sending','unknown','busy','conflict'].includes(state));
- const [draftSaveFailed,setDraftSaveFailed]=useState(false);
+ const [draftSaveFailed,setDraftSaveFailed]=useState<DraftFailure|false>(false);
  const [error,setError]=useState(''),[receipt,setReceipt]=useState<string|null>(null),[preview,setPreview]=useState<string|null>(null),[uploading,setUploading]=useState(false),[preparingReceipt,setPreparingReceipt]=useState(false),[uploadFailed,setUploadFailed]=useState(false);
  const [checking,setChecking]=useState(false),[receiptReadError,setReceiptReadError]=useState(''),[verifiedPreview,setVerifiedPreview]=useState<string|null>(null);
  const notifiedPosted=useRef<string|null>(null);
@@ -203,18 +204,18 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted}:{access
  },[borrowerId]);
  // R110: a remainder plan is the server's and is not saved as lines; a restored draft runs Auto-assign again.
  const savedLines=plan?dueInfo?.allocations??[]:allocations,savedRows=plan?selectionRows.filter(row=>savedLines.some(line=>line.chargeId===row.id)):selectionRows;
- const latestDraft=useRef({formVersion:legacyDraft.current?5:6,notes,account,selectionRows:savedRows,selectedChargeIds:selected,allMode,scope,paymentMethod,received,allocations:savedLines,image:localImage,bankReference,transferTime,slipDate});
- latestDraft.current={formVersion:legacyDraft.current?5:6,notes,account,selectionRows:savedRows,selectedChargeIds:selected,allMode,scope,paymentMethod,received,allocations:savedLines,image:localImage,bankReference,transferTime,slipDate};
+ const latestDraft=useRef({formVersion:legacyDraft.current?5:6,domain:'payment',label:draft?.borrower.displayName??'',notes,account,selectionRows:savedRows,selectedChargeIds:selected,allMode,scope,paymentMethod,received,allocations:savedLines,image:localImage,bankReference,transferTime,slipDate});
+ latestDraft.current={formVersion:legacyDraft.current?5:6,domain:'payment',label:draft?.borrower.displayName??'',notes,account,selectionRows:savedRows,selectedChargeIds:selected,allMode,scope,paymentMethod,received,allocations:savedLines,image:localImage,bankReference,transferTime,slipDate};
  // biome-ignore lint/correctness/useExhaustiveDependencies: autosave debounce: the listed form fields are the save triggers and latestDraft holds the value; access.offline and borrowerId are fixed for the open form
  useEffect(()=>{
   if(state!=='edit'||command.current||autosaveSuspended.current||!draft||!access.offline)return;
   const current=generation.current;
-  autosaveTimer.current=setTimeout(()=>{autosaveChain.current=autosaveChain.current.catch(()=>{}).then(async()=>{if(current!==generation.current||command.current||autosaveSuspended.current)return;const value=latestDraft.current;await access.offline!.saveDraft(borrowerId,value);if(current===generation.current&&latestDraft.current===value)setDraftSaveFailed(false)}).catch(()=>{if(current===generation.current&&!command.current){setDraftSaveFailed(true);window.dispatchEvent(new Event('mw-offline-save-failed'))}});},400);
+  autosaveTimer.current=setTimeout(()=>{autosaveChain.current=autosaveChain.current.catch(()=>{}).then(async()=>{if(current!==generation.current||command.current||autosaveSuspended.current)return;const value=latestDraft.current;await access.offline!.saveDraft(borrowerId,value);if(current===generation.current&&latestDraft.current===value)setDraftSaveFailed(false)}).catch(error=>{if(current===generation.current&&!command.current){setDraftSaveFailed(draftFailure(error));window.dispatchEvent(new Event('mw-offline-save-failed'))}});},400);
   return()=>clearTimeout(autosaveTimer.current);
  },[notes,account,selectionRows,allMode,localImage,paymentMethod,received,allocations,bankReference,transferTime,slipDate,state,draft]);
  const editable=useRef(false);editable.current=state==='edit'||state==='review';
  useEffect(()=>{
-  const saveOnDisconnect=()=>{const current=generation.current;if(editable.current&&access.offline&&!command.current&&!autosaveSuspended.current){autosaveChain.current=autosaveChain.current.catch(()=>{}).then(async()=>{if(current!==generation.current||command.current||!editable.current||autosaveSuspended.current)return;const value=latestDraft.current;await access.offline!.saveDraft(borrowerId,value);if(current===generation.current&&latestDraft.current===value)setDraftSaveFailed(false)});void autosaveChain.current.then(()=>window.dispatchEvent(new Event('mw-offline-saved'))).catch(()=>{if(current===generation.current&&!command.current){setDraftSaveFailed(true);window.dispatchEvent(new Event('mw-offline-save-failed'))}})}};
+  const saveOnDisconnect=()=>{const current=generation.current;if(editable.current&&access.offline&&!command.current&&!autosaveSuspended.current){autosaveChain.current=autosaveChain.current.catch(()=>{}).then(async()=>{if(current!==generation.current||command.current||!editable.current||autosaveSuspended.current)return;const value=latestDraft.current;await access.offline!.saveDraft(borrowerId,value);if(current===generation.current&&latestDraft.current===value)setDraftSaveFailed(false)});void autosaveChain.current.then(()=>window.dispatchEvent(new Event('mw-offline-saved'))).catch(error=>{if(current===generation.current&&!command.current){setDraftSaveFailed(draftFailure(error));window.dispatchEvent(new Event('mw-offline-save-failed'))}})}};
   const leaving=(event:BeforeUnloadEvent)=>{if(editable.current||command.current&&state==='unknown'){event.preventDefault();event.returnValue='';}};
   window.addEventListener('offline',saveOnDisconnect);window.addEventListener('beforeunload',leaving);
   return()=>{window.removeEventListener('offline',saveOnDisconnect);window.removeEventListener('beforeunload',leaving);};
@@ -543,7 +544,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted}:{access
 
  <div className="payment-context">{<HeaderBack navigationKey="payment-receiving" disabled={['sending','unknown'].includes(state)} className="secondary-button icon-action" aria-label={t('Back to Collection','กลับงานติดตาม')} title={t('Back to Collection','กลับงานติดตาม')} onClick={onBack}><Icon name="back"/></HeaderBack>}<strong>{draft?.borrower.displayName??t('Receive payment','รับชำระเงิน')}</strong>{state==='edit'&&<div className="borrower-direct-actions"><RecordAction icon="clear" className="secondary-button" onClick={()=>void discardDraft()}>{t('Clear draft','ล้างร่าง')}</RecordAction></div>}</div>
  {savedAt&&<p>{t('Offline saved copy — not current','สำเนาออฟไลน์ — ไม่ใช่ข้อมูลปัจจุบัน')}: {displayTimestamp(savedAt)}</p>}
- {error&&<p role="alert">{error}</p>}{draftSaveFailed&&['edit','review'].includes(state)&&<p role="alert">{t('Changes are not saved on this device. Keep this form open.','การเปลี่ยนแปลงยังไม่ถูกบันทึกในอุปกรณ์ โปรดเปิดหน้านี้ไว้')}</p>}
+ {error&&<p role="alert">{error}</p>}{draftSaveFailed&&['edit','review'].includes(state)&&<p role="alert">{draftSaveFailed==='limit'?draftLimitMessage(thai):t('Changes are not saved on this device. Keep this form open.','การเปลี่ยนแปลงยังไม่ถูกบันทึกในอุปกรณ์ โปรดเปิดหน้านี้ไว้')}</p>}
 
  {state==='edit'&&draft&&<>
 

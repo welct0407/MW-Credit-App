@@ -2,6 +2,7 @@ import {Icon} from './Icon';
 import {HeaderBack} from './HeaderBack';
 import {OperationConfirm} from './OperationConfirm';
 import {useDomainDraft} from './domain-draft';
+import {draftLimitMessage} from './draft-state';
 import {wholeBaht} from './display-money';
 import {dateRange,shortDate} from './pay-forward-text';
 import {displayDateWithYear} from './display-date';
@@ -170,7 +171,7 @@ export function RebateSettlementForm({access,thai,detail,start,onBack,onDone}:{a
  const offsetLabels=(offset?.loanLabels??[]).join(', ');
  const blocked=checking||!chosen.length||amountState!=='ok'||offline||offsetGone||(!byOffset&&!account)||dateInvalid||referenceInvalid||!draft.ready;
  return <section className="borrower-record rebate-settlement-form" aria-busy={checking}><div className="related-loans-heading"><HeaderBack navigationKey="rebate-settle" className="icon-action" aria-label={t('Back to referrer','กลับหน้าผู้แนะนำ')} disabled={checking} onClick={onBack}><Icon name="back"/></HeaderBack><h2>{t('Pay rebates','จ่ายค่าแนะนำ')} · {name}</h2></div>
-  {draft.error&&<p role="alert">{t('Draft not saved. Device storage is unavailable or full.','บันทึกร่างไม่ได้ พื้นที่จัดเก็บใช้ไม่ได้หรือเต็ม')}</p>}{error&&<p role="alert">{error}</p>}
+  {draft.error&&<p role="alert">{draft.error==='limit'?draftLimitMessage(thai):t('Draft not saved. Device storage is unavailable or full.','บันทึกร่างไม่ได้ พื้นที่จัดเก็บใช้ไม่ได้หรือเต็ม')}</p>}{error&&<p role="alert">{error}</p>}
   {!rows.length?<><p>{t('No unpaid rebates for '+name,'ไม่มีค่าแนะนำค้างจ่ายของ '+name)}</p><button type="button" onClick={onBack}>{t('Back','กลับ')}</button></>:
   <form onSubmit={event=>{event.preventDefault();void review()}}>
    <fieldset className="rebate-settle-list"><legend>{t('Unpaid rebates','ค่าแนะนำค้างจ่าย')}</legend>
