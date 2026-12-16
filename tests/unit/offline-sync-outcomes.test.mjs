@@ -90,3 +90,23 @@ test('a dispatched request whose answer was lost reconciles to synced on the sec
  assert.equal(second.kind,'synced');assert.equal(f.row(),null);assert.equal(f.events.length,1);assert.equal(f.events[0].kind,'synced');assert.equal(f.events[0].requestId,id);
  assert.deepEqual(f.calls.map(call=>call.method),['POST','GET']);assert.equal(f.calls.filter(call=>call.method==='POST').length,1);
 });
+// R221: a saved change's form draft key. A receiving payment's draft is keyed by the borrower id alone (SelectedCharges),
+// so the Saved drafts list marks it tied and Discard (one or all) removes or keeps the right draft.
+function syncModule(){const exports={};runInNewContext(source,{exports,require:()=>({commandOriginAllowed:()=>true}),navigator:{onLine:true},location:{origin:'https://synthetic.invalid'},window:new EventTarget(),crypto,URL,Response,Blob,AbortController,CustomEvent,setTimeout,clearTimeout});return exports}
+test('saved change draft key: domain:targetId for operations, the borrower id for receiving payments',()=>{
+ const {savedChangeDraftKey}=syncModule();
+ assert.equal(savedChangeDraftKey({domain:'loan',command:{requestId:id,operation:'loan.update',targetId:'L1'}}),'loan:L1');
+ assert.equal(savedChangeDraftKey({domain:'payment',command:{schemaVersion:11,requestId:id,borrowerId:'B1'}}),'B1');
+ assert.equal(savedChangeDraftKey({schemaVersion:9,requestId:id,borrowerId:'B2'}),'B2');
+ assert.equal(savedChangeDraftKey({domain:'payment',command:{requestId:id,operation:'payment.correct',targetId:'P1'}}),'payment:P1');
+ assert.equal(savedChangeDraftKey({domain:'borrower',command:{schemaVersion:1,borrowerId:'B3'}}),null);
+ assert.equal(savedChangeDraftKey({schemaVersion:9,requestId:id,borrowerId:''}),null);
+ assert.equal(savedChangeDraftKey({command:{requestId:id}}),null);
+ assert.equal(savedChangeDraftKey(undefined),null);
+});
+test('discarding a never-sent receiving payment removes the borrower-keyed payment draft',async()=>{
+ const removed=[],row={key:'pending:'+id,value:{domain:'payment',command:{schemaVersion:11,requestId:id,borrowerId:'B1'}},sync:{state:'queued',attempted:false}};
+ const repository={scopeName:'owner',pending:async()=>row,list:async()=>[row],discardPending:async()=>({result:'removed',removed:[id]}),remove:async(kind,key)=>{removed.push(kind+':'+key)}};
+ const result=await syncModule().discardSavedRequest({offline:repository},id);
+ assert.equal(result.result,'discarded');assert.deepEqual(removed,['draft:B1']);
+});

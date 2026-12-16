@@ -690,7 +690,10 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .live-sync-status.syncing .header-load-progress { width: 60px; height: 6px; flex: 0 0 auto; border-radius: 3px; }
 /* R185 UXR-NAV-04: "Saved changes: none" reads at full contrast; it is an entry, not a disabled control. */
 .waiting-sync-button.all-synced { opacity: 1; }
+/* R221: Saved drafts sits between the saved changes and Full sync with the same divider. */
 .full-sync-section { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border-tint); }
+/* R221 UX-DRAFTS-01: after the last saved-change card (whose own spacing already separates it) the top margin is trimmed. */
+.saved-drafts-section { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--border-tint); }
 .full-sync-button { display: inline-flex; align-items: center; gap: 8px; }
 /* UX-RECON-02/05/06/07: persistent data-check difference (warning colour of the failed-refresh badge). */
 .data-check-warning { color: #8b1a1a; }
@@ -1039,6 +1042,9 @@ button.line-action:not(#_):disabled{cursor:default;opacity:.7}
 .borrower-card.saved-change-card{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
 .borrower-card.saved-change-card>span{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
 .borrower-card.saved-change-card>button{min-height:44px}
+/* R221: a long draft label wraps on a phone instead of pushing the time or Remove off screen. */
+.borrower-card.saved-change-card>strong{min-width:0;overflow-wrap:anywhere}
+.saved-drafts-list{list-style:none;margin:0;padding:0}
 /* R156 Echo review: the card Discard reads as destructive (as borrower Delete); Send is the normal primary choice; below
    480px the three dialog choices stack full width, Cancel first. */
 .borrower-card.saved-change-card .saved-discard-button{color:#b3261e;border:1px solid #b3261e;background:#fff}

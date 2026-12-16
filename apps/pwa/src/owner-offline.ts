@@ -1,6 +1,8 @@
 import {offlineNamespace,applicationEnvironment,type ApplicationEnvironment} from './environment';
 import {validateViewedSnapshot,type ViewedSnapshot} from './viewed-snapshot';
 const expiry=24*60*60*1000;
+/** Unsent form drafts kept per owner namespace, across every domain (R221: Saved changes › Saved drafts shows the count). */
+export const draftLimit=5;
 /** APP-OFFLINE-04: offline read data is kept for 7 days after the last successful online check (lease:owner.verifiedAt). */
 const retention=7*expiry;
 const retainedKinds=['dataset','dataset-progress','dataset-media','dataset-media-refused','cache','snapshot'];
@@ -141,7 +143,7 @@ export function ownerOfflineRepository(identity:{issuer:string;uid:string},envir
     if(kind!=='draft'&&kind!=='snapshot'){put();return;}
     const others=store.getAll(kindRange(kind));others.onsuccess=()=>{
      const rows=(others.result as Saved<unknown>[]).filter(row=>row.key!==kind+':'+id);
-     if(kind==='draft'&&rows.length>=5){fail(Error('Offline draft limit reached'));return;}
+     if(kind==='draft'&&rows.length>=draftLimit){fail(Error('Offline draft limit reached'));return;}
      if(kind==='snapshot')for(const row of rows.sort((a,b)=>b.savedAt-a.savedAt).slice(19))store.delete(row.key);
      put();
     };
