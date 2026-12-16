@@ -50,7 +50,7 @@ Code commits: `bb0713f` (Byte), review fixes `1040b00` and `9ff384a`, DEV follow
 | Follow-up `e0c0d46e`: focused unit tests | 32 pass, 0 fail, 1 skip |
 | Follow-up `e0c0d46e`: V169 e2e, Chromium | 2 passed |
 | Follow-up `e0c0d46e`: R062, R063, R102 and R122 e2e, desktop Chromium | 9 passed |
-| Follow-up `e0c0d46e`: review (Chase) | Pending |
+| Follow-up `e0c0d46e`: review (Chase) | Pass, no defects (see Review); typecheck, `npm test` 1599/0/1 and R062, R063, R102, R122 and V169 on mobile-chromium 10 passed at `e0c0d46e` |
 | PR #473 `Development checks`, run 49827464754 on `bb13e443` | Fail: 11 e2e tests (7 `phase5-borrower-independent`, 3 `collection-read`, 2 `pay-forward`) across Chromium, iPhone WebKit and iPad WebKit; cause and decision in the follow-up section |
 | Revert `875956ea` (Byte): the 11 failing tests, mobile and desktop Chromium | Pass |
 | `875956ea`: `:237` and `:333` repeated 4x on two projects | 16/16 pass (16/16 failed before) |
@@ -64,6 +64,8 @@ Code commits: `bb0713f` (Byte), review fixes `1040b00` and `9ff384a`, DEV follow
 
 ## Review
 Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (the Dashboard `#1a73e8` and the `#2563eb` focus outlines) is left unchanged by intent.
+
+Chase's review of the follow-up `e0c0d46e`: pass, no defects. A `preference.update` cannot be double-sent or retried without reconciliation; the status-read skip applied only to never-dispatched rows; the server journal is idempotent by `requestId`; a stale cached version gives `source_conflict`. Checks at `e0c0d46e`: typecheck passed; `npm test` 1599 pass, 0 fail, 1 skip; R062, R063, R102, R122 and V169 on mobile-chromium 10 passed. The send-path part of `e0c0d46e` was later reverted in `875956ea`.
 
 ## DEV findings and follow-up (16 December 2026)
 - THEME-UX-13 (must-fix): the saved message is wiped. Cause confirmed. Fixed in `e0c0d46e`, kept by `875956ea` (row messages are kept apart from final outcomes).
@@ -88,7 +90,6 @@ Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (t
 - The phase6-management integration test and the en_US collation SQL run: not run locally; the PR's CI covers both.
 - Echo did not check the R222 Saved changes screen under a theme (no fixture with a saved change).
 - WebKit for the V169 e2e (the phase5 spec skips WebKit by design) and real devices: unverified.
-- Chase's review of the follow-up code (`e0c0d46e` as reverted in part by `875956ea`) is not recorded here.
 - Not reviewed on DEV: Thai on the phone, Home Screen, iPad; THEME-UX-18 is not reproduced without the guard.
 - The en_US collation SQL run is covered by CI (PR #471 passed).
 
