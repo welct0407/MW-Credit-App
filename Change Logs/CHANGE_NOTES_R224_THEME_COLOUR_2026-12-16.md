@@ -1,7 +1,7 @@
-# Change notes — R223 theme colour per account (V169), 16 December 2026
+# Change notes — R224 theme colour per account (V169), 16 December 2026
 
 ## Purpose
-Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R223 product work. The work was held until the R222 release, at the owner's instruction; R222 is released (tag R222 on `49bcd56c`, closure PR #469, `main` `a17a718`), and `main` was merged into this branch at `360f9a2`. Status: verified locally; PR open, awaiting Development checks; then DEV apply (V169 after a verified backup, then read and command services, then Hosting). Not applied to DEV or PROD.
+Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R224 product work. The work started as R223 and moved to R224 because R223 was frozen for the Hosting-only Saved changes scroll fix (owner-authorized PROD scope). It was held until the R222 release (tag R222 on `49bcd56c`, closure PR #469, `main` `a17a718`; `main` merged into the branch at `360f9a2`) and then until the R223 release (tag R223 on `2e107baa`, PR #470; closure PR #472, `main` `e60c613a`), at the owner's instruction. PR #471 merged `main` at the R224 merge commit (the merge commit that carries these records). Status: verified locally; PR open, awaiting Development checks; then DEV apply (V169 after a verified backup, then read and command services, then Hosting). Not applied to DEV or PROD.
 
 ## Changes
 Owner decisions of 16 December 2026 (Will):
@@ -21,7 +21,7 @@ Design (Archie, Byte, Echo):
 - UX: Echo's codes THEME-UX-1 to THEME-UX-8. Echo's visual check at `bb0713f` found THEME-UX-9 (must-fix: the picker layout was overridden by `.borrower-record` rules) and THEME-UX-10, 11 and 12; all are fixed in `9ff384a`, together with the new `--theme-strip-separator` variable and the compact-row e2e assertion. Echo's re-check on `360f9a2` is pending.
 - Forge: not applicable (no infrastructure change).
 
-Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `database/README.md`, `docs/Development_Read_Service.md`, `project/Documents/Development_Changes.md`. Not changed now: `project/Documents/Release_Tracker.md` and `project/Documents/Environment_Inventory.md` change after the R222 closure merges; the Data Dictionary follows a PROD capture (see Not run).
+Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `database/README.md`, `docs/Development_Read_Service.md`, `project/Documents/Development_Changes.md`. Also updated: `project/Documents/Release_Tracker.md`. `project/Documents/Environment_Inventory.md` changes after promotion; the Data Dictionary follows a PROD capture (see Not run).
 
 ## Checks
 | Command | Result |
@@ -41,7 +41,8 @@ Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/
 | `npm test` at `360f9a2` (Chase) | 1599 tests, 1598 pass, 0 fail, 1 skip |
 | e2e V169 at `360f9a2`, mobile and desktop Chromium (Chase) | Pass |
 | Reused by Chase | lint, focused unit tests, theme SQL and full `Test-StatementBatch` from Byte at `1040b00` and `9ff384a` |
-| Pull request `Development checks` | Pending |
+| PR #471 `Development checks` on `d591dfb` | Pass: all shards including the iPhone and iPad WebKit shards, database rebuilds, lint, test; mergeable clean |
+| Re-check on the R224 merge | Pending (CI on the next push) |
 
 ## Review
 Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (the Dashboard `#1a73e8` and the `#2563eb` focus outlines) is left unchanged by intent.
