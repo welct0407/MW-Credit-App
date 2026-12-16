@@ -471,6 +471,8 @@ test('V169 theme colour fills the header with the environment strip, survives re
   await radio('Violet').check();
   await expect.poll(()=>s.preferenceWrites.length).toBe(1);
   expect(s.preferenceWrites[0].inputs).toEqual({language:'English',statementAccountId:'C-account',statementDate:'2026-10-09',themeColour:'#5b3cc4'});
+  // Echo THEME-UX-13: the outcome stays after the saved row leaves Waiting to sync (and the offline data refresh that follows).
+  const status=page.locator('.theme-status');await expect(status).toHaveText('Preferences saved.');await page.waitForTimeout(1500);await expect(status).toHaveText('Preferences saved.');
   await expect.poll(async()=>(await chrome()).header).toMatchObject({fill:violet,strip,width:'0px',height,text:'rgb(255, 255, 255)'});
   await expect(radio('Violet')).toBeChecked();await expect(group.locator('.theme-option.selected')).toHaveText(/^Violet✓$/);
   // Echo THEME-UX-10: the chosen radio uses the theme accent, not the app-wide warning brown.
@@ -484,7 +486,7 @@ test('V169 theme colour fills the header with the environment strip, survives re
   await openAbout();await expect(radio('Violet')).toBeChecked();
   await radio('Custom').check();const field=page.getByLabel('Custom colour (#rrggbb)',{exact:true});
   await field.fill('#FFD54');await page.getByRole('button',{name:'Use colour',exact:true}).click();
-  const error=page.getByText('Enter six hex digits, for example #5b3cc4.',{exact:true});await expect(error).toBeVisible();await expect(field).toHaveAttribute('aria-describedby','about-theme-custom-error');
+  const error=page.getByText('Enter six hex digits, for example #5b3cc4.',{exact:true});await expect(error).toBeVisible();await expect(field).toHaveAttribute('aria-describedby','about-theme-custom-hint about-theme-custom-error');await expect(page.locator('#about-theme-custom-hint')).toHaveText('Light colours can look like warnings.');
   // Echo THEME-UX-11: the error sits between the field and the button.
   {const [f,e,b]=await Promise.all([field.boundingBox(),error.boundingBox(),page.getByRole('button',{name:'Use colour',exact:true}).boundingBox()]);expect(e!.y).toBeGreaterThanOrEqual(f!.y+f!.height);expect(b!.y).toBeGreaterThanOrEqual(e!.y+e!.height)}
  await expect(field).toHaveAttribute('aria-invalid','true');expect(s.preferenceWrites).toHaveLength(1);
@@ -496,6 +498,10 @@ test('V169 theme colour fills the header with the environment strip, survives re
   await radio('Environment colour').check();
   await expect.poll(()=>s.preferenceWrites.length).toBe(3);expect(s.preferenceWrites[2].inputs.themeColour).toBeNull();
   await expect.poll(chrome).toMatchObject({header:{fill:env,width:'0px',strip:'none',height},attribute:null,inline:''});
+  // Echo THEME-UX-14: a save that fails with nothing saved on the device says so, without pointing to Waiting to sync.
+  const preferencesUrl='https://'+fixtureCommandHost+'/api/preferences';await context.route(preferencesUrl,r=>r.fulfill({json:{ok:true,item:null}}));
+  await radio('Navy').check();await expect(status).toHaveText('Could not save the colour. Check your connection and try again.');
+  await expect(radio('Environment colour')).toBeChecked();expect(s.preferenceWrites).toHaveLength(3);await context.unroute(preferencesUrl);
   // Sign-out clears the applied colour and keeps the account's mirror; signed out, About has no picker.
   await radio('Teal').check();await expect.poll(()=>s.preferenceWrites.length).toBe(4);await expect.poll(async()=>(await chrome()).attribute).toBe('#0b6e78');
   await signOut(page);await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();
