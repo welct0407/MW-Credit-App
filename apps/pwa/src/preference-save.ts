@@ -4,13 +4,6 @@ import {readCachedJson} from './read-cache';
 import {syncSavedRequest,savedRejectionMessage} from './offline-sync';
 import {useAppUpdateBlock} from './app-update-safety';
 const flights=new Set<string>();
-/** The version a save sends comes from the server: online it is read network-only (no saved-copy reads or rechecks while the
- * offline data commits, which kept the old cache-first read waiting and could end it with 'Read changed during refresh');
- * offline, unreachable or refused, the saved copy is used as before, without a second network attempt. */
-async function readPreferences(access:CommandAccess){
- if(navigator.onLine&&!access.offlineOnly)try{const read=await readCachedJson<any>(access,'/api/preferences',{policy:'network-only'});if(read.response.ok)return read}catch(error){/* A refused sign-in never falls back to saved data. */if(error instanceof Error&&error.message==='Read authorization denied')throw error}
- return readCachedJson<any>({...access,offlineOnly:true},'/api/preferences');
-}
 const changed=()=>window.dispatchEvent(new Event('mw-preference-save'));
 export function usePreferenceSave(access:CommandAccess|undefined,thai:boolean){
  const [pending,setPending]=useState<any>(null),[pendingBlocked,setPendingBlocked]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState<{en:string;th:string}|null>(null),generation=useRef(0),hadPending=useRef(false),rowMessage=useRef(false);
@@ -30,15 +23,14 @@ export function usePreferenceSave(access:CommandAccess|undefined,thai:boolean){
   flights.add(scope);setBusy(true);show(t('Saving preferences…','กำลังบันทึกการตั้งค่า…'),false);const current=generation.current;
   try{
    const rows=await repository.list('pending');if(rows.some(row=>row.value.command?.operation==='preference.update'))throw Error('A preference is waiting to sync');
-   const {response,data}=await readPreferences(access);if(!response.ok||!data.item?.version)throw Error('Preferences unavailable');
+   const {response,data}=await readCachedJson<any>(access,'/api/preferences');if(!response.ok||!data.item?.version)throw Error('Preferences unavailable');
    const item=data.item;
    if(Object.hasOwn(patch,'statementDate')&&patch.statementDate!==item.statementDate&&(!patch.statementDate||!data.dates?.includes(patch.statementDate)))throw Error('invalid_default_date');
    if(Object.hasOwn(patch,'statementAccountId')&&patch.statementAccountId!==item.statementAccountId&&patch.statementAccountId!==null&&!data.accounts?.some((row:any)=>row.id===patch.statementAccountId))throw Error('invalid_default_account');
    const command={requestId:crypto.randomUUID(),operation:'preference.update',targetId:item.id,expectedVersion:item.version,predecessorRequestId:null,inputs:{language:item.language??(thai?'ไทย':'English'),statementAccountId:item.statementAccountId??null,statementDate:item.statementDate??null,...patch},receiptId:null};
    if(current!==generation.current)throw Error('Preference session changed');
    await repository.savePending(command.requestId,{domain:'preference',command});changed();
-   // Saved just now and sent no other way: no status read before the send (R118 fresh).
-   const result=await syncSavedRequest(access,command.requestId,{fresh:true});
+   const result=await syncSavedRequest(access,command.requestId);
    if(current===generation.current)show(result.kind==='synced'?t('Preferences saved.','บันทึกการตั้งค่าแล้ว'):result.kind==='blocked'?{en:savedRejectionMessage(result,false),th:savedRejectionMessage(result,true)}:t('Saved on this device. Waiting to sync.','บันทึกบนอุปกรณ์แล้ว รอซิงค์'),result.kind!=='synced');
    return {accepted:true,inputs:command.inputs,kind:result.kind};
   }catch(error){
