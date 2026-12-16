@@ -225,7 +225,10 @@ async function syncOne(access:CommandAccess,requestId:string,exclusive=false,fre
  * (<domain>:<targetId>) and emits mw-offline-sync-outcome {kind:'blocked', code:'request_discarded'} for each removed
  * request, so a form waiting on it stops waiting. */
 export type DiscardResult={result:'discarded'|'applied'|'unchecked'|'sending'|'missing';removed:string[]};
-export const savedChangeDraftKey=(value:any)=>{const command=value?.command??value;return typeof value?.domain==='string'&&typeof command?.targetId==='string'&&command.targetId?value.domain+':'+command.targetId:null};
+/** The form draft a saved change came from: <domain>:<targetId>, or (R221) the borrower id for a receiving payment, whose
+ * draft is keyed by the borrower alone (SelectedCharges). */
+export const savedChangeDraftKey=(value:any)=>{const command=value?.command??value;if(typeof value?.domain==='string'&&typeof command?.targetId==='string'&&command.targetId)return value.domain+':'+command.targetId;
+ return (value?.domain===undefined||value?.domain==='payment')&&Number.isInteger(command?.schemaVersion)&&typeof command?.borrowerId==='string'&&command.borrowerId?command.borrowerId:null};
 export async function discardSavedRequest(access:CommandAccess,requestId:string):Promise<DiscardResult>{
  const repository=access.offline;
  if(!repository||!uuid.test(requestId))return {result:'missing',removed:[]};
