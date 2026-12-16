@@ -15,6 +15,7 @@ Owner request of 16 December 2026 (Will): "fix the snapshot principal returned w
 | Command | Result |
 | --- | --- |
 | Byte's database checks of V168 (commands in the [database README](../database/README.md): `Test-CI.ps1` route with `Test-PrincipalReturned-Before.sql` and `Test-PrincipalReturned.sql`, `Test-AnalyticsRefresh.sql`, `Test-HistoryReference.sql`) | Pass (Byte) |
+| Package CI on `main` `7a7950d6` (PR #465, head `5f3ef8e0`) | `Development checks` [run 49759467048](https://github.com/welct0407/MW-Credit-App/actions/runs/49759467048), `Database migrations` [run 49759459853](https://github.com/welct0407/MW-Credit-App/actions/runs/49759459853), `Agent tests` [run 49759467005](https://github.com/welct0407/MW-Credit-App/actions/runs/49759467005): pass |
 | Chase's PROD read-only pre-check | 13 dates, 48,000, as above |
 | Chase's review of V168 | Sound with one defect: V168 did not take the refresh advisory lock (7112026,7), so a refresh running the old body could overwrite the restated rows for yesterday or today. Fixed: V168 takes the blocking `pg_advisory_xact_lock(7112026,7)` before any read or edit; with the runner's 5 s `lock_timeout` a running refresh finishes first and V168 then restates its rows, and if the lock stays held V168 aborts and writes nothing |
 | Byte's manual check of the lock fix on a disposable cluster | Lock held: abort, head stays 167, rows unchanged. Old-body refresh running with today tampered: V168 waited, then restated correctly. Upgrade route passes. No CI test (the runner uses a single session) |
@@ -25,16 +26,18 @@ Owner request of 16 December 2026 (Will): "fix the snapshot principal returned w
 ## Not run
 - After deployment: no signed-in page or Metabase card was opened, and the first scheduled analytics refresh on the V168 body (the hourly recent-analytics run after 10:14Z) had not run at the time of the record.
 - The advisory-lock wait has no CI test; it was checked by hand only.
-- No Metabase card (223, 227, 232) was re-read after the restatement.
 
 ## Recovery
 V168 is applied in DEV and PROD, so roll forward: a later migration restores the V165 body of `refresh_daily_analytics_scoped`, and an explicit refresh restates the stored rows. The verified pre-V168 backups are `prod-promotion-c7dd7fd5d1674104b4d59af991685d77` (PROD) and `dev-refresh-1c7c5c74d8bc4b47bce8fdcb63c81d86` (DEV); restore only on a separate owner decision. Services: `production.activation.before-r221` and `dev.activation.before-r221` (R220 images); Hosting PROD `74825a42cb403587`, DEV `505c6b28ef0bbbeb`.
 
 ## Open questions
-Daily Capital Employed falls by the write-off on those 13 dates, so its yield rises slightly (display figure only): whether that is the intended meaning has been asked of Will. The owner instructed production on 16 December 2026 ("yes open the PR and push it to prod"); this question stays open.
+- Daily Capital Employed falls by the write-off on the 13 dates, so its yield rises slightly (display figure only): whether that is the intended meaning has been asked of Will.
+- The independent snapshot check flags `Pending Charges EOD` (52 PROD dates, 56 DEV dates) and `Unsettled Profit EOD` (41 PROD dates). V168 does not write those columns, so the differences predate R221: follow-ups awaiting Will's decision.
 
 ## Remaining work
-Tag and closure (orchestrator); refresh the PostgreSQL dictionary records of the function and column from a PROD capture; remaining netting in `reporting_borrower_period_v1` and the `olap_loans_analytics` totals is outside this migration.
+- Owner acceptance of R221 (written into the next closure or product pull request).
+- Refresh the PostgreSQL dictionary records of `refresh_daily_analytics_scoped` and `"Daily Analytics"."Principal Returned"` from a PROD capture (V168 is now applied there).
+- The remaining netting in `reporting_borrower_period_v1` and the `olap_loans_analytics` totals is outside this migration.
 
 ## DEV deployment record (Forge, 16 December 2026 UTC)
 Package `7a7950d6` (main merge of PR #465; head `5f3ef8e0`, identical tree). Targets verified: project `clever-oasis-508610-n7`, instance `mw-credit-pg-20261017`, `loan_manager_dev`, services `mw-credit-app-{read,command,chat,notify,jobs}-dev`, site `mw-credit-app-dev-737787224638`. Owner authority: see the PROD promotion record. There is no DEV agent.
@@ -58,3 +61,11 @@ Owner authority: "yes open the PR and push it to prod" (Will, 16 December 2026 A
 - Verification (read-only): `/health` R221 `7a7950d6` on read, command and chat; lm.mw-credit.com and the web.app host serve R221 with `sw.js` no-store; unauthenticated session and chat models requests 401; no PROD Cloud Run ERROR or 5xx since 10:10Z.
 - Rollback: `production.activation.before-r221` (read, command and chat on R220 `516539ac`, notify and jobs on R202 `dcb12e71`) and Hosting `74825a42cb403587`. V168 stays (forward only; see Recovery), or restore from the backup above only if the owner decides.
 - Evidence: `promotion-packages/r221/` and `promotion-receipts/R221-prod-receipt.json` in the operator private bucket; private material outside Git.
+
+## Tag record (Forge, 16 December 2026)
+Annotated tag `R221` on `main` `7a7950d63c685ec526a5ed2e8595cb008197c1a3` (merge of PR #465), tag object `b315020879f70feefc6e8b99e0926ddd10f48a61`, created by the Release tag workflow, [run 49773436820](https://github.com/welct0407/MW-Credit-App/actions/runs/49773436820) (completed successfully).
+
+## Closure records (Forge)
+- Component versions (`derive --release R221 --commit 7a7950d6`): read, command, notify, jobs, chat and schema (V168) R221; PWA R219; integration agent R218 (revision 51); Grafana dashboards R204; Metabase reports R221. `render --write` and `render --check` ok (R221).
+- Environment inventory: the R221 Hosting, Cloud Run and Flyway rows (DEV and PROD), the header line and the component block.
+- Closure prune (16 December 2026): deleted `Change Logs/CHANGE_NOTES_R218_CONSECUTIVE_RECEIPTS_AND_LUMP_SUM_REBATE_2026-12-15.md` and `integration-agent/Change Logs/CHANGE_NOTES_R218_CONSECUTIVE_SLIPS_REPLAN_2026-12-15.md` (R218 fell out of the three most recent Released releases); their links in the tracker, Development changes and Environment inventory point to commit `7a7950d6`, and the R218 follow-up row in Development changes is removed. No evidence file was pruned.
