@@ -20,6 +20,18 @@
 -- No table, column, trigger or view change; no trigger is disabled. The UPDATE fires the row-change trigger as any write.
 -- Rollback: a later migration restores the V165 body; the stored rows are restated again by an explicit refresh.
 
+-- 0. The analytics refresh lock, before any read or edit (Chase's finding): refresh_daily_analytics_scoped takes
+--    pg_try_advisory_xact_lock(7112026,7), so while V168 holds it no refresh runs (a new one fails "busy"), and a
+--    refresh already running with the old body finishes and commits first, so its rows are what V168 reads and restates.
+--    Blocking, bounded by the runner's lock_timeout (5s in Invoke-CloudFlyway.py): a running refresh usually ends within
+--    it; past it V168 aborts and writes nothing.
+DO $lock$
+BEGIN
+ PERFORM pg_advisory_xact_lock(7112026,7);
+EXCEPTION WHEN lock_not_available THEN
+ RAISE EXCEPTION 'V168: an analytics refresh holds the refresh lock (7112026,7) past lock_timeout; nothing was written, retry when it finishes';
+END $lock$;
+
 DO $preflight$
 DECLARE body text; owner text;
 BEGIN
