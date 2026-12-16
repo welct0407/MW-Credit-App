@@ -2,6 +2,8 @@
 // --prepare captures the private baseline; --publish creates the collection, ten questions and the dashboard once;
 // --refine --only=<question key|tab key>,... [--dry-run] dry-runs the named questions, then creates missing ones, updates the rest,
 // rebuilds the named tabs and archives state-owned questions the spec dropped; --verify checks structure, parity and preservation.
+// 16 Dec 2026: without the private baseline, --refine writes only self-contained questions and tabs (baselineNeeds) and checks
+// that every dashcard outside the refined tabs survives the dashboard PUT unchanged.
 // 9 November 2026: dashboard 32 is "Loan Reports"; dashboard 3 is archived (DecommissionLoanReports.mjs). Its frozen definition
 // (private dashboard-3-before.json, captured before the decommission) stays the reference for reused cards' settings, mappings
 // and reconciliation queries: Metabase hides the dashcards of archived questions but still answers queries on them.
@@ -123,7 +125,8 @@ export function questions(sources={},state={},baseline){
   if(text){
    assert(!d.sql_wrap||!text.includes(`<${d.origin}>`),'sql_wrap placeholder left: '+key);
    text=text.replaceAll('__TAB_COLLECTION__',String(state.tabs?.collection)).replaceAll('__TAB_HEALTH__',String(state.tabs?.health));
-   const own=sql(origin)?originTags(origin):{};copy=Object.keys(own).some(n=>text.includes(`{{${n}}}`));const tags=copy?{...own}:{};
+   // A question that declares its own tags (Compare) is self-contained: it copies neither the origin's tags nor its mappings.
+   const own=sql(origin)&&!d.tags?originTags(origin):{};copy=Object.keys(own).some(n=>text.includes(`{{${n}}}`));const tags=copy?{...own}:{};
    for(const [,id] of text.matchAll(/\{\{#(\d+)\}\}/g))tags['#'+id]??=model(+id);
    mappings={};
    // 16 Dec 2026 (Compare tab): tags the layout declares (date = field filter, text = variable) map their own filters.
@@ -156,8 +159,25 @@ export function questions(sources={},state={},baseline){
   const presentation=rewrite(copied,state);vs=mergeVs(vs,presentation);
   // Row and bar charts on this version colour series from series_settings; graph.colors alone is ignored there.
   (vs['graph.metrics']??[]).forEach((m,i)=>{const color=vs['graph.colors']?.[i];if(color&&!vs.series_settings?.[m]?.color)vs.series_settings={...vs.series_settings,[m]:{...vs.series_settings?.[m],color}};});
-  return {key,name:d.name,display:d.display,description:`Loan Reports · proposed (${key}). ${d.definition} Basis: ${d.basis}.`,dataset_query,visualization_settings:vs,mappings,presentation,params:d.params,cases:d.dry_run_cases??[]};
+  // 16 Dec 2026: what this question reads from the private dashboard 3 baseline (none for self-contained questions).
+  const baselineNeeds=[...(copy?[`copies the dashboard-3 filter mappings of question ${d.origin}`]:[]),
+   ...(copyKeys.length?[`copies dashboard-3 presentation (${copyKeys.join(', ')}) of question ${d.origin}`]:[])];
+  return {key,name:d.name,display:d.display,description:`Loan Reports · proposed (${key}). ${d.definition} Basis: ${d.basis}.`,dataset_query,visualization_settings:vs,mappings,presentation,params:d.params,cases:d.dry_run_cases??[],baselineNeeds};
  });
+}
+// 16 Dec 2026 (the pre-decommission dashboard-3-before.json is gone): why a refine of these questions and tabs needs the
+// private dashboard 3 baseline. Empty means it may write without it: self-contained questions, and tabs made only of
+// virtual cards and such questions. Reused cards (dashboard-3 settings and mappings) and dashcard 1501 (the matrix iframe,
+// copied from the baseline) always need it.
+export function baselineNeeds(qs,tabs,specs){
+ const out=[],q=k=>specs.find(s=>s.key===k);
+ for(const k of qs)for(const n of q(k).baselineNeeds)out.push(`question ${k} ${n}`);
+ for(const k of tabs)for(const p of layout.tabs.find(t=>t.key===k).placements){
+  if(p.copy_dashcard)out.push(`tab ${k} contains dashcard ${p.copy_dashcard} (the matrix iframe), which is copied from the dashboard 3 baseline`);
+  else if(p.reuse_card_id)out.push(`tab ${k} reuses question ${p.reuse_card_id} with its dashboard-3 settings and filter mappings`);
+  else if(p.new_question&&!qs.includes(p.new_question))for(const n of q(p.new_question).baselineNeeds)out.push(`tab ${k} places ${p.new_question}, which ${n}`);
+ }
+ return out;
 }
 // 16 Dec 2026: a filter new on dashboard 32 (empty `replaces`), with its static value list when the layout gives one.
 export function newParameter(p){
@@ -225,7 +245,7 @@ function placements(tab,state,baseline,live1501,specs,cards){
   return {...base,card_id:p.reuse_card_id,series:(old?.series??[]).map(s=>({id:s.id})),parameter_mappings:mappings,visualization_settings:vs};
  });
 }
-const cardBody=({key,mappings,presentation,params,cases,...body})=>body;
+const cardBody=({key,mappings,presentation,params,cases,baselineNeeds,...body})=>body;
 // The key stops at '&', '"' or '\\'; later fragment parameters (detail) stay visible.
 const redact=vs=>JSON.parse(JSON.stringify(vs).replace(/#key=[^"\\&]+/g,'#key=<private>'));
 // Live origin questions (read only): every new question's origin, for copied queries, tags and presentation.
@@ -256,20 +276,39 @@ async function guardDashboard3(){
  assert.deepEqual(live.tabs,baseline.tabs);assert.deepEqual(live.parameters,baseline.parameters);
  return {baseline,live:baseline};
 }
+// 16 Dec 2026: the check that stays when the baseline is absent (only self-contained refines run then).
+async function assertDashboard3Archived(){
+ assert.equal((await api('GET','dashboard/3')).archived,true,'dashboard 3 must be archived (DecommissionLoanReports.mjs --apply)');
+}
+// Identity of the dashcards on the tabs a refine leaves alone: id, question, tab and grid position.
+export const untouched=(dashcards,otherTabs)=>dashcards.filter(c=>otherTabs.has(c.dashboard_tab_id)).map(c=>[c.id,c.card_id,c.dashboard_tab_id,c.row,c.col,c.size_x,c.size_y].join(':')).sort();
+export function assertUntouched(before,after,when){
+ const gone=before.filter(x=>!after.includes(x)),added=after.filter(x=>!before.includes(x));
+ if(gone.length||added.length)throw Error(`${when}: dashcards outside the refined tabs changed (${gone.length} missing or moved, ${added.length} new or moved; e.g. ${gone[0]??added[0]}). `+
+  (when.startsWith('before')?'Nothing was written.':'Restore them from the private proposed-before-refine.json.'));
+}
 async function applyTabs(state,baseline,only,specs){
  const d=await api('GET','dashboard/'+state.dashboard);
- const live1501=baseline.dashcards.find(c=>c.id===1501);assert(live1501?.visualization_settings?.virtual_card?.display==='iframe','dashcard 1501 matrix iframe missing');
+ const tabs=layout.tabs.filter(t=>!only||only.includes(t.key)),cards={};
+ // The matrix iframe comes only from the baseline; it is read only when a refined tab places it (refine refuses it earlier without one).
+ let live1501=null;
+ if(tabs.some(t=>t.placements.some(p=>p.copy_dashcard))){live1501=baseline?.dashcards.find(c=>c.id===1501);assert(live1501?.visualization_settings?.virtual_card?.display==='iframe','dashcard 1501 matrix iframe missing');}
  // 16 Dec 2026: a layout tab not yet in state (Compare) is created at its layout position under a temporary negative id;
  // every live tab must be a state tab, so the PUT (which deletes tabs it does not name) never drops one.
  const known=new Set(Object.values(state.tabs));for(const t of d.tabs)assert(known.has(t.id),`live tab ${t.id} (${t.name}) not in state.json`);
  const tabIds=Object.fromEntries(layout.tabs.map(t=>[t.key,state.tabs[t.key]??-1-t.position])),st={...state,tabs:tabIds};
- const tabs=layout.tabs.filter(t=>!only||only.includes(t.key)),cards={};
  for(const t of tabs)for(const p of t.placements)if(p.columns){const id=p.reuse_card_id??state.questions[p.new_question];cards[id]??=await api('GET','card/'+id);}
  const keep=d.dashcards.filter(c=>only&&!only.includes(layout.tabs.find(t=>state.tabs[t.key]===c.dashboard_tab_id)?.key));
  const fresh=tabs.flatMap(t=>placements(t,st,baseline,live1501,specs,cards));
- await api('PUT','dashboard/'+state.dashboard,{width:layout.dashboard.width,tabs:layout.tabs.map((t,position)=>({id:tabIds[t.key],name:t.name,position})),dashcards:[...keep,...fresh]});
+ // 16 Dec 2026: every live dashcard outside the refined tabs must be in the PUT unchanged, and still be there afterwards.
+ const otherTabs=new Set(layout.tabs.filter(t=>!tabs.includes(t)&&state.tabs[t.key]).map(t=>state.tabs[t.key]));
+ const before=untouched(d.dashcards,otherTabs),body=[...keep,...fresh];
+ assertUntouched(before,untouched(body,otherTabs),'before the PUT');
+ await api('PUT','dashboard/'+state.dashboard,{width:layout.dashboard.width,tabs:layout.tabs.map((t,position)=>({id:tabIds[t.key],name:t.name,position})),dashcards:body});
+ const after=await api('GET','dashboard/'+state.dashboard);
  const created=layout.tabs.filter(t=>!state.tabs[t.key]);
- if(created.length){const after=await api('GET','dashboard/'+state.dashboard);for(const t of created){state.tabs[t.key]=after.tabs.find(x=>x.name===t.name).id;}save('state',state);}
+ if(created.length){for(const t of created){state.tabs[t.key]=after.tabs.find(x=>x.name===t.name).id;}save('state',state);}
+ assertUntouched(before,untouched(after.dashcards,otherTabs),'after the PUT');
 }
 // 16 Dec 2026: filters new on dashboard 32 are appended to the live parameters (existing ones are left exactly as they are).
 async function addParameters(state){
@@ -316,21 +355,28 @@ if(args.includes('--publish')){
 }
 if(args.includes('--refine')){
  await assertSource();assert(only.length,'--refine needs --only=<keys>');const state=read('state'),dryOnly=args.includes('--dry-run');
- // 16 Dec 2026: a dry run writes nothing, so it runs without the private dashboard 3 baseline when this machine has none
- // (copied mappings then stay empty, which only the write path uses); a write always guards dashboard 3 first.
- const hasBaseline=fs.existsSync(`${priv}/dashboard-3-before.json`),{baseline}=dryOnly&&!hasBaseline?{baseline:null}:await guardDashboard3();
+ // 16 Dec 2026: the pre-decommission dashboard-3-before.json no longer exists. With it, a refine guards dashboard 3 against it
+ // as before. Without it, only self-contained refines run (baselineNeeds empty: no copied dashboard-3 mappings or presentation,
+ // no reused card, no dashcard 1501) and the guard is that dashboard 3 is archived; anything else refuses before any write.
+ const hasBaseline=fs.existsSync(`${priv}/dashboard-3-before.json`);let baseline=null;
+ if(hasBaseline)({baseline}=await guardDashboard3());else await assertDashboard3Archived();
  const specs=questions(await liveSources(),state,baseline);
  const qs=only.filter(k=>layout.new_questions[k]),tabs=only.filter(k=>layout.tabs.some(t=>t.key===k));assert.equal(qs.length+tabs.length,only.length,'unknown key in --only');
+ const needs=hasBaseline?[]:baselineNeeds(qs,tabs,specs);
  const changed=specs.filter(s=>qs.includes(s.key)),dry=await dryRun(changed);
- if(dryOnly){console.log(JSON.stringify({dryRun:dry,dashboard3Baseline:hasBaseline?'guarded':'absent on this machine (dry run only)'},null,1));process.exit(0);}
+ const mode=hasBaseline?'guarded against the private dashboard 3 baseline':needs.length?'refused: needs the private dashboard 3 baseline':'self-contained: writes without the baseline (dashboard 3 archived)';
+ if(dryOnly){console.log(JSON.stringify({dryRun:dry,write:mode,...(needs.length?{needs}:{})},null,1));process.exit(0);}
+ if(needs.length)throw Error(`Refusing --refine without the private dashboard-3-before.json (${priv}): ${needs.join('; ')}. Nothing was written.`);
+ // Private copies before any write: the proposed dashboard, then each question just before its update.
+ save('proposed-before-refine',await api('GET','dashboard/'+state.dashboard),priv);
  for(const s of changed){
   if(state.questions[s.key]){const c=await api('GET','card/'+state.questions[s.key]);save('question-before-refine-'+c.id,c,priv);await api('PUT','card/'+c.id,cardBody(s));}
   else{const c=await api('POST','card',{...cardBody(s),type:'question',collection_id:state.collection});state.questions[s.key]=c.id;save('state',state);}
  }
  let added=[];
- if(tabs.length){save('proposed-before-refine',await api('GET','dashboard/'+state.dashboard),priv);added=await addParameters(state);await applyTabs(state,baseline,tabs,specs);}
+ if(tabs.length){added=await addParameters(state);await applyTabs(state,baseline,tabs,specs);}
  const archived=await retire(state);
- await guardDashboard3();console.log(JSON.stringify({refined:only,questions:Object.fromEntries(qs.map(k=>[k,state.questions[k]])),tabs:Object.fromEntries(tabs.map(k=>[k,state.tabs[k]])),parametersAdded:added,archived}));
+ if(hasBaseline)await guardDashboard3();else await assertDashboard3Archived();console.log(JSON.stringify({refined:only,questions:Object.fromEntries(qs.map(k=>[k,state.questions[k]])),tabs:Object.fromEntries(tabs.map(k=>[k,state.tabs[k]])),parametersAdded:added,archived}));
 }
 const dashQuery=(dash,dc,parameters=[])=>api('POST',`dashboard/${dash}/dashcard/${dc.id}/card/${dc.card_id}/query`,{parameters});
 if(args.includes('--verify')){
