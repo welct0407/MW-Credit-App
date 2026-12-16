@@ -9,6 +9,7 @@ Owner request of 16 December 2026 (Will): "fix the snapshot principal returned w
 - Affected consumers: Metabase cards 223, 227 and 232, models 74 and 205, `management-analytics.mjs`, and the agent's virtual Daily Capital Employed and Yield.
 - Files (Byte): `database/migrations/V168__daily_analytics_principal_returned.sql`, `database/current/public-functions.sql`, `scripts/database/Test-PrincipalReturned-Before.sql`, `scripts/database/Test-PrincipalReturned.sql`, `scripts/database/Test-AnalyticsRefresh.sql`, `scripts/database/Test-HistoryReference.sql`, `scripts/database/Verify-AnalyticsSnapshots.sql`, `scripts/database/Test-CI.ps1`, `services/chat/assets/schema-digest.json`.
 - Records: `database/README.md` (V168 entry), `project/Documents/Release_Tracker.md` and `project/Documents/Development_Changes.md` (R221 row). The PostgreSQL dictionary records of the function and column are not changed yet: they record PROD and are refreshed from a PROD capture after the migration is applied there.
+- `package-lock.json`: `semver` 7.8.5 to 7.8.6 (`npm audit fix --omit=dev`). PR #465's `check` job failed only at `npm audit --omit=dev --audit-level=moderate` on the newly published advisory GHSA-rfgr-cjwv-66j6 (ReDoS, moderate) for `semver` (via `firebase-admin`/`jsonwebtoken` and `sharp`); no other dependency changes.
 
 ## Checks
 | Command | Result |
