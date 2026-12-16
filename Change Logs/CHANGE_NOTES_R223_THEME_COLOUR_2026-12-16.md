@@ -1,7 +1,7 @@
 # Change notes — R223 theme colour per account (V169), 16 December 2026
 
 ## Purpose
-Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R223 product work. The work was held until the R222 release, at the owner's instruction; R222 is released (tag R222 on `49bcd56c`, closure PR #469, `main` `a17a718`), and `main` was merged into this branch at `360f9a2`. Status: code committed (`bb0713f`, review fixes `1040b00` and `9ff384a`), verification in progress; not applied to DEV or PROD.
+Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R223 product work. The work was held until the R222 release, at the owner's instruction; R222 is released (tag R222 on `49bcd56c`, closure PR #469, `main` `a17a718`), and `main` was merged into this branch at `360f9a2`. Status: verified locally; PR open, awaiting Development checks; then DEV apply (V169 after a verified backup, then read and command services, then Hosting). Not applied to DEV or PROD.
 
 ## Changes
 Owner decisions of 16 December 2026 (Will):
@@ -35,7 +35,12 @@ Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/
 | e2e V169, desktop and mobile Chromium | 2 passed (`1040b00`, Byte) |
 | `npm run check:docs` | Pass (records commit after `1040b00`) |
 | Visual check (Echo) at `bb0713f` | THEME-UX-9 to 12 found, fixed in `9ff384a` |
-| Visual re-check (Echo) at `360f9a2` | Pending |
+| Visual re-check (Echo) at `360f9a2` (iPhone WebKit; desktop Chromium while HEAD was `6a63fc2`, records only) | THEME-UX-9 to 12 pass; Thai at 430px passes; no new findings |
+| Final review (Chase), `bb0713f..9ff384a` and the merged tree `360f9a2` | Pass, no findings; the R2 hash text is consistent between `management.mjs` and `pwa_apply_management_v2` |
+| `npm run typecheck` at `360f9a2` (Chase) | Pass |
+| `npm test` at `360f9a2` (Chase) | 1599 tests, 1598 pass, 0 fail, 1 skip |
+| e2e V169 at `360f9a2`, mobile and desktop Chromium (Chase) | Pass |
+| Reused by Chase | lint, focused unit tests, theme SQL and full `Test-StatementBatch` from Byte at `1040b00` and `9ff384a` |
 | Pull request `Development checks` | Pending |
 
 ## Review
@@ -45,7 +50,9 @@ Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (t
 - Data Dictionary (`public."Partners"`, the two preference functions): by convention it is updated from a PROD capture after promotion (as for R220), not from source; pending.
 - iPhone WebKit for the new e2e: `phase5-final-ui-independent.spec.ts` skips WebKit ("Launches Chromium directly") and only Chromium is installed in this session.
 - The phase6-management integration test and the en_US collation SQL run: not run locally; the PR's CI covers both.
-- The Pending rows of the Checks table: still to be run.
+- Echo did not check the R222 Saved changes screen under a theme (no fixture with a saved change).
+- WebKit for the V169 e2e (the phase5 spec skips WebKit by design) and real devices: unverified.
+- The pull request's `Development checks` (including the en_US collation): pending.
 
 ## Recovery
 Before promotion, revert the Git commits (`bb0713f`, `1040b00`, `9ff384a` and the records). After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
@@ -54,5 +61,5 @@ Before promotion, revert the Git commits (`bb0713f`, `1040b00`, `9ff384a` and th
 - None. Deploy order at promotion (confirmed by Byte): database first (V169, verified backup required, before any service that sends `themeColour`), then the read and command services, then Hosting.
 
 ## Remaining work
-- Byte: V169, contract, read, PWA files and tests (one writer of source). Echo: re-check at `360f9a2`. Chase: verify and fill the Checks table.
+- Byte: V169, contract, read, PWA files and tests (one writer of source). The PR's `Development checks`, then the DEV apply.
 - Dewey, after promotion: the Environment Inventory pins, the PROD-capture Data Dictionary update and the promotion record.
