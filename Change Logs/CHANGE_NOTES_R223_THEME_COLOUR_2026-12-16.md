@@ -1,7 +1,7 @@
 # Change notes — R223 theme colour per account (V169), 16 December 2026
 
 ## Purpose
-Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R223 (provisional; R223 opens with the R222 closure, PR #468). Status: code committed (`bb0713f`, review fixes `1040b00`), verification in progress; not applied to DEV or PROD.
+Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R223 product work. The work was held until the R222 release, at the owner's instruction; R222 is released (tag R222 on `49bcd56c`, closure PR #469, `main` `a17a718`), and `main` was merged into this branch at `360f9a2`. Status: code committed (`bb0713f`, review fixes `1040b00` and `9ff384a`), verification in progress; not applied to DEV or PROD.
 
 ## Changes
 Owner decisions of 16 December 2026 (Will):
@@ -18,7 +18,7 @@ Design (Archie, Byte, Echo):
 - Header border: the live app header has no border today (`.live-shell .topbar{border:0}`), so the 4px environment-colour strip is drawn only while a theme colour is set, as an inset shadow, so the header height is identical with and without a theme. The default look is unchanged.
 - Partner version: the theme colour is excluded from the partner management version in both places (`services/business/management.mjs` hashes `to_jsonb(p)-'theme_colour'`, and SQL does the same in `pwa_apply_management_v2`). The upgrade therefore changes no partner version, and a theme change never conflicts with a partner edit.
 - Tests: new SQL test files `scripts/database/Test-ThemeColour-Before.sql` and `scripts/database/Test-ThemeColour.sql`, wired into `scripts/database/Test-CI.ps1` on both CI routes; the `Test-DevTestPartner.sql` expectation is updated; new unit test `tests/unit/partner-version-theme.test.mjs`.
-- UX: Echo's codes THEME-UX-1 to THEME-UX-8.
+- UX: Echo's codes THEME-UX-1 to THEME-UX-8. Echo's visual check at `bb0713f` found THEME-UX-9 (must-fix: the picker layout was overridden by `.borrower-record` rules) and THEME-UX-10, 11 and 12; all are fixed in `9ff384a`, together with the new `--theme-strip-separator` variable and the compact-row e2e assertion. Echo's re-check on `360f9a2` is pending.
 - Forge: not applicable (no infrastructure change).
 
 Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `database/README.md`, `docs/Development_Read_Service.md`, `project/Documents/Development_Changes.md`. Not changed now: `project/Documents/Release_Tracker.md` and `project/Documents/Environment_Inventory.md` change after the R222 closure merges; the Data Dictionary follows a PROD capture (see Not run).
@@ -34,7 +34,8 @@ Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/
 | Full `Test-StatementBatch` on disposable | Pass; 169 migrations, schema matches `public-functions.sql` (`1040b00`, Byte) |
 | e2e V169, desktop and mobile Chromium | 2 passed (`1040b00`, Byte) |
 | `npm run check:docs` | Pass (records commit after `1040b00`) |
-| Visual check (Echo) | Pending |
+| Visual check (Echo) at `bb0713f` | THEME-UX-9 to 12 found, fixed in `9ff384a` |
+| Visual re-check (Echo) at `360f9a2` | Pending |
 | Pull request `Development checks` | Pending |
 
 ## Review
@@ -47,11 +48,11 @@ Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (t
 - The Pending rows of the Checks table: still to be run.
 
 ## Recovery
-Before promotion, revert the Git commits (`bb0713f`, `1040b00` and the records). After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
+Before promotion, revert the Git commits (`bb0713f`, `1040b00`, `9ff384a` and the records). After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
 
 ## Open questions
 - None. Deploy order at promotion (confirmed by Byte): database first (V169, verified backup required, before any service that sends `themeColour`), then the read and command services, then Hosting.
 
 ## Remaining work
-- Byte: V169, contract, read, PWA files and tests (one writer of source). Echo: UX review against THEME-UX-1 to THEME-UX-8. Chase: verify and fill the Checks table.
-- Dewey, after R222 closure merges: the Release_Tracker row for R223 and, after promotion, the Environment Inventory pins, the PROD-capture Data Dictionary update and the promotion record.
+- Byte: V169, contract, read, PWA files and tests (one writer of source). Echo: re-check at `360f9a2`. Chase: verify and fill the Checks table.
+- Dewey, after promotion: the Environment Inventory pins, the PROD-capture Data Dictionary update and the promotion record.
