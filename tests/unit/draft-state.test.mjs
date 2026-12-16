@@ -17,7 +17,7 @@ test('saved draft rows: newest first, label fallback, type in the current langua
  assert.equal(drafts[0].key,'draft:loan:a');
 });
 test('receiving payment drafts: legacy rows without a domain are payment drafts; tied by the borrower id key',()=>{
- assert.equal(draftDomain({formVersion:6,selectionRows:[],notes:''}),'payment');assert.equal(draftDomain({selectionRows:[]}),'payment');assert.equal(draftDomain({domain:'loan',draft:{}}),'loan');assert.equal(draftDomain({draft:{}}),undefined);assert.equal(draftDomain(undefined),undefined);
+ assert.equal(draftDomain({formVersion:6,selectionRows:[],notes:''}),'payment');assert.equal(draftDomain({selectionRows:[]}),'payment');assert.equal(draftDomain({domain:'loan',draft:{}}),'loan');assert.equal(draftDomain({borrowerId:'B1',allocationMethod:'Selected Charges',selectedChargeIds:[]}),'payment');assert.equal(draftDomain({borrowerId:'B1'}),undefined);assert.equal(draftDomain({draft:{}}),undefined);assert.equal(draftDomain(undefined),undefined);
  const rows=savedDraftRows([{key:'draft:B1',savedAt:2,value:{formVersion:6,selectionRows:[]}},{key:'draft:B2',savedAt:1,value:{formVersion:6,domain:'payment',label:'Somchai',selectionRows:[]}}],['B1'],false);
  assert.deepEqual(rows.map(row=>[row.key,row.label,row.type,row.tied]),[['B1','Payment draft','Payment draft',true],['B2','Somchai','Payment draft',false]]);
 });

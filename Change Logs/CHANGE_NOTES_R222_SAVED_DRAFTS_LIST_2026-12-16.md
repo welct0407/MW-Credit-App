@@ -20,7 +20,8 @@ Owner request of 16 December 2026 (Will): forms kept telling the owner to "Remov
 | Chase: `saved-drafts-list.spec.ts`, mobile-webkit, commit 7529b2ea | 5 of 5 pass |
 | Chase: `phase5-borrower-independent.spec.ts` five-draft limit and exact-alert tests, desktop-chromium, commit 7529b2ea | 11 of 11 pass |
 | Echo: visual review, iPhone WebKit (TH) and desktop (EN) | No blockers |
-| Pull request `Development checks` | TBD |
+| PR #468 first run, `e2e (shard 2 of 3)` | Failed: `phase5-offline-sdk-independent.spec.ts:8` asserted that no draft label appears anywhere in the Saved changes region, which the Saved drafts list now does on purpose. The assertion is now scoped to the saved-change card and the test checks the five drafts under Saved drafts; a legacy payment draft (`borrowerId` + `allocationMethod`) is now typed Payment. Re-run locally: that spec plus `saved-drafts-list.spec.ts`, desktop-chromium, 6 of 6 pass; `draft-state` unit tests 5 of 5; typecheck exit 0 |
+| Pull request `Development checks` | TBD (second run) |
 | `npm run check:docs` | 0 failures, 0 warnings |
 
 ## Not run

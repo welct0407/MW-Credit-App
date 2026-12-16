@@ -8,9 +8,9 @@ export function draftLimitMessage(thai:boolean,thing:{en:string;th:string}={en:'
 }
 const draftTypes:Record<string,[string,string]>={borrower:['Borrower','ผู้กู้'],loan:['Loan','สินเชื่อ'],charge:['Charge','ยอดเรียกเก็บ'],expense:['Expense','ค่าใช้จ่าย'],payment:['Payment','รับชำระ'],management:['Account','บัญชี'],preference:['Preference','การตั้งค่า'],referrer:['Referrer','ผู้แนะนำ']};
 /** The draft's domain; a receiving (payment) draft saved before R221 has none and is recognized by its selection rows. */
-export function draftDomain(value:any):string|undefined{return typeof value?.domain==='string'?value.domain:Array.isArray(value?.selectionRows)||typeof value?.formVersion==='number'?'payment':undefined}
+export function draftDomain(value:any):string|undefined{return typeof value?.domain==='string'?value.domain:Array.isArray(value?.selectionRows)||typeof value?.formVersion==='number'||typeof value?.borrowerId==='string'&&typeof value?.allocationMethod==='string'?'payment':undefined}
 export type SavedDraftRow={key:string;label:string;type:string;savedAt:number;tied:boolean};
-/** R221 Saved drafts list: newest first (key order on a tie). key is the repository id without the `draft:` prefix; tied marks a
+/** R222 Saved drafts list: newest first (key order on a tie). key is the repository id without the `draft:` prefix; tied marks a
  * draft kept with a saved change waiting to sync (pendingDraftKeys: offline-sync savedChangeDraftKey of each pending row). */
 export function savedDraftRows(drafts:readonly {key:string;savedAt:number;value?:any}[],pendingDraftKeys:Iterable<string|null|undefined>,thai:boolean):SavedDraftRow[]{
  const tied=new Set(pendingDraftKeys);
