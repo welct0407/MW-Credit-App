@@ -16,7 +16,7 @@ const five=async(page:Page)=>{await seedDraft(page,'borrower:synthetic','SYNTHET
 test('1 five drafts: 5 of 5, limit note, newest first, tied row has no Remove; Cancel keeps the draft',async({page})=>{
  await harness(page);await five(page);await seedPending(page,'synthetic');const region=await open(page);
  await expect(region.getByRole('heading',{name:'Saved drafts (5 of 5)'})).toBeVisible();
- await expect(region.getByText('The draft limit is reached. Remove one so new forms can be kept.')).toBeVisible();
+ await expect(region.getByText('The draft limit is reached. Remove one or all below so new forms can be kept.')).toBeVisible();
  const rows=region.locator('ul.saved-drafts-list > li.borrower-card.saved-change-card');await expect(rows).toHaveCount(5);
  await expect(rows.nth(0)).toContainText('SYNTHETIC draft five');await expect(rows.nth(4)).toContainText('SYNTHETIC tied one');
  await expect(rows.nth(0)).toContainText('Borrower draft');
@@ -71,4 +71,50 @@ test('5 a receiving payment draft tied to its saved payment has no Remove; a leg
  const region=await open(page);const rows=region.locator('ul.saved-drafts-list > li');await expect(rows).toHaveCount(2);
  await expect(rows.nth(0)).toContainText('Payment draft');await expect(rows.nth(0).getByRole('button',{name:/^Remove draft/})).toHaveCount(1);
  await expect(rows.nth(1)).toContainText('SYNTHETIC payer');await expect(rows.nth(1)).toContainText('Kept with a saved change waiting to sync');await expect(rows.nth(1).getByRole('button')).toHaveCount(0);
+});
+
+// R222 hotfix (owner screenshot, wide desktop window): on the fixed desktop shell main clips its overflow, so the Saved changes
+// screen must be its own scrolling area; otherwise the fifth draft's Remove cannot be reached. A wheel over the screen (no
+// programmatic scrollIntoView) must bring it into view at each layout: desktop, short desktop, tablet and phone widths.
+test('6 the last draft Remove is reachable by scrolling with five drafts and two saved changes',async({page,isMobile})=>{
+ test.skip(isMobile,'mouse wheel is unavailable in mobile emulation; the desktop project covers each width below');
+ await harness(page);for(const n of ['one','two','three','four','five'])await seedDraft(page,'borrower:'+n,'SYNTHETIC draft '+n);
+ await page.evaluate(async()=>{const repo=(window as any).__realNoteRepository;for(const id of ['cccccccc-cccc-4ccc-8ccc-cccccccccccc','dddddddd-dddd-4ddd-8ddd-dddddddddddd'])await repo.savePending(id,{domain:'borrower',borrowerLabel:'SYNTHETIC change '+id.slice(0,4),command:{requestId:id,operation:'borrower.update',targetId:'other-'+id.slice(0,4),expectedVersion:'a'.repeat(64),predecessorRequestId:null,receiptId:null,inputs:{note:'saved'}}})});
+ for(const [width,height] of [[1280,720],[1440,900],[1180,820],[820,1180],[390,844]]){
+  await page.setViewportSize({width,height});const region=await open(page);
+  const rows=region.locator('ul.saved-drafts-list > li');await expect(rows).toHaveCount(5);
+  const last=rows.nth(4).getByRole('button',{name:'Remove draft SYNTHETIC draft one'});
+  await region.getByRole('heading',{name:'Saved changes'}).hover();
+  for(let i=0;i<10;i++){await page.mouse.wheel(0,600);if(await last.evaluate(e=>{const r=e.getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0}))break}
+  await expect(last,`${width}×${height}`).toBeInViewport({ratio:1});
+  await last.click({trial:true});
+  await page.evaluate(()=>(window as any).selectBackCase(null));
+ }
+});
+
+// R223 (owner: "add one button to clear all the saved drafts in the same page"): Remove all drafts removes every draft except
+// one kept with a saved change waiting to sync, behind the same confirm dialog (Cancel focused first; Cancel keeps all).
+test('7 Remove all drafts keeps the tied draft; Cancel keeps all; hidden when nothing is removable',async({page})=>{
+ await harness(page);await five(page);await seedPending(page,'synthetic');const region=await open(page);
+ const all=region.getByRole('button',{name:'Remove all drafts',exact:true});await expect(all).toBeVisible();
+ expect(await all.evaluate(e=>e.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+ await all.click();const dialog=page.getByRole('dialog',{name:'Remove all drafts?'});await expect(dialog).toBeVisible();
+ await expect(dialog).toContainText('4 drafts are removed from this device; nothing was sent. 1 kept with a saved change stays.');
+ await expect(dialog.getByRole('button',{name:'Cancel'})).toBeFocused();await dialog.getByRole('button',{name:'Cancel'}).click();
+ await expect(dialog).toHaveCount(0);await expect(all).toBeFocused();expect(await draftKeys(page)).toHaveLength(5);
+ await all.click();await page.getByRole('dialog',{name:'Remove all drafts?'}).getByRole('button',{name:'Remove all',exact:true}).click();
+ await expect(region.getByRole('status').filter({hasText:'Removed 4 drafts.'})).toBeVisible();
+ await expect(region.getByRole('heading',{name:'Saved drafts (1 of 5)'})).toBeVisible();await expect(region.getByRole('heading',{name:'Saved drafts (1 of 5)'})).toBeFocused();
+ expect(await draftKeys(page)).toEqual(['draft:borrower:synthetic']);await expect(all).toHaveCount(0);
+});
+
+test('8 Remove all drafts is hidden on the read-only (offlineOnly) mount',async({page})=>{
+ await harness(page);await seedDraft(page,'borrower:one','SYNTHETIC one');await seedDraft(page,'borrower:two','SYNTHETIC two');const region=await open(page,'queue-list-readonly');
+ await expect(region.getByRole('heading',{name:'Saved drafts (2 of 5)'})).toBeVisible();await expect(region.getByRole('button',{name:'Remove all drafts'})).toHaveCount(0);
+});
+
+test('9 a default expense label shows the type once, in either stored language',async({page})=>{
+ await harness(page);await seedDraft(page,'expense:a','Expense draft','expense');await seedDraft(page,'expense:b','ร่างค่าใช้จ่าย','expense');const region=await open(page);
+ const rows=region.locator('ul.saved-drafts-list > li');await expect(rows).toHaveCount(2);
+ for(const i of [0,1])expect((await rows.nth(i).innerText()).match(/Expense draft/g)).toHaveLength(1);
 });
