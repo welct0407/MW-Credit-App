@@ -1,7 +1,7 @@
 # Change notes — R224 theme colour per account (V169), 16 December 2026
 
 ## Purpose
-Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R224 product work. The work started as R223 and moved to R224 because R223 was frozen for the Hosting-only Saved changes scroll fix (owner-authorized PROD scope). It was held until the R222 release (tag R222 on `49bcd56c`, closure PR #469, `main` `a17a718`; `main` merged into the branch at `360f9a2`) and then until the R223 release (tag R223 on `2e107baa`, PR #470; closure PR #472, `main` `e60c613a`), at the owner's instruction. PR #471 merged `main` at the R224 merge commit (the merge commit that carries these records). Status: verified locally; applied to DEV on 16 December 2026 (V169 installed 14:10:46Z after a verified backup at V168); PROD awaiting owner instruction.
+Owner request (Will): let each user choose the app's theme colour on the About page. Source: the pending task "Theme colour selection in About page", added 13 December 2026. R224 product work. The work started as R223 and moved to R224 because R223 was frozen for the Hosting-only Saved changes scroll fix (owner-authorized PROD scope). It was held until the R222 release (tag R222 on `49bcd56c`, closure PR #469, `main` `a17a718`; `main` merged into the branch at `360f9a2`) and then until the R223 release (tag R223 on `2e107baa`, PR #470; closure PR #472, `main` `e60c613a`), at the owner's instruction. PR #471 merged `main` at the R224 merge commit (the merge commit that carries these records). Status: PR #471 merged; applied to DEV; follow-up fixes in progress; PROD awaiting owner instruction. PR #471 was merged into `main` as `6f8c4495` at the owner's instruction ("merge, and test it in Dev using test account and let Echo review the app in Dev", 16 December 2026); V169 was applied to DEV on 16 December 2026 (installed 14:10:46Z after a verified backup at V168).
 
 ## Changes
 Owner decisions of 16 December 2026 (Will):
@@ -21,7 +21,7 @@ Design (Archie, Byte, Echo):
 - UX: Echo's codes THEME-UX-1 to THEME-UX-8. Echo's visual check at `bb0713f` found THEME-UX-9 (must-fix: the picker layout was overridden by `.borrower-record` rules) and THEME-UX-10, 11 and 12; all are fixed in `9ff384a`, together with the new `--theme-strip-separator` variable and the compact-row e2e assertion. Echo's re-check on `360f9a2` is pending.
 - Forge: not applicable (no infrastructure change).
 
-Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `database/README.md`, `docs/Development_Read_Service.md`, `project/Documents/Development_Changes.md`. Also updated: `project/Documents/Release_Tracker.md`. `project/Documents/Environment_Inventory.md` changes after promotion; the Data Dictionary follows a PROD capture (see Not run).
+Code commits: `bb0713f` (Byte), review fixes `1040b00` and `9ff384a`, DEV follow-up `e0c0d46e`; PR #471 merged as `6f8c4495`. Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `database/README.md`, `docs/Development_Read_Service.md`, `project/Documents/Development_Changes.md`. Also updated: `project/Documents/Release_Tracker.md`. `project/Documents/Environment_Inventory.md` changes after promotion; the Data Dictionary follows a PROD capture (see Not run).
 
 ## Checks
 | Command | Result |
@@ -42,10 +42,27 @@ Code commit: `bb0713f` (Byte). Documents updated: this note, `project/Documents/
 | e2e V169 at `360f9a2`, mobile and desktop Chromium (Chase) | Pass |
 | Reused by Chase | lint, focused unit tests, theme SQL and full `Test-StatementBatch` from Byte at `1040b00` and `9ff384a` |
 | PR #471 `Development checks` on `d591dfb` | Pass: all shards including the iPhone and iPad WebKit shards, database rebuilds, lint, test; mergeable clean |
-| Re-check on the R224 merge | Pending (CI on the next push) |
+| PR #471 required check on the records head `ec690ead` (run 49819807929) | Pass (evidence reused); merged as `6f8c4495` |
+| DEV functional test (Chase, test account `claude-dev-test`, write guard allowing only `preference.update` of `themeColour`, 14:25Z to 14:34Z) | Steps 1 to 9 pass: presets, custom, invalid input, Environment colour; API negatives (400 `invalid_request` for uppercase, short, number and empty; 422 `source_conflict` for a stale version); partner version unchanged across theme changes; sign-out and sign-in; no ERROR or 5xx; final `themeColour` null. Found: "Preferences saved." never shows, and the save takes 6.5 to 8.4 s on the client |
+| DEV UX review (Echo; real WebKit iPhone 17 Pro Max and desktop Chromium; Teal, Charcoal, `#ffd54f`; Dashboard, Collection, a borrower, Cash, Saved changes) | Pages coherent, money and status colours untouched; THEME-UX-13 to 15 found (below); final `themeColour` null |
+| Follow-up `e0c0d46e` (Byte): `npm run lint` | Pre-existing findings only |
+| Follow-up `e0c0d46e`: `npm run typecheck` | Pass |
+| Follow-up `e0c0d46e`: focused unit tests | 32 pass, 0 fail, 1 skip |
+| Follow-up `e0c0d46e`: V169 e2e, Chromium | 2 passed |
+| Follow-up `e0c0d46e`: R062, R063, R102 and R122 e2e, desktop Chromium | 9 passed |
+| Follow-up `e0c0d46e`: review (Chase) | Pending |
+| Follow-up `e0c0d46e`: PR `Development checks`, then DEV deploy and re-check | Pending (owner: "ship the fixes to DEV once CI passes") |
 
 ## Review
 Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (the Dashboard `#1a73e8` and the `#2563eb` focus outlines) is left unchanged by intent.
+
+## DEV findings and follow-up (16 December 2026)
+- THEME-UX-13 (must-fix): the saved message is wiped. Cause confirmed. Fixed in `e0c0d46e` (row messages are kept apart from final outcomes).
+- THEME-UX-14 (must-fix copy): the failure message points to an empty Waiting to sync. Fixed in `e0c0d46e` (connection wording when nothing is pending, EN and TH, colour or generic). Cause inferred from the code.
+- THEME-UX-15 (nice-to-have): the light-colour hint. Fixed in `e0c0d46e`.
+- THEME-UX-16: the grey Closed loans heading is intentional muting from R202 (`3a743b08`); no change. THEME-UX-17: the sidebar highlight on Saved changes is not from this feature; no change.
+- Slow save (6.5 to 8.4 s on the client): `e0c0d46e` reads the online version straight from the server (cached fallback only offline or on failure, never on 401/403) and skips the status read before posting a just-saved, never-sent request. The causes (a version read re-running during offline-data commits, a slow IndexedDB bundle read on WebKit, the extra status round trip) are inferred from the code, not measured.
+- Not reviewed by Echo: Review, Thai on phone in DEV, Home Screen, iPad.
 
 ## Not run
 - Data Dictionary (`public."Partners"`, the two preference functions): by convention it is updated from a PROD capture after promotion (as for R220), not from source; pending.
@@ -53,16 +70,17 @@ Chase's review of `bb0713f`: D1, R1, R2, R3 and N2 are fixed in `1040b00`. N1 (t
 - The phase6-management integration test and the en_US collation SQL run: not run locally; the PR's CI covers both.
 - Echo did not check the R222 Saved changes screen under a theme (no fixture with a saved change).
 - WebKit for the V169 e2e (the phase5 spec skips WebKit by design) and real devices: unverified.
-- The pull request's `Development checks` (including the en_US collation): pending.
+- The follow-up `e0c0d46e` has no PR `Development checks`, Chase review, DEV deploy or re-check yet.
+- The en_US collation SQL run is covered by CI (PR #471 passed).
 
 ## Recovery
-Before promotion, revert the Git commits (`bb0713f`, `1040b00`, `9ff384a` and the records). After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
+Before promotion, revert the Git commits (`bb0713f`, `1040b00`, `9ff384a`, `e0c0d46e` and the records). After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
 
 ## Open questions
 - None. Deploy order at promotion (confirmed by Byte): database first (V169, verified backup required, before any service that sends `themeColour`), then the read and command services, then Hosting.
 
 ## Remaining work
-- Byte: V169, contract, read, PWA files and tests (one writer of source). The PR's `Development checks`, then the DEV apply.
+- Byte's follow-up `e0c0d46e`: Chase's review, the PR `Development checks`, then the DEV deploy and re-check (Echo, Chase).
 - Dewey, after promotion: the Environment Inventory pins, the PROD-capture Data Dictionary update and the promotion record.
 
 ## DEV deployment record (Forge, 16 December 2026 UTC)
