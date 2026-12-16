@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-16T04:56:29.237Z",
+  "at": "2026-12-16T06:23:53.684Z",
   "passed": true,
   "checks": [
     {
@@ -60,6 +60,15 @@
         "thisEqualsPerformanceTable": true,
         "changePctBlankWhenCompareZeroOrBlank": true,
         "overdueTodayEqualsChargeHealth": true
+      }
+    },
+    {
+      "name": "vs-previous tables use the Compare ranges",
+      "passed": true,
+      "detail": {
+        "perfBothColumnsEqualCompareTable": true,
+        "incomeBothColumnsEqualCompareTableSigned": true,
+        "changePctBlankWhenPreviousZeroOrBlank": true
       }
     },
     {

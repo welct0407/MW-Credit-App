@@ -204,8 +204,10 @@ def lane(status, emoji_name, first, first_title, second, second_title, sort_fiel
 # Basis: posting dates on models 70 Loan Book, 71 Repayment Ledger and 186 Income Events (as questions 217-219, 384, 387);
 # cash in and out from public.reporting_cash_period() (snippet 3) for All accounts, blank before that scope's Available From.
 # Field filters use the `[[{{tag}} --]]` pattern of question 387: the set filter replaces the rest of that line.
+# 16 Dec 2026 (owner): the vs-previous tables of Performance (387) and Income (384) use the same ranges through ranges_sql()
+# with their own period tag and the mode fixed to Same days last month (no Compare to or Compare range tags).
 # ---------------------------------------------------------------------------------------------------------
-COMPARE_RANGES = """WITH clock AS (SELECT public.olap_reporting_date() today),
+RANGES_TEMPLATE = """WITH clock AS (SELECT public.olap_reporting_date() today),
  available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
  picked AS (
  SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
@@ -246,6 +248,66 @@ COMPARE_RANGES = """WITH clock AS (SELECT public.olap_reporting_date() today),
  ), periods AS (
  SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)
  )""".replace('__DEFAULT__', COMPARE_MODES[0]).replace('__MODES__', ','.join(f"'{m}'" for m in COMPARE_MODES))
+FIXED_CUSTOM = (' custom AS (\n SELECT d."Date" FROM (SELECT generate_series(DATE \'1900-01-01\',DATE \'2199-12-31\',INTERVAL \'1 day\')::date AS "Date") d\n'
+                ' WHERE [[{{compare_range}} --]] false\n )')
+FIXED_MODE = " mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'%s') m)" % COMPARE_MODES[0]
+
+
+def ranges_sql(period_tag='period', modes=True):
+    """The one range resolver: This, Compare (as `periods` rows 'this' and 'compare') and their status. With modes=False the
+    comparison is always Same days last month and the query names only `period_tag` (for 384 and 387)."""
+    sql = RANGES_TEMPLATE.replace('{{period}}', '{{' + period_tag + '}}')
+    if not modes:
+        for old, new in ((FIXED_CUSTOM, ' custom AS (SELECT NULL::date AS "Date" WHERE false)'),
+                         (FIXED_MODE, " mode AS (SELECT '%s'::text m)" % COMPARE_MODES[0])):
+            assert sql.count(old) == 1, old
+            sql = sql.replace(old, new)
+    return sql
+
+
+COMPARE_RANGES = ranges_sql()
+
+
+def vs_previous_sql(period_tag, totals, rows):
+    """384 and 387 (16 Dec 2026): This and Previous = Same days last month from ranges_sql(); `totals` computes one row per valid
+    side (`periods` p with p, s, e); `rows` are (measure, expression over t). Columns and Change % as before (Change ÷ |previous|,
+    blank when previous is 0); a side that is not valid (before 2026-08-01, future, non-continuous) is blank, never 0."""
+    values = ','.join(f"({i},'{m}',{e})" for i, (m, e) in enumerate(rows, 1))
+    return (ranges_sql(period_tag, modes=False) + ',\n totals AS (\n' + totals + '\n FROM periods p WHERE p.ok\n ), m AS (\n'
+            " SELECT v.ord,v.metric,max(v.amount) FILTER (WHERE q.p='this') cur,max(v.amount) FILTER (WHERE q.p='compare') prev\n"
+            ' FROM periods q LEFT JOIN totals t USING (p) CROSS JOIN LATERAL (VALUES ' + values + ') v(ord,metric,amount)\n'
+            ' GROUP BY v.ord,v.metric\n )\n'
+            'SELECT metric AS "Measure",cur AS "This period",prev AS "Previous period",cur-prev AS "Change",'
+            '(cur-prev)/nullif(abs(prev),0) AS "Change %" FROM m ORDER BY ord')
+
+
+# Performance (387): the measures of questions 217-219 and 234 on models 71 and 70, as before.
+PERF_VS_PREVIOUS_SQL = vs_previous_sql('performance_period', """ SELECT p.p,
+ (SELECT coalesce(sum(s."Interest Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.s AND p.e) interest,
+ (SELECT coalesce(sum(s."Principal Amount"),0) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.s AND p.e) issued,
+ (SELECT count(*) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.s AND p.e) loans,
+ (SELECT coalesce(sum(s."Principal Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.s AND p.e) returned""",
+    [('Gross interest', 't.interest'), ('Principal issued', 't.issued'), ('Loans issued', 't.loans::numeric'),
+     ('Principal returned', 't.returned'), ('Net principal deployed', 't.issued-t.returned')])
+# Income (384): model 186, costs negative (9 Nov 2026), Net profit = Income + Expenses + Write-offs, per day over the side's days.
+INCOME_VS_PREVIOUS_SQL = vs_previous_sql('statement_period', """ SELECT p.p,p.e-p.s+1 days,
+ coalesce((SELECT sum(e."Income") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0) income,
+ -abs(coalesce((SELECT sum(e."Expenses") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0)) expenses,
+ -abs(coalesce((SELECT sum(e."Principal Write-offs") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0)) writeoffs""",
+    [('Income', 't.income'), ('Expenses', 't.expenses'), ('Write-offs', 't.writeoffs'),
+     ('Net profit', 't.income+t.expenses+t.writeoffs'), ('Net profit per day', '(t.income+t.expenses+t.writeoffs)/nullif(t.days,0)')])
+# Same-days-last-month cases (owner, 16 Dec 2026), run by --refine --dry-run.
+VS_PREVIOUS_CASES = [
+    {'label': 'this month (open)', 'values': {'@': 'thismonth'}},
+    {'label': 'whole November', 'values': {'@': 'lastmonth'}},
+    {'label': '29-31 Mar 2027 (future, blank)', 'values': {'@': '2027-03-29~2027-03-31'}},
+    {'label': '29-31 Oct (vs 29-30 Sep)', 'values': {'@': '2026-10-29~2026-10-31'}},
+    {'label': 'August (previous before 2026-08-01)', 'values': {'@': '2026-08-01~2026-08-31'}},
+]
+
+
+def vs_cases(filter_id):
+    return [{'label': c['label'], 'values': {filter_id: c['values']['@']}} for c in VS_PREVIOUS_CASES]
 
 # Position at the end D of each side: D = today reads the live models (73 Outstanding Principal and Active Loans; distinct
 # Borrower ID of model 70 loans with Loan Status 'Active'), an earlier D the end-of-day row of public.reporting_daily_snapshot
@@ -640,16 +702,20 @@ NEW_QUESTIONS = {
     'income.vs-previous': {
         'name': 'This period and the previous period', 'display': 'table', 'kind': 'native',
         'basis': 'snippet 2 Income statement period (model 186 Income Events)', 'origin': 168, 'params': ['statement-period'],
-        'definition': 'Native: for the selected statement period and the immediately preceding period of equal length, one row '
-                      'per measure (Income, Expenses, Write-offs, Net profit, Net profit per day; R116) with This period, Previous period, Change '
+        'sql': INCOME_VS_PREVIOUS_SQL,
+        'tags': {'statement_period': {'parameter': 'statement-period', 'kind': 'date', 'display': 'Statement period'}},
+        'dry_run_cases': vs_cases('statement-period'),
+        'definition': 'Native: for the selected statement period (end clamped to today) and the same days last month (each end '
+                      '− 1 month, clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, '
+                      'the rule of the Compare tab), one row per measure (Income, Expenses, Write-offs, Net profit, Net profit per day; R116) with This period, Previous period, Change '
                       'and Change %. Costs are negative (9 Nov 2026): Expenses and Write-offs are −|sum|, Net profit = Income + Expenses + '
-                      'Write-offs; Change = this − previous, Change % = Change ÷ |previous|. Previous period blank before the reporting '
-                      'calendar. Whole baht, one-decimal percent. Cells of the four amount columns: negative red, positive green.',
+                      'Write-offs; Change = this − previous, Change % = Change ÷ |previous| (blank when previous is 0). A side that starts '
+                      'before the reporting calendar (2026-08-01) or in the future is blank. Whole baht, one-decimal percent. Cells of the four amount columns: negative red, positive green.',
         'settings': {'table.column_formatting': [
                          {'id': 0, 'columns': AMOUNT_COLUMNS, 'type': 'single', 'operator': '<', 'value': 0, 'color': '#F6CDD4', 'highlight_row': False},
                          {'id': 1, 'columns': AMOUNT_COLUMNS, 'type': 'single', 'operator': '>', 'value': 0, 'color': '#BFE8D2', 'highlight_row': False}]},
         'reconcile': 'This period equals 168, −|169|, −|write-offs|, 170, 171; Income + Expenses + Write-offs = Net profit in both periods; '
-                     'previous equals them with the preceding range (built, verified).',
+                     'previous equals them for the same days last month; Expenses, Write-offs and Net profit equal compare.table (signed) for the same range.',
     },
     'income.monthly': {
         'name': 'Monthly income, expenses, write-offs and net profit', 'display': 'combo', 'kind': 'mbql',
@@ -711,11 +777,16 @@ NEW_QUESTIONS = {
     'perf.vs-previous': {
         'name': 'This period and the previous period', 'display': 'table', 'kind': 'native',
         'basis': 'models 71 Repayment Ledger and 70 Loan Book (pattern of questions 217–219)', 'origin': 217, 'params': ['period'],
-        'definition': 'Native: for the selected Period and the preceding period of equal length, one row per measure: Gross '
-                      'interest, Principal issued, Loans issued, Principal returned and Net principal deployed (issued − returned), '
-                      'with This period, Previous period, Change and Change %. Same date rules as questions 217–219.',
+        'sql': PERF_VS_PREVIOUS_SQL,
+        'tags': {'performance_period': {'parameter': 'period', 'kind': 'date', 'display': 'Performance period'}},
+        'dry_run_cases': vs_cases('period'),
+        'definition': 'Native: for the selected Period (end clamped to today) and the same days last month (each end − 1 month, '
+                      'clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, the rule of the '
+                      'Compare tab), one row per measure: Gross interest, Principal issued, Loans issued, Principal returned and Net '
+                      'principal deployed (issued − returned), with This period, Previous period, Change and Change % (Change ÷ |previous|, '
+                      'blank when previous is 0). A side before 2026-08-01 or in the future is blank.',
         'settings': {'table.column_formatting': 'Change and Change % columns: positive green, negative red'},
-        'reconcile': 'Rows 1–3 equal 217–219 (built, verified); row 5 equals question 234 for the same Period; previous equals the preceding range.',
+        'reconcile': 'Rows 1–3 equal 217–219 (built, verified); row 5 equals question 234 for the same Period; both columns equal compare.table This and Compare for the same Period.',
     },
     # ---- Borrowers ---------------------------------------------------------------------------------------
     'borrowers.principal-top5': {

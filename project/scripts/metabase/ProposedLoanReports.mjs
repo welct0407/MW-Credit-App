@@ -38,49 +38,8 @@ const positionSql=column=>`WITH clock AS (SELECT (CURRENT_TIMESTAMP AT TIME ZONE
 SELECT CASE WHEN s.position_date=c.today THEN (SELECT p."${column}" FROM {{#73}} p LIMIT 1)
  WHEN s.position_date<c.today THEN (SELECT p."${column}" FROM {{#205}} p WHERE p."Date"=s.position_date ORDER BY p."Generated At" DESC NULLS LAST LIMIT 1) END AS "${column}"
 FROM selected s CROSS JOIN clock c`;
-// Pattern of questions 217-219: live days of the selected Period, plus the preceding period of equal length.
-const perfSql=`WITH clock AS (SELECT public.olap_reporting_date() today),
- available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
- selected AS (
- SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
- WHERE [[{{performance_period}} --]] d."Date" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)
- ), bounds AS (SELECT min("Date") starts,max("Date") ends,count(*)::int days,
- count(*)>0 AND count(*)=max("Date")-min("Date")+1 continuous FROM selected),
- periods AS (
- SELECT 'this' p,b.starts,least(b.ends,c.today) ends,b.starts>=a.starts ok FROM bounds b CROSS JOIN clock c CROSS JOIN available a WHERE b.continuous
- UNION ALL SELECT 'previous',b.starts-b.days,b.starts-1,b.starts-b.days>=a.starts FROM bounds b CROSS JOIN available a WHERE b.continuous
- ), totals AS (
- SELECT p.p,p.ok,
- (SELECT coalesce(sum(s."Interest Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.starts AND p.ends) interest,
- (SELECT coalesce(sum(s."Principal Amount"),0) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.starts AND p.ends) issued,
- (SELECT count(*) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.starts AND p.ends) loans,
- (SELECT coalesce(sum(s."Principal Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.starts AND p.ends) returned
- FROM periods p
- ), m AS (
- SELECT v.ord,v.metric,max(v.amount) FILTER (WHERE t.p='this') cur,max(v.amount) FILTER (WHERE t.p='previous' AND t.ok) prev
- FROM totals t CROSS JOIN LATERAL (VALUES (1,'Gross interest',t.interest),(2,'Principal issued',t.issued),(3,'Loans issued',t.loans::numeric),(4,'Principal returned',t.returned),(5,'Net principal deployed',t.issued-t.returned)) v(ord,metric,amount)
- GROUP BY v.ord,v.metric
- )
-SELECT metric AS "Measure",cur AS "This period",prev AS "Previous period",cur-prev AS "Change",(cur-prev)/nullif(abs(prev),0) AS "Change %" FROM m ORDER BY ord`;
-// Pattern of snippet 2: selected statement period and the preceding period of equal length on model 186. R116 (V128): model 186
-// "Income" is gross profit and "Principal Write-offs" the df10: principal write-offs (positive in the model, like Expenses).
-// 9 Nov 2026: costs are shown negative (-abs), so Net profit = Income + Expenses + Write-offs as displayed.
-const incomeSql=`WITH selected AS (SELECT d."Date" FROM public.reporting_statement_calendar d WHERE true [[AND {{statement_period}}]]),
- available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
- bounds AS (SELECT min("Date") starts,max("Date") ends,count(*)::int days FROM selected),
- periods AS (
- SELECT 'this' p,b.starts,b.ends,b.days,true ok FROM bounds b WHERE b.days>0 AND b.days=b.ends-b.starts+1
- UNION ALL SELECT 'previous',b.starts-b.days,b.starts-1,b.days,b.starts-b.days>=a.starts FROM bounds b CROSS JOIN available a WHERE b.days>0 AND b.days=b.ends-b.starts+1
- ), totals AS (
- SELECT p.p,p.ok,p.days,coalesce((SELECT sum(e."Income") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0) income,
- -abs(coalesce((SELECT sum(e."Expenses") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0)) expenses,
- -abs(coalesce((SELECT sum(e."Principal Write-offs") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0)) writeoffs FROM periods p
- ), m AS (
- SELECT v.ord,v.metric,max(v.amount) FILTER (WHERE t.p='this') cur,max(v.amount) FILTER (WHERE t.p='previous' AND t.ok) prev
- FROM totals t CROSS JOIN LATERAL (VALUES (1,'Income',t.income),(2,'Expenses',t.expenses),(3,'Write-offs',t.writeoffs),(4,'Net profit',t.income+t.expenses+t.writeoffs),(5,'Net profit per day',(t.income+t.expenses+t.writeoffs)/nullif(t.days,0))) v(ord,metric,amount)
- GROUP BY v.ord,v.metric
- )
-SELECT metric AS "Measure",cur AS "This period",prev AS "Previous period",cur-prev AS "Change",(cur-prev)/nullif(abs(prev),0) AS "Change %" FROM m ORDER BY ord`;
+// 16 Dec 2026: the vs-previous tables (384 Income, 387 Performance) are defined in build_design.py on the Compare tab's ranges
+// (same days last month); only their presentation stays here.
 // 9 Nov 2026: the income table's cell rules (negative red, positive green on the four amount columns) come from the layout.
 const incomeTable={'table.pivot':false,column_settings:{...fmt(['This period','Previous period','Change']),...fmt(['Change %'],pct)}};
 const compareTable={'table.pivot':false,column_settings:{...fmt(['This period','Previous period','Change']),...fmt(['Change %'],pct)},'table.column_formatting':[{id:0,columns:['Change %','Change'],type:'single',operator:'>',value:0,color:'#84BB4C',highlight_row:false},{id:1,columns:['Change %','Change'],type:'single',operator:'<',value:0,color:'#ED6E6E',highlight_row:false}]};
@@ -109,11 +68,11 @@ export function questions(sources={},state={},baseline){
    visualization_settings:{'scalar.compact_primary_number':false,'scalar.field':'Principal at work','scalar.comparisons':[{id:'first',type:'periodsAgo',value:29}],column_settings:fmt(['Principal at work'])},mappings:{period:['dimension',f('Date','type/Date')]}},
   'cash.pool-selected':{dataset_query:native(positionSql('Total Cash Pool'),[model(205),model(73),dateTag('position_date','Date')]),visualization_settings:{'scalar.field':'Total Cash Pool',column_settings:fmt(['Total Cash Pool'])},mappings:{'position-date':tagTarget('position_date')}},
   'cash.principal-selected':{dataset_query:native(positionSql('Outstanding Principal'),[model(205),model(73),dateTag('position_date','Date')]),visualization_settings:{'scalar.field':'Outstanding Principal',column_settings:fmt(['Outstanding Principal'])},mappings:{'position-date':tagTarget('position_date')}},
-  'income.vs-previous':{dataset_query:native(incomeSql,[model(186),dateTag('statement_period','Statement period')]),visualization_settings:incomeTable,mappings:{'statement-period':tagTarget('statement_period')}},
+  'income.vs-previous':{visualization_settings:incomeTable},
   'income.monthly':{dataset_query:mbql({'source-table':'card__186',aggregation:[['aggregation-options',['sum',f('Income')],{name:'Income','display-name':'Income'}],['aggregation-options',['*',-1,['sum',f('Expenses')]],{name:'Expenses','display-name':'Expenses'}],['aggregation-options',['*',-1,['sum',f('Principal Write-offs')]],{name:'Write-offs','display-name':'Write-offs'}],['aggregation-options',['-',['sum',f('Income')],['sum',f('Expenses')],['sum',f('Principal Write-offs')]],{name:'Net profit','display-name':'Net profit'}]],breakout:[f('Date','type/Date',{'temporal-unit':'month'})],filter:['time-interval',f('Date','type/Date'),-5,'month',{'include-current':true}]}),
    visualization_settings:{'graph.dimensions':['Date'],'graph.metrics':['Income','Expenses','Write-offs','Net profit'],'graph.show_values':true,'graph.label_value_formatting':'compact','graph.colors':['#13855B','#D1495B','#9B2C2C','#84BB4C'],'graph.x_axis.title_enabled':false,'graph.y_axis.title_enabled':false,column_settings:fmt(['Income','Expenses','Write-offs','Net profit'])},mappings:{}},
   'cashflow.by-type-row':{visualization_settings:{'graph.label_value_formatting':'compact',column_settings:fmt(['Net Movement'])}},
-  'perf.vs-previous':{dataset_query:native(perfSql,[model(70),model(71),dateTag('performance_period','Performance period')]),visualization_settings:{...compareTable,column_settings:{...compareTable.column_settings}},mappings:{period:tagTarget('performance_period')}},
+  'perf.vs-previous':{visualization_settings:{...compareTable,column_settings:{...compareTable.column_settings}}},
   'partners.capital-share-row':{dataset_query:q331&&native(`SELECT "Partner","Net capital ฿"/nullif(sum("Net capital ฿") OVER (),0) AS "Capital share %","Net capital ฿" FROM (${sql(q331)}) t`,[{id:'lrp-partner',name:'partner','display-name':'Partner',type:'dimension',dimension:['field',121,null],'widget-type':'string/=',alias:'d.partner_id'},model(318)]),
    visualization_settings:{'graph.dimensions':['Partner'],'graph.metrics':['Capital share %'],'graph.show_values':true,'graph.show_legend':false,'graph.colors':['#178F8A','#7472BE','#D6816B','#D4AD60'],'graph.y_axis.min':0,'graph.y_axis.max':1,column_settings:{...fmt(['Capital share %'],pct),...fmt(['Net capital ฿'])}},mappings:{partner:tagTarget('partner')}}
  };
@@ -257,7 +216,7 @@ export const sample=(q,values={})=>Object.entries(q.mappings).map(([pid,target])
 // blank (row positions, never amounts).
 const caseSummary=data=>{const i=n=>data.cols.findIndex(c=>c.name===n),out={rows:data.rows.length};
  if(i('Status')>=0)Object.assign(out,Object.fromEntries(['This','Compare','Days','Compare to','Status'].filter(n=>i(n)>=0).map(n=>[n,data.rows[0]?.[i(n)]??null])));
- else for(const n of ['This','Compare'])if(i(n)>=0)out[`blank ${n}`]=data.rows.filter(r=>r[i(n)]===null).length;
+ else for(const n of ['This','Compare','This period','Previous period'])if(i(n)>=0)out[`blank ${n}`]=data.rows.filter(r=>r[i(n)]===null).length;
  return out;};
 async function dryRun(specs){
  const report=[];
@@ -444,7 +403,14 @@ if(args.includes('--verify')){
   const today=await dashQuery(state.dashboard,byKey('compare.table'),[{id:'period',type:'date/all-options',value:'thismonth',target:byKey('compare.table').parameter_mappings.find(m=>m.parameter_id==='period').target}]);
   const health=(await api('POST','dataset',native('SELECT sum(overdue_amount) FROM public.reporting_charge_payment_health_v1 WHERE is_overdue',[]))).data.rows[0][0];
   rc.overdueTodayEqualsChargeHealth=near(today.data.rows.find(r=>r[0]==='Overdue (as now recorded)')?.[2],health);
-  (rc.tableRows===17&&rc.rangeRows===1&&rc.cardsEqualTable&&rc.thisEqualsPerformanceTable&&rc.changePctBlankWhenCompareZeroOrBlank&&rc.overdueTodayEqualsChargeHealth?pass:fail)('compare values',rc);}
+  (rc.tableRows===17&&rc.rangeRows===1&&rc.cardsEqualTable&&rc.thisEqualsPerformanceTable&&rc.changePctBlankWhenCompareZeroOrBlank&&rc.overdueTodayEqualsChargeHealth?pass:fail)('compare values',rc);
+  // 16 Dec 2026: 387 (Period default) and 384 (Statement period this month) on the Compare ranges (same days last month).
+  const incDc=d.dashcards.find(c=>c.card_id===state.questions['income.vs-previous']),inc=m=>(results.get(incDc?.id)?.data?.rows??[]).find(r=>r[0]===m)??[];
+  const tm=m=>today.data.rows.find(r=>r[0]===m)??[],neg=x=>x==null?null:-Number(x);
+  const vp={perfBothColumnsEqualCompareTable:['Gross interest','Principal issued','Loans issued','Principal returned','Net principal deployed'].every(m=>near(pr(m)[1],row(m)[2])&&near(pr(m)[2],row(m)[3])),
+   incomeBothColumnsEqualCompareTableSigned:['Expenses','Write-offs'].every(m=>near(inc(m)[1],neg(tm(m)[2]))&&near(inc(m)[2],neg(tm(m)[3])))&&near(inc('Net profit')[1],tm('Net profit')[2])&&near(inc('Net profit')[2],tm('Net profit')[3]),
+   changePctBlankWhenPreviousZeroOrBlank:[...['Gross interest','Principal issued','Loans issued','Principal returned','Net principal deployed'].map(pr),...['Income','Expenses','Write-offs','Net profit','Net profit per day'].map(inc)].every(r=>(r[2]!==null&&Number(r[2])!==0)||r[4]===null)};
+  (Object.values(vp).every(Boolean)?pass:fail)('vs-previous tables use the Compare ranges',vp);}
  // Reused values against dashboard 3 at the same moment (up to ten per tab)
  if(!baseline)skip('reused values equal dashboard 3; reconciliations of the other new questions');else{
  const oldParams=new Map(baseline.parameters.map(p=>[p.id,p]));let sampled=0,diff=[];
@@ -492,11 +458,15 @@ if(args.includes('--verify')){
  // Previous-period tables: this period equals the live questions; previous equals them with the preceding range set by hand
  const range=async value=>{const r=await api('POST','dataset',{...native(`SELECT min(d."Date")::text,max(d."Date")::text,count(*) FROM public.reporting_statement_calendar d WHERE true [[AND {{p}}]]`,[{...dateTag('p','p')}]),parameters:[{type:'date/all-options',value,target:['dimension',['template-tag','p']]}]});return r.data.rows[0];};
  const shift=([s,e,n])=>{const day=x=>new Date(x+'T00:00:00Z'),iso=x=>x.toISOString().slice(0,10);const S=day(s);return `${iso(new Date(S-n*864e5))}~${iso(new Date(S-864e5))}`;};
- const stmt=await range('thismonth'),prevStmt=shift(stmt);
+ // 16 Dec 2026: 384 and 387 compare with the same days last month (each end − 1 month, clamped; a whole month with the whole previous month).
+ const sameDays=([s,e])=>{const d=x=>new Date(x+'T00:00:00Z'),iso=x=>x.toISOString().slice(0,10);
+  const back=x=>{const t=d(x),y=t.getUTCFullYear(),m=t.getUTCMonth()-1,last=new Date(Date.UTC(y,m+1,0)).getUTCDate();return iso(new Date(Date.UTC(y,m,Math.min(t.getUTCDate(),last))));};
+  const E=d(e),whole=d(s).getUTCDate()===1&&new Date(E.getTime()+864e5).getUTCDate()===1;return `${back(s)}~${whole?iso(new Date(Date.UTC(E.getUTCFullYear(),E.getUTCMonth(),0))):back(e)}`;};
+ const stmt=await range('thismonth'),prevStmt=shift(stmt),sameStmt=sameDays(stmt);
  const sp=v=>({'review-income':v});
  const inc=resultRows('income.vs-previous');
  const i168=await one(168,sp('thismonth')),i169=await one(169,sp('thismonth')),i170=await one(170,sp('thismonth')),i171=await one(171,sp('thismonth'));
- const p168=await one(168,sp(prevStmt)),p170=await one(170,sp(prevStmt));
+ const p168=await one(168,sp(sameStmt)),p170=await one(170,sp(sameStmt));
  // R116: rows Income, Expenses, Write-offs, Net profit, Net profit per day; Write-offs equals -(the dashboard 3 write-off question).
  const writeOffQuestion=JSON.parse(fs.readFileSync(root+'/outputs/r016-20260922/statement-cleanup-state.json','utf8')).cards.writeoffs,iWo=await one(writeOffQuestion,sp('thismonth'));
  // 9 Nov 2026: costs negative; Income + Expenses + Write-offs = Net profit in both periods.
@@ -509,7 +479,7 @@ if(args.includes('--verify')){
  // R118: the late-charge memo card equals the dashboard 3 late-charge question (Refine-LateCharges.mjs) and stays within Income.
  const lateQuestion=JSON.parse(fs.readFileSync(root+'/outputs/r016-20260922/statement-cleanup-state.json','utf8')).cards.latecharges,iLate=await one(lateQuestion,sp('thismonth')),late=resultRows('income.latecharges')[0][0];
  (near(late,iLate)&&Number(late)<=Number(i168)+1e-7?pass:fail)('income.latecharges',{equalsDashboard3LateCharges:near(late,iLate),withinIncome:Number(late)<=Number(i168)+1e-7});
- (incOk&&addsUp?pass:fail)('income.vs-previous',{thisEquals168to171AndWriteOffs:near(inc[0][1],i168)&&near(inc[2][1],negAbs(iWo))&&near(inc[3][1],i170),previousEqualsPrecedingRange:inc[0][2]===null?'before calendar':near(inc[0][2],p168),addsUpBothPeriods:addsUp,days:stmt[2]});
+ (incOk&&addsUp?pass:fail)('income.vs-previous',{thisEquals168to171AndWriteOffs:near(inc[0][1],i168)&&near(inc[2][1],negAbs(iWo))&&near(inc[3][1],i170),previousEqualsSameDaysLastMonth:inc[0][2]===null?'before calendar':near(inc[0][2],p168),addsUpBothPeriods:addsUp,days:stmt[2]});
  const monthly=resultRows('income.monthly'),q213=await ref(213,{'review-income':'thismonth'});
  let monthlyOk=monthly.length>0;const q186=(await api('POST','dataset',native(`SELECT date_trunc('month',"Date")::date::text m,sum("Income"),sum("Expenses"),sum("Principal Write-offs") FROM {{#186}} WHERE "Date">=date_trunc('month',(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date)-interval '5 months' GROUP BY 1 ORDER BY 1`,[model(186)]))).data.rows;
  for(const [i,row] of monthly.entries())monthlyOk&&=String(row[0]).startsWith(q186[i]?.[0])&&near(row[1],q186[i][1])&&near(row[2],-q186[i][2])&&near(row[3],-q186[i][3])&&near(row[4],q186[i][1]-q186[i][2]-q186[i][3]);
@@ -547,9 +517,9 @@ if(args.includes('--verify')){
   (r.sameRows&&r.reverseOrder?pass:fail)(key,r);
  }
  const perf=resultRows('perf.vs-previous'),pp=v=>({'review-performance':v});
- const perfRange=await range('past30days'),prevPerf=shift(perfRange);
+ const perfRange=await range('past30days'),prevPerf=sameDays(perfRange);
  const perfOk=perf.length===5&&near(perf[4][1],await one(234,pp('past30days')))&&near(perf[4][2],await one(234,pp(prevPerf)))&&near(perf[0][1],await one(217,pp('past30days')))&&near(perf[1][1],await one(218,pp('past30days')))&&near(perf[2][1],await one(219,pp('past30days')))&&near(perf[0][2],await one(217,pp(prevPerf)))&&near(perf[1][2],await one(218,pp(prevPerf)))&&near(perf[2][2],await one(219,pp(prevPerf)));
- (perfOk?pass:fail)('perf.vs-previous',{rows:perf.length,thisEquals217to219and234:perfOk,previousEqualsPrecedingRange:perfOk});
+ (perfOk?pass:fail)('perf.vs-previous',{rows:perf.length,thisEquals217to219and234:perfOk,previousEqualsSameDaysLastMonth:perfOk});
  const share=resultRows('partners.capital-share-row'),q331=(await ref(331)).rows;
  (JSON.stringify(share.map(r=>[r[0],r[2]]))===JSON.stringify(q331)&&near(share.reduce((s,r)=>s+r[1],0),1)?pass:fail)('partners.capital-share-row',{rows:share.length,equals331:JSON.stringify(share.map(r=>[r[0],r[2]]))===JSON.stringify(q331)});
  // Revision 2 questions (Archie's test plan; details are booleans and counts, no amounts)
