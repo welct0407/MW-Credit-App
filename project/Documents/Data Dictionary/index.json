@@ -7399,36 +7399,24 @@
           "pointer": "/content/columns/created_at"
         },
         {
-          "subject": "pwa_payment_account_proposals_pkey",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_pkey"
+          "subject": "pwa_payment_account_proposals_amount_due_check",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_amount_due_check"
         },
         {
-          "subject": "pwa_payment_account_proposals_borrower_id_fkey",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_borrower_id_fkey"
-        },
-        {
-          "subject": "pwa_payment_account_proposals_cash_account_id_fkey",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_cash_account_id_fkey"
+          "subject": "pwa_payment_account_proposals_amount_due_not_null",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_amount_due_not_null"
         },
         {
           "subject": "pwa_payment_account_proposals_bank_check",
           "pointer": "/content/constraints/pwa_payment_account_proposals_bank_check"
         },
         {
-          "subject": "pwa_payment_account_proposals_amount_due_check",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_amount_due_check"
+          "subject": "pwa_payment_account_proposals_bank_not_null",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_bank_not_null"
         },
         {
-          "subject": "pwa_payment_account_proposals_likelihood_check",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_likelihood_check"
-        },
-        {
-          "subject": "pwa_payment_account_proposals_expected_amount_check",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_expected_amount_check"
-        },
-        {
-          "subject": "pwa_payment_account_proposals_reason_check",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_reason_check"
+          "subject": "pwa_payment_account_proposals_borrower_id_fkey",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_borrower_id_fkey"
         },
         {
           "subject": "pwa_payment_account_proposals_borrower_id_not_null",
@@ -7439,32 +7427,44 @@
           "pointer": "/content/constraints/pwa_payment_account_proposals_business_date_not_null"
         },
         {
-          "subject": "pwa_payment_account_proposals_bank_not_null",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_bank_not_null"
+          "subject": "pwa_payment_account_proposals_cash_account_id_fkey",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_cash_account_id_fkey"
         },
         {
-          "subject": "pwa_payment_account_proposals_amount_due_not_null",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_amount_due_not_null"
+          "subject": "pwa_payment_account_proposals_created_at_not_null",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_created_at_not_null"
         },
         {
-          "subject": "pwa_payment_account_proposals_likelihood_not_null",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_likelihood_not_null"
+          "subject": "pwa_payment_account_proposals_expected_amount_check",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_expected_amount_check"
         },
         {
           "subject": "pwa_payment_account_proposals_expected_amount_not_null",
           "pointer": "/content/constraints/pwa_payment_account_proposals_expected_amount_not_null"
         },
         {
+          "subject": "pwa_payment_account_proposals_likelihood_check",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_likelihood_check"
+        },
+        {
+          "subject": "pwa_payment_account_proposals_likelihood_not_null",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_likelihood_not_null"
+        },
+        {
           "subject": "pwa_payment_account_proposals_overdue_not_null",
           "pointer": "/content/constraints/pwa_payment_account_proposals_overdue_not_null"
         },
         {
-          "subject": "pwa_payment_account_proposals_reason_not_null",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_reason_not_null"
+          "subject": "pwa_payment_account_proposals_pkey",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_pkey"
         },
         {
-          "subject": "pwa_payment_account_proposals_created_at_not_null",
-          "pointer": "/content/constraints/pwa_payment_account_proposals_created_at_not_null"
+          "subject": "pwa_payment_account_proposals_reason_check",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_reason_check"
+        },
+        {
+          "subject": "pwa_payment_account_proposals_reason_not_null",
+          "pointer": "/content/constraints/pwa_payment_account_proposals_reason_not_null"
         }
       ]
     },
@@ -13000,6 +13000,16 @@
       "component": "loan_manager_prod",
       "kind": "routine",
       "name": "public.pwa_propose_payment_accounts_v1(p_business_date date)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
+      "file": "systems/postgresql/routines/public-pwa-propose-payment-accounts-v2-p-business-date-date-5b7b565a.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_propose_payment_accounts_v2(p_business_date date)",
       "scope": "production",
       "status": "documented",
       "lookup": []

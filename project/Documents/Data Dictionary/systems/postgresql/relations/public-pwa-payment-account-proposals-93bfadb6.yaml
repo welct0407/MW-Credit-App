@@ -7,9 +7,17 @@
   "scope": "production"
 "verification":
   "status": "documented"
-  "source": "database/migrations/V162__payment_account_proposals.sql"
-  "coverage": "R211 (V162, applied to DEV and PROD on 5 December 2026) definition taken from the migration source, reviewed and tested on a disposable\
-    \ cluster, not captured; a PROD capture refreshes it after promotion. R213 (V164, applied to PROD on 6 December 2026) adds table SELECT for the PROD Metabase reporting login metabase_borrower_reader (read-only, for the owner's messaging tool); the PROD read-back confirmed SELECT true and INSERT, UPDATE, DELETE and TRUNCATE false, and the acl below lists the grant."
+  "source": "outputs/dictionary-r220-20261216/production-postgresql-observations.json"
+  "coverage": "catalog metadata"
+  "previous_record":
+    "commit": "7bd8320ffb641764b7e08741e2199b995d8cfa7d"
+    "path": "Documents/Data Dictionary/systems/postgresql/relations/public-pwa-payment-account-proposals-93bfadb6.yaml"
+    "identity":
+      "system": "postgresql"
+      "component": "loan_manager_prod"
+      "kind": "relation"
+      "name": "public.pwa_payment_account_proposals"
+      "scope": "production"
 "content":
   "definition":
     "schema": "public"
@@ -23,9 +31,9 @@
     "is_partition": false
     "options": null
     "acl": "{postgres=arwdDxtm/postgres,mw_app_prod=r/postgres,metabase_borrower_reader=r/postgres}"
-    "comment": "R211: the account (SCB or TTB) proposed to each borrower with an amount due, per business date, written by\
-      \ pwa_propose_payment_accounts_v1 during the daily charge generation. Insert-only. Display hint: nothing financial reads\
-      \ it."
+    "comment": "R211/R220: the account (SCB or TTB) proposed to each borrower with an amount due, per business date, written\
+      \ by pwa_propose_payment_accounts_v2 (v1 before V167) during the daily charge generation. Insert-only. Display hint:\
+      \ nothing financial reads it."
     "view_definition": null
     "partition_key": null
     "partition_bound": null
@@ -117,7 +125,7 @@
       "identity": ""
       "generated": ""
       "dimensions": 0
-      "storage": "p"
+      "storage": "m"
       "compression": ""
       "default_expression": null
       "collation": null
@@ -136,13 +144,13 @@
       "identity": ""
       "generated": ""
       "dimensions": 0
-      "storage": "p"
+      "storage": "m"
       "compression": ""
       "default_expression": null
       "collation": null
       "acl": null
       "comment": "R211: payment likelihood from the R199 lights of the latest seven due dates (on time 1, late 0.5, overdue\
-        \ 0), (sum + 1) / (n + 2), 4 places."
+        \ 0), (sum + 1) / (n + 2), 4 places. R220 (v2): stored for display; the proposal rules do not use it."
     "expected_amount":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
@@ -155,12 +163,15 @@
       "identity": ""
       "generated": ""
       "dimensions": 0
-      "storage": "p"
+      "storage": "m"
       "compression": ""
       "default_expression": null
       "collation": null
       "acl": null
-      "comment": "R211: amount_due x likelihood, 2 places; the bank totals balance this amount (SCB 60%, TTB 40%)."
+      "comment": "R220 (v2): the borrower's posted Bank Transfer receipts into SCB or TTB accounts over the 14 days before\
+        \ the date / 14, 2 places; without such a receipt amount_due x 0.5, or 0 when overdue. The TTB budget (40% of the\
+        \ day's total, at most 4,000, less the TTB balance above 5,000) is measured in it. Rows before V167: amount_due x\
+        \ likelihood (v1)."
     "overdue":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
@@ -196,8 +207,9 @@
       "default_expression": null
       "collation": "\"default\""
       "acl": null
-      "comment": "R211: rotation (the same bank the two days before), overdue (SCB), balance (the bank further below its share)\
-        \ or single_account (only one bank has an active account)."
+      "comment": "R220 (v2): single_account (only one bank has an active account), overdue (SCB, always), rotation (the last\
+        \ two payment days in the 14-day window were the same bank: the other one) or balance (the TTB budget fill, smallest\
+        \ expected amount first). Rows before V167: v1's meaning (rotation read the proposals of the two days before)."
     "created_at":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
@@ -217,18 +229,68 @@
       "acl": null
       "comment": null
   "constraints":
-    "pwa_payment_account_proposals_pkey":
+    "pwa_payment_account_proposals_amount_due_check":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_pkey"
-      "kind": "p"
-      "definition": "PRIMARY KEY (borrower_id, business_date)"
+      "name": "pwa_payment_account_proposals_amount_due_check"
+      "kind": "c"
+      "definition": "CHECK (amount_due > 0::numeric)"
       "deferrable": false
       "initially_deferred": false
       "validated": true
       "column_numbers":
-      - 1
-      - 2
+      - 5
+      "referenced_column_numbers": null
+      "referenced_relation": null
+      "update_action": " "
+      "delete_action": " "
+      "match_type": " "
+      "comment": null
+    "pwa_payment_account_proposals_amount_due_not_null":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "pwa_payment_account_proposals_amount_due_not_null"
+      "kind": "n"
+      "definition": "NOT NULL amount_due"
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 5
+      "referenced_column_numbers": null
+      "referenced_relation": null
+      "update_action": " "
+      "delete_action": " "
+      "match_type": " "
+      "comment": null
+    "pwa_payment_account_proposals_bank_check":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "pwa_payment_account_proposals_bank_check"
+      "kind": "c"
+      "definition": "CHECK (bank = ANY (ARRAY['SCB'::text, 'TTB'::text]))"
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 3
+      "referenced_column_numbers": null
+      "referenced_relation": null
+      "update_action": " "
+      "delete_action": " "
+      "match_type": " "
+      "comment": null
+    "pwa_payment_account_proposals_bank_not_null":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "pwa_payment_account_proposals_bank_not_null"
+      "kind": "n"
+      "definition": "NOT NULL bank"
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 3
       "referenced_column_numbers": null
       "referenced_relation": null
       "update_action": " "
@@ -252,109 +314,6 @@
       "update_action": "a"
       "delete_action": "c"
       "match_type": "s"
-      "comment": null
-    "pwa_payment_account_proposals_cash_account_id_fkey":
-      "schema": "public"
-      "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_cash_account_id_fkey"
-      "kind": "f"
-      "definition": "FOREIGN KEY (cash_account_id) REFERENCES \"Cash Accounts\"(\"Row ID\") ON DELETE SET NULL"
-      "deferrable": false
-      "initially_deferred": false
-      "validated": true
-      "column_numbers":
-      - 4
-      "referenced_column_numbers":
-      - 1
-      "referenced_relation": "\"Cash Accounts\""
-      "update_action": "a"
-      "delete_action": "n"
-      "match_type": "s"
-      "comment": null
-    "pwa_payment_account_proposals_bank_check":
-      "schema": "public"
-      "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_bank_check"
-      "kind": "c"
-      "definition": "CHECK (bank = ANY (ARRAY['SCB'::text, 'TTB'::text]))"
-      "deferrable": false
-      "initially_deferred": false
-      "validated": true
-      "column_numbers":
-      - 3
-      "referenced_column_numbers": null
-      "referenced_relation": null
-      "update_action": " "
-      "delete_action": " "
-      "match_type": " "
-      "comment": null
-    "pwa_payment_account_proposals_amount_due_check":
-      "schema": "public"
-      "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_amount_due_check"
-      "kind": "c"
-      "definition": "CHECK (amount_due > 0::numeric)"
-      "deferrable": false
-      "initially_deferred": false
-      "validated": true
-      "column_numbers":
-      - 5
-      "referenced_column_numbers": null
-      "referenced_relation": null
-      "update_action": " "
-      "delete_action": " "
-      "match_type": " "
-      "comment": null
-    "pwa_payment_account_proposals_likelihood_check":
-      "schema": "public"
-      "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_likelihood_check"
-      "kind": "c"
-      "definition": "CHECK (likelihood > 0::numeric AND likelihood < 1::numeric)"
-      "deferrable": false
-      "initially_deferred": false
-      "validated": true
-      "column_numbers":
-      - 6
-      "referenced_column_numbers": null
-      "referenced_relation": null
-      "update_action": " "
-      "delete_action": " "
-      "match_type": " "
-      "comment": null
-    "pwa_payment_account_proposals_expected_amount_check":
-      "schema": "public"
-      "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_expected_amount_check"
-      "kind": "c"
-      "definition": "CHECK (expected_amount >= 0::numeric)"
-      "deferrable": false
-      "initially_deferred": false
-      "validated": true
-      "column_numbers":
-      - 7
-      "referenced_column_numbers": null
-      "referenced_relation": null
-      "update_action": " "
-      "delete_action": " "
-      "match_type": " "
-      "comment": null
-    "pwa_payment_account_proposals_reason_check":
-      "schema": "public"
-      "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_reason_check"
-      "kind": "c"
-      "definition": "CHECK (reason = ANY (ARRAY['rotation'::text, 'overdue'::text, 'balance'::text, 'single_account'::text]))"
-      "deferrable": false
-      "initially_deferred": false
-      "validated": true
-      "column_numbers":
-      - 9
-      "referenced_column_numbers": null
-      "referenced_relation": null
-      "update_action": " "
-      "delete_action": " "
-      "match_type": " "
       "comment": null
     "pwa_payment_account_proposals_borrower_id_not_null":
       "schema": "public"
@@ -390,51 +349,52 @@
       "delete_action": " "
       "match_type": " "
       "comment": null
-    "pwa_payment_account_proposals_bank_not_null":
+    "pwa_payment_account_proposals_cash_account_id_fkey":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_bank_not_null"
-      "kind": "n"
-      "definition": "NOT NULL bank"
+      "name": "pwa_payment_account_proposals_cash_account_id_fkey"
+      "kind": "f"
+      "definition": "FOREIGN KEY (cash_account_id) REFERENCES \"Cash Accounts\"(\"Row ID\") ON DELETE SET NULL"
       "deferrable": false
       "initially_deferred": false
       "validated": true
       "column_numbers":
-      - 3
+      - 4
+      "referenced_column_numbers":
+      - 1
+      "referenced_relation": "\"Cash Accounts\""
+      "update_action": "a"
+      "delete_action": "n"
+      "match_type": "s"
+      "comment": null
+    "pwa_payment_account_proposals_created_at_not_null":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "pwa_payment_account_proposals_created_at_not_null"
+      "kind": "n"
+      "definition": "NOT NULL created_at"
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 10
       "referenced_column_numbers": null
       "referenced_relation": null
       "update_action": " "
       "delete_action": " "
       "match_type": " "
       "comment": null
-    "pwa_payment_account_proposals_amount_due_not_null":
+    "pwa_payment_account_proposals_expected_amount_check":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_amount_due_not_null"
-      "kind": "n"
-      "definition": "NOT NULL amount_due"
+      "name": "pwa_payment_account_proposals_expected_amount_check"
+      "kind": "c"
+      "definition": "CHECK (expected_amount >= 0::numeric)"
       "deferrable": false
       "initially_deferred": false
       "validated": true
       "column_numbers":
-      - 5
-      "referenced_column_numbers": null
-      "referenced_relation": null
-      "update_action": " "
-      "delete_action": " "
-      "match_type": " "
-      "comment": null
-    "pwa_payment_account_proposals_likelihood_not_null":
-      "schema": "public"
-      "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_likelihood_not_null"
-      "kind": "n"
-      "definition": "NOT NULL likelihood"
-      "deferrable": false
-      "initially_deferred": false
-      "validated": true
-      "column_numbers":
-      - 6
+      - 7
       "referenced_column_numbers": null
       "referenced_relation": null
       "update_action": " "
@@ -458,6 +418,40 @@
       "delete_action": " "
       "match_type": " "
       "comment": null
+    "pwa_payment_account_proposals_likelihood_check":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "pwa_payment_account_proposals_likelihood_check"
+      "kind": "c"
+      "definition": "CHECK (likelihood > 0::numeric AND likelihood < 1::numeric)"
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 6
+      "referenced_column_numbers": null
+      "referenced_relation": null
+      "update_action": " "
+      "delete_action": " "
+      "match_type": " "
+      "comment": null
+    "pwa_payment_account_proposals_likelihood_not_null":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "pwa_payment_account_proposals_likelihood_not_null"
+      "kind": "n"
+      "definition": "NOT NULL likelihood"
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 6
+      "referenced_column_numbers": null
+      "referenced_relation": null
+      "update_action": " "
+      "delete_action": " "
+      "match_type": " "
+      "comment": null
     "pwa_payment_account_proposals_overdue_not_null":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
@@ -469,6 +463,41 @@
       "validated": true
       "column_numbers":
       - 8
+      "referenced_column_numbers": null
+      "referenced_relation": null
+      "update_action": " "
+      "delete_action": " "
+      "match_type": " "
+      "comment": null
+    "pwa_payment_account_proposals_pkey":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "pwa_payment_account_proposals_pkey"
+      "kind": "p"
+      "definition": "PRIMARY KEY (borrower_id, business_date)"
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 1
+      - 2
+      "referenced_column_numbers": null
+      "referenced_relation": null
+      "update_action": " "
+      "delete_action": " "
+      "match_type": " "
+      "comment": null
+    "pwa_payment_account_proposals_reason_check":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "pwa_payment_account_proposals_reason_check"
+      "kind": "c"
+      "definition": "CHECK (reason = ANY (ARRAY['rotation'::text, 'overdue'::text, 'balance'::text, 'single_account'::text]))"
+      "deferrable": false
+      "initially_deferred": false
+      "validated": true
+      "column_numbers":
+      - 9
       "referenced_column_numbers": null
       "referenced_relation": null
       "update_action": " "
@@ -492,37 +521,20 @@
       "delete_action": " "
       "match_type": " "
       "comment": null
-    "pwa_payment_account_proposals_created_at_not_null":
-      "schema": "public"
-      "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_created_at_not_null"
-      "kind": "n"
-      "definition": "NOT NULL created_at"
-      "deferrable": false
-      "initially_deferred": false
-      "validated": true
-      "column_numbers":
-      - 10
-      "referenced_column_numbers": null
-      "referenced_relation": null
-      "update_action": " "
-      "delete_action": " "
-      "match_type": " "
-      "comment": null
   "indexes":
-    "pwa_payment_account_proposals_pkey":
+    "pwa_payment_account_proposals_account":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_pkey"
-      "definition": "CREATE UNIQUE INDEX pwa_payment_account_proposals_pkey ON public.pwa_payment_account_proposals USING\
-        \ btree (borrower_id, business_date)"
-      "unique": true
-      "primary": true
+      "name": "pwa_payment_account_proposals_account"
+      "definition": "CREATE INDEX pwa_payment_account_proposals_account ON public.pwa_payment_account_proposals USING btree\
+        \ (cash_account_id)"
+      "unique": false
+      "primary": false
       "valid": true
       "ready": true
       "replica_identity": false
-      "key_attribute_count": 2
-      "total_attribute_count": 2
+      "key_attribute_count": 1
+      "total_attribute_count": 1
       "predicate": null
       "expressions": null
       "options": null
@@ -545,25 +557,73 @@
       "options": null
       "access_method": "btree"
       "comment": null
-    "pwa_payment_account_proposals_account":
+    "pwa_payment_account_proposals_pkey":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
-      "name": "pwa_payment_account_proposals_account"
-      "definition": "CREATE INDEX pwa_payment_account_proposals_account ON public.pwa_payment_account_proposals USING btree\
-        \ (cash_account_id)"
-      "unique": false
-      "primary": false
+      "name": "pwa_payment_account_proposals_pkey"
+      "definition": "CREATE UNIQUE INDEX pwa_payment_account_proposals_pkey ON public.pwa_payment_account_proposals USING\
+        \ btree (borrower_id, business_date)"
+      "unique": true
+      "primary": true
       "valid": true
       "ready": true
       "replica_identity": false
-      "key_attribute_count": 1
-      "total_attribute_count": 1
+      "key_attribute_count": 2
+      "total_attribute_count": 2
       "predicate": null
       "expressions": null
       "options": null
       "access_method": "btree"
       "comment": null
   "triggers":
+    "RI_ConstraintTrigger_c_46248":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "RI_ConstraintTrigger_c_46248"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_46248\" AFTER INSERT ON pwa_payment_account_proposals\
+        \ FROM \"Borrowers\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "enabled": "O"
+      "internal": true
+      "routine": "\"RI_FKey_check_ins\"()"
+      "deferrable": false
+      "initially_deferred": false
+      "comment": null
+    "RI_ConstraintTrigger_c_46249":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "RI_ConstraintTrigger_c_46249"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_46249\" AFTER UPDATE ON pwa_payment_account_proposals\
+        \ FROM \"Borrowers\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "enabled": "O"
+      "internal": true
+      "routine": "\"RI_FKey_check_upd\"()"
+      "deferrable": false
+      "initially_deferred": false
+      "comment": null
+    "RI_ConstraintTrigger_c_46253":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "RI_ConstraintTrigger_c_46253"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_46253\" AFTER INSERT ON pwa_payment_account_proposals\
+        \ FROM \"Cash Accounts\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+      "enabled": "O"
+      "internal": true
+      "routine": "\"RI_FKey_check_ins\"()"
+      "deferrable": false
+      "initially_deferred": false
+      "comment": null
+    "RI_ConstraintTrigger_c_46254":
+      "schema": "public"
+      "relation": "pwa_payment_account_proposals"
+      "name": "RI_ConstraintTrigger_c_46254"
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_46254\" AFTER UPDATE ON pwa_payment_account_proposals\
+        \ FROM \"Cash Accounts\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+      "enabled": "O"
+      "internal": true
+      "routine": "\"RI_FKey_check_upd\"()"
+      "deferrable": false
+      "initially_deferred": false
+      "comment": null
     "zzzzzzz_pwa_row_change":
       "schema": "public"
       "relation": "pwa_payment_account_proposals"
