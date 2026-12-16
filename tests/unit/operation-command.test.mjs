@@ -139,3 +139,10 @@ test('R210 borrower aiMessagesEnabled: optional, last in the SQL order, boolean 
  assert.match(migration,/CASE WHEN i\?'igGroupInviteLink' THEN ARRAY\['igGroupInviteLink'\] ELSE ARRAY\[\]::text\[\] END\|\|CASE WHEN i\?'aiMessagesEnabled' THEN ARRAY\['aiMessagesEnabled'\]/);
  assert.match(migration,/ADD COLUMN "AI Messages Enabled" boolean NOT NULL DEFAULT false;/);
 });
+test('V169 preference.update canonical text: themeColour last only when present, the text pwa_submit_operation_v2 rebuilds',()=>{
+ const version='a'.repeat(64),base={requestId:'12345678-1234-4234-8234-123456789abc',operation:'preference.update',targetId:'P1',expectedVersion:version,predecessorRequestId:null,receiptId:null,inputs:{language:'English',statementAccountId:null,statementDate:null}};
+ assert.ok(operationIdentity(base,actor).canonicalJson.includes('"inputs":{"language":"English","statementAccountId":null,"statementDate":null}}'),'a command without the key keeps its V168 text');
+ assert.ok(operationIdentity({...base,inputs:{themeColour:'#0b6e78',...base.inputs}},actor).canonicalJson.includes('"inputs":{"language":"English","statementAccountId":null,"statementDate":null,"themeColour":"#0b6e78"}}'));
+ assert.ok(operationIdentity({...base,inputs:{...base.inputs,themeColour:null}},actor).canonicalJson.includes('"statementDate":null,"themeColour":null}}'));
+ assert.throws(()=>canonicalOperation({...base,inputs:{...base.inputs,themeColour:'#0B6E78'}}));
+});

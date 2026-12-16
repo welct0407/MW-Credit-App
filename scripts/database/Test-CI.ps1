@@ -45,6 +45,8 @@ if (-not $IsWindows -and (Test-Selected 'migrations')) {
     if ($LASTEXITCODE) { throw 'V165 gross interest restatement checks failed' }
     & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 167 --pre-sql scripts/database/Test-PrincipalReturned-Before.sql --sql scripts/database/Test-PrincipalReturned.sql --sql-only
     if ($LASTEXITCODE) { throw 'V168 principal returned restatement checks failed' }
+    & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 168 --pre-sql scripts/database/Test-ThemeColour-Before.sql --sql scripts/database/Test-ThemeColour.sql --sql-only
+    if ($LASTEXITCODE) { throw 'V169 theme colour checks failed' }
 }
 
 if ($IsWindows -and (Test-Selected 'migrations')) {
@@ -82,6 +84,8 @@ if ($IsWindows -and (Test-Selected 'migrations')) {
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 164 -PreMigrationSqlFile scripts/database/Test-GrossInterest-Before.sql -TestSqlFile scripts/database/Test-GrossInterest.sql
 
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 167 -PreMigrationSqlFile scripts/database/Test-PrincipalReturned-Before.sql -TestSqlFile scripts/database/Test-PrincipalReturned.sql
+
+& "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 168 -PreMigrationSqlFile scripts/database/Test-ThemeColour-Before.sql -TestSqlFile scripts/database/Test-ThemeColour.sql
 }
 
 if (Test-Selected 'receiving') {

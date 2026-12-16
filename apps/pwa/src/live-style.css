@@ -1,5 +1,5 @@
 @import "./chat/chat.css";
-.live-shell { --section-heading-fill: #e6e6e6; --group-heading-fill: #f0f0f0; }
+.live-shell { --section-heading-fill: var(--theme-section-fill, #e6e6e6); --group-heading-fill: var(--theme-group-fill, #f0f0f0); }
 /* Field summaries inherit this hierarchy; specialized detail views keep their own sizes. */
 :where(.live-shell) dt{font-size:var(--text-meta,14px);font-weight:400;color:#565656;line-height:1.5}
 :where(.live-shell) dd{font-size:var(--text-body,16px);font-weight:600;color:#202124;line-height:1.5;margin:4px 0 14px;overflow-wrap:anywhere}
@@ -8,6 +8,8 @@
 :where(.live-shell) .field-summary{font-size:14px;color:#565656;overflow-wrap:anywhere}
 :where(.live-shell) .field-summary-value{font-size:16px;font-weight:600;color:#202124}
 .live-shell .topbar { border: 0; gap: 16px; padding: 6px 16px; flex: 0 0 auto; min-height: 60px; }
+/* V169: with a theme colour the filled header keeps the environment visible as its 4px top border (the default stays borderless). */
+:root[data-theme-colour] .live-shell .topbar { border-top: 4px solid var(--brand-primary); }
 .live-brand { display: flex; align-items: center; gap: 10px; min-width: 0; margin-right: auto; }
 .live-shell .live-brand h1 { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif; font-size: var(--text-section, 22px); font-weight: 600; line-height: 1.4; letter-spacing: normal; margin: 0; }
 .live-shell main { max-width: none; min-width: 0; margin: 0; width: 100%; align-self: stretch; justify-self: stretch; padding: 16px; }
@@ -175,8 +177,8 @@
   .nav-collapsed .live-account-signout, .nav-collapsed .live-account-icon { width: 48px; padding: 8px; }
 }
 @media (max-width: 1050px) {
-  .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(64px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--brand-primary); color: var(--header-foreground); border-top: 1px solid currentColor; }
-  .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 6px; border: 0; background: transparent; color: var(--header-foreground); font-size: 14px; }
+  .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(64px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--theme-fill, var(--brand-primary)); color: var(--theme-on-fill, var(--header-foreground)); border-top: 1px solid currentColor; }
+  .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 6px; border: 0; background: transparent; color: var(--theme-on-fill, var(--header-foreground)); font-size: 14px; }
   .live-bottom-nav button[aria-current="page"] { box-shadow: inset 0 -3px currentColor; font-weight: 700; }
   .live-shell:has(.live-bottom-nav) main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
   html:has(.live-shell .live-bottom-nav) { scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
@@ -204,7 +206,7 @@
 }
 
 .live-search { margin: 0; display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; grid-column: 1 / -1; }
-.live-search button { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--header-foreground); font-size: 24px; }
+.live-search button { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--theme-on-fill, var(--header-foreground)); font-size: 24px; }
 .live-search input { flex: 1; width: 0; min-width: 0; height: 44px; padding: 6px 10px; border: 1px solid #666; border-radius: 4px; font-size: 16px; background: #fff; color: #222; }
 .live-search button:hover { background: rgb(255 255 255 / 12%); }
 
@@ -393,7 +395,7 @@
 .collection-header-chat .collection-header-chat-icon{width:18px;height:18px;flex:0 0 18px}
 /* R158 UX-HDR-CHAT-02: at 480px and below the icon alone, in the same bordered 44px frame as Payment history (secondary-button
    border, radius and background; 24px icon), so it reads as a tappable action (blue icon, no underline); aria-label and title name it. */
-@media(max-width:480px){.payment-context .collection-header-chat>span{display:none}.payment-context .collection-header-chat{box-sizing:border-box;width:44px;height:44px;padding:0;border:1px solid #dedede;border-radius:5px;background:#fff;color:#0b57d0;text-decoration:none}.collection-header-chat .collection-header-chat-icon{width:24px;height:24px;flex-basis:24px}}
+@media(max-width:480px){.payment-context .collection-header-chat>span{display:none}.payment-context .collection-header-chat{box-sizing:border-box;width:44px;height:44px;padding:0;border:1px solid #dedede;border-radius:5px;background:#fff;color:var(--accent,#0b57d0);text-decoration:none}.collection-header-chat .collection-header-chat-icon{width:24px;height:24px;flex-basis:24px}}
 /* R158 UX-HDR-CHAT-01: with Open chat present the name no longer grows, so the link sits right after it and Payment history
    follows on the same row; the reserved widths keep both on that row (rows without the link keep today's layout). */
 .collection-context:has(>.collection-header-chat)>strong,.collection-context:has(>.collection-header-chat)>.collection-name-link{flex:0 1 auto;min-width:0;max-width:calc(100% - 180px)}
@@ -407,7 +409,7 @@
 .collection-tile-actions{display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:8px}
 .collection-list-chat .collection-tile-right{display:grid;grid-template-rows:auto 44px;justify-items:end;justify-content:end;align-content:center}
 .collection-list-command .collection-tile-right{min-width:96px}
-.collection-tile-chat,.borrower-tile-chat,.borrower-detail-chat{box-sizing:border-box;width:44px;height:44px;flex:0 0 44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #dedede;border-radius:5px;background:#fff;color:#0b57d0;text-decoration:none}
+.collection-tile-chat,.borrower-tile-chat,.borrower-detail-chat{box-sizing:border-box;width:44px;height:44px;flex:0 0 44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #dedede;border-radius:5px;background:#fff;color:var(--accent,#0b57d0);text-decoration:none}
 .collection-tile-right .collection-tile-chat svg,.borrower-tile-chat svg,.borrower-direct-actions .borrower-detail-chat svg{width:24px;height:24px}
 /* R161 (owner, 15 November 2026): the same button opens the borrower's Instagram direct message when AI collection is on and
    there is no usable group link; pink marks it (owner, 15 November 2026: "i want to differentiate group from individual chat
@@ -426,10 +428,10 @@
 .borrower-readonly-heading>h2{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;font-size:24px;line-height:1.4}
 /* R154 UX-BRW-IGLINK-01: a refused Save scrolls the failing field's label to the top, below the sticky header. */
 .borrower-record form>label{scroll-margin-top:calc(var(--live-header-height,60px) + 12px)}
-.borrower-record a.ig-group-link{color:#0b57d0;overflow-wrap:anywhere;word-break:break-all}
+.borrower-record a.ig-group-link{color:var(--accent,#0b57d0);overflow-wrap:anywhere;word-break:break-all}
 /* R157: the 22px badge adds no line height: its margin box is 14px tall (-4px above and below) and centred on the line,
    so a tile with the badge is as tall as one without, whatever the font metrics. */
-.collection-tile-main .collection-chat-mark{box-sizing:border-box;width:22px;height:22px;padding:4px;margin:-4px 0 -4px 6px;vertical-align:middle;border-radius:50%;background:#0b57d0;color:#fff;stroke-width:2.5}
+.collection-tile-main .collection-chat-mark{box-sizing:border-box;width:22px;height:22px;padding:4px;margin:-4px 0 -4px 6px;vertical-align:middle;border-radius:50%;background:var(--accent,#0b57d0);color:#fff;stroke-width:2.5}
 
 /* Required markers follow actual native field requirements; optional borrower fields stay optional. */
 label:has(input:required,select:required,textarea:required)>.field-title{font-weight:700}
@@ -811,6 +813,23 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .about-record code{user-select:all;overflow-wrap:anywhere}.about-record .secondary-button{min-height:44px;text-decoration:none}
 .about-copy{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:20px}.about-copy textarea{flex:1 1 100%;min-width:0;font:inherit;font-family:monospace}
 .about-troubleshooting>h3{margin:0;padding-bottom:4px;border-bottom:1px solid var(--border-tint)}.about-troubleshooting>p{margin:12px 0 0;color:#565656;font-size:14px}.about-troubleshooting .about-copy{margin-top:12px}.about-troubleshooting .about-copy>button{min-height:44px}.about-troubleshooting .about-copy>button:disabled{background:#f2f2f2;border-color:#bfc3c7;color:#595959;box-shadow:none;cursor:not-allowed}.about-unavailable{color:#565656;font-size:14px}
+/* V169 About > Appearance: the theme colour radio group (44px targets; the selection is a check mark and bold text). */
+.theme-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 12px;margin:0;padding:8px 0 0;border:0;border-top:1px solid var(--border-tint);min-width:0}
+.theme-options legend{padding:0;color:#565656;font-size:14px}
+.theme-option{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 4px;cursor:pointer;overflow-wrap:anywhere}
+.theme-option input{width:20px;height:20px;margin:0;flex:none}
+.theme-option.selected{font-weight:700}
+.theme-swatch{flex:none;width:28px;height:28px;border:1px solid #5f6368;border-radius:50%;box-sizing:border-box;background:#fff}
+.theme-swatch-environment{background:var(--brand-primary)}
+.theme-check{margin-left:auto;font-size:18px;line-height:1}
+.theme-options:disabled .theme-option{cursor:not-allowed;color:#595959}
+.theme-custom{grid-column:1/-1;display:grid;gap:4px;padding:4px 0 8px}
+.theme-custom label{font-size:14px;color:#565656}
+.theme-custom-row{display:flex;flex-wrap:wrap;gap:8px}
+.theme-custom input{flex:1 1 140px;min-width:0;min-height:44px;padding:6px 10px;border:1px solid #666;border-radius:4px;font:inherit;font-family:monospace}
+.theme-custom input[aria-invalid=true]{border-color:#b3261e;box-shadow:0 0 0 1px #b3261e}
+.theme-custom-error{margin:0;color:#b3261e;font-size:14px}
+.theme-status{margin:8px 0 0;font-size:14px}
 .access-blocked .access-about{margin-top:8px}
 @media(max-width:650px){.about-record dl>div{flex-direction:column;align-items:stretch;gap:4px}.about-record dt,.about-record dd{flex:none}.about-record dd{justify-content:flex-start;text-align:left}.about-record .secondary-button,.about-troubleshooting .about-copy>button{width:100%}}
 /* R075 slip recognition notes: wrap long references and labels, 44px targets. */
@@ -917,8 +936,8 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 .expense-payee-results{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 .expense-payee-results button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;width:100%;text-align:left;overflow-wrap:anywhere}
 /* R140 (owner, 11 November 2026): the borrower type-ahead's options (combobox listbox), 44px rows, the active row highlighted. */
-.expense-payee-results [role=option]{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:6px 10px;border:1px solid #d5dbe0;border-radius:6px;cursor:pointer;overflow-wrap:anywhere;color:#0b57d0}
-.expense-payee-results [role=option].active,.expense-payee-results [role=option]:hover{background:#eef3fd;border-color:#0b57d0}.borrower-typeahead-hint{margin:6px 0 0}
+.expense-payee-results [role=option]{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:6px 10px;border:1px solid #d5dbe0;border-radius:6px;cursor:pointer;overflow-wrap:anywhere;color:var(--accent,#0b57d0)}
+.expense-payee-results [role=option].active,.expense-payee-results [role=option]:hover{background:var(--accent-soft,#eef3fd);border-color:var(--accent,#0b57d0)}.borrower-typeahead-hint{margin:6px 0 0}
 .expense-payee-tag{flex:0 0 auto;font-size:12px;font-weight:600;color:#565656;border:1px solid #c8cdd2;border-radius:10px;padding:1px 8px}
 .expense-payee-chosen{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:0;overflow-wrap:anywhere}.expense-payee-chosen small{color:#565656}
 .expense-tile>span{min-width:0}
@@ -1006,7 +1025,7 @@ main .borrower-record>.related-loans-heading>.loan-direct-actions{flex:1 1 100%;
 .rollover-statement .rollover-heading dt{font-weight:700;margin-top:6px}.rollover-amount{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;margin:0}.rollover-statement dl>div:last-child dd{font-size:inherit}
 .rollover-statement .rollover-total{border-top:1px solid #ccc;font-weight:700}.rollover-statement .rollover-cash{font-weight:700;border-top:2px solid #25303d}.rollover-statement .rollover-memo{color:#555;font-size:.9em}
 .rollover-negative,.rollover-negative-message{color:#b3261e}.rollover-review-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.rollover-cash-lead strong{font-size:1.4em}
-.loan-summary{margin:8px 0}.loan-summary dd{margin:2px 0;font-weight:400}.rollover-link{margin:4px 0}.link-button{background:none;border:0;padding:0;color:#0b57d0;text-decoration:underline;min-height:44px;text-align:left}
+.loan-summary{margin:8px 0}.loan-summary dd{margin:2px 0;font-weight:400}.rollover-link{margin:4px 0}.link-button{background:none;border:0;padding:0;color:var(--accent,#0b57d0);text-decoration:underline;min-height:44px;text-align:left}
 .rollover-statement .rollover-cash dt{font-size:1.1em;font-weight:700;color:#202124}.rollover-statement .rollover-cash dd{font-size:1.6em;font-weight:700;color:#202124}.rollover-statement .rollover-total :is(dt,dd){font-weight:700;color:#202124}.rollover-statement .rollover-negative :is(dt,dd),.rollover-review-row .rollover-negative{color:#b3261e}
 .rollover-statement .rollover-memo :is(dt,dd){font-size:var(--text-meta,14px);font-weight:400;color:#565656}.rollover-statement dd{margin:0}.loan-summary .loan-summary-cash{font-weight:700}.loan-summary small{display:block;font-weight:400;color:#565656}
 /* R136 Echo UX-23 to UX-25: the cash row's amount is the largest figure; a disabled day choice reads disabled; the instalment
@@ -1042,7 +1061,7 @@ button.line-action:not(#_):disabled{cursor:default;opacity:.7}
 /* R156 Echo review: the card Discard reads as destructive (as borrower Delete); Send is the normal primary choice; below
    480px the three dialog choices stack full width, Cancel first. */
 .borrower-card.saved-change-card .saved-discard-button{color:#b3261e;border:1px solid #b3261e;background:#fff}
-.saved-discard-dialog .saved-send-button{background:#0b57d0;border:1px solid #0b57d0;color:#fff}
+.saved-discard-dialog .saved-send-button{background:var(--accent,#0b57d0);border:1px solid var(--accent,#0b57d0);color:#fff}
 @media(max-width:480px){.saved-discard-actions{flex-direction:column;align-items:stretch}.saved-discard-actions button{width:100%}}
 /* R182: payment history toggle and list (Echo PH-UX-01 to 09, PH-TGL-01 to 03). The row is the Payments page row idiom in two lines. */
 .payment-history-toggle[aria-expanded="true"]{background:#eef0f2;border-color:#5f6368;box-shadow:inset 0 -2px #5f6368}
@@ -1217,7 +1236,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-urgent,.review-row-side>span.review-urgent{display:inline-flex;align-items:center;gap:3px;color:#a50e0e;font-weight:700}
 .review-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:6px;background:#e8eaed;color:#303030;font-size:13px;font-weight:700;line-height:1.5;white-space:nowrap}
 .review-pill svg{width:15px;height:15px}
-.review-pill-approve,.review-pill-manual{background:#e6f4ea;color:#0d652d}.review-pill-options{background:#e8f0fe;color:#0b57d0}.review-pill-close{background:#fef0e0;color:#8a4b00}.review-pill-hold{background:#fce8e6;color:#a50e0e}.review-pill-updated{background:#fff4ce;color:#5f4b00}
+.review-pill-approve,.review-pill-manual{background:#e6f4ea;color:#0d652d}.review-pill-options{background:var(--accent-soft,#e8f0fe);color:var(--accent,#0b57d0)}.review-pill-close{background:#fef0e0;color:#8a4b00}.review-pill-hold{background:#fce8e6;color:#a50e0e}.review-pill-updated{background:#fff4ce;color:#5f4b00}
 /* R215 (MINE): my own answer is solid green with a tick (never colour alone); another reviewer's waiting answer is grey. */
 .review-pill-mine,.review-row-side>.review-pill-mine{background:#0d652d;color:#fff}.review-pill-other,.review-row-side>.review-pill-other{background:#e8eaed;color:#3c4043}
 .review-done-mine{box-shadow:inset 4px 0 0 #188038}.review-row-side>.review-pill{justify-self:end}
@@ -1225,7 +1244,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-detail .review-mine-line{display:flex;gap:6px;align-items:center;margin:10px 0 0;color:#0d652d;font-weight:700}.review-mine-line svg{flex:none;width:20px;height:20px}
 /* R215 (LINK): the Review page stays mounted, hidden, during a visit to Collection; shown, the host adds no box. */
 .review-host:not([hidden]){display:contents}
-.review-facts dd>.review-collection-link{display:flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:#0b57d0;font-size:14px;font-weight:400;text-decoration:underline;text-align:left}
+.review-facts dd>.review-collection-link{display:flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--accent,#0b57d0);font-size:14px;font-weight:400;text-decoration:underline;text-align:left}
 .review-tone-good{color:#0d652d}.review-tone-bad{color:#a50e0e}.review-tone-warn{color:#8a4b00}.review-tone-muted{color:#565656}
 .review-result-icon{display:flex;align-items:center;justify-content:center;width:44px}.review-result-icon svg{width:28px;height:28px}
 .review-detail{font-size:15px;line-height:1.5}.review-detail p{margin:4px 0}
@@ -1234,7 +1253,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-card{margin:10px 0;padding:12px;border:1px solid #c8cdd2;border-radius:8px;background:#fff;overflow-wrap:anywhere}
 .review-card h3{margin:0 0 8px;font-size:17px}
 .review-receipt{display:grid;grid-template-columns:minmax(96px,34%) minmax(0,1fr);gap:12px;align-items:start}
-.review-receipt-open{display:grid;gap:4px;width:100%;min-height:44px;padding:0;border:0;background:none;color:#0b57d0;font-size:14px;text-decoration:underline}
+.review-receipt-open{display:grid;gap:4px;width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--accent,#0b57d0);font-size:14px;text-decoration:underline}
 .review-receipt-open img{width:100%;max-height:220px;object-fit:contain;border:1px solid #c8cdd2;border-radius:4px;background:#f1f3f4}
 .review-image-missing{display:grid;gap:6px;place-items:center;min-height:120px;padding:8px;border:1px dashed #9aa0a6;border-radius:4px;background:#f1f3f4;color:#565656;font-size:14px;text-align:center}
 .review-image-missing .text-action{min-height:44px;font-size:15px}
@@ -1249,7 +1268,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-held-reason{background:#fce8e6;border-color:#c5221f}
 .review-detail .review-banner,.review-workspace .review-banner{display:flex;gap:8px;align-items:flex-start;margin:10px 0;padding:10px 12px;border:1px solid #9aa0a6;border-radius:8px;background:#f1f3f4;font-size:15px;overflow-wrap:anywhere}
 .review-banner>svg{flex:none;width:22px;height:22px;margin-top:1px}.review-banner .collection-spinner{flex:none;margin-top:3px}
-.review-banner-info{background:#e8f0fe;border-color:#0b57d0;color:#0a3a8c}.review-banner-warn{background:#fff4ce;border-color:#8a4b00;color:#4d3800}
+.review-banner-info{background:var(--accent-soft,#e8f0fe);border-color:var(--accent,#0b57d0);color:var(--accent-strong,#0a3a8c)}.review-banner-warn{background:#fff4ce;border-color:#8a4b00;color:#4d3800}
 .review-result{background:#fff}.review-result.review-tone-good{border-color:#188038;background:#e6f4ea}.review-result.review-tone-bad{border-color:#c5221f;background:#fce8e6}.review-result.review-tone-warn{border-color:#8a4b00;background:#fff4ce}
 .review-result p{color:#202124}.review-result-text{white-space:pre-line}
 .review-options{margin:12px 0;padding:0;border:0;min-width:0}.review-options legend{padding:0;margin-bottom:6px;font-weight:700;font-size:16px}
@@ -1258,7 +1277,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .borrower-record label.review-option.chosen{border-color:#188038;background:#f1f8f3}
 .review-notes p{font-size:14px;color:#444}
 .review-recheck{margin-top:14px;padding-top:12px;border-top:1px solid #c8cdd2}
-.review-detail .secondary-button{min-height:48px;padding:8px 14px;border:1px solid #0b57d0;border-radius:8px;background:#fff;color:#0b57d0;font-size:16px;font-weight:600;text-decoration:none}
+.review-detail .secondary-button{min-height:48px;padding:8px 14px;border:1px solid var(--accent,#0b57d0);border-radius:8px;background:#fff;color:var(--accent,#0b57d0);font-size:16px;font-weight:600;text-decoration:none}
 .review-detail .secondary-button:disabled,.review-primary:disabled{border-color:#bfc3c7;background:#f2f2f2;color:#595959}
 .review-own .secondary-button,.review-recheck .secondary-button,.review-back-list{width:100%;margin-top:10px}
 .review-detail .review-danger-outline:not(:disabled){border-color:#b3261e;color:#b3261e}
@@ -1281,7 +1300,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-viewer-sheet{padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:#fff;color:#202124;border-radius:12px 12px 0 0}
 .review-viewer-facts{margin:0 0 8px;font-size:15px;line-height:1.5}.review-viewer-facts strong{font-size:18px}
 .review-viewer-actions{display:flex;gap:8px}.review-viewer-actions>button{flex:1;min-height:48px;border-radius:8px;font-size:16px;font-weight:600}
-.review-viewer-actions>.secondary-button{border:1px solid #0b57d0;background:#fff;color:#0b57d0}.review-viewer-actions>.review-danger-outline:not(:disabled){border-color:#b3261e;color:#b3261e}
+.review-viewer-actions>.secondary-button{border:1px solid var(--accent,#0b57d0);background:#fff;color:var(--accent,#0b57d0)}.review-viewer-actions>.review-danger-outline:not(:disabled){border-color:#b3261e;color:#b3261e}
 @media(max-width:360px){.review-row{grid-template-columns:40px minmax(0,1fr) max-content;gap:8px;padding:10px 8px}.review-thumb{width:40px}.review-receipt{grid-template-columns:minmax(88px,34%) minmax(0,1fr)}}
 /* R206 (Echo BCG-UX-1 to BCG-UX-4): the borrower's BCG category, a pill at the right end of the name line; the name wraps, the pill never shrinks. On the borrower page the actions take their
    own row, so the line holds back, name and pill at every width (no shift when the pill appears). */
