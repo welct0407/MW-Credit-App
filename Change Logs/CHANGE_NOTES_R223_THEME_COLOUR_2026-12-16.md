@@ -8,6 +8,7 @@ Owner decisions of 16 December 2026 (Will):
 - Offer an Appearance section on About with "Environment colour" (the default, today's look), 8 presets and a custom `#rrggbb`. Presets: Blue `#0b57d0`, Navy `#1f3a70`, Indigo `#3f51b5`, Teal `#0b6e78`, Violet `#5b3cc4`, Plum `#7a3b7d`, Slate `#3c4a5c`, Charcoal `#303030`.
 - Save the choice per user account, not per device. Echo's per-device recommendations were superseded by this choice. The owner's choice of per-account persistence authorizes the new column.
 - Scope "accent plus header": the colour fills the header and bottom navigation, tints the section and group heading fills, and drives the accent family.
+- Custom colours are not restricted ("don't block, leave custom colours open"). The environment stays identifiable through the status-bar `theme-color`, the 4px environment strip at the top of the header and the DEV tag.
 - The environment stays visible: the status-bar `theme-color` stays orange (DEV) or pink (PROD), as do the 4px environment strip at the top of the header and the DEV tag.
 
 Design (Archie, Byte, Echo):
@@ -32,7 +33,6 @@ Documents updated: this note, `project/Documents/PWA_Data_Model_Overview.md`, `d
 Before promotion, revert the Git commits. After V169 is applied, the column is nullable and unused by older code, so the previous services and Hosting keep working with it present; restore the verified pre-V169 backup only for a database-level rollback ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
 
 ## Open questions
-- Whether to block custom colours that are close to the other environment's colour (orange for PROD users, pink for DEV users) so the environments stay distinguishable. Owner call.
 - Deploy order at promotion, for confirmation: database first (V169, verified backup required), then the read and command services, then Hosting. Older services ignore the new column, so a service lag is safe.
 
 ## Remaining work
