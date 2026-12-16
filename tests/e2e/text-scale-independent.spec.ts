@@ -1,6 +1,7 @@
 // R225 B1 (UX-APPLE-A11Y-01, A11Y-04, FEEDBACK-01): the in-app Text Size reaches every text through the type tokens and
 // is kept per device before the first render; the Collection list shows placeholder rows, not its empty sentence, until the
-// board's first answer; and a Cash holder toggle has a name even without a label. Synthetic data, mocked sign-in and APIs.
+// board's first answer; a failed first Borrowers read with nothing saved shows its own
+// failure state inside the shell (UX-R225-B1-02); and a Cash holder toggle has a name even without a label. Synthetic data, mocked sign-in and APIs.
 import {test,expect,deviceClass} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 let server:ChildProcess;let base:string;let serverLog='';
@@ -14,10 +15,10 @@ test.afterAll(()=>server?.kill());test.afterEach(async({},info)=>{if(info.status
 const authMock=`let listener;export const browserLocalPersistence='local';export const inMemoryPersistence='memory';export const browserPopupRedirectResolver={};export function initializeAuth(a,o){if(o.persistence!=='local')throw Error('persistence');return {}};export function getAuth(){return {}};export async function setPersistence(a,p){if(p!=='local')throw Error('persistence');}export function onAuthStateChanged(a,fn){listener=fn;fn(null);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener({uid:'synthetic-owner',getIdToken:async()=>'synthetic-bearer'})};export async function signOut(){listener(null)};`;
 const envelope={ok:true,source:'dev',businessDate:'2026-10-07',timezone:'Asia/Bangkok',asOf:'2026-10-07T05:00:00Z'};
 const row={id:'synthetic-board-1',displayName:'ผู้กู้ตัวอย่างชื่อยาวมาก - Synthetic borrower with a long English name',status:'not_paid',overdueDays:null,amountDue:'1234567',amountCollected:'0',amountRemaining:'1234567',groupRemaining:'1234567',groupCollected:'0'};
-async function mock(page:any,board:()=>Promise<any[]>){
+async function mock(page:any,board:()=>Promise<any[]>,borrowersStatus:()=>number=()=>200,borrowerItems:any[]=[]){
  await page.route('**/deps/firebase_app.js*',(r:any)=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));
  await page.route('**/deps/firebase_auth.js*',(r:any)=>r.fulfill({contentType:'text/javascript',body:authMock}));
- await page.route('https://mw-credit-app-read-dev-test.run.app/**',async(r:any)=>{const path=new URL(r.request().url()).pathname;const items=path==='/api/collection'?await board():[];await r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({...envelope,items,nextCursor:null})})});
+ await page.route('https://mw-credit-app-read-dev-test.run.app/**',async(r:any)=>{const path=new URL(r.request().url()).pathname;if(path==='/api/borrowers'&&borrowersStatus()!==200)return r.fulfill({status:borrowersStatus(),contentType:'application/json',headers:{'access-control-allow-origin':'*','x-request-id':'synthetic-borrowers-failure'},body:JSON.stringify({ok:false,error:'unavailable'})});const items=path==='/api/collection'?await board():path==='/api/borrowers'?borrowerItems:[];await r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({...envelope,items,nextCursor:null})})});
 }
 const signIn=async(page:any)=>{await page.getByRole('button',{name:'Continue with Google'}).click();await page.getByRole('button',{name:'Collection',exact:true}).click()};
 
@@ -55,6 +56,25 @@ test('Collection: placeholder rows, not the empty sentence, until the board answ
  release!();
  await expect(page.getByText('No borrowers in Collection today.',{exact:true})).toBeVisible();
  await expect(list.locator('.list-placeholder')).toHaveCount(0);
+});
+
+test('Borrowers: a failed first read with nothing saved keeps the shell and offers Try Again',async({page})=>{
+ let borrowers=200;
+ const borrower={id:'synthetic-borrower-1',borrowerDisplayName:'Synthetic borrower for the failure state',hasActiveLoan:true,principalOutstanding:'1000',interestEarned:'0'};
+ await mock(page,async()=>[row],()=>borrowers,[borrower]);
+ await page.goto(base);await signIn(page);
+ await expect(page.locator('.collection-compact-tile')).toHaveCount(1);
+ borrowers=500;
+ const tab=page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true});await tab.click();
+ const failure=page.getByRole('alert').filter({hasText:'Couldn’t load borrowers'});
+ await expect(failure).toBeVisible();await expect(failure).toContainText('Check the connection and try again.');
+ // The shell stays: the tab bar is still there, and no whole-screen error card or saved-data banner replaces it.
+ await expect(tab).toBeVisible();await expect(page.getByText('Showing saved data. Refresh when connected to get the latest.',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('No visible borrower records.',{exact:true})).toHaveCount(0);
+ borrowers=200;
+ await failure.getByRole('button',{name:'Try Again',exact:true}).click();
+ await expect(failure).toHaveCount(0);
+ await expect(page.getByText(borrower.borrowerDisplayName,{exact:true}).filter({visible:true}).first()).toBeVisible();
 });
 
 test('Cash position: a holder without a label still names its toggle',async({page})=>{

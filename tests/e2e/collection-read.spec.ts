@@ -478,6 +478,9 @@ test('R182 tapping the active Collection tab goes to the top: page 1 again from 
  // The tab on a later page: page 1 again, search kept, at the top; focus stays on the tab.
  await tab.click();await expect(count).toHaveText('Borrowers 1–100');expect([requests.at(-1)!.get('q'),requests.at(-1)!.has('cursor')]).toEqual(['Board',false]);
  await expect.poll(position).toEqual([0,0]);await expect(tab).toBeFocused();
+ // Let the page-1 reload settle before scrolling: its own scroll to the top runs one animation frame after the rows render, so
+ // wait for the rows, two frames and the top position (no fixed sleep); a scroll made inside that frame would be reset.
+ await expect(page.locator(tile)).toHaveCount(100);await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));await expect.poll(position).toEqual([0,0]);
  // The tab on page 1: a scroll to the top only, no read.
  await scrollDown();const reads=requests.length;await tab.click();await expect.poll(position).toEqual([0,0]);expect(requests.length).toBe(reads);await expect(page.locator(tile)).toHaveCount(100);
  // An open borrower: the stacked layout returns to the board at the top; wider layouts keep the selection and scroll the list.

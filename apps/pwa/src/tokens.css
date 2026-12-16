@@ -21,6 +21,11 @@
   --type-footnote: calc(13rem / 17 * var(--text-scale, 1));
   --type-caption1: calc(12rem / 17 * var(--text-scale, 1));
   --type-caption2: calc(11rem / 17 * var(--text-scale, 1));
+  /* Bar labels, as on iOS: the tab bar label does not follow the in-app Text Size (it follows the root only), and sidebar
+     labels stop at 1.3x like the large title, so a fixed bar never clips and a 220px sidebar keeps whole words. */
+  --type-tab-label: calc(12rem / 17);
+  --type-tab-label-narrow: calc(11rem / 17);
+  --type-sidebar-label: calc(17rem / 17 * min(var(--text-scale, 1), 1.3));
 }
 @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
   /* Sets the family, weight and line height too; style.css sets those again on :root after this file. */

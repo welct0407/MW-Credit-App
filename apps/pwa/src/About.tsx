@@ -128,12 +128,13 @@ function TextSizePicker({thai}:{thai:boolean}){
  const t=(en:string,th:string)=>thai?th:en;
  const [size,setSize]=useState<TextSize>(()=>readTextSize());
  const choose=(next:TextSize)=>{setSize(next);applyTextSize(next);writeTextSize(next)};
- return <fieldset className="theme-options text-size-options" aria-describedby="about-text-size-hint">
+ return <fieldset className="theme-options text-size-options">
   <legend>{t('Text size','ขนาดตัวอักษร')}</legend>
   {TEXT_SIZES.map(option=><label key={option.id} className={'theme-option'+(size===option.id?' selected':'')}>
    <input type="radio" name="about-text-size" checked={size===option.id} onChange={()=>choose(option.id)}/>
    <span className="theme-option-label">{thai?option.th:option.en}</span>{size===option.id&&<span className="theme-check" aria-hidden="true">✓</span>}
   </label>)}
-  <p id="about-text-size-hint" className="theme-custom-hint">{t('Text also follows the text size set on the iPhone.','ขนาดตัวอักษรเป็นไปตามการตั้งค่าบน iPhone ด้วย')}</p>
+  {/* UX-R225-B1-05: shown only where the root follows the iPhone text size (live-style.css, the tokens.css condition). */}
+  <p className="theme-custom-hint text-size-system-hint">{t('Text also follows the text size set on the iPhone.','ขนาดตัวอักษรเป็นไปตามการตั้งค่าบน iPhone ด้วย')}</p>
  </fieldset>;
 }

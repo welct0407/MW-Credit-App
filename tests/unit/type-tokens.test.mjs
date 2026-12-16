@@ -12,7 +12,10 @@ const declared=new Map([...tokens.matchAll(/(--type-[a-z0-9-]+)\s*:\s*([^;]+);/g
 
 test('the tokens: Apple iOS sizes in rem of a 17px root (px / 17), each multiplied by the text scale',()=>{
  const sizes={'large-title':34,title1:28,title2:22,title3:20,headline:17,body:17,callout:16,subhead:15,footnote:13,caption1:12,caption2:11};
- assert.deepEqual([...declared.keys()].sort(),Object.keys(sizes).map(name=>'--type-'+name).sort());
+ const bars={'--type-tab-label':'calc(12rem / 17)','--type-tab-label-narrow':'calc(11rem / 17)','--type-sidebar-label':'calc(17rem / 17 * min(var(--text-scale, 1), 1.3))'};
+ assert.deepEqual([...declared.keys()].sort(),[...Object.keys(sizes).map(name=>'--type-'+name),...Object.keys(bars)].sort());
+ // UX-R225-B1-01/03: the tab bar label ignores the in-app Text Size; sidebar labels stop at 1.3x.
+ for(const [name,value] of Object.entries(bars))assert.equal(declared.get(name),value,name);
  for(const [name,px] of Object.entries(sizes)){
   const value=declared.get('--type-'+name);
   assert.equal(/^calc\((\d+)rem \/ 17 \* /.exec(value)?.[1],String(px),name+': '+value);
@@ -22,14 +25,14 @@ test('the tokens: Apple iOS sizes in rem of a 17px root (px / 17), each multipli
  assert.match(tokens,/@supports \(font: -apple-system-body\) and \(-webkit-touch-callout: none\) \{[^}]*:root \{ font: -apple-system-body; \}/,'iOS root follows the system text size');
 });
 
-test('every font-size in the app stylesheets is a type token (no px, rem or old --text- variables)',()=>{
+test('every font-size in the app stylesheets is a type token (no px, rem, em or old --text- variables)',()=>{
  for(const sheet of sheets){
   const css=source(sheet).replace(/\/\*[\s\S]*?\*\//g,'');
   const values=[...css.matchAll(/font-size\s*:\s*([^;}]+)/g)].map(match=>match[1].replace(/\s*!important$/,'').trim());
   assert.ok(values.length>0,sheet);
   for(const value of values){
    const token=/^var\((--type-[a-z0-9-]+)\)$/.exec(value)?.[1];
-   assert.ok(token?declared.has(token):/^(inherit|[\d.]+em)$/.test(value),sheet+': font-size '+value);
+   assert.ok(token?declared.has(token):value==='inherit',sheet+': font-size '+value);
   }
   assert.doesNotMatch(css,/\bfont\s*:[^;}]*\d(px|rem)/,sheet+': no font shorthand with a fixed size');
   assert.doesNotMatch(css,/--text-(meta|body|section|subsection)/,sheet+': the old size variables are gone');
