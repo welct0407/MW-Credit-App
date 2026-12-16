@@ -89,3 +89,13 @@ test('UX8 overlapping charge and history requests keep the orange header busy un
 });
 
 
+// R225 B1: at every Text Size the Amount received label has its own row and the input keeps a usable width (at least 8rem) without clipping its value.
+for(const size of ['default','larger','largest'])test(`R225 Amount received stays usable at ${size} Text Size, 440px`,async({page})=>{
+ await page.setViewportSize({width:440,height:900});
+ await page.addInitScript(s=>{if(s!=='default')localStorage.setItem('mw-credit:text-size',s)},size);
+ await setup(page);await openReceiving(page);
+ const input=page.getByRole('textbox',{name:/^Amount received(?: \*)?$/});await input.fill('1234567');
+ const r=await input.evaluate((e:HTMLInputElement)=>{const b=e.getBoundingClientRect(),l=e.closest('label')!.querySelector('.field-title')!.getBoundingClientRect(),rem=Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return {usable:b.width>=8*rem-0.5,labelOwnRow:l.bottom<=b.top+1,clipped:e.scrollWidth>e.clientWidth,pageFits:document.documentElement.scrollWidth<=innerWidth}});
+ expect(r).toEqual({usable:true,labelOwnRow:true,clipped:false,pageFits:true});
+});
