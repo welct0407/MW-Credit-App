@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-16T06:23:53.684Z",
+  "at": "2026-12-16T07:01:23.398Z",
   "passed": true,
   "checks": [
     {
@@ -69,6 +69,16 @@
         "perfBothColumnsEqualCompareTable": true,
         "incomeBothColumnsEqualCompareTableSigned": true,
         "changePctBlankWhenPreviousZeroOrBlank": true
+      }
+    },
+    {
+      "name": "model 71 excludes principal write-offs",
+      "passed": true,
+      "detail": {
+        "liveEqualsFile": true,
+        "principalWriteoffColumn": true,
+        "days": 138,
+        "daysInterestPlusLateEqualSnapshot": 138
       }
     },
     {

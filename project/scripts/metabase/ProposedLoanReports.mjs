@@ -411,7 +411,17 @@ if(args.includes('--verify')){
    incomeBothColumnsEqualCompareTableSigned:['Expenses','Write-offs'].every(m=>near(inc(m)[1],neg(tm(m)[2]))&&near(inc(m)[2],neg(tm(m)[3])))&&near(inc('Net profit')[1],tm('Net profit')[2])&&near(inc('Net profit')[2],tm('Net profit')[3]),
    changePctBlankWhenPreviousZeroOrBlank:[...['Gross interest','Principal issued','Loans issued','Principal returned','Net principal deployed'].map(pr),...['Income','Expenses','Write-offs','Net profit','Net profit per day'].map(inc)].every(r=>(r[2]!==null&&Number(r[2])!==0)||r[4]===null)};
   (Object.values(vp).every(Boolean)?pass:fail)('vs-previous tables use the Compare ranges',vp);}
- // Reused values against dashboard 3 at the same moment (up to ten per tab)
+ // 16 Dec 2026: model 71 Repayment Ledger excludes principal write-offs (model-71-repayment-ledger.sql): the live model equals the
+ // file, and per day its Interest Paid plus Late Charge Paid equals the snapshot's Interest Received (booleans and counts only).
+ {const file=fs.readFileSync(out+'/model-71-repayment-ledger.sql','utf8').split('\n'),body=file.slice(file.findIndex(l=>l.startsWith('WITH context'))).join('\n').trim();
+  const live=await api('GET','card/71'),text=sql(live);
+  const daily=(await api('POST','dataset',native(`WITH d AS (SELECT "Payment Date" AS dt,sum("Interest Paid") i FROM {{#71}} GROUP BY 1),
+ lc AS (SELECT "Payment Date" AS dt,sum(coalesce("Late Charge Paid"::numeric,0)) l FROM public.olap_repayments_analytics GROUP BY 1)
+ SELECT count(*),count(*) FILTER (WHERE abs(coalesce(d.i,0)+coalesce(lc.l,0)-s."Interest Received"::numeric)<0.005)
+ FROM (SELECT DISTINCT ON ("Snapshot Date") * FROM public.reporting_daily_snapshot ORDER BY "Snapshot Date","Generated At" DESC) s
+ LEFT JOIN d ON d.dt=s."Snapshot Date" LEFT JOIN lc ON lc.dt=s."Snapshot Date"`,[model(71)]))).data.rows[0];
+  const m71={liveEqualsFile:text?.trim()===body,principalWriteoffColumn:live.result_metadata.some(c=>c.name==='Principal Write-off'),days:daily[0],daysInterestPlusLateEqualSnapshot:daily[1]};
+  (m71.liveEqualsFile&&m71.principalWriteoffColumn&&daily[0]>0&&daily[0]===daily[1]?pass:fail)('model 71 excludes principal write-offs',m71);}
  if(!baseline)skip('reused values equal dashboard 3; reconciliations of the other new questions');else{
  const oldParams=new Map(baseline.parameters.map(p=>[p.id,p]));let sampled=0,diff=[];
  for(const t of layout.tabs){
