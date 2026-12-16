@@ -422,6 +422,13 @@ if(args.includes('--verify')){
  LEFT JOIN d ON d.dt=s."Snapshot Date" LEFT JOIN lc ON lc.dt=s."Snapshot Date"`,[model(71)]))).data.rows[0];
   const m71={liveEqualsFile:text?.trim()===body,principalWriteoffColumn:live.result_metadata.some(c=>c.name==='Principal Write-off'),days:daily[0],daysInterestPlusLateEqualSnapshot:daily[1]};
   (m71.liveEqualsFile&&m71.principalWriteoffColumn&&daily[0]>0&&daily[0]===daily[1]?pass:fail)('model 71 excludes principal write-offs',m71);}
+ // 16 Dec 2026: payment counts over model 71 skip principal write-off rows (model 72 "Payments 30D"; questions 233 and 235).
+ {const wo='coalesce("Principal Write-off",0)=0',pwo='coalesce(p."Principal Write-off",0)=0',texts=Object.fromEntries(await Promise.all([72,233,235].map(async id=>[id,sql(await api('GET','card/'+id))??''])));
+  const [p30,rows]=(await api('POST','dataset',native(`SELECT (SELECT sum("Payments 30D") FROM {{#72}}),(SELECT count(*) FROM {{#71}} WHERE "In Last 30 Days" AND ${wo})`,[model(72),model(71)]))).data.rows[0];
+  const pc={model72Filtered:texts[72].includes(`count(*) FILTER (WHERE "In Last 30 Days" AND ${wo}) payments_30d`),
+   cohortFiltered:[233,235].every(id=>texts[id].includes(`count(*) FILTER (WHERE ${pwo}) payments,count(p."Interest Paid") FILTER (WHERE ${pwo}) known_interest`)),
+   payments30dEqualsLedger:Number(p30)===Number(rows)};
+  (Object.values(pc).every(Boolean)?pass:fail)('payment counts exclude principal write-offs',{...pc,payments30d:p30});}
  if(!baseline)skip('reused values equal dashboard 3; reconciliations of the other new questions');else{
  const oldParams=new Map(baseline.parameters.map(p=>[p.id,p]));let sampled=0,diff=[];
  for(const t of layout.tabs){

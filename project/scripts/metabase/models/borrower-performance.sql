@@ -2,7 +2,7 @@ WITH loan_totals AS (
  SELECT "Borrower ID",sum("Outstanding Principal") principal FROM {{model:loans}} l GROUP BY 1
 ), repayment_totals AS (
  SELECT "Borrower ID",sum("Interest 30D") interest_30d,
-        count(*) FILTER (WHERE "In Last 30 Days") payments_30d
+        count(*) FILTER (WHERE "In Last 30 Days" AND coalesce("Principal Write-off",0)=0) payments_30d
  FROM {{model:repayments}} r GROUP BY 1
 ), grouped AS (
  SELECT b."Borrower",coalesce(sum(l.principal),0) principal,
