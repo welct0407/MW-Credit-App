@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-09T11:47:42.766Z",
+  "at": "2026-12-16T08:06:06.578Z",
   "passed": true,
   "checks": [
     {
@@ -7,28 +7,20 @@
       "passed": true,
       "detail": {
         "want": {
-          "tabs": 12,
-          "placements": 229,
-          "parameters": 22
+          "tabs": 13,
+          "placements": 239,
+          "parameters": 24
         },
-        "tabs": 12,
-        "placements": 229,
-        "parameters": 22,
+        "tabs": 13,
+        "placements": 239,
+        "parameters": 24,
         "parameterIdsMatch": true,
         "unmatched": 0,
         "width": "full"
       }
     },
     {
-      "name": "mapping parity",
-      "passed": true,
-      "detail": {
-        "checked": 152,
-        "mismatched": 0
-      }
-    },
-    {
-      "name": "new-question mappings; attention, board, people, lanes and 64 map nothing",
+      "name": "new-question mappings (self-contained questions only); attention, board, people, lanes and 64 map nothing",
       "passed": true,
       "detail": {
         "mismatched": [],
@@ -39,362 +31,64 @@
       "name": "execution",
       "passed": true,
       "detail": {
-        "dashcards": 184,
+        "dashcards": 191,
         "errors": 0,
         "failed": []
       }
     },
     {
-      "name": "reused values equal dashboard 3",
+      "name": "compare tab",
       "passed": true,
       "detail": {
-        "sampled": 99,
-        "different": []
+        "tabAfterPerformance": true,
+        "placements": 10,
+        "wantPlacements": 10,
+        "questionsPlacedOnce": true,
+        "questions": 7,
+        "mapsPeriodCompareToRange": true,
+        "compareToStaticList": true,
+        "eachRanOnDefaults": true
       }
     },
     {
-      "name": "today.realization",
+      "name": "compare values",
       "passed": true,
       "detail": {
-        "oneRow": true,
-        "doneEquals": true,
-        "goalEquals": true,
-        "shareEquals": true
+        "tableRows": 17,
+        "rangeRows": 1,
+        "cardsEqualTable": true,
+        "thisEqualsPerformanceTable": true,
+        "changePctBlankWhenCompareZeroOrBlank": true,
+        "overdueTodayEqualsChargeHealth": true
       }
     },
     {
-      "name": "today.collection-rate",
+      "name": "vs-previous tables use the Compare ranges",
       "passed": true,
       "detail": {
-        "oneRow": true,
-        "doneEquals": true,
-        "goalEquals": true,
-        "shareEquals": true,
-        "dueToday": "non-zero"
+        "perfBothColumnsEqualCompareTable": true,
+        "incomeBothColumnsEqualCompareTableSigned": true,
+        "changePctBlankWhenPreviousZeroOrBlank": true
       }
     },
     {
-      "name": "today.principal-smart",
+      "name": "model 71 excludes principal write-offs",
       "passed": true,
       "detail": {
-        "days": 30,
-        "latestEquals62": true,
-        "firstEquals62": true
+        "liveEqualsFile": true,
+        "principalWriteoffColumn": true,
+        "days": 138,
+        "daysInterestPlusLateEqualSnapshot": 138
       }
     },
     {
-      "name": "cash.pool-selected",
+      "name": "payment counts exclude principal write-offs",
       "passed": true,
       "detail": {
-        "todayEquals": 47,
-        "pastDateEqualsModel205": true,
-        "beforeOpeningsBlank": true
-      }
-    },
-    {
-      "name": "cash.principal-selected",
-      "passed": true,
-      "detail": {
-        "todayEquals": 48,
-        "pastDateEqualsModel205": true,
-        "beforeOpeningsBlank": true
-      }
-    },
-    {
-      "name": "income.writeoffs",
-      "passed": true,
-      "detail": {
-        "equalsMinusAbsDashboard3WriteOffs": true
-      }
-    },
-    {
-      "name": "income band adds up",
-      "passed": true,
-      "detail": {
-        "q168PlusExpensesPlusWriteOffsEquals170": true
-      }
-    },
-    {
-      "name": "income.latecharges",
-      "passed": true,
-      "detail": {
-        "equalsDashboard3LateCharges": true,
-        "withinIncome": true
-      }
-    },
-    {
-      "name": "income.vs-previous",
-      "passed": true,
-      "detail": {
-        "thisEquals168to171AndWriteOffs": true,
-        "previousEqualsPrecedingRange": true,
-        "addsUpBothPeriods": true,
-        "days": 9
-      }
-    },
-    {
-      "name": "income.monthly",
-      "passed": true,
-      "detail": {
-        "months": 4,
-        "equalsModel186MonthSums": true,
-        "question213Rows": 8
-      }
-    },
-    {
-      "name": "cashflow.by-type-row",
-      "passed": true,
-      "detail": {
-        "cases": [
-          {
-            "period": "thismonth",
-            "rows": 6,
-            "equal": true,
-            "sortedIncreasesFirst": true,
-            "sumEqualsTotal": true
-          },
-          {
-            "period": "past30days",
-            "rows": 6,
-            "equal": true,
-            "sortedIncreasesFirst": true,
-            "sumEqualsTotal": true
-          },
-          {
-            "period": "previous range",
-            "rows": 6,
-            "equal": true,
-            "sortedIncreasesFirst": true,
-            "sumEqualsTotal": true
-          }
-        ]
-      }
-    },
-    {
-      "name": "cash.holders-signed",
-      "passed": true,
-      "detail": {
-        "cases": [
-          {
-            "date": "today",
-            "holders": 2,
-            "signedEquals210": true
-          },
-          {
-            "date": "first snapshot + 1",
-            "holders": 2,
-            "signedEquals210": true
-          }
-        ]
-      }
-    },
-    {
-      "name": "income.expense-categories-signed",
-      "passed": true,
-      "detail": {
-        "categories": 2,
-        "sameCategories": true,
-        "amountsNegated": true
-      }
-    },
-    {
-      "name": "income.daily-signed",
-      "passed": true,
-      "detail": {
-        "days": 8,
-        "sameDates": true,
-        "incomeEqual": true,
-        "expensesNegative": true
-      }
-    },
-    {
-      "name": "cashflow.transactions-desc",
-      "passed": true,
-      "detail": {
-        "rows": 194,
-        "sameRows": true,
-        "reverseOrder": true
-      }
-    },
-    {
-      "name": "income.expense-detail-desc",
-      "passed": true,
-      "detail": {
-        "rows": 9,
-        "sameRows": true,
-        "reverseOrder": true
-      }
-    },
-    {
-      "name": "perf.vs-previous",
-      "passed": true,
-      "detail": {
-        "rows": 5,
-        "thisEquals217to219and234": true,
-        "previousEqualsPrecedingRange": true
-      }
-    },
-    {
-      "name": "partners.capital-share-row",
-      "passed": true,
-      "detail": {
-        "rows": 2,
-        "equals331": true
-      }
-    },
-    {
-      "name": "today.attention",
-      "passed": true,
-      "detail": {
-        "rows": 4,
-        "people240_242_244_270": true,
-        "overdueAmountEquals254": true,
-        "leftEquals162": true,
-        "tabIds": true,
-        "itemLink": true
-      }
-    },
-    {
-      "name": "today.principal-top4",
-      "passed": true,
-      "detail": {
-        "bars": 5,
-        "sumEquals": true,
-        "firstFourEqual": true,
-        "othersLabel": true
-      }
-    },
-    {
-      "name": "today.interest-top4",
-      "passed": true,
-      "detail": {
-        "bars": 5,
-        "sumEquals": true,
-        "firstFourEqual": true,
-        "othersLabel": true
-      }
-    },
-    {
-      "name": "income.expenses",
-      "passed": true,
-      "detail": {
-        "thisMonthEqualsMinusAbs169": true,
-        "previousRangeEqualsMinusAbs169": true
-      }
-    },
-    {
-      "name": "borrowers.principal-top5",
-      "passed": true,
-      "detail": {
-        "cases": [
-          {
-            "case": "All with loan history",
-            "bars": 6,
-            "sumEquals": true,
-            "firstFiveEqual": true,
-            "othersLabel": true
-          },
-          {
-            "case": "Currently active",
-            "bars": 6,
-            "sumEquals": true,
-            "firstFiveEqual": true,
-            "othersLabel": true
-          }
-        ]
-      }
-    },
-    {
-      "name": "borrowers.interest-top5",
-      "passed": true,
-      "detail": {
-        "cases": [
-          {
-            "case": "past30days · All with loan history",
-            "bars": 6,
-            "sumEquals": true,
-            "firstFiveEqual": true,
-            "othersLabel": true
-          },
-          {
-            "case": "past7days · Currently active",
-            "bars": 6,
-            "sumEquals": true,
-            "firstFiveEqual": true,
-            "othersLabel": true
-          }
-        ]
-      }
-    },
-    {
-      "name": "collection.people",
-      "passed": true,
-      "detail": {
-        "format": true,
-        "firstEquals246": true,
-        "ratioEquals239": true
-      }
-    },
-    {
-      "name": "collection.board",
-      "passed": true,
-      "detail": {
-        "order": true,
-        "people242_244_240_246": true,
-        "unclassifiedEquals251": true,
-        "leftEqualsLaneSums": true
-      }
-    },
-    {
-      "name": "collection lanes equal origins, resorted",
-      "passed": true,
-      "detail": {
-        "lanes": [
-          {
-            "key": "collection.lane-not-paid",
-            "rows": 2,
-            "sameRowsAsOrigin": true,
-            "sortedBy": "Amount Remaining",
-            "sorted": true
-          },
-          {
-            "key": "collection.lane-partial",
-            "rows": 0,
-            "sameRowsAsOrigin": true,
-            "sortedBy": "Amount Remaining",
-            "sorted": true
-          },
-          {
-            "key": "collection.lane-overdue",
-            "rows": 6,
-            "sameRowsAsOrigin": true,
-            "sortedBy": "Overdue Amount",
-            "sorted": true
-          },
-          {
-            "key": "collection.lane-long-overdue",
-            "rows": 9,
-            "sameRowsAsOrigin": true,
-            "sortedBy": "Overdue Amount",
-            "sorted": true
-          },
-          {
-            "key": "collection.lane-paid",
-            "rows": 11,
-            "sameRowsAsOrigin": true,
-            "sortedBy": "Receipts Today",
-            "sorted": true
-          }
-        ]
-      }
-    },
-    {
-      "name": "partners.statement",
-      "passed": true,
-      "detail": {
-        "cells": 10,
-        "partners": 2,
-        "everyCellEquals330": true
+        "model72Filtered": true,
+        "cohortFiltered": true,
+        "payments30dEqualsLedger": true,
+        "payments30d": 1125
       }
     },
     {
@@ -409,10 +103,22 @@
       "name": "dashboard 3 archived",
       "passed": true,
       "detail": {
-        "frozenDashcards": 276,
-        "tabs": 12,
-        "parameters": 28
+        "frozenBaseline": "absent"
       }
+    }
+  ],
+  "skipped": [
+    {
+      "name": "mapping parity",
+      "reason": "needs the private dashboard-3-before.json"
+    },
+    {
+      "name": "new-question mappings copied from dashboard 3",
+      "reason": "needs the private dashboard-3-before.json"
+    },
+    {
+      "name": "reused values equal dashboard 3; reconciliations of the other new questions",
+      "reason": "needs the private dashboard-3-before.json"
     }
   ],
   "financialValuesPublished": false

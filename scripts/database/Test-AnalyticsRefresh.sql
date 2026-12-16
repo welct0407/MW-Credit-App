@@ -103,11 +103,11 @@ SELECT pg_temp.check_ok(refresh_daily_analytics(current_date-2,current_date)=3,'
 CREATE TEMP TABLE r216_gross ON COMMIT DROP AS SELECT * FROM "Daily Analytics";
 SELECT pg_temp.check_ok(pg_temp.da_v164(current_date-2,current_date,NULL)=3,'R216: three rows with the V164 expression');
 CREATE TEMP TABLE r216_raw ON COMMIT DROP AS SELECT * FROM "Daily Analytics";
--- Today: gross 20-15-12=-7; write-offs 40+30=70; raw -77. Net Profit, Principal Returned (10+40+30+15+12), Outstanding
--- Principal EOD, Unsettled Profit EOD and the partner columns keep the raw (V164) values.
+-- Today: gross 20-15-12=-7; write-offs 40+30=70; raw -77. Net Profit, Outstanding Principal EOD, Unsettled Profit EOD and
+-- the partner columns keep the raw (V164) values; Principal Returned is 10+15+12=37 without the write-offs (R221, V168).
 SELECT pg_temp.check_ok(g."Interest Received"=(-7)::money AND r."Interest Received"=(-77)::money
  AND g."Net Profit"=(-77)::money AND g."Net Profit"=g."Interest Received"-g."Business Expenses"-70::money
- AND g."Principal Returned"=107::money AND g."Repayments Count"=5,
+ AND g."Principal Returned"=37::money AND g."Repayments Count"=5,
  'R216: today gross -7 (lc7:/ls2: shapes stay income, df10: and the legacy pair do not); Net Profit still subtracts 70')
  FROM r216_gross g JOIN r216_raw r USING("Snapshot Date") WHERE "Snapshot Date"=current_date;
 SELECT pg_temp.check_ok(NOT EXISTS(
@@ -116,5 +116,31 @@ SELECT pg_temp.check_ok(NOT EXISTS(
    OR g."Interest Received"-r."Interest Received" IS DISTINCT FROM CASE WHEN "Snapshot Date"=current_date THEN 70::money ELSE 0::money END)
  AND (SELECT count(*)=3 FROM r216_gross),
  'R216: only Interest Received differs from the V164 expression, by the write-offs of the date (Net Profit, Unsettled Profit EOD, partner columns, Principal Returned, Outstanding Principal EOD unchanged)');
+-- R221 (V168): "Principal Returned" is principal without principal write-offs (the same loss_pair flag); every other
+-- column is what the V167 body gives. pg_temp.da_v167 is the current body with only that expression put back (raw).
+-- Today: 10+40+30+15+12=107 raw, 37 without the df10: default (40) and the legacy pair (30); Outstanding Principal EOD and
+-- Available Cash EOD still fall by the write-offs (returned_eod stays raw).
+DO $$
+DECLARE definition text:=pg_get_functiondef('public.refresh_daily_analytics_scoped(date,date,text[])'::regprocedure);
+BEGIN
+ IF (length(definition)-length(replace(definition,'coalesce(returned,0)::money','')))/length('coalesce(returned,0)::money')<>1 THEN
+  RAISE EXCEPTION 'R221: the refresh does not write the principal without write-offs once'; END IF;
+ definition:=replace(replace(definition,'coalesce(returned,0)::money','principal::money'),
+  'FUNCTION public.refresh_daily_analytics_scoped(','FUNCTION pg_temp.da_v167(');
+ EXECUTE definition;
+END $$;
+SELECT pg_temp.check_ok(pg_temp.da_v167(current_date-2,current_date,NULL)=3,'R221: three rows with the V167 expression');
+CREATE TEMP TABLE r221_raw ON COMMIT DROP AS SELECT * FROM "Daily Analytics";
+SELECT pg_temp.check_ok(g."Principal Returned"=37::money AND r."Principal Returned"=107::money
+ AND g."Outstanding Principal EOD"=r."Outstanding Principal EOD" AND g."Available Cash EOD"=r."Available Cash EOD"
+ AND g."Outstanding Principal EOD"=(SELECT sum("Principal Amount") FROM "Loans" WHERE "Loan Date"<=current_date)-(SELECT sum("Principal Paid") FROM "Repayments" WHERE "Payment Date"<=current_date),
+ 'R221: today 37 without write-offs (raw 107); Outstanding Principal EOD and Available Cash EOD still net the raw principal')
+ FROM r216_gross g JOIN r221_raw r USING("Snapshot Date") WHERE "Snapshot Date"=current_date;
+SELECT pg_temp.check_ok(NOT EXISTS(
+  SELECT 1 FROM r216_gross g JOIN r221_raw r USING("Snapshot Date")
+  WHERE (to_jsonb(g)-'Principal Returned'-'Generated At') IS DISTINCT FROM (to_jsonb(r)-'Principal Returned'-'Generated At')
+   OR r."Principal Returned"-g."Principal Returned" IS DISTINCT FROM CASE WHEN "Snapshot Date"=current_date THEN 70::money ELSE 0::money END)
+ AND (SELECT count(*)=3 FROM r221_raw),
+ 'R221: only Principal Returned differs from the V167 expression, by the write-offs of the date');
 SELECT 'Analytics refresh regressions passed';
 ROLLBACK;

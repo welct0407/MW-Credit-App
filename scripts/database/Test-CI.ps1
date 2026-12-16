@@ -43,6 +43,8 @@ if (-not $IsWindows -and (Test-Selected 'migrations')) {
     if ($LASTEXITCODE) { throw 'V164 reporting reader proposals checks failed' }
     & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 164 --pre-sql scripts/database/Test-GrossInterest-Before.sql --sql scripts/database/Test-GrossInterest.sql --sql-only
     if ($LASTEXITCODE) { throw 'V165 gross interest restatement checks failed' }
+    & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 167 --pre-sql scripts/database/Test-PrincipalReturned-Before.sql --sql scripts/database/Test-PrincipalReturned.sql --sql-only
+    if ($LASTEXITCODE) { throw 'V168 principal returned restatement checks failed' }
 }
 
 if ($IsWindows -and (Test-Selected 'migrations')) {
@@ -78,6 +80,8 @@ if ($IsWindows -and (Test-Selected 'migrations')) {
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 163 -PreMigrationSqlFile scripts/database/Test-ReportingReaderProposals-Before.sql -TestSqlFile scripts/database/Test-ReportingReaderProposals.sql
 
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 164 -PreMigrationSqlFile scripts/database/Test-GrossInterest-Before.sql -TestSqlFile scripts/database/Test-GrossInterest.sql
+
+& "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 167 -PreMigrationSqlFile scripts/database/Test-PrincipalReturned-Before.sql -TestSqlFile scripts/database/Test-PrincipalReturned.sql
 }
 
 if (Test-Selected 'receiving') {

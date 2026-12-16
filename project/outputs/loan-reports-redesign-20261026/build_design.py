@@ -21,6 +21,13 @@ Placement options (the installer applies them generically):
     params      -> the dashboard filters mapped on this placement (default: the tab's filter list)
     note        -> documentation only
 
+New-question options for native questions with their own filters (16 December 2026, Compare tab):
+    tags          -> {tag: {'parameter': <filter id>, 'kind': 'date'|'text', 'display': ...}}: the installer builds the
+                     template tags (date = field filter on field 82, alias d."Date"; text = variable) and maps the filters
+    dry_run_cases -> [{'label', 'values': {<filter id>: value}}]: extra filter values `--refine --dry-run` runs and reports
+                     (rows, Status text and blank Compare cells; never amounts)
+A filter whose `replaces` is empty is new on dashboard 32; `static_values` gives its static value list.
+
 Revision 2 (26 October 2026, after the owner's review of the first build): new questions replace reused ones
 wherever a placement setting cannot reach the plan (sorted lanes, top-N + others, strips, statement tables),
 and every placement carries the settings Metabase needs to look like the prototype boards.
@@ -97,7 +104,14 @@ PARAMETERS = [
      'default': None, 'replaces': ['fp-inflows']},
     {'id': 'plan-reserve', 'name': 'Plan · cash reserve ฿', 'slug': 'plan_reserve', 'type': 'number/=',
      'default': None, 'replaces': ['fp-reserve']},
+    # 16 Dec 2026 (owner, pending item #3): the Compare tab's own filters. New on dashboard 32 (no dashboard-3 origin), so
+    # `replaces` is empty and `--refine` appends them to the live parameters. `compare-range` counts only when Custom is chosen.
+    {'id': 'compare-to', 'name': 'Compare to', 'slug': 'compare_to', 'type': 'string/=', 'default': ['Same days last month'],
+     'static_values': ['Same days last month', 'Previous period of equal length', 'Custom'], 'replaces': []},
+    {'id': 'compare-range', 'name': 'Compare range · Custom only', 'slug': 'compare_range', 'type': 'date/all-options',
+     'default': None, 'replaces': []},
 ]
+COMPARE_MODES = PARAMETERS[-2]['static_values']
 
 FORECAST_PARAMS = ['scenario', 'interest-collected', 'principal-collected', 'overdue-recovered', 'loan-kind', 'target']
 PLAN_PARAMS = FORECAST_PARAMS + ['plan-lending', 'plan-expenses', 'plan-withdrawals', 'plan-inflows', 'plan-reserve']
@@ -175,6 +189,318 @@ def lane(status, emoji_name, first, first_title, second, second_title, sort_fiel
         'reconcile': f'Same Borrower set and the same values per borrower as question {origin} (order differs).',
     }
 
+
+# ---------------------------------------------------------------------------------------------------------
+# Compare tab (16 Dec 2026, owner pending item #3; UX PC-01 to PC-08; position sources settled by Archie).
+# Every Compare question starts with COMPARE_RANGES, which resolves the two ranges once:
+#   This    = the selected Period, its end clamped to today unless it starts in the future (public.olap_reporting_date()); "period still open" when it ends today.
+#   Compare = Same days last month: start - 1 month and end - 1 month, each clamped to the month end by Postgres
+#             (29-31 Mar -> 28 Feb, or 29 Feb in a leap year); a whole calendar month (start on the 1st, clamped end on a
+#             month end) compares with the whole previous month.
+#             Previous period of equal length: the clamped This length, ending the day before This starts.
+#             Custom: the Compare range filter (counted only in this mode), its end clamped to today.
+# A side is blank (NULL, never 0) when its range is not continuous, starts in the future or starts before the reporting
+# calendar (public.reporting_statement_calendar, which opens on 2026-08-01); the reason is in the range card's Status.
+# Basis: posting dates on models 70 Loan Book, 71 Repayment Ledger and 186 Income Events (as questions 217-219, 384, 387);
+# cash in and out from public.reporting_cash_period() (snippet 3) for All accounts, blank before that scope's Available From.
+# Field filters use the `[[{{tag}} --]]` pattern of question 387: the set filter replaces the rest of that line.
+# 16 Dec 2026 (owner): the vs-previous tables of Performance (387) and Income (384) use the same ranges through ranges_sql()
+# with their own period tag and the mode fixed to Same days last month (no Compare to or Compare range tags).
+# ---------------------------------------------------------------------------------------------------------
+RANGES_TEMPLATE = """WITH clock AS (SELECT public.olap_reporting_date() today),
+ available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
+ picked AS (
+ SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
+ WHERE [[{{period}} --]] d."Date" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)
+ ), custom AS (
+ SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
+ WHERE [[{{compare_range}} --]] false
+ ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'__DEFAULT__') m),
+ sel AS (SELECT min("Date") s,max("Date") e,count(*)::int n FROM picked),
+ cus AS (SELECT min("Date") s,max("Date") e,count(*)::int n FROM custom),
+ this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m
+ FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),
+ cmp AS (
+ SELECT t.*,c.n cn,
+ CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)
+ WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,
+ CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1
+ WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date
+ THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,
+ CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous
+ FROM this t CROSS JOIN cus c
+ ), r AS (
+ SELECT c.*,
+ c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,
+ c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,
+ concat_ws(' · ',
+ CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'
+ WHEN c.s>c.today THEN 'Period is in the future: blank'
+ WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'
+ WHEN c.e=c.today THEN 'Period still open' END,
+ CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL
+ WHEN c.m NOT IN (__MODES__) THEN 'Unknown Compare to: blank'
+ WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'
+ WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'
+ WHEN c.cs>c.today THEN 'Compare range is in the future: blank'
+ WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status
+ FROM cmp c
+ ), periods AS (
+ SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)
+ )""".replace('__DEFAULT__', COMPARE_MODES[0]).replace('__MODES__', ','.join(f"'{m}'" for m in COMPARE_MODES))
+FIXED_CUSTOM = (' custom AS (\n SELECT d."Date" FROM (SELECT generate_series(DATE \'1900-01-01\',DATE \'2199-12-31\',INTERVAL \'1 day\')::date AS "Date") d\n'
+                ' WHERE [[{{compare_range}} --]] false\n )')
+FIXED_MODE = " mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'%s') m)" % COMPARE_MODES[0]
+
+
+def ranges_sql(period_tag='period', modes=True):
+    """The one range resolver: This, Compare (as `periods` rows 'this' and 'compare') and their status. With modes=False the
+    comparison is always Same days last month and the query names only `period_tag` (for 384 and 387)."""
+    sql = RANGES_TEMPLATE.replace('{{period}}', '{{' + period_tag + '}}')
+    if not modes:
+        for old, new in ((FIXED_CUSTOM, ' custom AS (SELECT NULL::date AS "Date" WHERE false)'),
+                         (FIXED_MODE, " mode AS (SELECT '%s'::text m)" % COMPARE_MODES[0])):
+            assert sql.count(old) == 1, old
+            sql = sql.replace(old, new)
+    return sql
+
+
+COMPARE_RANGES = ranges_sql()
+
+
+def vs_previous_sql(period_tag, totals, rows):
+    """384 and 387 (16 Dec 2026): This and Previous = Same days last month from ranges_sql(); `totals` computes one row per valid
+    side (`periods` p with p, s, e); `rows` are (measure, expression over t). Columns and Change % as before (Change ÷ |previous|,
+    blank when previous is 0); a side that is not valid (before 2026-08-01, future, non-continuous) is blank, never 0."""
+    values = ','.join(f"({i},'{m}',{e})" for i, (m, e) in enumerate(rows, 1))
+    return (ranges_sql(period_tag, modes=False) + ',\n totals AS (\n' + totals + '\n FROM periods p WHERE p.ok\n ), m AS (\n'
+            " SELECT v.ord,v.metric,max(v.amount) FILTER (WHERE q.p='this') cur,max(v.amount) FILTER (WHERE q.p='compare') prev\n"
+            ' FROM periods q LEFT JOIN totals t USING (p) CROSS JOIN LATERAL (VALUES ' + values + ') v(ord,metric,amount)\n'
+            ' GROUP BY v.ord,v.metric\n )\n'
+            'SELECT metric AS "Measure",cur AS "This period",prev AS "Previous period",cur-prev AS "Change",'
+            '(cur-prev)/nullif(abs(prev),0) AS "Change %" FROM m ORDER BY ord')
+
+
+# Performance (387): the measures of questions 217-219 and 234 on models 71 and 70, as before.
+PERF_VS_PREVIOUS_SQL = vs_previous_sql('performance_period', """ SELECT p.p,
+ (SELECT coalesce(sum(s."Interest Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.s AND p.e) interest,
+ (SELECT coalesce(sum(s."Principal Amount"),0) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.s AND p.e) issued,
+ (SELECT count(*) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.s AND p.e) loans,
+ (SELECT coalesce(sum(s."Principal Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.s AND p.e) returned""",
+    [('Gross interest', 't.interest'), ('Principal issued', 't.issued'), ('Loans issued', 't.loans::numeric'),
+     ('Principal returned', 't.returned'), ('Net principal deployed', 't.issued-t.returned')])
+# Income (384): model 186, costs negative (9 Nov 2026), Net profit = Income + Expenses + Write-offs, per day over the side's days.
+INCOME_VS_PREVIOUS_SQL = vs_previous_sql('statement_period', """ SELECT p.p,p.e-p.s+1 days,
+ coalesce((SELECT sum(e."Income") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0) income,
+ -abs(coalesce((SELECT sum(e."Expenses") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0)) expenses,
+ -abs(coalesce((SELECT sum(e."Principal Write-offs") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0)) writeoffs""",
+    [('Income', 't.income'), ('Expenses', 't.expenses'), ('Write-offs', 't.writeoffs'),
+     ('Net profit', 't.income+t.expenses+t.writeoffs'), ('Net profit per day', '(t.income+t.expenses+t.writeoffs)/nullif(t.days,0)')])
+# Same-days-last-month cases (owner, 16 Dec 2026), run by --refine --dry-run.
+VS_PREVIOUS_CASES = [
+    {'label': 'this month (open)', 'values': {'@': 'thismonth'}},
+    {'label': 'whole November', 'values': {'@': 'lastmonth'}},
+    {'label': '29-31 Mar 2027 (future, blank)', 'values': {'@': '2027-03-29~2027-03-31'}},
+    {'label': '29-31 Oct (vs 29-30 Sep)', 'values': {'@': '2026-10-29~2026-10-31'}},
+    {'label': 'August (previous before 2026-08-01)', 'values': {'@': '2026-08-01~2026-08-31'}},
+]
+
+
+def vs_cases(filter_id):
+    return [{'label': c['label'], 'values': {filter_id: c['values']['@']}} for c in VS_PREVIOUS_CASES]
+
+# Position at the end D of each side: D = today reads the live models (73 Outstanding Principal and Active Loans; distinct
+# Borrower ID of model 70 loans with Loan Status 'Active'), an earlier D the end-of-day row of public.reporting_daily_snapshot
+# (complete from 2026-08-01); a missing row is blank. Overdue (as now recorded) has no snapshot column: it is rebuilt with the
+# rule of reporting_charge_payment_health_v1 from olap_charges_analytics and olap_repayments_analytics (charges dated before D
+# with principal, interest and late charge due >= 0 and above 0 in total, minus repayments dated on or before D, each component
+# floored at 0, counting charges left above 0.005). At D = today it equals the view's overdue total (proved 16 Dec 2026: same
+# sum, 339 of 339 charges). Later edits to a charge (late charges added after D) show, hence "as now recorded".
+SNAPSHOT_AT = ('(SELECT s."{col}"::numeric FROM public.reporting_daily_snapshot s WHERE s."Snapshot Date"=p.e '
+               'ORDER BY s."Generated At" DESC NULLS LAST LIMIT 1)')
+OVERDUE_AT = """(SELECT sum(x.left_due) FROM (
+ SELECT greatest(c."Principal Due"::numeric-coalesce(sum(y."Principal Paid"::numeric),0),0)
+ +greatest(c."Interest Due"::numeric-coalesce(sum(y."Interest Paid"::numeric),0),0)
+ +greatest(c."Late Charge Due"::numeric-coalesce(sum(y."Late Charge Paid"::numeric),0),0) left_due
+ FROM public.olap_charges_analytics c LEFT JOIN public.olap_repayments_analytics y ON y."Ref Charges"=c."Row ID" AND y."Payment Date"<=p.e
+ WHERE c."Charge Date"<p.e AND c."Principal Due"::numeric>=0 AND c."Interest Due"::numeric>=0
+ AND c."Principal Due"::numeric+c."Interest Due"::numeric+c."Late Charge Due"::numeric>0
+ GROUP BY c."Row ID",c."Principal Due",c."Interest Due",c."Late Charge Due") x WHERE x.left_due>0.005)"""
+
+
+def position_at(live, column):
+    return f"CASE WHEN p.e=(SELECT today FROM clock) THEN {live} ELSE {SNAPSHOT_AT.format(col=column)} END"
+
+
+POSITION_PRINCIPAL = position_at('(SELECT o."Outstanding Principal" FROM {{#73}} o LIMIT 1)', 'Outstanding Principal EOD')
+POSITION_LOANS = position_at('(SELECT o."Active Loans"::numeric FROM {{#73}} o LIMIT 1)', 'Active Loans EOD')
+POSITION_BORROWERS = position_at('(SELECT count(DISTINCT b."Borrower ID")::numeric FROM {{#70}} b WHERE b."Loan Status"=\'Active\')', 'Active Borrowers EOD')
+
+# Rows in the owner's order (Archie, 16 Dec 2026): group, short name, good direction (1 up, -1 down, 0 none: Effect blank
+# unless the two sides are equal in whole baht), the expression over the per-side sources below. Costs are positive amounts.
+COMPARE_ROWS = [
+    ('Flows', 'Gross interest', 1, 'r71.interest'),
+    ('Flows', 'Late charges', 1, 'e186.late'),
+    ('Flows', 'Principal issued', 1, 'l70.issued'),
+    ('Flows', 'Loans issued', 1, 'l70.loans'),
+    ('Flows', 'Principal returned', 1, 'r71.returned'),
+    ('Flows', 'Net principal deployed', 0, 'l70.issued-r71.returned'),
+    ('Flows', 'Loans closed', 0, 'l70.closed'),
+    ('Flows', 'Expenses', -1, 'e186.expenses'),
+    ('Flows', 'Write-offs', -1, 'e186.writeoffs'),
+    ('Flows', 'Net profit', 1, 'e186.income-e186.expenses-e186.writeoffs'),
+    ('Cash', 'Cash in', 0, 'cash.cash_in'),
+    ('Cash', 'Cash out', 0, 'cash.cash_out'),
+    ('Cash', 'Net cash movement', 0, 'cash.cash_in-cash.cash_out'),
+    ('End of period', 'Outstanding principal', 1, 'pos.principal'),
+    ('End of period', 'Active loans', 1, 'pos.loans'),
+    ('End of period', 'Active borrowers', 1, 'pos.borrowers'),
+    ('End of period', 'Overdue (as now recorded)', -1, 'pos.overdue'),
+]
+
+# Per-side sources: one pass over each model per side (only sides whose range is valid).
+COMPARE_SOURCES = """ sides AS (SELECT p.* FROM periods p WHERE p.ok),
+ r71 AS (SELECT p.p,coalesce(sum(x."Interest Paid"),0) interest,coalesce(sum(x."Principal Paid"),0) returned
+ FROM sides p LEFT JOIN {{#71}} x ON x."Payment Date" BETWEEN p.s AND p.e GROUP BY p.p),
+ l70 AS (SELECT p.p,(SELECT coalesce(sum(x."Principal Amount"),0) FROM {{#70}} x WHERE x."Loan Date" BETWEEN p.s AND p.e) issued,
+ (SELECT count(*) FROM {{#70}} x WHERE x."Loan Date" BETWEEN p.s AND p.e)::numeric loans,
+ (SELECT count(*) FROM {{#70}} x WHERE x."Close Date" BETWEEN p.s AND p.e)::numeric closed FROM sides p),
+ e186 AS (SELECT p.p,coalesce(sum(x."Income"),0) income,abs(coalesce(sum(x."Expenses"),0)) expenses,
+ abs(coalesce(sum(x."Principal Write-offs"),0)) writeoffs,coalesce(sum(x."Late Charges Received"),0) late
+ FROM sides p LEFT JOIN {{#186}} x ON x."Date" BETWEEN p.s AND p.e GROUP BY p.p),
+ cash AS (SELECT p.p,CASE WHEN p.s>=c."Available From" THEN c."Money In" END cash_in,CASE WHEN p.s>=c."Available From" THEN c."Money Out" END cash_out
+ FROM sides p LEFT JOIN LATERAL public.reporting_cash_period(p.s,p.e,'__ALL__') c ON true),
+ pos AS (SELECT p.p,__PRINCIPAL__ principal,__LOANS__ loans,__BORROWERS__ borrowers,__OVERDUE__ overdue FROM sides p)""" \
+    .replace('__PRINCIPAL__', POSITION_PRINCIPAL).replace('__LOANS__', POSITION_LOANS) \
+    .replace('__BORROWERS__', POSITION_BORROWERS).replace('__OVERDUE__', OVERDUE_AT)
+
+EFFECT = ("CASE WHEN cur IS NULL OR cmp IS NULL THEN NULL WHEN round(cur)=round(cmp) THEN '⚪ Same' WHEN dir=0 THEN NULL "
+          "WHEN sign(cur-cmp)=dir THEN '🟢 Better' ELSE '🔴 Worse' END")
+
+
+def compare_table_sql():
+    values = ',\n '.join(f"({i},'{g}','{m}',{d},{e})" for i, (g, m, d, e) in enumerate(COMPARE_ROWS, 1))
+    return (COMPARE_RANGES + ',\n' + COMPARE_SOURCES + """,
+ m AS (
+ SELECT v.ord,v.grp,v.measure,v.dir,max(v.amount) FILTER (WHERE t.p='this') cur,max(v.amount) FILTER (WHERE t.p='compare') cmp
+ FROM periods t LEFT JOIN r71 USING (p) LEFT JOIN l70 USING (p) LEFT JOIN e186 USING (p) LEFT JOIN cash USING (p) LEFT JOIN pos USING (p)
+ CROSS JOIN LATERAL (VALUES
+ """ + values + """) v(ord,grp,measure,dir,amount)
+ GROUP BY v.ord,v.grp,v.measure,v.dir
+ )
+SELECT measure AS "Measure",CASE WHEN cmp<>0 THEN (cur-cmp)/abs(cmp) END AS "Change %",cur AS "This",cmp AS "Compare",
+ cur-cmp AS "Change",""" + EFFECT + """ AS "Effect",grp AS "Group" FROM m ORDER BY ord""")
+
+
+def compare_card_sql(expr):
+    """Number card with trend: one row (Date = This end, This, Compare); the smart scalar compares This with the Compare column."""
+    return (COMPARE_RANGES + ',\n sides AS (SELECT p.* FROM periods p WHERE p.ok),\n v AS (SELECT p.p,' + expr + ' amount FROM sides p)\n'
+            "SELECT r.e AS \"Date\",(SELECT amount FROM v WHERE p='this') AS \"This\",(SELECT amount FROM v WHERE p='compare') AS \"Compare\" FROM r")
+
+
+COLLECTED = ('(SELECT coalesce(sum(coalesce(x."Interest Paid",0)+coalesce(x."Principal Paid",0)),0) FROM {{#71}} x '
+             'WHERE x."Payment Date" BETWEEN p.s AND p.e)')
+COMPARE_RANGE_SQL = COMPARE_RANGES + """,
+ snap AS (SELECT DISTINCT s."Snapshot Date" d FROM public.reporting_daily_snapshot s)
+SELECT CASE WHEN r.continuous THEN to_char(r.s,'FMDD Mon YYYY')||' – '||to_char(r.e,'FMDD Mon YYYY') END AS "This",
+ CASE WHEN r.continuous AND r.ccontinuous AND r.cs IS NOT NULL THEN to_char(r.cs,'FMDD Mon YYYY')||' – '||to_char(r.ce,'FMDD Mon YYYY') END AS "Compare",
+ CASE WHEN r.continuous AND r.ccontinuous AND r.cs IS NOT NULL THEN (r.e-r.s+1)||' vs '||(r.ce-r.cs+1)||' days' WHEN r.continuous THEN (r.e-r.s+1)||' days' END AS "Days",
+ r.m AS "Compare to",
+ nullif(concat_ws(' · ',nullif(r.status,''),
+ CASE WHEN r.tok AND r.e<r.today AND NOT EXISTS (SELECT 1 FROM snap WHERE d=r.e) THEN 'No end-of-day snapshot for '||to_char(r.e,'FMDD Mon')||': position blank' END,
+ CASE WHEN r.cok AND r.ce<r.today AND NOT EXISTS (SELECT 1 FROM snap WHERE d=r.ce) THEN 'No end-of-day snapshot for '||to_char(r.ce,'FMDD Mon')||': position blank' END),'') AS "Status"
+FROM r"""
+COMPARE_PACE_SQL = COMPARE_RANGES + """,
+ days AS (SELECT p.p,g.d::date d,(g.d::date-p.s+1) day_no FROM periods p CROSS JOIN LATERAL generate_series(p.s,p.e,INTERVAL '1 day') g(d) WHERE p.ok),
+ paid AS (SELECT x."Payment Date" d,sum(coalesce(x."Interest Paid",0)+coalesce(x."Principal Paid",0)) amount FROM {{#71}} x
+ WHERE x."Payment Date" BETWEEN (SELECT min(d) FROM days) AND (SELECT max(d) FROM days) GROUP BY 1),
+ cum AS (SELECT y.p,y.day_no,sum(coalesce(z.amount,0)) OVER (PARTITION BY y.p ORDER BY y.day_no) amount FROM days y LEFT JOIN paid z ON z.d=y.d)
+SELECT day_no AS "Day",max(amount) FILTER (WHERE p='this') AS "This",max(amount) FILTER (WHERE p='compare') AS "Compare"
+FROM cum GROUP BY day_no ORDER BY day_no"""
+
+# Template tags declared per question (the installer builds them and maps the dashboard filters onto them).
+COMPARE_TAGS = {'period': {'parameter': 'period', 'kind': 'date', 'display': 'Period'},
+                'compare_range': {'parameter': 'compare-range', 'kind': 'date', 'display': 'Compare range'},
+                'compare_to': {'parameter': 'compare-to', 'kind': 'text', 'display': 'Compare to'}}
+COMPARE_PARAMS = ['period', 'compare-to', 'compare-range']
+# Dry-run cases (ProposedLoanReports.mjs --refine --dry-run): the defaults run first, then each case; the report lists
+# rows, the Status text and which Compare cells are blank (no amounts).
+COMPARE_CASES = [
+    {'label': 'this month, same days last month', 'values': {'period': 'thismonth'}},
+    {'label': 'previous period of equal length', 'values': {'period': 'thismonth', 'compare-to': ['Previous period of equal length']}},
+    {'label': 'whole previous calendar month', 'values': {'period': 'lastmonth'}},
+    {'label': 'month-end clamp (29-31 Oct vs 29-30 Sep)', 'values': {'period': '2026-10-29~2026-10-31'}},
+    {'label': 'custom range', 'values': {'period': 'thismonth', 'compare-to': ['Custom'], 'compare-range': '2026-11-01~2026-11-16'}},
+    {'label': 'custom without a range', 'values': {'period': 'thismonth', 'compare-to': ['Custom']}},
+    {'label': 'compare before 2026-08-01', 'values': {'period': '2026-08-01~2026-08-31'}},
+    {'label': 'future period', 'values': {'period': 'next30days'}},
+    {'label': 'non-continuous period', 'values': {'period': 'exclude-days-Sat-Sun'}},
+    {'label': 'custom range in the future', 'values': {'period': 'thismonth', 'compare-to': ['Custom'], 'compare-range': 'next30days'}},
+]
+
+
+def compare_question(name, display, sql, definition, settings, reconcile, basis):
+    return {'name': name, 'display': display, 'kind': 'native', 'basis': basis, 'origin': 217, 'params': COMPARE_PARAMS,
+            'tags': COMPARE_TAGS, 'dry_run_cases': COMPARE_CASES, 'definition': definition, 'sql': sql,
+            'settings': settings, 'reconcile': reconcile}
+
+
+def trend_card(value_name, expr, basis, definition, reconcile, swap=False):
+    settings = {'scalar.field': 'This', 'scalar.compact_primary_number': False,
+                'scalar.comparisons': [{'id': 'compare', 'type': 'anotherColumn', 'column': 'Compare', 'label': 'Compare'}],
+                'column_settings': cols(['This', 'Compare'])}
+    if swap:
+        settings['scalar.switch_positive_negative'] = True
+    return compare_question(f'{value_name} · this and compare', 'smartscalar', compare_card_sql(expr), definition, settings, reconcile, basis)
+
+
+COMPARE_QUESTIONS = {
+    'compare.range': compare_question(
+        'Compare · ranges', 'table', COMPARE_RANGE_SQL,
+        'One row: the This and Compare ranges actually used (always printed), the day count of each, the Compare to mode and a '
+        'Status: "Period still open" when This ends today, and why a side is blank (non-continuous, future, before the reporting '
+        'calendar, missing Custom range, missing end-of-day snapshot).',
+        {'table.pivot': False, 'table.column_widths': [190, 190, 110, 170]},
+        'Ranges follow COMPARE_RANGES; checked by the dry-run cases.', 'public.reporting_statement_calendar; public.reporting_daily_snapshot'),
+    'compare.collections': trend_card(
+        'Collections', COLLECTED, 'model 71 Repayment Ledger (posting basis)',
+        'Interest Paid + Principal Paid on model 71 by Payment Date for This and Compare; includes rebate offsets and net-offs.',
+        'This equals the Gross interest + Principal returned rows of compare.table.'),
+    'compare.interest': trend_card(
+        'Gross interest', '(SELECT coalesce(sum(x."Interest Paid"),0) FROM {{#71}} x WHERE x."Payment Date" BETWEEN p.s AND p.e)',
+        'model 71 Repayment Ledger (as question 217)', 'Interest Paid on model 71 by Payment Date for This and Compare.',
+        'Equals the Gross interest row of compare.table; This equals question 217 for the same Period.'),
+    'compare.disbursed': trend_card(
+        'Principal issued', '(SELECT coalesce(sum(x."Principal Amount"),0) FROM {{#70}} x WHERE x."Loan Date" BETWEEN p.s AND p.e)',
+        'model 70 Loan Book (as question 218)', 'Principal Amount on model 70 by Loan Date for This and Compare.',
+        'Equals the Principal issued row of compare.table; This equals question 218 for the same Period.'),
+    'compare.overdue': trend_card(
+        'Overdue (as now recorded)', OVERDUE_AT, 'olap_charges_analytics and olap_repayments_analytics (rule of reporting_charge_payment_health_v1)',
+        'Overdue at the end of This and of Compare, rebuilt with the charge-health rule; colours switched (a rise is red).',
+        'Equals the Overdue row of compare.table; at today equals the overdue total of reporting_charge_payment_health_v1.', swap=True),
+    'compare.table': compare_question(
+        'Compare · this period and the comparison', 'table', compare_table_sql(),
+        'One row per measure in three groups (hidden Group column): Flows (Gross interest, Late charges, Principal issued, Loans issued, '
+        'Principal returned, Net principal deployed, Loans closed, Expenses, Write-offs, Net profit), Cash (Cash in, Cash out, Net cash '
+        'movement; gross, All accounts) and End of period (Outstanding principal, Active loans, Active borrowers, Overdue (as now recorded)). '
+        'Columns Measure, Change % (Change ÷ |Compare|, blank when Compare is 0 or blank), This, Compare, Change, Effect (🟢 Better / '
+        '🔴 Worse / ⚪ Same by the measure\'s good direction; blank for measures without one unless equal). Costs are positive amounts.',
+        {'table.pivot': False, 'table.columns': [{'name': n, 'enabled': n != 'Group'} for n in ['Measure', 'Change %', 'This', 'Compare', 'Change', 'Effect', 'Group']],
+         'table.column_widths': [190], 'column_settings': {**cols(['This', 'Compare', 'Change']), **cols(['Change %'], PCT)}},
+        'This: Gross interest, Principal issued and Loans issued equal questions 217-219 for the same Period; Income, Expenses and '
+        'Write-offs reconcile to question 384 rows on the same range; Cash in/out equal reporting_cash_period(__ALL__); positions at '
+        'a past end equal reporting_daily_snapshot, at today models 73 and 70; Overdue at today equals the charge-health view.',
+        'models 70 Loan Book, 71 Repayment Ledger, 186 Income Events; reporting_cash_period (snippet 3); reporting_daily_snapshot; '
+        'charge-health rule'),
+    'compare.pace': compare_question(
+        'Compare · cumulative collections pace', 'line', COMPARE_PACE_SQL,
+        'Cumulative Interest Paid + Principal Paid (model 71) by day number of each range: This (to today) and Compare as two lines.',
+        {'graph.dimensions': ['Day'], 'graph.metrics': ['This', 'Compare'], 'graph.show_values': False, 'graph.x_axis.title_text': 'Day of period',
+         'graph.y_axis.title_enabled': False, 'graph.colors': [BLUE, '#949AAB'],
+         'series_settings': {'This': {'color': BLUE}, 'Compare': {'color': '#949AAB', 'line.style': 'dashed'}},
+         'column_settings': cols(['This', 'Compare'])},
+        'Last This point equals compare.collections This; last Compare point equals its Compare.', 'model 71 Repayment Ledger'),
+}
 
 NEW_QUESTIONS = {
     # ---- Today -------------------------------------------------------------------------------------------
@@ -376,16 +702,20 @@ NEW_QUESTIONS = {
     'income.vs-previous': {
         'name': 'This period and the previous period', 'display': 'table', 'kind': 'native',
         'basis': 'snippet 2 Income statement period (model 186 Income Events)', 'origin': 168, 'params': ['statement-period'],
-        'definition': 'Native: for the selected statement period and the immediately preceding period of equal length, one row '
-                      'per measure (Income, Expenses, Write-offs, Net profit, Net profit per day; R116) with This period, Previous period, Change '
+        'sql': INCOME_VS_PREVIOUS_SQL,
+        'tags': {'statement_period': {'parameter': 'statement-period', 'kind': 'date', 'display': 'Statement period'}},
+        'dry_run_cases': vs_cases('statement-period'),
+        'definition': 'Native: for the selected statement period (end clamped to today) and the same days last month (each end '
+                      '− 1 month, clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, '
+                      'the rule of the Compare tab), one row per measure (Income, Expenses, Write-offs, Net profit, Net profit per day; R116) with This period, Previous period, Change '
                       'and Change %. Costs are negative (9 Nov 2026): Expenses and Write-offs are −|sum|, Net profit = Income + Expenses + '
-                      'Write-offs; Change = this − previous, Change % = Change ÷ |previous|. Previous period blank before the reporting '
-                      'calendar. Whole baht, one-decimal percent. Cells of the four amount columns: negative red, positive green.',
+                      'Write-offs; Change = this − previous, Change % = Change ÷ |previous| (blank when previous is 0). A side that starts '
+                      'before the reporting calendar (2026-08-01) or in the future is blank. Whole baht, one-decimal percent. Cells of the four amount columns: negative red, positive green.',
         'settings': {'table.column_formatting': [
                          {'id': 0, 'columns': AMOUNT_COLUMNS, 'type': 'single', 'operator': '<', 'value': 0, 'color': '#F6CDD4', 'highlight_row': False},
                          {'id': 1, 'columns': AMOUNT_COLUMNS, 'type': 'single', 'operator': '>', 'value': 0, 'color': '#BFE8D2', 'highlight_row': False}]},
         'reconcile': 'This period equals 168, −|169|, −|write-offs|, 170, 171; Income + Expenses + Write-offs = Net profit in both periods; '
-                     'previous equals them with the preceding range (built, verified).',
+                     'previous equals them for the same days last month; Expenses, Write-offs and Net profit equal compare.table (signed) for the same range.',
     },
     'income.monthly': {
         'name': 'Monthly income, expenses, write-offs and net profit', 'display': 'combo', 'kind': 'mbql',
@@ -447,11 +777,16 @@ NEW_QUESTIONS = {
     'perf.vs-previous': {
         'name': 'This period and the previous period', 'display': 'table', 'kind': 'native',
         'basis': 'models 71 Repayment Ledger and 70 Loan Book (pattern of questions 217–219)', 'origin': 217, 'params': ['period'],
-        'definition': 'Native: for the selected Period and the preceding period of equal length, one row per measure: Gross '
-                      'interest, Principal issued, Loans issued, Principal returned and Net principal deployed (issued − returned), '
-                      'with This period, Previous period, Change and Change %. Same date rules as questions 217–219.',
+        'sql': PERF_VS_PREVIOUS_SQL,
+        'tags': {'performance_period': {'parameter': 'period', 'kind': 'date', 'display': 'Performance period'}},
+        'dry_run_cases': vs_cases('period'),
+        'definition': 'Native: for the selected Period (end clamped to today) and the same days last month (each end − 1 month, '
+                      'clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, the rule of the '
+                      'Compare tab), one row per measure: Gross interest, Principal issued, Loans issued, Principal returned and Net '
+                      'principal deployed (issued − returned), with This period, Previous period, Change and Change % (Change ÷ |previous|, '
+                      'blank when previous is 0). A side before 2026-08-01 or in the future is blank.',
         'settings': {'table.column_formatting': 'Change and Change % columns: positive green, negative red'},
-        'reconcile': 'Rows 1–3 equal 217–219 (built, verified); row 5 equals question 234 for the same Period; previous equals the preceding range.',
+        'reconcile': 'Rows 1–3 equal 217–219 (built, verified); row 5 equals question 234 for the same Period; both columns equal compare.table This and Compare for the same Period.',
     },
     # ---- Borrowers ---------------------------------------------------------------------------------------
     'borrowers.principal-top5': {
@@ -544,6 +879,8 @@ NEW_QUESTIONS = {
         'settings': {'graph.show_values': True, 'graph.max_categories_enabled': False},
         'reconcile': 'Rows equal question 331 (built, verified).',
     },
+    # ---- Compare (16 Dec 2026) ---------------------------------------------------------------------------
+    **COMPARE_QUESTIONS,
 }
 
 
@@ -694,6 +1031,28 @@ TABS = [
         ],
         'dropped': [221, 228, 231, 234],
         'phone': 'Four numbers (six columns each, so they stay uncompacted), the comparison table, then the charts in pairs order.',
+    },
+    {
+        # 16 Dec 2026 (owner pending item #3, Echo PC-01 to PC-08): right after Performance; questions 384 and 387 untouched.
+        'key': 'compare', 'name': 'Compare', 'filters': COMPARE_PARAMS,
+        'purpose': 'The selected Period against the same days last month (or the previous period of equal length, or a custom '
+                   'range): flows, cash and end-of-period positions side by side, with the change and whether it is better or worse.',
+        'replaces': 'new tab (pending item #3)',
+        'rows': [
+            [('compare.range', 24, 3, {'title': 'Ranges compared', 'description': 'Both ranges actually used, their days and why a side is blank.'})],
+            [('compare.collections', 6, 3, {'title': 'Collections'}), ('compare.interest', 6, 3, {'title': 'Gross interest'}),
+             ('compare.disbursed', 6, 3, {'title': 'Disbursed'}),
+             ('compare.overdue', 6, 3, {'title': 'Overdue · period end', 'description': 'Overdue as now recorded at each end date; a rise shows red.'})],
+            [('compare.table', 24, 11, {'title': 'This period and the comparison',
+                                        'description': 'Flows, then cash, then end of period. Costs are positive; Effect reads the good direction.',
+                                        'note': 'seventeen rows in three groups; height fits them without scrolling at 1440 px'})],
+            [('compare.pace', 24, 7, {'title': 'Collections pace · cumulative by day'})],
+            [T('Repayments include rebate offsets and net-offs; they cannot be split.', 24)],
+            [T('Cash in and out are gross: offsets and net-offs book both ways.', 24)],
+            [T('Blank = no data (before 1 Aug 2026) · Overdue uses charges as now recorded.', 24)],
+        ],
+        'dropped': [],
+        'phone': 'Range card, the four number cards, the table, the pace line, then the footnotes (PC-08).',
     },
     {
         'key': 'borrowers', 'name': 'Borrowers', 'filters': ['period', 'population'],
@@ -942,7 +1301,9 @@ def build():
     for p in PARAMETERS:
         vs = p.get('values_source')
         vs = ('card ' + str(vs['card_id'])) if isinstance(vs, dict) else ('copy static list' if vs == 'copy' else '')
-        md.append(f"| `{p['id']}` | {p['name']} | {p['type']} | {p.get('default')} | {', '.join(p['replaces'])} | {vs} |")
+        if p.get('static_values'):
+            vs = 'static list: ' + ', '.join(p['static_values'])
+        md.append(f"| `{p['id']}` | {p['name']} | {p['type']} | {p.get('default')} | {', '.join(p['replaces']) or 'new on dashboard 32'} | {vs} |")
     md += ['\n### New questions\n', '| Key | Name | Display | Origin | Basis | Filters | Definition | Reconciliation |', '| --- | --- | --- | --- | --- | --- | --- | --- |']
     for k, q in NEW_QUESTIONS.items():
         md.append(f"| `{k}` | {q['name']} | {q['display']} | q{q['origin']} | {md_cell(q['basis'])} | {', '.join(q['params']) or 'none'} | {md_cell(q['definition'])} | {md_cell(q.get('reconcile', ''))} |")

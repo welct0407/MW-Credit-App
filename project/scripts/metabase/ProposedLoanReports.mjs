@@ -2,6 +2,8 @@
 // --prepare captures the private baseline; --publish creates the collection, ten questions and the dashboard once;
 // --refine --only=<question key|tab key>,... [--dry-run] dry-runs the named questions, then creates missing ones, updates the rest,
 // rebuilds the named tabs and archives state-owned questions the spec dropped; --verify checks structure, parity and preservation.
+// 16 Dec 2026: without the private baseline, --refine writes only self-contained questions and tabs (baselineNeeds) and checks
+// that every dashcard outside the refined tabs survives the dashboard PUT unchanged.
 // 9 November 2026: dashboard 32 is "Loan Reports"; dashboard 3 is archived (DecommissionLoanReports.mjs). Its frozen definition
 // (private dashboard-3-before.json, captured before the decommission) stays the reference for reused cards' settings, mappings
 // and reconciliation queries: Metabase hides the dashcards of archived questions but still answers queries on them.
@@ -36,49 +38,8 @@ const positionSql=column=>`WITH clock AS (SELECT (CURRENT_TIMESTAMP AT TIME ZONE
 SELECT CASE WHEN s.position_date=c.today THEN (SELECT p."${column}" FROM {{#73}} p LIMIT 1)
  WHEN s.position_date<c.today THEN (SELECT p."${column}" FROM {{#205}} p WHERE p."Date"=s.position_date ORDER BY p."Generated At" DESC NULLS LAST LIMIT 1) END AS "${column}"
 FROM selected s CROSS JOIN clock c`;
-// Pattern of questions 217-219: live days of the selected Period, plus the preceding period of equal length.
-const perfSql=`WITH clock AS (SELECT public.olap_reporting_date() today),
- available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
- selected AS (
- SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
- WHERE [[{{performance_period}} --]] d."Date" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)
- ), bounds AS (SELECT min("Date") starts,max("Date") ends,count(*)::int days,
- count(*)>0 AND count(*)=max("Date")-min("Date")+1 continuous FROM selected),
- periods AS (
- SELECT 'this' p,b.starts,least(b.ends,c.today) ends,b.starts>=a.starts ok FROM bounds b CROSS JOIN clock c CROSS JOIN available a WHERE b.continuous
- UNION ALL SELECT 'previous',b.starts-b.days,b.starts-1,b.starts-b.days>=a.starts FROM bounds b CROSS JOIN available a WHERE b.continuous
- ), totals AS (
- SELECT p.p,p.ok,
- (SELECT coalesce(sum(s."Interest Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.starts AND p.ends) interest,
- (SELECT coalesce(sum(s."Principal Amount"),0) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.starts AND p.ends) issued,
- (SELECT count(*) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.starts AND p.ends) loans,
- (SELECT coalesce(sum(s."Principal Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.starts AND p.ends) returned
- FROM periods p
- ), m AS (
- SELECT v.ord,v.metric,max(v.amount) FILTER (WHERE t.p='this') cur,max(v.amount) FILTER (WHERE t.p='previous' AND t.ok) prev
- FROM totals t CROSS JOIN LATERAL (VALUES (1,'Gross interest',t.interest),(2,'Principal issued',t.issued),(3,'Loans issued',t.loans::numeric),(4,'Principal returned',t.returned),(5,'Net principal deployed',t.issued-t.returned)) v(ord,metric,amount)
- GROUP BY v.ord,v.metric
- )
-SELECT metric AS "Measure",cur AS "This period",prev AS "Previous period",cur-prev AS "Change",(cur-prev)/nullif(abs(prev),0) AS "Change %" FROM m ORDER BY ord`;
-// Pattern of snippet 2: selected statement period and the preceding period of equal length on model 186. R116 (V128): model 186
-// "Income" is gross profit and "Principal Write-offs" the df10: principal write-offs (positive in the model, like Expenses).
-// 9 Nov 2026: costs are shown negative (-abs), so Net profit = Income + Expenses + Write-offs as displayed.
-const incomeSql=`WITH selected AS (SELECT d."Date" FROM public.reporting_statement_calendar d WHERE true [[AND {{statement_period}}]]),
- available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
- bounds AS (SELECT min("Date") starts,max("Date") ends,count(*)::int days FROM selected),
- periods AS (
- SELECT 'this' p,b.starts,b.ends,b.days,true ok FROM bounds b WHERE b.days>0 AND b.days=b.ends-b.starts+1
- UNION ALL SELECT 'previous',b.starts-b.days,b.starts-1,b.days,b.starts-b.days>=a.starts FROM bounds b CROSS JOIN available a WHERE b.days>0 AND b.days=b.ends-b.starts+1
- ), totals AS (
- SELECT p.p,p.ok,p.days,coalesce((SELECT sum(e."Income") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0) income,
- -abs(coalesce((SELECT sum(e."Expenses") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0)) expenses,
- -abs(coalesce((SELECT sum(e."Principal Write-offs") FROM {{#186}} e WHERE e."Date" BETWEEN p.starts AND p.ends),0)) writeoffs FROM periods p
- ), m AS (
- SELECT v.ord,v.metric,max(v.amount) FILTER (WHERE t.p='this') cur,max(v.amount) FILTER (WHERE t.p='previous' AND t.ok) prev
- FROM totals t CROSS JOIN LATERAL (VALUES (1,'Income',t.income),(2,'Expenses',t.expenses),(3,'Write-offs',t.writeoffs),(4,'Net profit',t.income+t.expenses+t.writeoffs),(5,'Net profit per day',(t.income+t.expenses+t.writeoffs)/nullif(t.days,0))) v(ord,metric,amount)
- GROUP BY v.ord,v.metric
- )
-SELECT metric AS "Measure",cur AS "This period",prev AS "Previous period",cur-prev AS "Change",(cur-prev)/nullif(abs(prev),0) AS "Change %" FROM m ORDER BY ord`;
+// 16 Dec 2026: the vs-previous tables (384 Income, 387 Performance) are defined in build_design.py on the Compare tab's ranges
+// (same days last month); only their presentation stays here.
 // 9 Nov 2026: the income table's cell rules (negative red, positive green on the four amount columns) come from the layout.
 const incomeTable={'table.pivot':false,column_settings:{...fmt(['This period','Previous period','Change']),...fmt(['Change %'],pct)}};
 const compareTable={'table.pivot':false,column_settings:{...fmt(['This period','Previous period','Change']),...fmt(['Change %'],pct)},'table.column_formatting':[{id:0,columns:['Change %','Change'],type:'single',operator:'>',value:0,color:'#84BB4C',highlight_row:false},{id:1,columns:['Change %','Change'],type:'single',operator:'<',value:0,color:'#ED6E6E',highlight_row:false}]};
@@ -107,11 +68,11 @@ export function questions(sources={},state={},baseline){
    visualization_settings:{'scalar.compact_primary_number':false,'scalar.field':'Principal at work','scalar.comparisons':[{id:'first',type:'periodsAgo',value:29}],column_settings:fmt(['Principal at work'])},mappings:{period:['dimension',f('Date','type/Date')]}},
   'cash.pool-selected':{dataset_query:native(positionSql('Total Cash Pool'),[model(205),model(73),dateTag('position_date','Date')]),visualization_settings:{'scalar.field':'Total Cash Pool',column_settings:fmt(['Total Cash Pool'])},mappings:{'position-date':tagTarget('position_date')}},
   'cash.principal-selected':{dataset_query:native(positionSql('Outstanding Principal'),[model(205),model(73),dateTag('position_date','Date')]),visualization_settings:{'scalar.field':'Outstanding Principal',column_settings:fmt(['Outstanding Principal'])},mappings:{'position-date':tagTarget('position_date')}},
-  'income.vs-previous':{dataset_query:native(incomeSql,[model(186),dateTag('statement_period','Statement period')]),visualization_settings:incomeTable,mappings:{'statement-period':tagTarget('statement_period')}},
+  'income.vs-previous':{visualization_settings:incomeTable},
   'income.monthly':{dataset_query:mbql({'source-table':'card__186',aggregation:[['aggregation-options',['sum',f('Income')],{name:'Income','display-name':'Income'}],['aggregation-options',['*',-1,['sum',f('Expenses')]],{name:'Expenses','display-name':'Expenses'}],['aggregation-options',['*',-1,['sum',f('Principal Write-offs')]],{name:'Write-offs','display-name':'Write-offs'}],['aggregation-options',['-',['sum',f('Income')],['sum',f('Expenses')],['sum',f('Principal Write-offs')]],{name:'Net profit','display-name':'Net profit'}]],breakout:[f('Date','type/Date',{'temporal-unit':'month'})],filter:['time-interval',f('Date','type/Date'),-5,'month',{'include-current':true}]}),
    visualization_settings:{'graph.dimensions':['Date'],'graph.metrics':['Income','Expenses','Write-offs','Net profit'],'graph.show_values':true,'graph.label_value_formatting':'compact','graph.colors':['#13855B','#D1495B','#9B2C2C','#84BB4C'],'graph.x_axis.title_enabled':false,'graph.y_axis.title_enabled':false,column_settings:fmt(['Income','Expenses','Write-offs','Net profit'])},mappings:{}},
   'cashflow.by-type-row':{visualization_settings:{'graph.label_value_formatting':'compact',column_settings:fmt(['Net Movement'])}},
-  'perf.vs-previous':{dataset_query:native(perfSql,[model(70),model(71),dateTag('performance_period','Performance period')]),visualization_settings:{...compareTable,column_settings:{...compareTable.column_settings}},mappings:{period:tagTarget('performance_period')}},
+  'perf.vs-previous':{visualization_settings:{...compareTable,column_settings:{...compareTable.column_settings}}},
   'partners.capital-share-row':{dataset_query:q331&&native(`SELECT "Partner","Net capital ฿"/nullif(sum("Net capital ฿") OVER (),0) AS "Capital share %","Net capital ฿" FROM (${sql(q331)}) t`,[{id:'lrp-partner',name:'partner','display-name':'Partner',type:'dimension',dimension:['field',121,null],'widget-type':'string/=',alias:'d.partner_id'},model(318)]),
    visualization_settings:{'graph.dimensions':['Partner'],'graph.metrics':['Capital share %'],'graph.show_values':true,'graph.show_legend':false,'graph.colors':['#178F8A','#7472BE','#D6816B','#D4AD60'],'graph.y_axis.min':0,'graph.y_axis.max':1,column_settings:{...fmt(['Capital share %'],pct),...fmt(['Net capital ฿'])}},mappings:{partner:tagTarget('partner')}}
  };
@@ -123,9 +84,17 @@ export function questions(sources={},state={},baseline){
   if(text){
    assert(!d.sql_wrap||!text.includes(`<${d.origin}>`),'sql_wrap placeholder left: '+key);
    text=text.replaceAll('__TAB_COLLECTION__',String(state.tabs?.collection)).replaceAll('__TAB_HEALTH__',String(state.tabs?.health));
-   const own=sql(origin)?originTags(origin):{};copy=Object.keys(own).some(n=>text.includes(`{{${n}}}`));const tags=copy?{...own}:{};
+   // A question that declares its own tags (Compare) is self-contained: it copies neither the origin's tags nor its mappings.
+   const own=sql(origin)&&!d.tags?originTags(origin):{};copy=Object.keys(own).some(n=>text.includes(`{{${n}}}`));const tags=copy?{...own}:{};
    for(const [,id] of text.matchAll(/\{\{#(\d+)\}\}/g))tags['#'+id]??=model(+id);
-   dataset_query=native(text,Object.values(tags));mappings={};
+   mappings={};
+   // 16 Dec 2026 (Compare tab): tags the layout declares (date = field filter, text = variable) map their own filters.
+   for(const [n,t] of Object.entries(d.tags??{})){
+    assert(text.includes(`{{${n}}}`),`declared tag ${n} not in ${key}`);
+    tags[n]=t.kind==='date'?dateTag(n,t.display):{id:'lrp-'+n.replaceAll('_','-'),name:n,'display-name':t.display,type:'text'};
+    mappings[t.parameter]=tagTarget(n,t.kind==='date'?'dimension':'variable');
+   }
+   dataset_query=native(text,Object.values(tags));
    if(copy)for(const m of firstDashcard(baseline,d.origin)?.parameter_mappings??[]){const pid=replaced[m.parameter_id];if(d.params.includes(pid))mappings[pid]??=m.target;}
    // A date tag the SQL names but no origin supplies (an MBQL origin) maps from the question's single date filter.
    const dates=d.params.filter(p=>layout.parameters.find(x=>x.id===p)?.type.startsWith('date/'));
@@ -149,11 +118,37 @@ export function questions(sources={},state={},baseline){
   const presentation=rewrite(copied,state);vs=mergeVs(vs,presentation);
   // Row and bar charts on this version colour series from series_settings; graph.colors alone is ignored there.
   (vs['graph.metrics']??[]).forEach((m,i)=>{const color=vs['graph.colors']?.[i];if(color&&!vs.series_settings?.[m]?.color)vs.series_settings={...vs.series_settings,[m]:{...vs.series_settings?.[m],color}};});
-  return {key,name:d.name,display:d.display,description:`Loan Reports · proposed (${key}). ${d.definition} Basis: ${d.basis}.`,dataset_query,visualization_settings:vs,mappings,presentation,params:d.params};
+  // 16 Dec 2026: what this question reads from the private dashboard 3 baseline (none for self-contained questions).
+  const baselineNeeds=[...(copy?[`copies the dashboard-3 filter mappings of question ${d.origin}`]:[]),
+   ...(copyKeys.length?[`copies dashboard-3 presentation (${copyKeys.join(', ')}) of question ${d.origin}`]:[])];
+  return {key,name:d.name,display:d.display,description:`Loan Reports · proposed (${key}). ${d.definition} Basis: ${d.basis}.`,dataset_query,visualization_settings:vs,mappings,presentation,params:d.params,cases:d.dry_run_cases??[],baselineNeeds};
  });
+}
+// 16 Dec 2026 (the pre-decommission dashboard-3-before.json is gone): why a refine of these questions and tabs needs the
+// private dashboard 3 baseline. Empty means it may write without it: self-contained questions, and tabs made only of
+// virtual cards and such questions. Reused cards (dashboard-3 settings and mappings) and dashcard 1501 (the matrix iframe,
+// copied from the baseline) always need it.
+export function baselineNeeds(qs,tabs,specs){
+ const out=[],q=k=>specs.find(s=>s.key===k);
+ for(const k of qs)for(const n of q(k).baselineNeeds)out.push(`question ${k} ${n}`);
+ for(const k of tabs)for(const p of layout.tabs.find(t=>t.key===k).placements){
+  if(p.copy_dashcard)out.push(`tab ${k} contains dashcard ${p.copy_dashcard} (the matrix iframe), which is copied from the dashboard 3 baseline`);
+  else if(p.reuse_card_id)out.push(`tab ${k} reuses question ${p.reuse_card_id} with its dashboard-3 settings and filter mappings`);
+  else if(p.new_question&&!qs.includes(p.new_question))for(const n of q(p.new_question).baselineNeeds)out.push(`tab ${k} places ${p.new_question}, which ${n}`);
+ }
+ return out;
+}
+// 16 Dec 2026: a filter new on dashboard 32 (empty `replaces`), with its static value list when the layout gives one.
+export function newParameter(p){
+ assert.equal(p.replaces.length,0,'not a new filter: '+p.id);
+ const out={id:p.id,name:p.name,slug:p.slug,type:p.type,sectionId:p.type.startsWith('date/')?'date':'string'};
+ if(p.default!==null)out.default=p.default;
+ if(p.static_values){out.values_query_type='list';out.values_source_type='static-list';out.values_source_config={values:p.static_values};}
+ return out;
 }
 function parameters(baseline){
  return layout.parameters.map(p=>{
+  if(!p.replaces.length)return newParameter(p);
   const old=baseline.parameters.find(o=>o.id===p.replaces[0]);assert(old,'baseline parameter '+p.replaces[0]);
   const {id,name,slug,default:_d,...rest}=old;
   const out={...rest,id:p.id,name:p.name,slug:p.slug,type:p.type};
@@ -209,19 +204,28 @@ function placements(tab,state,baseline,live1501,specs,cards){
   return {...base,card_id:p.reuse_card_id,series:(old?.series??[]).map(s=>({id:s.id})),parameter_mappings:mappings,visualization_settings:vs};
  });
 }
-const cardBody=({key,mappings,presentation,params,...body})=>body;
+const cardBody=({key,mappings,presentation,params,cases,baselineNeeds,...body})=>body;
 // The key stops at '&', '"' or '\\'; later fragment parameters (detail) stay visible.
 const redact=vs=>JSON.parse(JSON.stringify(vs).replace(/#key=[^"\\&]+/g,'#key=<private>'));
 // Live origin questions (read only): every new question's origin, for copied queries, tags and presentation.
 async function liveSources(){const out={};for(const id of new Set([331,...Object.values(layout.new_questions).map(d=>d.origin)]))out[id]=await api('GET','card/'+id);return out;}
 // Representative parameters (layout defaults) for a question's own mappings; used for dry runs before any write.
-const sample=q=>Object.entries(q.mappings).map(([pid,target])=>{const p=layout.parameters.find(x=>x.id===pid);return p.default===null?null:{type:p.type,value:p.default,target};}).filter(Boolean);
+// A dry-run case overrides some filters (layout dry_run_cases); a null value leaves that filter unset.
+export const sample=(q,values={})=>Object.entries(q.mappings).map(([pid,target])=>{const p=layout.parameters.find(x=>x.id===pid);const value=pid in values?values[pid]:p.default;return value===null||value===undefined?null:{type:p.type,value,target};}).filter(Boolean);
+// What a case reports: rows, the Status text and range columns of a ranges card, and which cells of This and Compare are
+// blank (row positions, never amounts).
+const caseSummary=data=>{const i=n=>data.cols.findIndex(c=>c.name===n),out={rows:data.rows.length};
+ if(i('Status')>=0)Object.assign(out,Object.fromEntries(['This','Compare','Days','Compare to','Status'].filter(n=>i(n)>=0).map(n=>[n,data.rows[0]?.[i(n)]??null])));
+ else for(const n of ['This','Compare','This period','Previous period'])if(i(n)>=0)out[`blank ${n}`]=data.rows.filter(r=>r[i(n)]===null).length;
+ return out;};
 async function dryRun(specs){
  const report=[];
  for(const q of specs){
-  const r=await api('POST','dataset',{...q.dataset_query,parameters:sample(q)});
-  if(r.status!=='completed'){save('query-error',r,priv);throw Error(`dry run failed: ${q.key}: ${String(r.error).slice(0,300)}`);}
-  report.push({key:q.key,rows:r.data.rows.length,cols:r.data.cols.map(c=>c.name)});
+  const run=async(values,label)=>{const r=await api('POST','dataset',{...q.dataset_query,parameters:sample(q,values)});
+   if(r.status!=='completed'){save('query-error',r,priv);throw Error(`dry run failed: ${q.key}${label?' ('+label+')':''}: ${String(r.error).slice(0,300)}`);}return r.data;};
+  const data=await run({});const item={key:q.key,rows:data.rows.length,cols:data.cols.map(c=>c.name)};
+  if(q.cases.length){item.defaults=caseSummary(data);item.cases=[];for(const c of q.cases)item.cases.push({case:c.label,...caseSummary(await run(c.values,c.label))});}
+  report.push(item);
  }
  return report;
 }
@@ -231,14 +235,46 @@ async function guardDashboard3(){
  assert.deepEqual(live.tabs,baseline.tabs);assert.deepEqual(live.parameters,baseline.parameters);
  return {baseline,live:baseline};
 }
+// 16 Dec 2026: the check that stays when the baseline is absent (only self-contained refines run then).
+async function assertDashboard3Archived(){
+ assert.equal((await api('GET','dashboard/3')).archived,true,'dashboard 3 must be archived (DecommissionLoanReports.mjs --apply)');
+}
+// Identity of the dashcards on the tabs a refine leaves alone: id, question, tab and grid position.
+export const untouched=(dashcards,otherTabs)=>dashcards.filter(c=>otherTabs.has(c.dashboard_tab_id)).map(c=>[c.id,c.card_id,c.dashboard_tab_id,c.row,c.col,c.size_x,c.size_y].join(':')).sort();
+export function assertUntouched(before,after,when){
+ const gone=before.filter(x=>!after.includes(x)),added=after.filter(x=>!before.includes(x));
+ if(gone.length||added.length)throw Error(`${when}: dashcards outside the refined tabs changed (${gone.length} missing or moved, ${added.length} new or moved; e.g. ${gone[0]??added[0]}). `+
+  (when.startsWith('before')?'Nothing was written.':'Restore them from the private proposed-before-refine.json.'));
+}
 async function applyTabs(state,baseline,only,specs){
  const d=await api('GET','dashboard/'+state.dashboard);
- const live1501=baseline.dashcards.find(c=>c.id===1501);assert(live1501?.visualization_settings?.virtual_card?.display==='iframe','dashcard 1501 matrix iframe missing');
  const tabs=layout.tabs.filter(t=>!only||only.includes(t.key)),cards={};
+ // The matrix iframe comes only from the baseline; it is read only when a refined tab places it (refine refuses it earlier without one).
+ let live1501=null;
+ if(tabs.some(t=>t.placements.some(p=>p.copy_dashcard))){live1501=baseline?.dashcards.find(c=>c.id===1501);assert(live1501?.visualization_settings?.virtual_card?.display==='iframe','dashcard 1501 matrix iframe missing');}
+ // 16 Dec 2026: a layout tab not yet in state (Compare) is created at its layout position under a temporary negative id;
+ // every live tab must be a state tab, so the PUT (which deletes tabs it does not name) never drops one.
+ const known=new Set(Object.values(state.tabs));for(const t of d.tabs)assert(known.has(t.id),`live tab ${t.id} (${t.name}) not in state.json`);
+ const tabIds=Object.fromEntries(layout.tabs.map(t=>[t.key,state.tabs[t.key]??-1-t.position])),st={...state,tabs:tabIds};
  for(const t of tabs)for(const p of t.placements)if(p.columns){const id=p.reuse_card_id??state.questions[p.new_question];cards[id]??=await api('GET','card/'+id);}
  const keep=d.dashcards.filter(c=>only&&!only.includes(layout.tabs.find(t=>state.tabs[t.key]===c.dashboard_tab_id)?.key));
- const fresh=tabs.flatMap(t=>placements(t,state,baseline,live1501,specs,cards));
- await api('PUT','dashboard/'+state.dashboard,{width:layout.dashboard.width,tabs:d.tabs.map(({id,name,position})=>({id,name,position})),dashcards:[...keep,...fresh]});
+ const fresh=tabs.flatMap(t=>placements(t,st,baseline,live1501,specs,cards));
+ // 16 Dec 2026: every live dashcard outside the refined tabs must be in the PUT unchanged, and still be there afterwards.
+ const otherTabs=new Set(layout.tabs.filter(t=>!tabs.includes(t)&&state.tabs[t.key]).map(t=>state.tabs[t.key]));
+ const before=untouched(d.dashcards,otherTabs),body=[...keep,...fresh];
+ assertUntouched(before,untouched(body,otherTabs),'before the PUT');
+ await api('PUT','dashboard/'+state.dashboard,{width:layout.dashboard.width,tabs:layout.tabs.map((t,position)=>({id:tabIds[t.key],name:t.name,position})),dashcards:body});
+ const after=await api('GET','dashboard/'+state.dashboard);
+ const created=layout.tabs.filter(t=>!state.tabs[t.key]);
+ if(created.length){for(const t of created){state.tabs[t.key]=after.tabs.find(x=>x.name===t.name).id;}save('state',state);}
+ assertUntouched(before,untouched(after.dashcards,otherTabs),'after the PUT');
+}
+// 16 Dec 2026: filters new on dashboard 32 are appended to the live parameters (existing ones are left exactly as they are).
+async function addParameters(state){
+ const d=await api('GET','dashboard/'+state.dashboard),have=new Set(d.parameters.map(p=>p.id));
+ const added=layout.parameters.filter(p=>!have.has(p.id)).map(newParameter);
+ if(added.length)await api('PUT','dashboard/'+state.dashboard,{parameters:[...d.parameters,...added]});
+ return added.map(p=>p.id);
 }
 // State-owned questions the spec no longer names are archived once no proposed dashcard references them.
 async function retire(state){
@@ -277,22 +313,38 @@ if(args.includes('--publish')){
  console.log(JSON.stringify({dashboard:dash.id,collection:collection.id,questions:Object.keys(state.questions).length,tabs:Object.keys(state.tabs).length}));
 }
 if(args.includes('--refine')){
- await assertSource();assert(only.length,'--refine needs --only=<keys>');const state=read('state'),{baseline}=await guardDashboard3(),specs=questions(await liveSources(),state,baseline);
- const qs=only.filter(k=>layout.new_questions[k]),tabs=only.filter(k=>state.tabs[k]);assert.equal(qs.length+tabs.length,only.length,'unknown key in --only');
+ await assertSource();assert(only.length,'--refine needs --only=<keys>');const state=read('state'),dryOnly=args.includes('--dry-run');
+ // 16 Dec 2026: the pre-decommission dashboard-3-before.json no longer exists. With it, a refine guards dashboard 3 against it
+ // as before. Without it, only self-contained refines run (baselineNeeds empty: no copied dashboard-3 mappings or presentation,
+ // no reused card, no dashcard 1501) and the guard is that dashboard 3 is archived; anything else refuses before any write.
+ const hasBaseline=fs.existsSync(`${priv}/dashboard-3-before.json`);let baseline=null;
+ if(hasBaseline)({baseline}=await guardDashboard3());else await assertDashboard3Archived();
+ const specs=questions(await liveSources(),state,baseline);
+ const qs=only.filter(k=>layout.new_questions[k]),tabs=only.filter(k=>layout.tabs.some(t=>t.key===k));assert.equal(qs.length+tabs.length,only.length,'unknown key in --only');
+ const needs=hasBaseline?[]:baselineNeeds(qs,tabs,specs);
  const changed=specs.filter(s=>qs.includes(s.key)),dry=await dryRun(changed);
- if(args.includes('--dry-run')){console.log(JSON.stringify({dryRun:dry},null,1));process.exit(0);}
+ const mode=hasBaseline?'guarded against the private dashboard 3 baseline':needs.length?'refused: needs the private dashboard 3 baseline':'self-contained: writes without the baseline (dashboard 3 archived)';
+ if(dryOnly){console.log(JSON.stringify({dryRun:dry,write:mode,...(needs.length?{needs}:{})},null,1));process.exit(0);}
+ if(needs.length)throw Error(`Refusing --refine without the private dashboard-3-before.json (${priv}): ${needs.join('; ')}. Nothing was written.`);
+ // Private copies before any write: the proposed dashboard, then each question just before its update.
+ save('proposed-before-refine',await api('GET','dashboard/'+state.dashboard),priv);
  for(const s of changed){
   if(state.questions[s.key]){const c=await api('GET','card/'+state.questions[s.key]);save('question-before-refine-'+c.id,c,priv);await api('PUT','card/'+c.id,cardBody(s));}
   else{const c=await api('POST','card',{...cardBody(s),type:'question',collection_id:state.collection});state.questions[s.key]=c.id;save('state',state);}
  }
- if(tabs.length){save('proposed-before-refine',await api('GET','dashboard/'+state.dashboard),priv);await applyTabs(state,baseline,tabs,specs);}
+ let added=[];
+ if(tabs.length){added=await addParameters(state);await applyTabs(state,baseline,tabs,specs);}
  const archived=await retire(state);
- await guardDashboard3();console.log(JSON.stringify({refined:only,questions:Object.fromEntries(qs.map(k=>[k,state.questions[k]])),archived}));
+ if(hasBaseline)await guardDashboard3();else await assertDashboard3Archived();console.log(JSON.stringify({refined:only,questions:Object.fromEntries(qs.map(k=>[k,state.questions[k]])),tabs:Object.fromEntries(tabs.map(k=>[k,state.tabs[k]])),parametersAdded:added,archived}));
 }
 const dashQuery=(dash,dc,parameters=[])=>api('POST',`dashboard/${dash}/dashcard/${dc.id}/card/${dc.card_id}/query`,{parameters});
 if(args.includes('--verify')){
- await assertSource();const state=read('state'),{baseline,live:d3}=await guardDashboard3(),d=await api('GET','dashboard/'+state.dashboard);
- const checks=[],fail=(name,detail)=>checks.push({name,passed:false,detail}),pass=(name,detail)=>checks.push({name,passed:true,...(detail?{detail}:{})});
+ // 16 Dec 2026: without the private dashboard 3 baseline (gone since the decommission) the checks that compare with dashboard 3
+ // are listed as skipped, never as passed; the rest (structure, self-contained mappings, execution, Compare, links) run.
+ await assertSource();const state=read('state'),hasBaseline=fs.existsSync(`${priv}/dashboard-3-before.json`);
+ const {baseline,live:d3}=hasBaseline?await guardDashboard3():(await assertDashboard3Archived(),{baseline:null,live:null}),d=await api('GET','dashboard/'+state.dashboard);
+ const checks=[],skipped=[],fail=(name,detail)=>checks.push({name,passed:false,detail}),pass=(name,detail)=>checks.push({name,passed:true,...(detail?{detail}:{})});
+ const skip=name=>skipped.push({name,reason:'needs the private dashboard-3-before.json'});
  // Structure
  const tabKey=Object.fromEntries(Object.entries(state.tabs).map(([k,v])=>[v,k]));
  let missing=0;for(const t of layout.tabs)for(const p of t.placements){const card=p.reuse_card_id??state.questions[p.new_question]??null;if(!d.dashcards.some(c=>c.dashboard_tab_id===state.tabs[t.key]&&c.row===p.row&&c.col===p.col&&c.size_x===p.size_x&&c.size_y===p.size_y&&c.card_id===card))missing++;}
@@ -300,6 +352,7 @@ if(args.includes('--verify')){
  const sameParams=JSON.stringify(d.parameters.map(p=>p.id))===JSON.stringify(layout.parameters.map(p=>p.id));
  (d.tabs.length===want.tabs&&d.dashcards.length===want.placements&&sameParams&&!missing&&d.width===layout.dashboard.width?pass:fail)('structure',{want,tabs:d.tabs.length,placements:d.dashcards.length,parameters:d.parameters.length,parameterIdsMatch:sameParams,unmatched:missing,width:d.width});
  // Mapping parity: reused cards carry the dashboard-3 targets after id substitution
+ if(!baseline)skip('mapping parity');else{
  let parity=0,parityChecked=0;
  for(const c of d.dashcards.filter(c=>c.card_id&&!Object.values(state.questions).includes(c.card_id))){
   parityChecked++;const p=layout.tabs.find(t=>t.key===tabKey[c.dashboard_tab_id]).placements.find(p=>p.row===c.row&&p.col===c.col);
@@ -309,16 +362,18 @@ if(args.includes('--verify')){
   if(JSON.stringify([...new Set(want)].sort())!==JSON.stringify(got.sort())){parity++;if(parity<5)fail('mapping '+c.card_id,{want,got});}
  }
  (parity?fail:pass)('mapping parity',{checked:parityChecked,mismatched:parity});
+ }
  // New questions map exactly the spec's mappings within the placement's filters (copies: the origin's dashboard-3 targets)
  const specs=questions(await liveSources(),state,baseline),byId=new Map(Object.entries(state.questions).map(([k,v])=>[v,specs.find(q=>q.key===k)]));let newBad=[];
- for(const c of d.dashcards.filter(c=>byId.has(c.card_id))){
+ for(const c of d.dashcards.filter(c=>byId.has(c.card_id)&&(baseline||!byId.get(c.card_id).baselineNeeds.length))){
   const q=byId.get(c.card_id),p=layout.tabs.find(t=>t.key===tabKey[c.dashboard_tab_id]).placements.find(p=>p.row===c.row&&p.col===c.col);
   const want=p.params.filter(k=>q.mappings[k]).map(k=>JSON.stringify([k,q.mappings[k]])).sort(),got=c.parameter_mappings.map(m=>JSON.stringify([m.parameter_id,m.target])).sort();
   if(JSON.stringify(want)!==JSON.stringify(got))newBad.push({key:q.key,want,got});
  }
  const unmappedKeys=['today.attention','collection.board','collection.people','collection.lane-not-paid','collection.lane-partial','collection.lane-overdue','collection.lane-long-overdue','collection.lane-paid'];
  const mappedAnyway=d.dashcards.filter(c=>(unmappedKeys.map(k=>state.questions[k]).includes(c.card_id)||c.card_id===64)&&c.parameter_mappings.length).map(c=>c.card_id);
- (newBad.length||mappedAnyway.length?fail:pass)('new-question mappings; attention, board, people, lanes and 64 map nothing',{mismatched:newBad,mappedAnyway});
+ (newBad.length||mappedAnyway.length?fail:pass)('new-question mappings'+(baseline?'':' (self-contained questions only)')+'; attention, board, people, lanes and 64 map nothing',{mismatched:newBad,mappedAnyway});
+ if(!baseline)skip('new-question mappings copied from dashboard 3');
  // Execution with default filters
  const defaults=d.parameters.filter(p=>p.default!==undefined).map(p=>({id:p.id,type:p.type,value:p.default}));
  const results=new Map();let errors=0;const failed=[];
@@ -328,7 +383,53 @@ if(args.includes('--verify')){
   if(r.status!=='completed'){errors++;failed.push({tab:tabKey[c.dashboard_tab_id],card:c.card_id,error:String(r.error).slice(0,160)});}
  }
  (errors?fail:pass)('execution',{dashcards:results.size,errors,failed});
- // Reused values against dashboard 3 at the same moment (up to ten per tab)
+ // 16 Dec 2026: Compare tab (counts and booleans only).
+ {const tab=d.tabs.find(t=>t.id===state.tabs.compare),perf=d.tabs.find(t=>t.id===state.tabs.performance),keys=Object.keys(layout.new_questions).filter(k=>k.startsWith('compare.'));
+  const on=d.dashcards.filter(c=>c.dashboard_tab_id===tab?.id),byKey=k=>on.find(c=>c.card_id===state.questions[k]),rows=k=>results.get(byKey(k)?.id)?.data?.rows??[];
+  const filters=['period','compare-to','compare-range'],ct=d.parameters.find(p=>p.id==='compare-to');
+  const st={tabAfterPerformance:!!tab&&tab.position===perf.position+1,placements:on.length,wantPlacements:layout.tabs.find(t=>t.key==='compare').placements.length,
+   questionsPlacedOnce:keys.every(k=>on.filter(c=>c.card_id===state.questions[k]).length===1),questions:keys.length,
+   mapsPeriodCompareToRange:keys.every(k=>JSON.stringify(byKey(k)?.parameter_mappings.map(m=>m.parameter_id).sort())===JSON.stringify([...filters].sort())),
+   compareToStaticList:JSON.stringify(ct?.values_source_config?.values)===JSON.stringify(layout.parameters.find(p=>p.id==='compare-to').static_values)&&JSON.stringify(ct?.default)===JSON.stringify(['Same days last month']),
+   eachRanOnDefaults:keys.every(k=>results.get(byKey(k)?.id)?.status==='completed')};
+  (st.tabAfterPerformance&&st.placements===st.wantPlacements&&st.questionsPlacedOnce&&st.mapsPeriodCompareToRange&&st.compareToStaticList&&st.eachRanOnDefaults?pass:fail)('compare tab',st);
+  const near=(a,b)=>a===b||(a!=null&&b!=null&&Math.abs(Number(a)-Number(b))<0.005),t=rows('compare.table'),row=m=>t.find(r=>r[0]===m)??[];
+  const perfDc=d.dashcards.find(c=>c.card_id===state.questions['perf.vs-previous']),pr=m=>(results.get(perfDc?.id)?.data?.rows??[]).find(r=>r[0]===m)??[];
+  const card=k=>rows(k)[0]??[];
+  const rc={tableRows:t.length,rangeRows:rows('compare.range').length,
+   cardsEqualTable:near(card('compare.interest')[1],row('Gross interest')[2])&&near(card('compare.interest')[2],row('Gross interest')[3])&&near(card('compare.disbursed')[1],row('Principal issued')[2])&&near(card('compare.disbursed')[2],row('Principal issued')[3])&&near(card('compare.overdue')[1],row('Overdue (as now recorded)')[2])&&near(card('compare.overdue')[2],row('Overdue (as now recorded)')[3])&&near(card('compare.collections')[1],Number(row('Gross interest')[2])+Number(row('Principal returned')[2])),
+   thisEqualsPerformanceTable:['Gross interest','Principal issued','Loans issued','Principal returned'].every(m=>near(row(m)[2],pr(m)[1])),
+   changePctBlankWhenCompareZeroOrBlank:t.every(r=>Number(r[3])!==0&&r[3]!==null||r[1]===null)};
+  const today=await dashQuery(state.dashboard,byKey('compare.table'),[{id:'period',type:'date/all-options',value:'thismonth',target:byKey('compare.table').parameter_mappings.find(m=>m.parameter_id==='period').target}]);
+  const health=(await api('POST','dataset',native('SELECT sum(overdue_amount) FROM public.reporting_charge_payment_health_v1 WHERE is_overdue',[]))).data.rows[0][0];
+  rc.overdueTodayEqualsChargeHealth=near(today.data.rows.find(r=>r[0]==='Overdue (as now recorded)')?.[2],health);
+  (rc.tableRows===17&&rc.rangeRows===1&&rc.cardsEqualTable&&rc.thisEqualsPerformanceTable&&rc.changePctBlankWhenCompareZeroOrBlank&&rc.overdueTodayEqualsChargeHealth?pass:fail)('compare values',rc);
+  // 16 Dec 2026: 387 (Period default) and 384 (Statement period this month) on the Compare ranges (same days last month).
+  const incDc=d.dashcards.find(c=>c.card_id===state.questions['income.vs-previous']),inc=m=>(results.get(incDc?.id)?.data?.rows??[]).find(r=>r[0]===m)??[];
+  const tm=m=>today.data.rows.find(r=>r[0]===m)??[],neg=x=>x==null?null:-Number(x);
+  const vp={perfBothColumnsEqualCompareTable:['Gross interest','Principal issued','Loans issued','Principal returned','Net principal deployed'].every(m=>near(pr(m)[1],row(m)[2])&&near(pr(m)[2],row(m)[3])),
+   incomeBothColumnsEqualCompareTableSigned:['Expenses','Write-offs'].every(m=>near(inc(m)[1],neg(tm(m)[2]))&&near(inc(m)[2],neg(tm(m)[3])))&&near(inc('Net profit')[1],tm('Net profit')[2])&&near(inc('Net profit')[2],tm('Net profit')[3]),
+   changePctBlankWhenPreviousZeroOrBlank:[...['Gross interest','Principal issued','Loans issued','Principal returned','Net principal deployed'].map(pr),...['Income','Expenses','Write-offs','Net profit','Net profit per day'].map(inc)].every(r=>(r[2]!==null&&Number(r[2])!==0)||r[4]===null)};
+  (Object.values(vp).every(Boolean)?pass:fail)('vs-previous tables use the Compare ranges',vp);}
+ // 16 Dec 2026: model 71 Repayment Ledger excludes principal write-offs (model-71-repayment-ledger.sql): the live model equals the
+ // file, and per day its Interest Paid plus Late Charge Paid equals the snapshot's Interest Received (booleans and counts only).
+ {const file=fs.readFileSync(out+'/model-71-repayment-ledger.sql','utf8').split('\n'),body=file.slice(file.findIndex(l=>l.startsWith('WITH context'))).join('\n').trim();
+  const live=await api('GET','card/71'),text=sql(live);
+  const daily=(await api('POST','dataset',native(`WITH d AS (SELECT "Payment Date" AS dt,sum("Interest Paid") i FROM {{#71}} GROUP BY 1),
+ lc AS (SELECT "Payment Date" AS dt,sum(coalesce("Late Charge Paid"::numeric,0)) l FROM public.olap_repayments_analytics GROUP BY 1)
+ SELECT count(*),count(*) FILTER (WHERE abs(coalesce(d.i,0)+coalesce(lc.l,0)-s."Interest Received"::numeric)<0.005)
+ FROM (SELECT DISTINCT ON ("Snapshot Date") * FROM public.reporting_daily_snapshot ORDER BY "Snapshot Date","Generated At" DESC) s
+ LEFT JOIN d ON d.dt=s."Snapshot Date" LEFT JOIN lc ON lc.dt=s."Snapshot Date"`,[model(71)]))).data.rows[0];
+  const m71={liveEqualsFile:text?.trim()===body,principalWriteoffColumn:live.result_metadata.some(c=>c.name==='Principal Write-off'),days:daily[0],daysInterestPlusLateEqualSnapshot:daily[1]};
+  (m71.liveEqualsFile&&m71.principalWriteoffColumn&&daily[0]>0&&daily[0]===daily[1]?pass:fail)('model 71 excludes principal write-offs',m71);}
+ // 16 Dec 2026: payment counts over model 71 skip principal write-off rows (model 72 "Payments 30D"; questions 233 and 235).
+ {const wo='coalesce("Principal Write-off",0)=0',pwo='coalesce(p."Principal Write-off",0)=0',texts=Object.fromEntries(await Promise.all([72,233,235].map(async id=>[id,sql(await api('GET','card/'+id))??''])));
+  const [p30,rows]=(await api('POST','dataset',native(`SELECT (SELECT sum("Payments 30D") FROM {{#72}}),(SELECT count(*) FROM {{#71}} WHERE "In Last 30 Days" AND ${wo})`,[model(72),model(71)]))).data.rows[0];
+  const pc={model72Filtered:texts[72].includes(`count(*) FILTER (WHERE "In Last 30 Days" AND ${wo}) payments_30d`),
+   cohortFiltered:[233,235].every(id=>texts[id].includes(`count(*) FILTER (WHERE ${pwo}) payments,count(p."Interest Paid") FILTER (WHERE ${pwo}) known_interest`)),
+   payments30dEqualsLedger:Number(p30)===Number(rows)};
+  (Object.values(pc).every(Boolean)?pass:fail)('payment counts exclude principal write-offs',{...pc,payments30d:p30});}
+ if(!baseline)skip('reused values equal dashboard 3; reconciliations of the other new questions');else{
  const oldParams=new Map(baseline.parameters.map(p=>[p.id,p]));let sampled=0,diff=[];
  for(const t of layout.tabs){
   const cs=d.dashcards.filter(c=>c.dashboard_tab_id===state.tabs[t.key]&&c.card_id&&c.card_id!==276&&!Object.values(state.questions).includes(c.card_id)).slice(0,10);
@@ -374,11 +475,15 @@ if(args.includes('--verify')){
  // Previous-period tables: this period equals the live questions; previous equals them with the preceding range set by hand
  const range=async value=>{const r=await api('POST','dataset',{...native(`SELECT min(d."Date")::text,max(d."Date")::text,count(*) FROM public.reporting_statement_calendar d WHERE true [[AND {{p}}]]`,[{...dateTag('p','p')}]),parameters:[{type:'date/all-options',value,target:['dimension',['template-tag','p']]}]});return r.data.rows[0];};
  const shift=([s,e,n])=>{const day=x=>new Date(x+'T00:00:00Z'),iso=x=>x.toISOString().slice(0,10);const S=day(s);return `${iso(new Date(S-n*864e5))}~${iso(new Date(S-864e5))}`;};
- const stmt=await range('thismonth'),prevStmt=shift(stmt);
+ // 16 Dec 2026: 384 and 387 compare with the same days last month (each end − 1 month, clamped; a whole month with the whole previous month).
+ const sameDays=([s,e])=>{const d=x=>new Date(x+'T00:00:00Z'),iso=x=>x.toISOString().slice(0,10);
+  const back=x=>{const t=d(x),y=t.getUTCFullYear(),m=t.getUTCMonth()-1,last=new Date(Date.UTC(y,m+1,0)).getUTCDate();return iso(new Date(Date.UTC(y,m,Math.min(t.getUTCDate(),last))));};
+  const E=d(e),whole=d(s).getUTCDate()===1&&new Date(E.getTime()+864e5).getUTCDate()===1;return `${back(s)}~${whole?iso(new Date(Date.UTC(E.getUTCFullYear(),E.getUTCMonth(),0))):back(e)}`;};
+ const stmt=await range('thismonth'),prevStmt=shift(stmt),sameStmt=sameDays(stmt);
  const sp=v=>({'review-income':v});
  const inc=resultRows('income.vs-previous');
  const i168=await one(168,sp('thismonth')),i169=await one(169,sp('thismonth')),i170=await one(170,sp('thismonth')),i171=await one(171,sp('thismonth'));
- const p168=await one(168,sp(prevStmt)),p170=await one(170,sp(prevStmt));
+ const p168=await one(168,sp(sameStmt)),p170=await one(170,sp(sameStmt));
  // R116: rows Income, Expenses, Write-offs, Net profit, Net profit per day; Write-offs equals -(the dashboard 3 write-off question).
  const writeOffQuestion=JSON.parse(fs.readFileSync(root+'/outputs/r016-20260922/statement-cleanup-state.json','utf8')).cards.writeoffs,iWo=await one(writeOffQuestion,sp('thismonth'));
  // 9 Nov 2026: costs negative; Income + Expenses + Write-offs = Net profit in both periods.
@@ -391,7 +496,7 @@ if(args.includes('--verify')){
  // R118: the late-charge memo card equals the dashboard 3 late-charge question (Refine-LateCharges.mjs) and stays within Income.
  const lateQuestion=JSON.parse(fs.readFileSync(root+'/outputs/r016-20260922/statement-cleanup-state.json','utf8')).cards.latecharges,iLate=await one(lateQuestion,sp('thismonth')),late=resultRows('income.latecharges')[0][0];
  (near(late,iLate)&&Number(late)<=Number(i168)+1e-7?pass:fail)('income.latecharges',{equalsDashboard3LateCharges:near(late,iLate),withinIncome:Number(late)<=Number(i168)+1e-7});
- (incOk&&addsUp?pass:fail)('income.vs-previous',{thisEquals168to171AndWriteOffs:near(inc[0][1],i168)&&near(inc[2][1],negAbs(iWo))&&near(inc[3][1],i170),previousEqualsPrecedingRange:inc[0][2]===null?'before calendar':near(inc[0][2],p168),addsUpBothPeriods:addsUp,days:stmt[2]});
+ (incOk&&addsUp?pass:fail)('income.vs-previous',{thisEquals168to171AndWriteOffs:near(inc[0][1],i168)&&near(inc[2][1],negAbs(iWo))&&near(inc[3][1],i170),previousEqualsSameDaysLastMonth:inc[0][2]===null?'before calendar':near(inc[0][2],p168),addsUpBothPeriods:addsUp,days:stmt[2]});
  const monthly=resultRows('income.monthly'),q213=await ref(213,{'review-income':'thismonth'});
  let monthlyOk=monthly.length>0;const q186=(await api('POST','dataset',native(`SELECT date_trunc('month',"Date")::date::text m,sum("Income"),sum("Expenses"),sum("Principal Write-offs") FROM {{#186}} WHERE "Date">=date_trunc('month',(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date)-interval '5 months' GROUP BY 1 ORDER BY 1`,[model(186)]))).data.rows;
  for(const [i,row] of monthly.entries())monthlyOk&&=String(row[0]).startsWith(q186[i]?.[0])&&near(row[1],q186[i][1])&&near(row[2],-q186[i][2])&&near(row[3],-q186[i][3])&&near(row[4],q186[i][1]-q186[i][2]-q186[i][3]);
@@ -429,9 +534,9 @@ if(args.includes('--verify')){
   (r.sameRows&&r.reverseOrder?pass:fail)(key,r);
  }
  const perf=resultRows('perf.vs-previous'),pp=v=>({'review-performance':v});
- const perfRange=await range('past30days'),prevPerf=shift(perfRange);
+ const perfRange=await range('past30days'),prevPerf=sameDays(perfRange);
  const perfOk=perf.length===5&&near(perf[4][1],await one(234,pp('past30days')))&&near(perf[4][2],await one(234,pp(prevPerf)))&&near(perf[0][1],await one(217,pp('past30days')))&&near(perf[1][1],await one(218,pp('past30days')))&&near(perf[2][1],await one(219,pp('past30days')))&&near(perf[0][2],await one(217,pp(prevPerf)))&&near(perf[1][2],await one(218,pp(prevPerf)))&&near(perf[2][2],await one(219,pp(prevPerf)));
- (perfOk?pass:fail)('perf.vs-previous',{rows:perf.length,thisEquals217to219and234:perfOk,previousEqualsPrecedingRange:perfOk});
+ (perfOk?pass:fail)('perf.vs-previous',{rows:perf.length,thisEquals217to219and234:perfOk,previousEqualsSameDaysLastMonth:perfOk});
  const share=resultRows('partners.capital-share-row'),q331=(await ref(331)).rows;
  (JSON.stringify(share.map(r=>[r[0],r[2]]))===JSON.stringify(q331)&&near(share.reduce((s,r)=>s+r[1],0),1)?pass:fail)('partners.capital-share-row',{rows:share.length,equals331:JSON.stringify(share.map(r=>[r[0],r[2]]))===JSON.stringify(q331)});
  // Revision 2 questions (Archie's test plan; details are booleans and counts, no amounts)
@@ -484,13 +589,14 @@ if(args.includes('--verify')){
  const measures={'Net capital ฿':'Net capital ฿','Net earned to date ฿':'Net earned ฿','Completed payouts ฿':'Paid ฿','Pending settlements ฿':'Pending ฿','Net available ฿':'Net available ฿'};
  const cells=q330.flatMap(r=>Object.entries(measures).map(([m,col])=>[m,r.Partner,r[col]]));
  (stm.length===cells.length&&cells.every(([m,p,v])=>near(stm.find(x=>x.Measure===m&&x.Partner===p)?.['Amount ฿'],v))?pass:fail)('partners.statement',{cells:stm.length,partners:q330.length,everyCellEquals330:cells.every(([m,p,v])=>near(stm.find(x=>x.Measure===m&&x.Partner===p)?.['Amount ฿'],v))});
+ }
  // Click-through and preservation
  const links=d.dashcards.flatMap(c=>JSON.stringify(c.visualization_settings).match(/dashboard\/\d+\?tab=\d+[^"\\]*/g)??[]);
  (links.length&&links.every(l=>l.startsWith(`dashboard/${state.dashboard}?tab=`))?pass:fail)('links target the proposed dashboard',{links:links.length,toDashboard3:links.filter(l=>l.startsWith('dashboard/3?')).length});
- pass('dashboard 3 archived',{frozenDashcards:d3.dashcards.length,tabs:d3.tabs.length,parameters:d3.parameters.length});
+ pass('dashboard 3 archived',d3?{frozenDashcards:d3.dashcards.length,tabs:d3.tabs.length,parameters:d3.parameters.length}:{frozenBaseline:'absent'});
  const saved={dashboard:state.dashboard,collection:state.collection,tabs:d.tabs.map(({id,name,position})=>({id,name,position,key:tabKey[id]})),parameters:d.parameters,questions:await Promise.all(Object.entries(state.questions).map(async([key,id])=>{const c=await api('GET','card/'+id);return {key,id,name:c.name,display:c.display,description:c.description,dataset_query:c.dataset_query,visualization_settings:c.visualization_settings};})),layout:shape(d).map(c=>({...c,visualization_settings:redact(c.visualization_settings)}))};
  save('saved',saved);
  const passed=checks.every(c=>c.passed);
- save('verification',{at:new Date().toISOString(),passed,checks,financialValuesPublished:false});
- console.log(JSON.stringify({passed,failed:checks.filter(c=>!c.passed)},null,1));
+ save('verification',{at:new Date().toISOString(),passed,checks,...(skipped.length?{skipped}:{}),financialValuesPublished:false});
+ console.log(JSON.stringify({passed,checks:checks.length,failed:checks.filter(c=>!c.passed),skipped:skipped.map(x=>x.name)},null,1));
 }
