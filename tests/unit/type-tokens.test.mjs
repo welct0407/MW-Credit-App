@@ -41,7 +41,9 @@ test('every font-size in the app stylesheets is a type token (no px, rem, em or 
 
 test('one typeface: the system font stack on :root, no other family but monospace for codes',()=>{
  const style=source('style.css');
- assert.match(style,/font-family: -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif;/);
+ assert.match(style,/font-family: -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Noto Sans Thai",sans-serif;/);
+ // No system-ui: on Linux it is DejaVu Sans, far wider than the Apple faces the layout is checked for.
+ assert.doesNotMatch(style.replace(/\/\*[\s\S]*?\*\//g,''),/system-ui/);
  for(const sheet of sheets){
   const families=[...source(sheet).matchAll(/font-family\s*:\s*([^;}]+)/g)].map(match=>match[1].trim());
   for(const family of families)assert.ok(family.startsWith('-apple-system')||family==='inherit'||family==='monospace',sheet+': '+family);

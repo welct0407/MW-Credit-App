@@ -1,6 +1,8 @@
 :root {
-  /* R225 (UX-APPLE-TYPE-01): the system font (San Francisco and the iOS Thai face on an iPhone); no web font is loaded. */
-  font-family: -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif;
+  /* R225 (UX-APPLE-TYPE-01): the system font (San Francisco and the iOS Thai face on an iPhone); no web font is loaded.
+     No system-ui: every target device is named before it, and on Linux it resolves to the much wider DejaVu Sans, while the
+     generic sans-serif gives the Helvetica-metric face the Linux test runs measure Apple text with. */
+  font-family: -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Noto Sans Thai",sans-serif;
   color: #565656;
   background: #fff;
   font-synthesis: none;
