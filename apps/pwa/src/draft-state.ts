@@ -16,7 +16,9 @@ export function savedDraftRows(drafts:readonly {key:string;savedAt:number;value?
  const tied=new Set(pendingDraftKeys);
  return [...drafts].sort((a,b)=>b.savedAt-a.savedAt||a.key.localeCompare(b.key)).map(row=>{
   const key=row.key.startsWith('draft:')?row.key.slice('draft:'.length):row.key,names=draftTypes[draftDomain(row.value)??''];
-  const type=names?(thai?'ร่าง'+names[1]:names[0]+' draft'):(thai?'ร่าง':'Draft'),label=typeof row.value?.label==='string'&&row.value.label.trim()?row.value.label:type;
+  const english=names?names[0]+' draft':'Draft',thaiType=names?'ร่าง'+names[1]:'ร่าง',type=thai?thaiType:english,stored=typeof row.value?.label==='string'?row.value.label.trim():'';
+  // A form's default label ("Expense draft", in either language) is the type itself, shown once (UX-DRAFTS-02).
+  const label=!stored||stored===english||stored===thaiType?type:row.value.label;
   return {key,label,type,savedAt:row.savedAt,tied:tied.has(key)};
  });
 }

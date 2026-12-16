@@ -21,3 +21,8 @@ test('receiving payment drafts: legacy rows without a domain are payment drafts;
  const rows=savedDraftRows([{key:'draft:B1',savedAt:2,value:{formVersion:6,selectionRows:[]}},{key:'draft:B2',savedAt:1,value:{formVersion:6,domain:'payment',label:'Somchai',selectionRows:[]}}],['B1'],false);
  assert.deepEqual(rows.map(row=>[row.key,row.label,row.type,row.tied]),[['B1','Payment draft','Payment draft',true],['B2','Somchai','Payment draft',false]]);
 });
+test('a default label equal to the type in either language is shown once, as the type in the current language',()=>{
+ const drafts=[{key:'draft:expense:a',savedAt:3,value:{domain:'expense',label:'Expense draft'}},{key:'draft:expense:b',savedAt:2,value:{domain:'expense',label:'ร่างค่าใช้จ่าย '}},{key:'draft:expense:c',savedAt:1,value:{domain:'expense',label:'SYNTHETIC payee'}}];
+ assert.deepEqual(savedDraftRows(drafts,[],false).map(row=>[row.label,row.type]),[['Expense draft','Expense draft'],['Expense draft','Expense draft'],['SYNTHETIC payee','Expense draft']]);
+ assert.deepEqual(savedDraftRows(drafts,[],true).map(row=>[row.label,row.type]),[['ร่างค่าใช้จ่าย','ร่างค่าใช้จ่าย'],['ร่างค่าใช้จ่าย','ร่างค่าใช้จ่าย'],['SYNTHETIC payee','ร่างค่าใช้จ่าย']]);
+});
