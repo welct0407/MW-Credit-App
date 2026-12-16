@@ -17,9 +17,11 @@ WITH expected AS (
  - coalesce((SELECT sum("Principal Paid"::numeric) FROM "Repayments" WHERE "Payment Date"<=a."Snapshot Date"),0) AS outstanding,
  (SELECT count(*) FROM "Loans" WHERE "Loan Date"<=a."Snapshot Date" AND ("Close Date" IS NULL OR "Close Date">a."Snapshot Date")) AS active,
  (SELECT count(DISTINCT coalesce("Ref Borrowers",'')) FROM "Loans" WHERE "Loan Date"<=a."Snapshot Date" AND ("Close Date" IS NULL OR "Close Date">a."Snapshot Date")) AS borrowers,
- coalesce((SELECT sum(greatest(coalesce(c."Principal Due"::numeric,0)+coalesce(c."Interest Due"::numeric,0)-coalesce((SELECT sum(coalesce(r."Principal Paid"::numeric,0)+coalesce(r."Interest Paid"::numeric,0)) FROM "Repayments" r WHERE r."Ref Charges"=c."Row ID" AND r."Payment Date"<=a."Snapshot Date"),0),0)) FROM "Charges" c WHERE c."Charge Date"<=a."Snapshot Date"),0) AS pending,
+ -- R118 (V132): a charge's late charge is due and paid with it (generator's charge_payments and charge_events).
+ coalesce((SELECT sum(greatest(coalesce(c."Principal Due"::numeric,0)+coalesce(c."Interest Due"::numeric,0)+c."Late Charge Due"::numeric-coalesce((SELECT sum(coalesce(r."Principal Paid"::numeric,0)+coalesce(r."Interest Paid"::numeric,0)+r."Late Charge Paid"::numeric) FROM "Repayments" r WHERE r."Ref Charges"=c."Row ID" AND r."Payment Date"<=a."Snapshot Date"),0),0)) FROM "Charges" c WHERE c."Charge Date"<=a."Snapshot Date"),0) AS pending,
  coalesce((SELECT sum(CASE WHEN "Transaction Type"='Contribution' THEN "Amount"::numeric ELSE -"Amount"::numeric END) FROM "Cash Pool Contributions" WHERE "Contribution Date"<=a."Snapshot Date"),0) AS pool,
- coalesce((SELECT sum(r."Interest Paid"::numeric * CASE WHEN c.total>0 THEN coalesce(c.pa/c.total,0)+coalesce(c.pb/c.total,0) ELSE 0 END)
+ -- R118 (V132): the A/B profit share is on interest plus late charge paid (generator's profit_days, raw, write-offs included).
+ coalesce((SELECT sum((r."Interest Paid"::numeric+r."Late Charge Paid"::numeric) * CASE WHEN c.total>0 THEN coalesce(c.pa/c.total,0)+coalesce(c.pb/c.total,0) ELSE 0 END)
  FROM "Repayments" r CROSS JOIN LATERAL (
  SELECT sum(CASE WHEN c."Transaction Type"='Contribution' THEN c."Amount"::numeric ELSE -c."Amount"::numeric END) AS total,
  sum(CASE WHEN c."Transaction Type"='Contribution' THEN c."Amount"::numeric ELSE -c."Amount"::numeric END) FILTER(WHERE p."Partner Role"='A') AS pa,
