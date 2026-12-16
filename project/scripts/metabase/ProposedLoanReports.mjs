@@ -125,7 +125,14 @@ export function questions(sources={},state={},baseline){
    text=text.replaceAll('__TAB_COLLECTION__',String(state.tabs?.collection)).replaceAll('__TAB_HEALTH__',String(state.tabs?.health));
    const own=sql(origin)?originTags(origin):{};copy=Object.keys(own).some(n=>text.includes(`{{${n}}}`));const tags=copy?{...own}:{};
    for(const [,id] of text.matchAll(/\{\{#(\d+)\}\}/g))tags['#'+id]??=model(+id);
-   dataset_query=native(text,Object.values(tags));mappings={};
+   mappings={};
+   // 16 Dec 2026 (Compare tab): tags the layout declares (date = field filter, text = variable) map their own filters.
+   for(const [n,t] of Object.entries(d.tags??{})){
+    assert(text.includes(`{{${n}}}`),`declared tag ${n} not in ${key}`);
+    tags[n]=t.kind==='date'?dateTag(n,t.display):{id:'lrp-'+n.replaceAll('_','-'),name:n,'display-name':t.display,type:'text'};
+    mappings[t.parameter]=tagTarget(n,t.kind==='date'?'dimension':'variable');
+   }
+   dataset_query=native(text,Object.values(tags));
    if(copy)for(const m of firstDashcard(baseline,d.origin)?.parameter_mappings??[]){const pid=replaced[m.parameter_id];if(d.params.includes(pid))mappings[pid]??=m.target;}
    // A date tag the SQL names but no origin supplies (an MBQL origin) maps from the question's single date filter.
    const dates=d.params.filter(p=>layout.parameters.find(x=>x.id===p)?.type.startsWith('date/'));
@@ -149,11 +156,20 @@ export function questions(sources={},state={},baseline){
   const presentation=rewrite(copied,state);vs=mergeVs(vs,presentation);
   // Row and bar charts on this version colour series from series_settings; graph.colors alone is ignored there.
   (vs['graph.metrics']??[]).forEach((m,i)=>{const color=vs['graph.colors']?.[i];if(color&&!vs.series_settings?.[m]?.color)vs.series_settings={...vs.series_settings,[m]:{...vs.series_settings?.[m],color}};});
-  return {key,name:d.name,display:d.display,description:`Loan Reports · proposed (${key}). ${d.definition} Basis: ${d.basis}.`,dataset_query,visualization_settings:vs,mappings,presentation,params:d.params};
+  return {key,name:d.name,display:d.display,description:`Loan Reports · proposed (${key}). ${d.definition} Basis: ${d.basis}.`,dataset_query,visualization_settings:vs,mappings,presentation,params:d.params,cases:d.dry_run_cases??[]};
  });
+}
+// 16 Dec 2026: a filter new on dashboard 32 (empty `replaces`), with its static value list when the layout gives one.
+export function newParameter(p){
+ assert.equal(p.replaces.length,0,'not a new filter: '+p.id);
+ const out={id:p.id,name:p.name,slug:p.slug,type:p.type,sectionId:p.type.startsWith('date/')?'date':'string'};
+ if(p.default!==null)out.default=p.default;
+ if(p.static_values){out.values_query_type='list';out.values_source_type='static-list';out.values_source_config={values:p.static_values};}
+ return out;
 }
 function parameters(baseline){
  return layout.parameters.map(p=>{
+  if(!p.replaces.length)return newParameter(p);
   const old=baseline.parameters.find(o=>o.id===p.replaces[0]);assert(old,'baseline parameter '+p.replaces[0]);
   const {id,name,slug,default:_d,...rest}=old;
   const out={...rest,id:p.id,name:p.name,slug:p.slug,type:p.type};
@@ -209,19 +225,28 @@ function placements(tab,state,baseline,live1501,specs,cards){
   return {...base,card_id:p.reuse_card_id,series:(old?.series??[]).map(s=>({id:s.id})),parameter_mappings:mappings,visualization_settings:vs};
  });
 }
-const cardBody=({key,mappings,presentation,params,...body})=>body;
+const cardBody=({key,mappings,presentation,params,cases,...body})=>body;
 // The key stops at '&', '"' or '\\'; later fragment parameters (detail) stay visible.
 const redact=vs=>JSON.parse(JSON.stringify(vs).replace(/#key=[^"\\&]+/g,'#key=<private>'));
 // Live origin questions (read only): every new question's origin, for copied queries, tags and presentation.
 async function liveSources(){const out={};for(const id of new Set([331,...Object.values(layout.new_questions).map(d=>d.origin)]))out[id]=await api('GET','card/'+id);return out;}
 // Representative parameters (layout defaults) for a question's own mappings; used for dry runs before any write.
-const sample=q=>Object.entries(q.mappings).map(([pid,target])=>{const p=layout.parameters.find(x=>x.id===pid);return p.default===null?null:{type:p.type,value:p.default,target};}).filter(Boolean);
+// A dry-run case overrides some filters (layout dry_run_cases); a null value leaves that filter unset.
+export const sample=(q,values={})=>Object.entries(q.mappings).map(([pid,target])=>{const p=layout.parameters.find(x=>x.id===pid);const value=pid in values?values[pid]:p.default;return value===null||value===undefined?null:{type:p.type,value,target};}).filter(Boolean);
+// What a case reports: rows, the Status text and range columns of a ranges card, and which cells of This and Compare are
+// blank (row positions, never amounts).
+const caseSummary=data=>{const i=n=>data.cols.findIndex(c=>c.name===n),out={rows:data.rows.length};
+ if(i('Status')>=0)Object.assign(out,Object.fromEntries(['This','Compare','Days','Compare to','Status'].filter(n=>i(n)>=0).map(n=>[n,data.rows[0]?.[i(n)]??null])));
+ else for(const n of ['This','Compare'])if(i(n)>=0)out[`blank ${n}`]=data.rows.filter(r=>r[i(n)]===null).length;
+ return out;};
 async function dryRun(specs){
  const report=[];
  for(const q of specs){
-  const r=await api('POST','dataset',{...q.dataset_query,parameters:sample(q)});
-  if(r.status!=='completed'){save('query-error',r,priv);throw Error(`dry run failed: ${q.key}: ${String(r.error).slice(0,300)}`);}
-  report.push({key:q.key,rows:r.data.rows.length,cols:r.data.cols.map(c=>c.name)});
+  const run=async(values,label)=>{const r=await api('POST','dataset',{...q.dataset_query,parameters:sample(q,values)});
+   if(r.status!=='completed'){save('query-error',r,priv);throw Error(`dry run failed: ${q.key}${label?' ('+label+')':''}: ${String(r.error).slice(0,300)}`);}return r.data;};
+  const data=await run({});const item={key:q.key,rows:data.rows.length,cols:data.cols.map(c=>c.name)};
+  if(q.cases.length){item.defaults=caseSummary(data);item.cases=[];for(const c of q.cases)item.cases.push({case:c.label,...caseSummary(await run(c.values,c.label))});}
+  report.push(item);
  }
  return report;
 }
@@ -234,11 +259,24 @@ async function guardDashboard3(){
 async function applyTabs(state,baseline,only,specs){
  const d=await api('GET','dashboard/'+state.dashboard);
  const live1501=baseline.dashcards.find(c=>c.id===1501);assert(live1501?.visualization_settings?.virtual_card?.display==='iframe','dashcard 1501 matrix iframe missing');
+ // 16 Dec 2026: a layout tab not yet in state (Compare) is created at its layout position under a temporary negative id;
+ // every live tab must be a state tab, so the PUT (which deletes tabs it does not name) never drops one.
+ const known=new Set(Object.values(state.tabs));for(const t of d.tabs)assert(known.has(t.id),`live tab ${t.id} (${t.name}) not in state.json`);
+ const tabIds=Object.fromEntries(layout.tabs.map(t=>[t.key,state.tabs[t.key]??-1-t.position])),st={...state,tabs:tabIds};
  const tabs=layout.tabs.filter(t=>!only||only.includes(t.key)),cards={};
  for(const t of tabs)for(const p of t.placements)if(p.columns){const id=p.reuse_card_id??state.questions[p.new_question];cards[id]??=await api('GET','card/'+id);}
  const keep=d.dashcards.filter(c=>only&&!only.includes(layout.tabs.find(t=>state.tabs[t.key]===c.dashboard_tab_id)?.key));
- const fresh=tabs.flatMap(t=>placements(t,state,baseline,live1501,specs,cards));
- await api('PUT','dashboard/'+state.dashboard,{width:layout.dashboard.width,tabs:d.tabs.map(({id,name,position})=>({id,name,position})),dashcards:[...keep,...fresh]});
+ const fresh=tabs.flatMap(t=>placements(t,st,baseline,live1501,specs,cards));
+ await api('PUT','dashboard/'+state.dashboard,{width:layout.dashboard.width,tabs:layout.tabs.map((t,position)=>({id:tabIds[t.key],name:t.name,position})),dashcards:[...keep,...fresh]});
+ const created=layout.tabs.filter(t=>!state.tabs[t.key]);
+ if(created.length){const after=await api('GET','dashboard/'+state.dashboard);for(const t of created){state.tabs[t.key]=after.tabs.find(x=>x.name===t.name).id;}save('state',state);}
+}
+// 16 Dec 2026: filters new on dashboard 32 are appended to the live parameters (existing ones are left exactly as they are).
+async function addParameters(state){
+ const d=await api('GET','dashboard/'+state.dashboard),have=new Set(d.parameters.map(p=>p.id));
+ const added=layout.parameters.filter(p=>!have.has(p.id)).map(newParameter);
+ if(added.length)await api('PUT','dashboard/'+state.dashboard,{parameters:[...d.parameters,...added]});
+ return added.map(p=>p.id);
 }
 // State-owned questions the spec no longer names are archived once no proposed dashcard references them.
 async function retire(state){
@@ -277,17 +315,22 @@ if(args.includes('--publish')){
  console.log(JSON.stringify({dashboard:dash.id,collection:collection.id,questions:Object.keys(state.questions).length,tabs:Object.keys(state.tabs).length}));
 }
 if(args.includes('--refine')){
- await assertSource();assert(only.length,'--refine needs --only=<keys>');const state=read('state'),{baseline}=await guardDashboard3(),specs=questions(await liveSources(),state,baseline);
- const qs=only.filter(k=>layout.new_questions[k]),tabs=only.filter(k=>state.tabs[k]);assert.equal(qs.length+tabs.length,only.length,'unknown key in --only');
+ await assertSource();assert(only.length,'--refine needs --only=<keys>');const state=read('state'),dryOnly=args.includes('--dry-run');
+ // 16 Dec 2026: a dry run writes nothing, so it runs without the private dashboard 3 baseline when this machine has none
+ // (copied mappings then stay empty, which only the write path uses); a write always guards dashboard 3 first.
+ const hasBaseline=fs.existsSync(`${priv}/dashboard-3-before.json`),{baseline}=dryOnly&&!hasBaseline?{baseline:null}:await guardDashboard3();
+ const specs=questions(await liveSources(),state,baseline);
+ const qs=only.filter(k=>layout.new_questions[k]),tabs=only.filter(k=>layout.tabs.some(t=>t.key===k));assert.equal(qs.length+tabs.length,only.length,'unknown key in --only');
  const changed=specs.filter(s=>qs.includes(s.key)),dry=await dryRun(changed);
- if(args.includes('--dry-run')){console.log(JSON.stringify({dryRun:dry},null,1));process.exit(0);}
+ if(dryOnly){console.log(JSON.stringify({dryRun:dry,dashboard3Baseline:hasBaseline?'guarded':'absent on this machine (dry run only)'},null,1));process.exit(0);}
  for(const s of changed){
   if(state.questions[s.key]){const c=await api('GET','card/'+state.questions[s.key]);save('question-before-refine-'+c.id,c,priv);await api('PUT','card/'+c.id,cardBody(s));}
   else{const c=await api('POST','card',{...cardBody(s),type:'question',collection_id:state.collection});state.questions[s.key]=c.id;save('state',state);}
  }
- if(tabs.length){save('proposed-before-refine',await api('GET','dashboard/'+state.dashboard),priv);await applyTabs(state,baseline,tabs,specs);}
+ let added=[];
+ if(tabs.length){save('proposed-before-refine',await api('GET','dashboard/'+state.dashboard),priv);added=await addParameters(state);await applyTabs(state,baseline,tabs,specs);}
  const archived=await retire(state);
- await guardDashboard3();console.log(JSON.stringify({refined:only,questions:Object.fromEntries(qs.map(k=>[k,state.questions[k]])),archived}));
+ await guardDashboard3();console.log(JSON.stringify({refined:only,questions:Object.fromEntries(qs.map(k=>[k,state.questions[k]])),tabs:Object.fromEntries(tabs.map(k=>[k,state.tabs[k]])),parametersAdded:added,archived}));
 }
 const dashQuery=(dash,dc,parameters=[])=>api('POST',`dashboard/${dash}/dashcard/${dc.id}/card/${dc.card_id}/query`,{parameters});
 if(args.includes('--verify')){
