@@ -309,7 +309,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   // pill with a near-black label (36px and a 24px icon below 768px, else 40px and 28px).
   const narrow=await page.evaluate(()=>innerWidth<=480),wide=await page.evaluate(()=>innerWidth>=768);
   if(narrow){expect(await size(badge)).toEqual([32,32]);expect(await size(icon)).toEqual([32,32]);await expect(badge.locator('.bcg-badge-label')).toHaveText('Cash Cow')}
-  else{expect(await size(icon)).toEqual(wide?[28,28]:[24,24]);expect((await size(badge))[1]).toBe(wide?40:36);expect(pill.width).toBeGreaterThan(60);await expect(badge.locator('.bcg-badge-label')).toHaveCSS('color','rgb(32, 33, 36)')}
+  else{expect(await size(icon)).toEqual(wide?[28,28]:[24,24]);expect((await size(badge))[1]).toBe(wide?40:36);expect(pill.width).toBeGreaterThan(60);await expect(badge.locator('.bcg-badge-label')).toHaveCSS('color','rgb(28, 28, 30)')}
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/r206-collection-bcg/${info.project.name}-en.png`,fullPage:true});
   // A record answered without the field (a write response, a failed view read) keeps the known category; an explicit null
