@@ -15,19 +15,22 @@ Owner request of 16 December 2026 (Will): "fix the snapshot principal returned w
 | --- | --- |
 | Byte's database checks of V168 (commands in the [database README](../database/README.md): `Test-CI.ps1` route with `Test-PrincipalReturned-Before.sql` and `Test-PrincipalReturned.sql`, `Test-AnalyticsRefresh.sql`, `Test-HistoryReference.sql`) | Pass (Byte) |
 | Chase's PROD read-only pre-check | 13 dates, 48,000, as above |
-| Chase's review of V168 | In progress; result to be filled in |
+| Chase's review of V168 | Sound with one defect: V168 did not take the refresh advisory lock (7112026,7), so a refresh running the old body could overwrite the restated rows for yesterday or today. Fixed: V168 takes the blocking `pg_advisory_xact_lock(7112026,7)` before any read or edit; with the runner's 5 s `lock_timeout` a running refresh finishes first and V168 then restates its rows, and if the lock stays held V168 aborts and writes nothing |
+| Byte's manual check of the lock fix on a disposable cluster | Lock held: abort, head stays 167, rows unchanged. Old-body refresh running with today tampered: V168 waited, then restated correctly. Upgrade route passes. No CI test (the runner uses a single session) |
+| Chase's PROD read-only dry run of V168 | Pass: 13 dates (26 August to 11 December) totalling 48,000, each with a snapshot row; 0 reconciliation failures and 0 non-write-off dates differing; 329,439 to 281,439; 1 to 16 December 69,425 to 45,925 |
 | `python3 project/scripts/dictionary/dictionary.py validate` | Pass, no errors |
 | `npm run check:docs` | See the final report of this batch |
 
 ## Not run
 - V168 is not applied to DEV or PROD, so no DEV or PROD verification, backup or schema-head check exists yet.
+- The advisory-lock wait has no CI test; it was checked by hand only.
 - No Metabase card (223, 227, 232) was re-read after the restatement.
 
 ## Recovery
 Before PROD, delete the migration and revert the branch. After it is applied, roll forward: a later migration restores the V165 body of `refresh_daily_analytics_scoped`, and an explicit refresh restates the stored rows. A verified restorable backup precedes any PROD application.
 
 ## Open questions
-None. Production waits for the owner's instruction.
+Daily Capital Employed falls by the write-off on those 13 dates, so its yield rises slightly (display figure only): whether that is the intended meaning has been asked of Will. Production waits for the owner's instruction.
 
 ## Remaining work
-Chase's review result; apply to DEV and verify; promote to PROD on the owner's instruction after a verified backup; refresh the PostgreSQL dictionary records of the function and column from a PROD capture; remaining netting in `reporting_borrower_period_v1` and the `olap_loans_analytics` totals is outside this migration.
+Apply to DEV and verify; promote to PROD on the owner's instruction after a verified backup; refresh the PostgreSQL dictionary records of the function and column from a PROD capture; remaining netting in `reporting_borrower_period_v1` and the `olap_loans_analytics` totals is outside this migration.
