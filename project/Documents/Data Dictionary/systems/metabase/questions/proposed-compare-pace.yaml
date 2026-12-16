@@ -1,0 +1,139 @@
+"format": 1
+"identity":
+  "system": "metabase"
+  "component": "reports.mw-credit.com"
+  "kind": "question"
+  "name": "Compare · cumulative collections pace / 431"
+  "scope": "production"
+"verification":
+  "status": "documented"
+  "source": "outputs/loan-reports-redesign-20261026/saved.json"
+"content":
+  "key": "compare.pace"
+  "id": 431
+  "name": "Compare · cumulative collections pace"
+  "description": "Loan Reports · proposed (compare.pace). Cumulative Interest Paid + Principal Paid (model 71) by day number\
+    \ of each range: This (to today) and Compare as two lines. Basis: model 71 Repayment Ledger."
+  "display": "line"
+  "dataset_query":
+    "stages":
+    - "template-tags":
+      - "type": "card"
+        "id": "lrp-model-71"
+        "name": "#71"
+        "display-name": "Model 71"
+        "card-id": 71
+      - "widget-type": "date/all-options"
+        "id": "lrp-period"
+        "name": "period"
+        "display-name": "Period"
+        "type": "dimension"
+        "dimension":
+        - "field"
+        - "base-type": "type/Date"
+          "lib/uuid": "fde67874-a7c1-4af9-8d2d-4db7fbc68932"
+          "effective-type": "type/Date"
+        - 82
+        "alias": "d.\"Date\""
+      - "widget-type": "date/all-options"
+        "id": "lrp-compare-range"
+        "name": "compare_range"
+        "display-name": "Compare range"
+        "type": "dimension"
+        "dimension":
+        - "field"
+        - "base-type": "type/Date"
+          "lib/uuid": "fcae262a-cd6c-4057-865d-82a2b8226aa8"
+          "effective-type": "type/Date"
+        - 82
+        "alias": "d.\"Date\""
+      - "display-name": "Compare to"
+        "id": "lrp-compare-to"
+        "name": "compare_to"
+        "type": "text"
+      "lib/type": "mbql.stage/native"
+      "native": |-
+        WITH clock AS (SELECT public.olap_reporting_date() today),
+         available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
+         picked AS (
+         SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
+         WHERE [[{{period}} --]] d."Date" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)
+         ), custom AS (
+         SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
+         WHERE [[{{compare_range}} --]] false
+         ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),
+         sel AS (SELECT min("Date") s,max("Date") e,count(*)::int n FROM picked),
+         cus AS (SELECT min("Date") s,max("Date") e,count(*)::int n FROM custom),
+         this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m
+         FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),
+         cmp AS (
+         SELECT t.*,c.n cn,
+         CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)
+         WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,
+         CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1
+         WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date
+         THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,
+         CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous
+         FROM this t CROSS JOIN cus c
+         ), r AS (
+         SELECT c.*,
+         c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,
+         c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,
+         concat_ws(' · ',
+         CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'
+         WHEN c.s>c.today THEN 'Period is in the future: blank'
+         WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'
+         WHEN c.e=c.today THEN 'Period still open' END,
+         CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL
+         WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'
+         WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'
+         WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'
+         WHEN c.cs>c.today THEN 'Compare range is in the future: blank'
+         WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status
+         FROM cmp c
+         ), periods AS (
+         SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)
+         ),
+         days AS (SELECT p.p,g.d::date d,(g.d::date-p.s+1) day_no FROM periods p CROSS JOIN LATERAL generate_series(p.s,p.e,INTERVAL '1 day') g(d) WHERE p.ok),
+         paid AS (SELECT x."Payment Date" d,sum(coalesce(x."Interest Paid",0)+coalesce(x."Principal Paid",0)) amount FROM {{#71}} x
+         WHERE x."Payment Date" BETWEEN (SELECT min(d) FROM days) AND (SELECT max(d) FROM days) GROUP BY 1),
+         cum AS (SELECT y.p,y.day_no,sum(coalesce(z.amount,0)) OVER (PARTITION BY y.p ORDER BY y.day_no) amount FROM days y LEFT JOIN paid z ON z.d=y.d)
+        SELECT day_no AS "Day",max(amount) FILTER (WHERE p='this') AS "This",max(amount) FILTER (WHERE p='compare') AS "Compare"
+        FROM cum GROUP BY day_no ORDER BY day_no
+    "lib/type": "mbql/query"
+    "database": 2
+  "visualization_settings":
+    "graph.dimensions":
+    - "Day"
+    "graph.show_values": false
+    "graph.x_axis.title_text": "Day of period"
+    "graph.y_axis.title_enabled": false
+    "graph.colors":
+    - "#509EE3"
+    - "#949AAB"
+    "series_settings":
+      "This":
+        "color": "#509EE3"
+      "Compare":
+        "color": "#949AAB"
+        "line.style": "dashed"
+    "column_settings":
+      "[\"name\",\"This\"]":
+        "number_style": "decimal"
+        "decimals": 0
+        "number_separators": ".,"
+        "compact": false
+      "[\"name\",\"Compare\"]":
+        "number_style": "decimal"
+        "decimals": 0
+        "number_separators": ".,"
+        "compact": false
+    "graph.metrics":
+    - "This"
+    - "Compare"
+  "basis": "model 71 Repayment Ledger"
+  "build_kind": "native"
+  "dashboard_id": 32
+  "collection_id": 10
+  "status": "Question on the Loan Reports dashboard (32), tab Compare (387), added 16 December 2026 outside the release (owner\
+    \ request, item 3)."

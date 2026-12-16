@@ -64,14 +64,14 @@
   "verification_reference": "outputs/loan-reports-redesign-20261026/verification.json"
   "installer": "scripts/metabase/ProposedLoanReports.mjs"
   "counts":
-    "tabs": 12
-    "parameters": 22
-    "placements": 229
+    "tabs": 13
+    "parameters": 24
+    "placements": 239
     "reused_placements": 152
     "reused_questions": 147
-    "new_questions": 32
-    "new_question_placements": 32
-    "text_and_heading_cards": 44
+    "new_questions": 39
+    "new_question_placements": 39
+    "text_and_heading_cards": 47
     "iframe_cards": 1
   "new_question_ids":
     "today.principal-smart": 379
@@ -106,6 +106,13 @@
     "cashflow.transactions-desc": 421
     "income.daily-signed": 422
     "income.expense-categories-signed": 423
+    "compare.range": 425
+    "compare.collections": 426
+    "compare.interest": 427
+    "compare.disbursed": 428
+    "compare.overdue": 429
+    "compare.table": 430
+    "compare.pace": 431
   "new_question_records":
     "today.principal-smart": "questions/proposed-today-principal-smart.yaml"
     "today.realization": "questions/proposed-today-realization.yaml"
@@ -139,6 +146,13 @@
     "cashflow.transactions-desc": "questions/proposed-cashflow-transactions-desc.yaml"
     "income.daily-signed": "questions/proposed-income-daily-signed.yaml"
     "income.expense-categories-signed": "questions/proposed-income-expense-categories-signed.yaml"
+    "compare.range": "questions/proposed-compare-range.yaml"
+    "compare.collections": "questions/proposed-compare-collections.yaml"
+    "compare.interest": "questions/proposed-compare-interest.yaml"
+    "compare.disbursed": "questions/proposed-compare-disbursed.yaml"
+    "compare.overdue": "questions/proposed-compare-overdue.yaml"
+    "compare.table": "questions/proposed-compare-table.yaml"
+    "compare.pace": "questions/proposed-compare-pace.yaml"
   "tabs":
   - "id": 375
     "name": "Today"
@@ -172,21 +186,29 @@
     "key": "performance"
     "filters":
     - "period"
+  - "id": 387
+    "name": "Compare"
+    "position": 5
+    "key": "compare"
+    "filters":
+    - "period"
+    - "compare-to"
+    - "compare-range"
   - "id": 380
     "name": "Borrowers"
-    "position": 5
+    "position": 6
     "key": "borrowers"
     "filters":
     - "period"
     - "population"
   - "id": 381
     "name": "Borrower Health"
-    "position": 6
+    "position": 7
     "key": "health"
     "filters": []
   - "id": 382
     "name": "Borrower Detail"
-    "position": 7
+    "position": 8
     "key": "borrower-detail"
     "filters":
     - "borrower"
@@ -194,14 +216,14 @@
     - "scenario-amount"
   - "id": 383
     "name": "Collection"
-    "position": 8
+    "position": 9
     "key": "collection"
     "filters":
     - "collection-borrower"
     - "collection-status"
   - "id": 384
     "name": "Partners"
-    "position": 9
+    "position": 10
     "key": "partners"
     "filters":
     - "partner"
@@ -209,7 +231,7 @@
     - "settlement-status"
   - "id": 385
     "name": "Forecast & Plan"
-    "position": 10
+    "position": 11
     "key": "forecast"
     "filters":
     - "scenario"
@@ -225,7 +247,7 @@
     - "plan-reserve"
   - "id": 386
     "name": "Data health"
-    "position": 11
+    "position": 12
     "key": "data-health"
     "filters":
     - "statement-period"
@@ -526,6 +548,25 @@
     "slug": "plan_reserve"
     "replaces":
     - "fp-reserve"
+  - "slug": "compare_to"
+    "values_query_type": "list"
+    "default":
+    - "Same days last month"
+    "name": "Compare to"
+    "type": "string/="
+    "sectionId": "string"
+    "values_source_type": "static-list"
+    "id": "compare-to"
+    "values_source_config":
+      "values":
+      - "Same days last month"
+      - "Previous period of equal length"
+      - "Custom"
+  - "id": "compare-range"
+    "name": "Compare range · Custom only"
+    "slug": "compare_range"
+    "type": "date/all-options"
+    "sectionId": "date"
   "layout":
     "today":
     - "dashcard_id": 9394
@@ -1215,6 +1256,122 @@
       "card_id": null
       "virtual": "text"
       "text": "Principal counts once per loan · coverage rules: Data health tab."
+    "compare":
+    - "dashcard_id": 9449
+      "row": 0
+      "col": 0
+      "size_x": 24
+      "size_y": 3
+      "card_id": 425
+      "title": "Ranges compared"
+      "source": "new"
+      "question_key": "compare.range"
+      "parameters":
+      - "period"
+      - "compare-to"
+      - "compare-range"
+    - "dashcard_id": 9450
+      "row": 3
+      "col": 0
+      "size_x": 6
+      "size_y": 3
+      "card_id": 426
+      "title": "Collections"
+      "source": "new"
+      "question_key": "compare.collections"
+      "parameters":
+      - "period"
+      - "compare-to"
+      - "compare-range"
+    - "dashcard_id": 9451
+      "row": 3
+      "col": 6
+      "size_x": 6
+      "size_y": 3
+      "card_id": 427
+      "title": "Gross interest"
+      "source": "new"
+      "question_key": "compare.interest"
+      "parameters":
+      - "period"
+      - "compare-to"
+      - "compare-range"
+    - "dashcard_id": 9452
+      "row": 3
+      "col": 12
+      "size_x": 6
+      "size_y": 3
+      "card_id": 428
+      "title": "Disbursed"
+      "source": "new"
+      "question_key": "compare.disbursed"
+      "parameters":
+      - "period"
+      - "compare-to"
+      - "compare-range"
+    - "dashcard_id": 9453
+      "row": 3
+      "col": 18
+      "size_x": 6
+      "size_y": 3
+      "card_id": 429
+      "title": "Overdue · period end"
+      "source": "new"
+      "question_key": "compare.overdue"
+      "parameters":
+      - "period"
+      - "compare-to"
+      - "compare-range"
+    - "dashcard_id": 9454
+      "row": 6
+      "col": 0
+      "size_x": 24
+      "size_y": 11
+      "card_id": 430
+      "title": "This period and the comparison"
+      "source": "new"
+      "question_key": "compare.table"
+      "parameters":
+      - "period"
+      - "compare-to"
+      - "compare-range"
+    - "dashcard_id": 9455
+      "row": 17
+      "col": 0
+      "size_x": 24
+      "size_y": 7
+      "card_id": 431
+      "title": "Collections pace · cumulative by day"
+      "source": "new"
+      "question_key": "compare.pace"
+      "parameters":
+      - "period"
+      - "compare-to"
+      - "compare-range"
+    - "dashcard_id": 9456
+      "row": 24
+      "col": 0
+      "size_x": 24
+      "size_y": 2
+      "card_id": null
+      "virtual": "text"
+      "text": "Repayments include rebate offsets and net-offs; they cannot be split."
+    - "dashcard_id": 9457
+      "row": 26
+      "col": 0
+      "size_x": 24
+      "size_y": 2
+      "card_id": null
+      "virtual": "text"
+      "text": "Cash in and out are gross: offsets and net-offs book both ways."
+    - "dashcard_id": 9458
+      "row": 28
+      "col": 0
+      "size_x": 24
+      "size_y": 2
+      "card_id": null
+      "virtual": "text"
+      "text": "Blank = no data (before 1 Aug 2026) · Overdue uses charges as now recorded."
     "borrowers":
     - "dashcard_id": 9044
       "row": 0
@@ -2895,3 +3052,15 @@
       - "target"
   "decommission": "Evidence outputs/loan-reports-redesign-20261026/decommission-2026-11-09.json; installer scripts/metabase/DecommissionLoanReports.mjs.\
     \ UX fixes the same day: dashcard 9334 titled \"Transactions · newest first\", 9308 legend off, 9322 Income colour #178F8A."
+  "compare": "Compare tab (tab 387, position 6 of 13), published 16 December 2026 outside any release (owner request, item\
+    \ 3; Metabase only). Filters compare-to (Same days last month by default, clamped at month end; Previous period of equal\
+    \ length; Custom) and compare-range (used by Custom only), beside the shared Period filter. Questions 425 compare.range,\
+    \ 426 compare.collections, 427 compare.interest, 428 compare.disbursed, 429 compare.overdue, 430 compare.table and 431\
+    \ compare.pace and three footnote text cards (dashcards 9449 to 9458). Headline basis is posting; cash in, cash out and\
+    \ net cash movement are separate gross rows (10 flow, 3 cash and 4 end-of-period rows). Outstanding principal, active\
+    \ loans and active borrowers come from reporting_daily_snapshot (live for today); overdue is rebuilt by the charge-health\
+    \ rule and labelled as now recorded. Known limits: model 71 includes rebate offsets and net-offs, which the reader cannot\
+    \ separate; past overdue differs from the snapshot Pending Charges EOD (30 November 2026: 155,480 against 164,250); question\
+    \ 384 (Income tab) and question 430 use different previous-period rules, to be aligned by the owner. Tab 387 is a tab\
+    \ id; question 387 (perf.vs-previous) is a separate object. Recovery: remove tab 387, archive questions 425 to 431, drop\
+    \ the two filters. Change note: Change Logs/CHANGE_NOTES_LOAN_REPORTS_PERIOD_COMPARISON_2026-12-16.md."

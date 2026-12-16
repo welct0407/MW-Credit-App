@@ -1,0 +1,208 @@
+"format": 1
+"identity":
+  "system": "metabase"
+  "component": "reports.mw-credit.com"
+  "kind": "question"
+  "name": "Compare · this period and the comparison / 430"
+  "scope": "production"
+"verification":
+  "status": "documented"
+  "source": "outputs/loan-reports-redesign-20261026/saved.json"
+"content":
+  "key": "compare.table"
+  "id": 430
+  "name": "Compare · this period and the comparison"
+  "description": "Loan Reports · proposed (compare.table). One row per measure in three groups (hidden Group column): Flows\
+    \ (Gross interest, Late charges, Principal issued, Loans issued, Principal returned, Net principal deployed, Loans closed,\
+    \ Expenses, Write-offs, Net profit), Cash (Cash in, Cash out, Net cash movement; gross, All accounts) and End of period\
+    \ (Outstanding principal, Active loans, Active borrowers, Overdue (as now recorded)). Columns Measure, Change % (Change\
+    \ ÷ |Compare|, blank when Compare is 0 or blank), This, Compare, Change, Effect (\U0001F7E2 Better / \U0001F534 Worse\
+    \ / ⚪ Same by the measure's good direction; blank for measures without one unless equal). Costs are positive amounts.\
+    \ Basis: models 70 Loan Book, 71 Repayment Ledger, 186 Income Events; reporting_cash_period (snippet 3); reporting_daily_snapshot;\
+    \ charge-health rule."
+  "display": "table"
+  "dataset_query":
+    "stages":
+    - "template-tags":
+      - "type": "card"
+        "id": "lrp-model-71"
+        "name": "#71"
+        "display-name": "Model 71"
+        "card-id": 71
+      - "type": "card"
+        "id": "lrp-model-70"
+        "name": "#70"
+        "display-name": "Model 70"
+        "card-id": 70
+      - "type": "card"
+        "id": "lrp-model-186"
+        "name": "#186"
+        "display-name": "Model 186"
+        "card-id": 186
+      - "type": "card"
+        "id": "lrp-model-73"
+        "name": "#73"
+        "display-name": "Model 73"
+        "card-id": 73
+      - "widget-type": "date/all-options"
+        "id": "lrp-period"
+        "name": "period"
+        "display-name": "Period"
+        "type": "dimension"
+        "dimension":
+        - "field"
+        - "base-type": "type/Date"
+          "lib/uuid": "bbb11b7a-e261-444a-aacc-028760df2aab"
+          "effective-type": "type/Date"
+        - 82
+        "alias": "d.\"Date\""
+      - "widget-type": "date/all-options"
+        "id": "lrp-compare-range"
+        "name": "compare_range"
+        "display-name": "Compare range"
+        "type": "dimension"
+        "dimension":
+        - "field"
+        - "base-type": "type/Date"
+          "lib/uuid": "0147be8f-2e5b-4c97-b2f1-4f18c7d63523"
+          "effective-type": "type/Date"
+        - 82
+        "alias": "d.\"Date\""
+      - "display-name": "Compare to"
+        "id": "lrp-compare-to"
+        "name": "compare_to"
+        "type": "text"
+      "lib/type": "mbql.stage/native"
+      "native": |-
+        WITH clock AS (SELECT public.olap_reporting_date() today),
+         available AS (SELECT min("Date") starts FROM public.reporting_statement_calendar),
+         picked AS (
+         SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
+         WHERE [[{{period}} --]] d."Date" BETWEEN (SELECT starts FROM available) AND (SELECT today FROM clock)
+         ), custom AS (
+         SELECT d."Date" FROM (SELECT generate_series(DATE '1900-01-01',DATE '2199-12-31',INTERVAL '1 day')::date AS "Date") d
+         WHERE [[{{compare_range}} --]] false
+         ), mode AS (SELECT coalesce(NULL [[,{{compare_to}}]],'Same days last month') m),
+         sel AS (SELECT min("Date") s,max("Date") e,count(*)::int n FROM picked),
+         cus AS (SELECT min("Date") s,max("Date") e,count(*)::int n FROM custom),
+         this AS (SELECT s.s,CASE WHEN s.s>k.today THEN s.e ELSE least(s.e,k.today) END e,s.n,coalesce(s.n=s.e-s.s+1,false) continuous,k.today,a.starts avail,m.m
+         FROM sel s CROSS JOIN clock k CROSS JOIN available a CROSS JOIN mode m),
+         cmp AS (
+         SELECT t.*,c.n cn,
+         CASE t.m WHEN 'Custom' THEN c.s WHEN 'Previous period of equal length' THEN t.s-(t.e-t.s+1)
+         WHEN 'Same days last month' THEN (t.s-INTERVAL '1 month')::date END cs,
+         CASE t.m WHEN 'Custom' THEN CASE WHEN c.s>t.today THEN c.e ELSE least(c.e,t.today) END WHEN 'Previous period of equal length' THEN t.s-1
+         WHEN 'Same days last month' THEN CASE WHEN t.s=date_trunc('month',t.s)::date AND t.e=(date_trunc('month',t.e)+INTERVAL '1 month -1 day')::date
+         THEN date_trunc('month',t.e)::date-1 ELSE (t.e-INTERVAL '1 month')::date END END ce,
+         CASE WHEN t.m='Custom' THEN coalesce(c.n=c.e-c.s+1,false) ELSE true END ccontinuous
+         FROM this t CROSS JOIN cus c
+         ), r AS (
+         SELECT c.*,
+         c.continuous AND c.s<=c.today AND c.s>=c.avail AS tok,
+         c.continuous AND c.s<=c.today AND c.ccontinuous AND coalesce(c.cs<=c.today AND c.cs>=c.avail,false) AS cok,
+         concat_ws(' · ',
+         CASE WHEN c.n=0 THEN 'No dates selected' WHEN NOT c.continuous THEN 'Choose one continuous Period'
+         WHEN c.s>c.today THEN 'Period is in the future: blank'
+         WHEN c.s<c.avail THEN 'Period starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank'
+         WHEN c.e=c.today THEN 'Period still open' END,
+         CASE WHEN NOT c.continuous OR c.s>c.today THEN NULL
+         WHEN c.m NOT IN ('Same days last month','Previous period of equal length','Custom') THEN 'Unknown Compare to: blank'
+         WHEN c.m='Custom' AND c.cn=0 THEN 'Choose a Compare range'
+         WHEN NOT c.ccontinuous THEN 'Choose one continuous Compare range'
+         WHEN c.cs>c.today THEN 'Compare range is in the future: blank'
+         WHEN c.cs<c.avail THEN 'Compare starts before '||to_char(c.avail,'FMDD Mon YYYY')||': blank' END) AS status
+         FROM cmp c
+         ), periods AS (
+         SELECT v.p,v.s,v.e,v.ok FROM r CROSS JOIN LATERAL (VALUES ('this',r.s,r.e,r.tok),('compare',r.cs,r.ce,r.cok)) v(p,s,e,ok)
+         ),
+         sides AS (SELECT p.* FROM periods p WHERE p.ok),
+         r71 AS (SELECT p.p,coalesce(sum(x."Interest Paid"),0) interest,coalesce(sum(x."Principal Paid"),0) returned
+         FROM sides p LEFT JOIN {{#71}} x ON x."Payment Date" BETWEEN p.s AND p.e GROUP BY p.p),
+         l70 AS (SELECT p.p,(SELECT coalesce(sum(x."Principal Amount"),0) FROM {{#70}} x WHERE x."Loan Date" BETWEEN p.s AND p.e) issued,
+         (SELECT count(*) FROM {{#70}} x WHERE x."Loan Date" BETWEEN p.s AND p.e)::numeric loans,
+         (SELECT count(*) FROM {{#70}} x WHERE x."Close Date" BETWEEN p.s AND p.e)::numeric closed FROM sides p),
+         e186 AS (SELECT p.p,coalesce(sum(x."Income"),0) income,abs(coalesce(sum(x."Expenses"),0)) expenses,
+         abs(coalesce(sum(x."Principal Write-offs"),0)) writeoffs,coalesce(sum(x."Late Charges Received"),0) late
+         FROM sides p LEFT JOIN {{#186}} x ON x."Date" BETWEEN p.s AND p.e GROUP BY p.p),
+         cash AS (SELECT p.p,CASE WHEN p.s>=c."Available From" THEN c."Money In" END cash_in,CASE WHEN p.s>=c."Available From" THEN c."Money Out" END cash_out
+         FROM sides p LEFT JOIN LATERAL public.reporting_cash_period(p.s,p.e,'__ALL__') c ON true),
+         pos AS (SELECT p.p,CASE WHEN p.e=(SELECT today FROM clock) THEN (SELECT o."Outstanding Principal" FROM {{#73}} o LIMIT 1) ELSE (SELECT s."Outstanding Principal EOD"::numeric FROM public.reporting_daily_snapshot s WHERE s."Snapshot Date"=p.e ORDER BY s."Generated At" DESC NULLS LAST LIMIT 1) END principal,CASE WHEN p.e=(SELECT today FROM clock) THEN (SELECT o."Active Loans"::numeric FROM {{#73}} o LIMIT 1) ELSE (SELECT s."Active Loans EOD"::numeric FROM public.reporting_daily_snapshot s WHERE s."Snapshot Date"=p.e ORDER BY s."Generated At" DESC NULLS LAST LIMIT 1) END loans,CASE WHEN p.e=(SELECT today FROM clock) THEN (SELECT count(DISTINCT b."Borrower ID")::numeric FROM {{#70}} b WHERE b."Loan Status"='Active') ELSE (SELECT s."Active Borrowers EOD"::numeric FROM public.reporting_daily_snapshot s WHERE s."Snapshot Date"=p.e ORDER BY s."Generated At" DESC NULLS LAST LIMIT 1) END borrowers,(SELECT sum(x.left_due) FROM (
+         SELECT greatest(c."Principal Due"::numeric-coalesce(sum(y."Principal Paid"::numeric),0),0)
+         +greatest(c."Interest Due"::numeric-coalesce(sum(y."Interest Paid"::numeric),0),0)
+         +greatest(c."Late Charge Due"::numeric-coalesce(sum(y."Late Charge Paid"::numeric),0),0) left_due
+         FROM public.olap_charges_analytics c LEFT JOIN public.olap_repayments_analytics y ON y."Ref Charges"=c."Row ID" AND y."Payment Date"<=p.e
+         WHERE c."Charge Date"<p.e AND c."Principal Due"::numeric>=0 AND c."Interest Due"::numeric>=0
+         AND c."Principal Due"::numeric+c."Interest Due"::numeric+c."Late Charge Due"::numeric>0
+         GROUP BY c."Row ID",c."Principal Due",c."Interest Due",c."Late Charge Due") x WHERE x.left_due>0.005) overdue FROM sides p),
+         m AS (
+         SELECT v.ord,v.grp,v.measure,v.dir,max(v.amount) FILTER (WHERE t.p='this') cur,max(v.amount) FILTER (WHERE t.p='compare') cmp
+         FROM periods t LEFT JOIN r71 USING (p) LEFT JOIN l70 USING (p) LEFT JOIN e186 USING (p) LEFT JOIN cash USING (p) LEFT JOIN pos USING (p)
+         CROSS JOIN LATERAL (VALUES
+         (1,'Flows','Gross interest',1,r71.interest),
+         (2,'Flows','Late charges',1,e186.late),
+         (3,'Flows','Principal issued',1,l70.issued),
+         (4,'Flows','Loans issued',1,l70.loans),
+         (5,'Flows','Principal returned',1,r71.returned),
+         (6,'Flows','Net principal deployed',0,l70.issued-r71.returned),
+         (7,'Flows','Loans closed',0,l70.closed),
+         (8,'Flows','Expenses',-1,e186.expenses),
+         (9,'Flows','Write-offs',-1,e186.writeoffs),
+         (10,'Flows','Net profit',1,e186.income-e186.expenses-e186.writeoffs),
+         (11,'Cash','Cash in',0,cash.cash_in),
+         (12,'Cash','Cash out',0,cash.cash_out),
+         (13,'Cash','Net cash movement',0,cash.cash_in-cash.cash_out),
+         (14,'End of period','Outstanding principal',1,pos.principal),
+         (15,'End of period','Active loans',1,pos.loans),
+         (16,'End of period','Active borrowers',1,pos.borrowers),
+         (17,'End of period','Overdue (as now recorded)',-1,pos.overdue)) v(ord,grp,measure,dir,amount)
+         GROUP BY v.ord,v.grp,v.measure,v.dir
+         )
+        SELECT measure AS "Measure",CASE WHEN cmp<>0 THEN (cur-cmp)/abs(cmp) END AS "Change %",cur AS "This",cmp AS "Compare",
+         cur-cmp AS "Change",CASE WHEN cur IS NULL OR cmp IS NULL THEN NULL WHEN round(cur)=round(cmp) THEN '⚪ Same' WHEN dir=0 THEN NULL WHEN sign(cur-cmp)=dir THEN '🟢 Better' ELSE '🔴 Worse' END AS "Effect",grp AS "Group" FROM m ORDER BY ord
+    "lib/type": "mbql/query"
+    "database": 2
+  "visualization_settings":
+    "table.pivot": false
+    "table.columns":
+    - "name": "Measure"
+      "enabled": true
+    - "name": "Change %"
+      "enabled": true
+    - "name": "This"
+      "enabled": true
+    - "name": "Compare"
+      "enabled": true
+    - "name": "Change"
+      "enabled": true
+    - "name": "Effect"
+      "enabled": true
+    - "name": "Group"
+      "enabled": false
+    "table.column_widths":
+    - 190
+    "column_settings":
+      "[\"name\",\"This\"]":
+        "number_style": "decimal"
+        "decimals": 0
+        "number_separators": ".,"
+        "compact": false
+      "[\"name\",\"Compare\"]":
+        "number_style": "decimal"
+        "decimals": 0
+        "number_separators": ".,"
+        "compact": false
+      "[\"name\",\"Change\"]":
+        "number_style": "decimal"
+        "decimals": 0
+        "number_separators": ".,"
+        "compact": false
+      "[\"name\",\"Change %\"]":
+        "number_style": "percent"
+        "decimals": 1
+        "number_separators": ".,"
+  "basis": "models 70, 71 and 186, reporting_cash_period (snippet 3), reporting_daily_snapshot and the charge-health rule"
+  "build_kind": "native"
+  "dashboard_id": 32
+  "collection_id": 10
+  "status": "Question on the Loan Reports dashboard (32), tab Compare (387), added 16 December 2026 outside the release (owner\
+    \ request, item 3)."
