@@ -27,7 +27,7 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | Pushed; `Development checks` run 50068346291 on `aa4b9d6d` green; verified by Chase and Echo; fixes re-run |
 | B6a Owner review of B5, Will's six items | Navigation motion, bar height, Management back, inline stepper, Receive Payment fix, DEV tag removed, reviewer tab remembered | UX-R225-B6-01, 02, 06, 09, 10, 13 | M | `nav-motion.ts` (new), `live-main.tsx`, `live-style.css`, `swipe-back.ts`, `CollectionRecords.tsx`, `LateChargeStepper.tsx`, `About.tsx`, `live/LiveHeader.tsx`, `live/MoreView.tsx`, `chat/chat.css` | `738a2f53` (local, not yet pushed); Chase's check pending |
 | B6b Echo's remaining UX items | Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows | UX-R225-B6-03, 04, 05, 07, 08, 11 | M | To fill | In progress |
-| B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | To fill | Not started |
+| B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | To fill | In progress, built with B6b as one batch |
 | B7 Liquid Glass | Glass tab bar, bars, sheet and buttons (see below); approved, after B6 | Echo's B7 spec | L | To fill | Not started |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
@@ -397,6 +397,13 @@ Unproven until Will's iPhone: the feel of the slide, the bar gap in the installe
 - Late-charge stepper: the command path is unchanged, the spec passes, and the targets are 44 pt.
 - DEV tag: gone; the Environment row stays.
 - For B6b: focus lands on body after a push or Back (a VoiceOver concern), and the single-slot reviewer hint.
+
+B6a CI (run 50108210134 on `e0eeb6d9`) failed two tests; both were test defects, not product defects:
+
+- `phase5-borrower-independent.spec.ts:605` (W5 Save in reach) failed on mobile-chromium, mobile-webkit and tablet-webkit-portrait, each 6 px over. The test kept a 64 px reserve from the old bar height. The layout is right: the sticky Save and Cancel bar sits on the tab bar, which is now 50 px plus the inset. The test now requires Save to sit wholly above the measured top of the tab bar.
+- `payment-command.spec.ts:279` (offline preparation reads) is a timing race in the test, reproduced before B6a. If peer domains answered before the server began failing, the prepare joined the running check and correctly retried only three domains, not five. The test now waits for all five domains to answer and for the header to read Updated, then starts the failure cycle with a focus, which checks every domain. The later steps are unchanged. Result: 6 of 6 passed with `--repeat-each=3` on mobile-chromium and mobile-webkit.
+
+B6b and B6c are one batch (owner change, Will, 17 December 2026: "i'll validate after all are done"). They are built, checked, pushed and deployed to DEV together; B6a goes to DEV on its own as already pushed.
 
 B7, Liquid Glass. Will approved Echo's plan ("it looks good. go ahead as per the plan - right after B6"), with these decisions: no tab bar minimise on scroll; a solid sheet is acceptable if the glass stutters or text reads through; glass buttons apply to every button in the app. Echo's mock-up is a private artifact and the spec and class mapping are Echo's design input; neither is a repository document. The B7 build starts after B6 is on DEV.
 
