@@ -31,6 +31,7 @@ The owner asked on 17 December 2026 for `loan_manager_dev` to be refreshed from 
 | Step 7a `Ensure-DevTestPartner.sql` | First run (outside a window): `permission denied for function sync_cash_ledger`, rolled back. Second run inside the `mw_ledger_owner_dev` window (record `owner-authority-dev-prepare-65d2f975-9c90-4f41-8d86-3a44744586d0`, 13:53:44Z to 13:53:51Z, restored): `claude-dev-test written`; row reads `Test`, AI Reviewer true. No owner role keeps CREATE on `public`, and no DEV owner window membership stays elevated |
 | `Invoke-Terraform.ps1 -Stack dev` init, plan, apply, re-plan | Plan 0 add, 3 change (`paused` true to false), 0 destroy; apply 13:55:21Z to 13:55:38Z; re-plan no changes; the three DEV schedulers `ENABLED` |
 | First dispatcher tick | `mw-credit-app-notify-dev` request 200 at 13:56Z; 0 deliveries, 0 subscriptions |
+| First hourly job | `recent-analytics` run `hour:21` (business date 17 December) completed 14:00:04Z, 2 results; still 0 deliveries at 14:02Z; no ERROR log on the DEV jobs or notify services since 13:55Z |
 
 Wall-clock (UTC): preflight 13:09; baselines and DEV backup 13:10 to 13:14; PROD snapshot 13:14 to 13:17; rehearsal 13:17 to 13:18; quiesce 13:18; replace 13:18 to 13:52 (restore 23 min, reconcile 9 min); verify and 7a 13:52 to 13:54; Terraform 13:55; records 13:57.
 
