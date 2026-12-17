@@ -21,10 +21,9 @@ resource "google_cloud_run_v2_service" "command_api" {
   ingress              = "INGRESS_TRAFFIC_ALL"
   invoker_iam_disabled = true
   lifecycle {
-    precondition {
-      condition     = !var.review_app_enabled || var.agent_receipt_api.enabled
-      error_message = "The Review page needs the machine receipt API that carries the agent's review routes."
-    }
+    # R225: in DEV the app's Review routes need only review_app_enabled (the handler gates them on REVIEW_APP_ENABLED
+    # alone; there is no DEV agent), so DEV no longer requires agent_receipt_api with it. The agent's review routes stay
+    # off (404 without the receipt policy). PROD keeps the rule in infrastructure/production.
     precondition {
       condition     = !var.agent_receipt_api.enabled || (var.agent_receipt_api.policy_infrastructure_enabled && var.agent_receipt_api.policy_version != null)
       error_message = "Machine receipt API requires its reviewed DEV policy container and numeric secret version."
