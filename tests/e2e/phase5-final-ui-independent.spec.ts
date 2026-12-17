@@ -270,7 +270,7 @@ test('R225 B3: the drawer and its edge gesture are gone; an edge swipe on a tab 
 
 test('F13 lazy Payments child pages preserve full totals dates status and bounded requests',async({},info)=>{
  const{context,page,s}=await launch();try{
-  const width=mobile?320:1440;await page.setViewportSize({width,height:900});await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(()=>{(globalThis as any).__cTransitionCalls=0;(document as any).startViewTransition=(callback:()=>void)=>{(globalThis as any).__cTransitionCalls++;callback()}});
+  const width=mobile?320:1440;await page.setViewportSize({width,height:900});await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(()=>{(globalThis as any).__cTransitionCalls=0;/* R225 B6: each push or Back marks <html data-nav-motion> (nav-motion.ts) */new MutationObserver(records=>{for(const r of records)if(r.oldValue===null&&document.documentElement.hasAttribute('data-nav-motion'))(globalThis as any).__cTransitionCalls++}).observe(document.documentElement,{attributes:true,attributeFilter:['data-nav-motion'],attributeOldValue:true})});
   const calls:{level:string;cursor:string|null}[]=[],months=Array.from({length:26},(_,i)=>{const d=new Date(Date.UTC(2026,9-i,1));return{month:d.toISOString().slice(0,7),amountReceived:i?'1234':'32084',count:i?1:26}});
   // R185 UXR-DATE-01: a month row reads "Oct 2026"; UXR-PAY-01: the borrower row's latest payment line.
   const monthText=(month:string)=>['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(month.slice(5,7))-1]+' '+month.slice(0,4);
@@ -347,31 +347,35 @@ test('Workspace SVG icons stay identical across sidebar footer drawer and active
 
 // R225 B3 (UX-APPLE-MOTION-01): tab switches do not move; a More row pushes (0.42 s slide) and Back to More slides back, with
 // the bars fixed and opaque above the moving workspace; reduced motion fades instead; without the API the view still changes.
-test('Native workspace transition: tabs stay still, a More row pushes and Back slides back under fixed chrome, reduced motion fades, no API still navigates',async({},info)=>{
+// R225 B6 (UX-R225-B6-01): the push and Back are nav-motion.ts (no View Transition API). The animations are held at 75 ms by
+// recording every Element.animate call (the leaving page's copy is in a closed shadow root).
+test('Native workspace transition: tabs stay still, a More row pushes and Back slides back under fixed chrome, reduced motion fades',async({},info)=>{
  const{context,page}=await launch();try{
  await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'no-preference'});await page.waitForTimeout(450);
- await page.addStyleTag({content:'.live-shell main{min-height:1800px}'});
- await page.evaluate(()=>{const d=document as any;const original=d.startViewTransition.bind(d);(window as any).__transitionCaptures=[];d.startViewTransition=(callback:any)=>{const transition=original(callback);transition.ready.then(()=>{const animations=document.getAnimations().filter((a:any)=>a.effect?.pseudoElement?.includes('view-transition'));for(const animation of animations){animation.pause();animation.currentTime=75}(window as any).__transitionCaptures.push(animations.map((a:any)=>({pseudo:a.effect.pseudoElement,time:a.currentTime,state:a.playState})));(window as any).__heldTransition=transition});return transition}});
+ await page.evaluate(()=>{const w=window as any;w.__motions=[];const original=Element.prototype.animate;Element.prototype.animate=function(this:Element,...args:any[]){const animation=(original as any).apply(this,args);if(document.documentElement.dataset.navMotion){animation.pause();animation.currentTime=75;w.__motions.push({animation,target:this})}return animation} as any});
  const chrome=async()=>page.locator('.topbar,.live-bottom-nav').evaluateAll((nodes:Element[])=>nodes.map(node=>{const r=node.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}}));
- const captures=()=>page.evaluate(()=>(window as any).__transitionCaptures.length as number);
- const finish=()=>page.evaluate(async()=>{for(const animation of document.getAnimations())if(animation.effect?.getComputedTiming().endTime!==Infinity)animation.finish();await(window as any).__heldTransition?.finished});
- const state=()=>page.evaluate(()=>{const css=(p:string)=>{const s=getComputedStyle(document.documentElement,p);return{z:s.zIndex,opacity:s.opacity,animation:s.animationName,blend:s.mixBlendMode,transform:s.transform}};return{captures:(window as any).__transitionCaptures.at(-1),footer:css('::view-transition-new(live-footer)'),header:css('::view-transition-new(live-header)'),footerGroup:css('::view-transition-group(live-footer)'),workspaceGroup:css('::view-transition-group(workspace)'),workspace:css('::view-transition-new(workspace)')}});
+ const motions=()=>page.evaluate(()=>(window as any).__motions.length as number);
+ const finish=async()=>{await page.evaluate(()=>{for(const {animation} of (window as any).__motions)animation.play()});await expect(page.locator('[data-nav-layer]')).toHaveCount(0);await expect(page.locator('html')).not.toHaveAttribute('data-nav-motion',/.+/);await page.evaluate(()=>{(window as any).__motions=[]})};
+ // The live page (main), the leaving page's copy (the layer) and the bars, while the motion is held.
+ const state=()=>page.evaluate(()=>{const main=document.querySelector('.live-shell main') as HTMLElement,layer=document.querySelector('[data-nav-layer]') as HTMLElement|null,m=getComputedStyle(main),z=(selector:string)=>Number(getComputedStyle(document.querySelector(selector)!).zIndex);
+  return{motion:document.documentElement.dataset.navMotion??null,layer:layer?{z:Number(layer.style.zIndex),hidden:layer.getAttribute('aria-hidden'),inert:layer.inert}:null,main:{z:Number(m.zIndex),background:m.backgroundColor,transform:m.transform,opacity:m.opacity},header:z('.topbar'),footer:z('.live-bottom-nav'),targets:(window as any).__motions.length}});
  const nav=page.locator('.live-bottom-nav'),more=page.locator('section.more-view'),row=(name:string)=>page.locator('.live-more-nav').getByRole('button',{name,exact:true});
  // Tab switches (More included, a tab) change in place.
  for(const [destination,workspace] of [['Borrowers','borrowers'],['Dashboard','dashboard'],['More','more']]){await nav.getByRole('button',{name:destination,exact:true}).click();await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible()}
- expect(await captures()).toBe(0);
- // Push: the workspace slides in; the header and the tab bar stay put, opaque and above it.
- await page.evaluate(()=>window.scrollTo(0,300));const before=await chrome();await row('Payments').click();await expect.poll(captures).toBe(1);
- const push=await state();expect(push.captures.some((a:any)=>a.pseudo==='::view-transition-new(workspace)'&&a.time===75&&a.state==='paused')).toBe(true);expect(push.workspace.animation).toBe('nav-push-in');expect(push.workspace.transform).not.toBe('none');
- for(const item of [push.footer,push.header]){expect(item.opacity).toBe('1');expect(item.animation).toBe('none');expect(item.blend).toBe('normal')}expect(Number(push.footerGroup.z)).toBeGreaterThan(Number(push.workspaceGroup.z));expect(await chrome()).toEqual(before);
+ expect(await motions()).toBe(0);await expect(page.locator('[data-nav-layer]')).toHaveCount(0);
+ // Push: the live page slides in from the right above the leaving page's copy; the header and the tab bar stay put, above both.
+ const before=await chrome();await row('Payments').click();await expect.poll(motions).toBeGreaterThan(0);
+ const push=await state();expect(push.motion).toBe('push');expect(push.layer).toEqual({z:30,hidden:'true',inert:true});expect(push.main.z).toBe(35);expect(push.main.background).not.toBe('rgba(0, 0, 0, 0)');
+ expect(push.main.transform).not.toBe('none');expect(push.header).toBeGreaterThan(push.main.z);expect(push.footer).toBeGreaterThan(push.main.z);expect(await chrome()).toEqual(before);
+ // The new page's title and Back are there from the first frame.
+ await expect(page.locator('.topbar h1')).toHaveText('Payments');await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();
  await expect(page.locator('.live-bottom-nav button svg.app-icon')).toHaveCount(5);await expect(nav.getByRole('button',{name:'More',exact:true})).toHaveAttribute('aria-current','page');await page.screenshot({path:info.outputPath('native-transition-push-390.png')});
- await finish();await expect(page.locator('main[data-workspace="payments"]')).toBeVisible();await expect(page.locator('html')).not.toHaveAttribute('data-nav-motion',/.+/);
- // Back to More slides the other way.
- await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect.poll(captures).toBe(2);expect((await state()).workspace.animation).toBe('nav-back-in');await finish();await expect(more).toBeVisible();
- // Reduced motion: a short fade, no slide.
- await page.emulateMedia({reducedMotion:'reduce'});await row('Payments').click();await expect.poll(captures).toBe(3);const faded=await state();expect(faded.workspace.animation).toBe('nav-fade-in');expect(faded.workspace.transform).toBe('none');await finish();await expect(page.locator('main[data-workspace="payments"]')).toBeVisible();
- // Without the View Transition API the view still changes at once.
- await page.emulateMedia({reducedMotion:'no-preference'});await page.evaluate(()=>{(document as any).startViewTransition=undefined});await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more).toBeVisible();await row('Cash').click();await expect(page.locator('main[data-workspace="cash"]')).toBeVisible();expect(await captures()).toBe(3);
+ await finish();await expect(page.locator('main[data-workspace="payments"]')).toBeVisible();await expect(page.locator('html')).not.toHaveAttribute('data-nav-motion',/.+/);await expect(page.locator('[data-nav-layer]')).toHaveCount(0);
+ // Back to More slides the other way: the copy of the leaving page goes out above the live page.
+ await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect.poll(motions).toBeGreaterThan(0);const back=await state();expect(back.motion).toBe('back');expect(back.layer?.z).toBe(37);expect(back.main.opacity).not.toBe('1');
+ await finish();await expect(more).toBeVisible();await expect(page.locator('[data-nav-layer]')).toHaveCount(0);
+ // Reduced motion: a short fade of the copy, no slide.
+ await page.emulateMedia({reducedMotion:'reduce'});await row('Payments').click();await expect.poll(motions).toBeGreaterThan(0);const faded=await state();expect(faded.main.transform).toBe('none');expect(faded.targets).toBe(1);await finish();await expect(page.locator('main[data-workspace="payments"]')).toBeVisible();
  }finally{await context.close()}
 });
 

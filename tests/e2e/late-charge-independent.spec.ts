@@ -1,5 +1,5 @@
 import {test,expect,type Page} from './fixtures/test';
-import {chooseLanguagePreservingForm,lateChargeStep,routeSyntheticPreferences} from './live-controls';
+import {chooseLanguagePreservingForm,routeSyntheticPreferences} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 let server:ChildProcess,base:string;
 test.beforeAll(async({},info)=>{const port=8100+info.workerIndex;base=`http://127.0.0.1:${port}`;server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/latecharge-independent-${port}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-key',VITE_FIREBASE_APP_ID:'synthetic-app',VITE_API_ORIGIN:'https://mw-credit-app-read-dev-test.run.app',VITE_COMMAND_API_ORIGIN:'https://mw-credit-app-command-dev-test.run.app',VITE_COMMAND_MODE:'dev-owner-testing'},stdio:'pipe'});await expect.poll(async()=>{try{return(await fetch(base)).status}catch{return 0}},{timeout:20000}).toBe(200)});
@@ -55,9 +55,9 @@ async function setup(page:Page,filler=0){
  return s;
 }
 const chargeRow=(page:Page,loan:string)=>page.locator('.collection-charge-row').filter({hasText:loan});
-// R225 B4 (decision 11): on a Collection row the steps are behind ··· (lateChargeStep opens it); elsewhere the stepper shows.
-const increase=(scope:ReturnType<Page['locator']>|Page)=>lateChargeStep(scope,'increase');
-const decrease=(scope:ReturnType<Page['locator']>|Page)=>lateChargeStep(scope,'decrease');
+// R225 B6 (owner, reverses B4 decision 11): the steps are inline on every Collection row again, as everywhere else.
+const increase=(scope:ReturnType<Page['locator']>|Page)=>scope.getByRole('button',{name:/^Increase late charge by 50/});
+const decrease=(scope:ReturnType<Page['locator']>|Page)=>scope.getByRole('button',{name:/^Decrease late charge by 50/});
 const confirm=(page:Page)=>page.getByRole('button',{name:'Confirm',exact:true});
 const openDetails=async(page:Page,loan:string)=>{await chargeRow(page,loan).locator('.charge-tile-action').click();await expect(page.locator('dd.late-charge-value')).toBeVisible()};
 
@@ -72,7 +72,7 @@ test('Collection row: late charge line only for what the row carries; a tap appl
  const s=await setup(page);
  const a=chargeRow(page,'Late loan A'),b=chargeRow(page,'Late loan B'),c=chargeRow(page,'Late loan C');
  await expect(toast(page)).toHaveClass(/idle/);await expect(toast(page)).toHaveAttribute('role','status');await expect(toast(page)).toHaveAttribute('aria-live','polite');
- await expect(a.locator('.charge-late-note')).toHaveCount(0);await expect(await increase(a.locator('.charge-late-line'))).toContainText('+50 Late Charge');await page.keyboard.press('Escape');await expect(a.getByRole('menu')).toHaveCount(0);
+ await expect(a.locator('.charge-late-note')).toHaveCount(0);await expect(await increase(a.locator('.charge-late-line'))).toContainText('+50 Late Charge');
  await expect(b.locator('.charge-late-note')).toHaveText('Late charge ฿50 · ฿20 paid');await expect((await decrease(b))).toBeEnabled();
  await expect(c.locator('.charge-late-note')).toHaveText('Late charge ฿50 · ฿50 paid');await expect((await decrease(c))).toBeDisabled();await expect((await decrease(c))).toHaveAttribute('aria-describedby',/charge-late-note-lc-c2/);
  // +50 on the row without one: one charge.update at the live version, no Confirm page, and the toast.
@@ -104,7 +104,7 @@ test('Collection row: buttons are disabled with aria-busy while a command is in 
  await expect((await increase(chargeRow(page,'Late loan B')))).toBeDisabled();await expect((await decrease(chargeRow(page,'Late loan B')))).toBeDisabled();
  s.release!();await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿50');await expect(line).not.toHaveAttribute('aria-busy','true');await expect((await increase(chargeRow(page,'Late loan B')))).toBeEnabled();
  // Two taps in the same instant: the second waits for the first and reads the version the first produced.
- await increase(chargeRow(page,'Late loan A'));await page.evaluate(()=>{const button=[...document.querySelectorAll('.collection-charge-row')].find(row=>row.textContent?.includes('Late loan A'))!.querySelector('[role=menuitem][aria-label^="Increase late charge by 50"]') as HTMLButtonElement;button.click();button.click()});
+ await page.evaluate(()=>{const button=[...document.querySelectorAll('.collection-charge-row')].find(row=>row.textContent?.includes('Late loan A'))!.querySelector('button[aria-label^="Increase late charge by 50"]') as HTMLButtonElement;button.click();button.click()});
  await expect.poll(()=>s.operations.length).toBe(3);
  expect(s.operations.map(o=>o.expectedVersion)).toEqual(['ver-lc-c0-0','ver-lc-c0-1','ver-lc-c0-2']);
  expect(s.operations.map(o=>o.inputs.lateChargeDue)).toEqual(['50','100','150']);
@@ -113,7 +113,7 @@ test('Collection row: buttons are disabled with aria-busy while a command is in 
 
 test('Collection row: while a step saves the pair is busy with the pending figure, the spinner and a sticky toast; the result replaces them; a refusal reverts the figure; no status read precedes the send',async({page})=>{
  const s=await setup(page);
- const b=chargeRow(page,'Late loan B'),steps=b.locator('.late-charge-menu');
+ const b=chargeRow(page,'Late loan B'),steps=b.locator('.loan-step-buttons');
  await expect(steps).not.toHaveClass(/saving/);await expect(b.locator('.charge-late-note')).toHaveText('Late charge ฿50 · ฿20 paid');
  // The POST is held: the pair is dimmed and busy, the tapped button shows the spinner, the note shows ฿50 → ฿100, the toast stays.
  holdWrites(s);await (await increase(b)).click();await expect.poll(()=>s.operations.length).toBe(1);
@@ -356,7 +356,9 @@ test('Charge edit page: a server refusal of the changed late charge asks for a r
 test('Collection shortcut: the long list keeps its place when a tap applies',async({page})=>{
  const s=await setup(page,30);
  const last=chargeRow(page,'Filler loan 29');await last.scrollIntoViewIfNeeded();
- const before=(await last.boundingBox())!.y;
+ // The place is read once the list has settled (two frames apart, same position): a late layout pass is not the tap's doing.
+ const place=()=>last.evaluate(row=>new Promise<number>(resolve=>{const y=row.getBoundingClientRect().y;requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(row.getBoundingClientRect().y===y?y:Number.NaN)))}));
+ await expect.poll(place).not.toBeNaN();const before=(await last.boundingBox())!.y;
  expect(await page.evaluate(()=>window.scrollY>0||[...document.querySelectorAll('*')].some(e=>e.scrollTop>0))).toBe(true);
  await (await increase(last)).click();await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿50');
  await expect(chargeRow(page,'Filler loan 29').locator('.charge-late-note')).toHaveText('Late charge ฿50');
@@ -367,24 +369,23 @@ test('Collection shortcut: the long list keeps its place when a tap applies',asy
 // R201 (owner report, CT-TAP-3/5): the full-width late-charge line took taps on its blank part. Real taps at points of the row:
 // the blank left of the stepper opens the charge; the stepper (its buttons and the gap between them) keeps every tap, also while
 // a button is disabled at the paid floor or while a step saves, so those taps open nothing and send nothing more.
-test('Collection row: a tap on the blank part of the late charge line opens the charge; ··· and its menu taps never fall through, disabled or saving',async({page})=>{
+test('Collection row: a tap on the blank part of the late charge line opens the charge; stepper taps never fall through, disabled or saving',async({page})=>{
  const s=await setup(page),detail=page.getByRole('button',{name:'Back to Charges'});
  // Taps at a point of the row once it stops moving (the reads around it may still shift the list).
- const tap=async(row:ReturnType<Page['locator']>,target:'blank'|'decrease'|'more')=>{await row.scrollIntoViewIfNeeded();
+ const tap=async(row:ReturnType<Page['locator']>,target:'blank'|'decrease'|'increase'|'gap')=>{await row.scrollIntoViewIfNeeded();
   await expect.poll(async()=>{const a=await row.boundingBox();await page.waitForTimeout(150);const b=await row.boundingBox();return !!a&&!!b&&a.x===b.x&&a.y===b.y&&a.height===b.height}).toBe(true);
-  // R225 B4 (decision 11): 'more' is the row's ··· button; 'decrease' the open menu's −50 item.
-  const point=await row.evaluate((el,target)=>{const box=el.getBoundingClientRect(),line=el.querySelector('.charge-late-line')!.getBoundingClientRect(),more=el.querySelector('.charge-late-line .late-charge-more')!.getBoundingClientRect(),dec=el.querySelector('.charge-late-line [role=menuitem][aria-label^="Decrease"]')?.getBoundingClientRect();
-   const [x,y]=target==='blank'?[line.left+4,line.top+line.height/2]:target==='more'?[more.left+more.width/2,more.top+more.height/2]:[dec!.left+dec!.width/2,dec!.top+dec!.height/2];
+  const point=await row.evaluate((el,target)=>{const box=el.getBoundingClientRect(),line=el.querySelector('.charge-late-line')!.getBoundingClientRect(),q=(s:string)=>el.querySelector('.charge-late-line '+s)!.getBoundingClientRect(),inc=q('[aria-label^="Increase"]'),dec=el.querySelector('.charge-late-line [aria-label^="Decrease"]')?.getBoundingClientRect();
+   const [x,y]=target==='blank'?[line.left+4,line.top+line.height/2]:target==='increase'?[inc.left+inc.width/2,inc.top+inc.height/2]:target==='decrease'?[dec!.left+dec!.width/2,dec!.top+dec!.height/2]:[(inc.right+dec!.left)/2,inc.top+inc.height/2];
    return {x:Math.round(x-box.left),y:Math.round(y-box.top)}},target);
   await row.click({position:point});};
  const nothingOpened=async(row:ReturnType<Page['locator']>)=>{await page.waitForTimeout(300);await expect(detail).toHaveCount(0);await expect(row).toBeVisible()};
- // Disabled at the paid floor: the menu's −50 item.
- const c=chargeRow(page,'Late loan C');await expect((await decrease(c))).toBeDisabled();
- await tap(c,'decrease');await nothingOpened(c);await page.keyboard.press('Escape');await expect(c.getByRole('menu')).toHaveCount(0);expect(s.operations).toHaveLength(0);
- // While a step saves, the ··· is disabled; a tap on it opens nothing and sends nothing more.
- const b=chargeRow(page,'Late loan B');holdWrites(s);await (await increase(b)).click();await expect.poll(()=>s.operations.length).toBe(1);await expect((await increase(b))).toBeDisabled();
- await tap(b,'more');await nothingOpened(b);await expect(b.getByRole('menu')).toHaveCount(0);expect(s.operations).toHaveLength(1);
- s.release!();await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿100');await expect((await increase(b))).toBeEnabled();
+ // Disabled at the paid floor, and the gap between the two stepper buttons.
+ const c=chargeRow(page,'Late loan C');await expect(decrease(c)).toBeDisabled();
+ await tap(c,'decrease');await nothingOpened(c);await tap(c,'gap');await nothingOpened(c);expect(s.operations).toHaveLength(0);
+ // While a step saves, both buttons are disabled; a tap on either opens nothing and sends nothing more.
+ const b=chargeRow(page,'Late loan B');holdWrites(s);await increase(b).click();await expect.poll(()=>s.operations.length).toBe(1);await expect(increase(b)).toBeDisabled();
+ await tap(b,'increase');await nothingOpened(b);await tap(b,'decrease');await nothingOpened(b);expect(s.operations).toHaveLength(1);
+ s.release!();await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿100');await expect(increase(b)).toBeEnabled();
  // The blank part of the late charge line opens the charge.
  await tap(b,'blank');await expect(page.locator('dd.late-charge-value')).toBeVisible();await expect(detail).toBeVisible();expect(s.operations).toHaveLength(1);
 });

@@ -87,3 +87,9 @@ test('fields: the live input and textarea rule and the read-only selects use --c
  assert.match(live,/textarea\)\)\{border:1px solid var\(--control-edge\)/);
  for(const selector of ['.filters select','.access-simulator select'])assert.match(style,new RegExp(selector.replace('.','\\.')+'\\s*\\{[^}]*border: 1px solid var\\(--control-edge\\)'),selector);
 });
+test('R225 B6: during a push or Back the live page is opaque and sits between the leaving page\'s copy and the bars',()=>{
+ // A transparent page let the old screen's text show under the new one for the whole motion (owner, installed iPhone).
+ const css=strip(read('live-style.css')).replace(/\s+/g,'');
+ assert.match(css,/:root\[data-nav-motion\]\.live-shellmain\{position:relative;z-index:35;background:var\(--bg-grouped\)\}/);
+ assert.doesNotMatch(css,/view-transition/);
+});

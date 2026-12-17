@@ -1,5 +1,7 @@
 @import "./chat/chat.css";
 .live-shell { --section-heading-fill: var(--fill-muted); --group-heading-fill: var(--fill-quiet); }
+/* R225 B6: the phone tab bar's item height (icon 24, gap 2, label line and 4 px): 50 px at the default Text Size. */
+:root { --tab-bar-height: calc(32px + 18rem / 17); }
 /* Field summaries inherit this hierarchy; specialized detail views keep their own sizes. */
 :where(.live-shell) dt{font-size:var(--type-subhead);font-weight:400;color:var(--label-secondary);line-height:1.5}
 :where(.live-shell) dd{font-size:var(--type-body);font-weight:600;color:var(--label);line-height:1.5;margin:4px 0 14px;overflow-wrap:anywhere}
@@ -193,12 +195,18 @@
 }
 @media (max-width: 1050px) {
   /* R225 B3 (UX-APPLE-NAV-01): a neutral translucent tab bar; the selected tab takes the tint, the others the secondary label. */
-  .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(64px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--bar-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); color: var(--label-secondary); border-top: 0.5px solid var(--bar-separator); }
-  .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 6px; border: 0; background: transparent; color: var(--label-secondary); font-size: var(--type-tab-label); }
+  /* R225 B6 (owner, installed iPhone): the bar is the iOS height, 49 to 50 pt of items above the home-indicator inset (it was
+     64 px, which left a 43 px translucent band under the labels). The bar background still runs to the screen edge, under the
+     indicator. --tab-bar-height grows with Text Size so the label never leaves the bar; the offsets below follow it. */
+  .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--bar-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); color: var(--label-secondary); border-top: 0.5px solid var(--bar-separator); }
+  /* R225 B6 (UX-R225-B6-06): the bar's fill also runs past its own bottom edge, so a standalone viewport that ends above the
+     screen edge, or a rubber-band scroll, never shows the page under the home indicator. */
+  .live-bottom-nav::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--bar-bg); pointer-events: none; }
+  .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 2px 6px; border: 0; background: transparent; color: var(--label-secondary); font-size: var(--type-tab-label); }
   .live-bottom-nav button[aria-current="page"] { color: var(--tint); font-weight: 600; }
-  .live-shell:has(.live-bottom-nav) main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
-  html:has(.live-shell .live-bottom-nav) { scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-  .live-shell:has(.live-bottom-nav) .list-panel, .live-shell:has(.live-bottom-nav) .detail-panel { scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .live-shell:has(.live-bottom-nav) main { padding-bottom: calc(var(--tab-bar-height) + 24px + env(safe-area-inset-bottom)); }
+  html:has(.live-shell .live-bottom-nav) { scroll-padding-bottom: calc(var(--tab-bar-height) + 12px + env(safe-area-inset-bottom)); }
+  .live-shell:has(.live-bottom-nav) .list-panel, .live-shell:has(.live-bottom-nav) .detail-panel { scroll-margin-bottom: calc(var(--tab-bar-height) + 12px + env(safe-area-inset-bottom)); }
 }
 
 .live-brand .brand-logo { width: 36px; height: 36px; }
@@ -272,42 +280,14 @@
    takes its own row under the legend of the offset choice (LC-4). */
 .borrower-record .term-error{font-size:var(--type-subhead);line-height:1.5;margin:4px 0 12px}
 .rebate-options>.rebate-basis{flex-basis:100%;margin:0 0 6px}.payment-status-processing{color:var(--warning)}.payment-status-unknown{color:var(--label-secondary)}.dashboard-record{display:flex;flex-direction:column;gap:16px}.dashboard-section{border:1px solid var(--separator);border-radius:10px;padding:16px;background:var(--bg-cell);box-shadow:0 1px 3px rgba(0,0,0,0.07)}.dashboard-section>h2:first-child{margin-top:0}
-/* Native transition snapshots paint above DOM z-index; keep app chrome in its own stationary layers. */
-:root:has(.live-shell){view-transition-name:none}
-.live-shell .topbar{view-transition-name:live-header}
-.live-shell .live-bottom-nav{view-transition-name:live-footer}
-.live-shell .live-desktop-nav{view-transition-name:live-sidebar}
-/* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
-::view-transition-group(workspace){z-index:1}
-::view-transition-group(live-header),::view-transition-group(live-footer),::view-transition-group(live-sidebar){z-index:2;animation:none}
-::view-transition-old(live-header),::view-transition-old(live-footer),::view-transition-old(live-sidebar){animation:none;opacity:0}
-::view-transition-new(live-header),::view-transition-new(live-footer),::view-transition-new(live-sidebar){animation:none;opacity:1;mix-blend-mode:normal}
-/* R225 B3 (UX-APPLE-MOTION-01, decision 12): changeView marks the root with data-nav-motion only for a push (a More row) or a
-   back (Back to More); a tab switch runs no transition, so nothing moves. Push and back slide the full width in 0.42 s;
-   reduced motion fades in 0.2 s instead. */
-.live-shell main{view-transition-name:workspace}
-@media(prefers-reduced-motion:no-preference){
- /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
- :root[data-nav-motion=push]::view-transition-old(workspace){animation:nav-push-out 420ms cubic-bezier(.2,.8,.2,1) both}
- /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
- :root[data-nav-motion=push]::view-transition-new(workspace){animation:nav-push-in 420ms cubic-bezier(.2,.8,.2,1) both}
- /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
- :root[data-nav-motion=back]::view-transition-old(workspace){animation:nav-back-out 420ms cubic-bezier(.2,.8,.2,1) both}
- /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
- :root[data-nav-motion=back]::view-transition-new(workspace){animation:nav-back-in 420ms cubic-bezier(.2,.8,.2,1) both}
- @keyframes nav-push-out{to{transform:translateX(-30%);opacity:.6}}
- @keyframes nav-push-in{from{transform:translateX(100%)}}
- @keyframes nav-back-out{to{transform:translateX(100%)}}
- @keyframes nav-back-in{from{transform:translateX(-30%);opacity:.6}}
-}
-@media(prefers-reduced-motion:reduce){
- /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
- :root[data-nav-motion]::view-transition-old(workspace){animation:nav-fade-out 200ms ease both}
- /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
- :root[data-nav-motion]::view-transition-new(workspace){animation:nav-fade-in 200ms ease both}
- @keyframes nav-fade-out{to{opacity:0}}
- @keyframes nav-fade-in{from{opacity:0}}
-}
+/* R225 B3 (UX-APPLE-MOTION-01, decision 12) and B6 (UX-R225-B6-01, owner): a tab switch does not move; a More row pushes its
+   page in from the right and Back slides it out (0.42 s; reduced motion fades in 0.2 s). nav-motion.ts runs it with a still
+   copy of the leaving page in a fixed layer (z-index 30 under the page on a push, 37 over it on Back); while it runs
+   (data-nav-motion on the root) the live page is opaque and sits between that copy and the bars (header 40, tab bar 45), so
+   the leaving page never shows through it. During the motion only, main under the tab bar is at least the screen's height,
+   so a short page still covers the copy (always, it would make short pages scroll and move the pull strip's header). */
+:root[data-nav-motion] .live-shell main{position:relative;z-index:35;background:var(--bg-grouped)}
+@media(max-width:1050px){:root[data-nav-motion] .live-shell:has(.live-bottom-nav) main{box-sizing:border-box;min-height:calc(100dvh - var(--live-header-height,60px))}}
 
 .live-shell .borrower-card.payment-compact-row{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:12px;min-height:44px;padding:6px 12px}.payment-compact-row>span{white-space:nowrap}.payment-compact-row>strong{min-width:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 
@@ -617,7 +597,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:768px) and (max-width:1050px){
  .live-shell .cash-report-layout{grid-template-columns:minmax(0,1fr)}
  .live-shell .management-chart-grid{grid-template-columns:minmax(0,1fr)}
- .live-shell:has(.live-bottom-nav) main{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+ .live-shell:has(.live-bottom-nav) main{padding-bottom:calc(var(--tab-bar-height) + 24px + env(safe-area-inset-bottom))}
 }
 @media(min-width:1051px) and (max-width:1199px){
  .live-body:has(.live-desktop-nav),.live-body.nav-collapsed:has(.live-desktop-nav){position:relative;grid-template-columns:72px minmax(0,1fr);min-height:calc(100dvh - var(--live-header-height,60px))}
@@ -662,7 +642,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* The page is the scroller on phones: containers around a sticky form bar must not become scroll containers. */
 /* FORM-SAVE-02: Save and Cancel sit in one row with an 8px gap at every width; Cancel keeps the white secondary look at 44px. */
 .form-sticky-actions{display:flex;gap:8px}.form-sticky-actions>button{min-height:44px}
-@media(max-width:1050px){.borrower-record:has(>form>.form-sticky-actions){overflow:visible}.live-shell :is(.list-panel,.detail-panel,.standalone-records):has(.form-sticky-actions){overflow:clip}.form-sticky-actions{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:3;display:flex;gap:8px;margin:12px -8px 0;padding:8px;background:var(--bg-cell);border-top:1px solid var(--separator)}.form-sticky-actions>button{flex:1;min-height:44px}}
+@media(max-width:1050px){.borrower-record:has(>form>.form-sticky-actions){overflow:visible}.live-shell :is(.list-panel,.detail-panel,.standalone-records):has(.form-sticky-actions){overflow:clip}.form-sticky-actions{position:sticky;bottom:calc(var(--tab-bar-height) + env(safe-area-inset-bottom));z-index:3;display:flex;gap:8px;margin:12px -8px 0;padding:8px;background:var(--bg-cell);border-top:1px solid var(--separator)}.form-sticky-actions>button{flex:1;min-height:44px}}
 .close-summary{padding:12px;border:1px solid var(--separator);border-radius:8px;background:var(--fill-quiet)}
 .close-summary .close-basis{font-size:var(--type-subhead);line-height:1.5;margin:-4px 0 12px;color:var(--label-secondary)}
 .close-summary dl{display:flex;flex-wrap:wrap;gap:16px 32px;margin:0}.close-summary dd{margin:4px 0;font-weight:600}.close-summary dl>div:last-child dd{font-size:var(--type-title2)}
@@ -769,9 +749,9 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .sync-toast.data-check-toast { bottom: 64px; background: var(--negative-soft); color: var(--negative); }
 .sync-toast { position: fixed; z-index: 46; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--positive-soft); color: var(--positive); font-size: var(--type-subhead); box-shadow: 0 2px 8px rgb(0 0 0 / 25%); transition: opacity 150ms; }
 .sync-toast.idle { opacity: 0; pointer-events: none; }
-.live-shell:has(.live-bottom-nav) .sync-toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+.live-shell:has(.live-bottom-nav) .sync-toast { bottom: calc(var(--tab-bar-height) + 12px + env(safe-area-inset-bottom)); }
 /* UX-CHK-01: above the bottom navigation the data-check toast still stacks above SyncedToast (one toast line + gap). */
-.live-shell:has(.live-bottom-nav) .sync-toast.data-check-toast { bottom: calc(124px + env(safe-area-inset-bottom)); }
+.live-shell:has(.live-bottom-nav) .sync-toast.data-check-toast { bottom: calc(var(--tab-bar-height) + 60px + env(safe-area-inset-bottom)); }
 /* UX-CHK-02: the inline link keeps its line height but gets a 44px touch target. */
 .data-check-link { display: inline-block; padding: 11px 0; margin: -11px 0; }
 /* UX-CHK-03: a running (disabled) Full sync looks disabled, like Sign out. */
@@ -845,7 +825,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .sign-in-failure{margin:12px 0 0;font-size:var(--type-subhead);line-height:1.5;overflow-wrap:anywhere}
 
 /* W5 E re-check corrections. */
-@media(max-width:1050px){html:has(.form-sticky-actions),html:has(.live-shell .live-bottom-nav):has(.form-sticky-actions){scroll-padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
+@media(max-width:1050px){html:has(.form-sticky-actions),html:has(.live-shell .live-bottom-nav):has(.form-sticky-actions){scroll-padding-bottom:calc(var(--tab-bar-height) + 76px + env(safe-area-inset-bottom))}}
 .live-account-signout:disabled{background:var(--fill-quiet);border-color:var(--separator);color:var(--label-secondary)}
 .request-reference>summary::before,.cash-dashboard-card>summary::before,.management-chart details>summary::before{content:'▸';margin-inline-end:8px}
 .request-reference[open]>summary::before,.cash-dashboard-card[open]>summary::before,.management-chart details[open]>summary::before{content:'▾'}
@@ -855,7 +835,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* R072 About: the expanded sidebar shows About as an icon beside the language choice. */
 .live-account-row{display:flex;gap:8px;align-items:stretch}.live-account-row>.language{flex:1;min-width:0}.live-account-row>.live-account-icon{flex:0 0 44px;min-width:44px;padding:0;display:flex;align-items:center;justify-content:center}
 /* R072 About: card rows follow .loan-detail dl; at phone width the label sits above its left-aligned value. */
-.about-record{max-width:800px}.about-identity{display:flex;align-items:center;gap:10px;margin:8px 0 4px}.about-identity img{width:40px;height:40px;object-fit:contain}.about-identity strong{font-size:var(--type-headline)}.about-environment-tag{padding:2px 8px;border:1px solid currentColor;border-radius:4px;font-size:var(--type-footnote);font-weight:600}
+.about-record{max-width:800px}.about-identity{display:flex;align-items:center;gap:10px;margin:8px 0 4px}.about-identity img{width:40px;height:40px;object-fit:contain}.about-identity strong{font-size:var(--type-headline)}
 .about-record>section{margin-top:20px}.about-record h3{margin:0 0 4px;font-size:var(--type-headline)}.about-record dl{margin:0}
 .about-record dl>div{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;border-top:1px solid var(--border-tint);padding:12px 0}
 .about-record dt{flex:1 1 160px;color:var(--label-secondary);font-size:var(--type-subhead)}.about-record dd{flex:3 1 110px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin:0;text-align:right;font-size:var(--type-body);overflow-wrap:anywhere}
@@ -909,8 +889,8 @@ html:has(.live-shell),html:has(.live-shell) body{overflow-x:clip;overscroll-beha
 /* R225 (UX-R225-B1-01): the label is a fixed size (not the in-app Text Size, as on iOS) with room under the line for Thai
    marks below the base line, which overflow:hidden would otherwise clip. */
 @media(max-width:1050px){.live-bottom-nav button{min-width:0}.live-bottom-nav .live-nav-label{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5;padding-bottom:2px}}
-@media(max-width:430px){.live-bottom-nav button{padding:6px 2px}}
-@media(max-width:360px){.live-bottom-nav button{padding:6px 1px;font-size:var(--type-tab-label-narrow)}}
+@media(max-width:430px){.live-bottom-nav button{padding:2px}}
+@media(max-width:360px){.live-bottom-nav button{padding:2px 1px;font-size:var(--type-tab-label-narrow)}}
 /* R095: payer lines on the borrower record, wrapped and never truncated; the borrower's own line marked muted. */
 .borrower-record .payer-lines{white-space:pre-line}
 /* BORR-02: with no payer name yet, the hint sits on its own line under the label, as a value does. */
@@ -1589,24 +1569,20 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
 /* The borrower's Receive Payment: a filled pill in the tint, beside Today's charges, on one line (UX-R225-B4-07). */
 .collection-charges-heading .collection-receive-button { width: auto; margin: 0; flex: 0 0 auto; border-radius: 22px; }
 .live-shell .collection-charges-heading > .collection-receive-button.record-action:not(#_), .collection-receive-button .record-action-label:not(#_):not(#_) { white-space: nowrap; max-width: none; }
-.collection-charges-heading .collection-receive-button .record-action-icon svg { width: 20px; height: 20px; }
-.collection-receive-button.record-action:not(#_):not(#_) { width: auto; flex: 0 0 auto; padding: 8px 16px; border-color: var(--tint-edge); background: var(--tint-button); color: var(--tint-on-button); font-weight: 600; }
+.collection-charges-heading .collection-receive-button .record-action-icon svg { width: 18px; height: 18px; }
+/* R225 B6 (owner, iPhone: "the Receive Payment button is huge"): the heading's grid kept the 44px column of the old icon-only
+   button (style.css), so the B4 pill overflowed it and covered the heading. The column now fits the button, which is a
+   normal iOS capsule: 44px high, 15px type, 14px side padding. */
+.related-loans-heading.collection-charges-heading { grid-template-columns: minmax(0, 1fr) auto; }
+.collection-receive-button.record-action:not(#_):not(#_) { width: auto; flex: 0 0 auto; min-height: 44px; padding: 0 14px; border-color: var(--tint-edge); background: var(--tint-button); color: var(--tint-on-button); font-weight: 600; }
 .collection-receive-button.record-action:not(#_):not(#_):active:not(:disabled) { filter: brightness(.92); }
-.collection-receive-button .record-action-label:not(#_):not(#_) { display: inline; font-size: var(--type-body); }
-/* Late charge behind ··· (decision 11): a 44 px button; the menu opens under it, aligned to its trailing edge. */
-.late-charge-menu { position: relative; display: inline-flex; }
-.late-charge-more { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: var(--fill-quiet); color: var(--tint); }
-.late-charge-more svg { width: 22px; height: 22px; stroke-width: 3; }
-.late-charge-more:active { background: var(--fill-pressed); }
-.late-charge-menu.saving .late-charge-more { opacity: .45; cursor: progress; }
-.late-charge-menu-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 14px; background: var(--bg-cell); box-shadow: 0 8px 28px rgba(0, 0, 0, .2), 0 0 0 0.5px var(--separator); }
-.late-charge-menu-list.above { top: auto; bottom: calc(100% + 4px); }
-.late-charge-menu-list > button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 16px; border: 0; background: transparent; color: var(--label); font-size: var(--type-body); text-align: left; white-space: nowrap; }
-.late-charge-menu-list > button + button { border-top: 0.5px solid var(--separator); }
-.late-charge-menu-list > button:active { background: var(--fill-pressed); }
-.late-charge-menu-list > button:disabled { color: var(--label-secondary); }
-.late-charge-menu-list > button svg { width: 20px; height: 20px; color: var(--tint); }
-.late-charge-menu-list > button:disabled svg { color: var(--label-secondary); }
+.collection-receive-button .record-action-label:not(#_):not(#_) { display: inline; font-size: var(--type-subhead); line-height: 1.3; }
+/* R225 B6 (owner): the inline late-charge steps on a Collection row, in the R225 style: 44px targets, 8px apart, the tint on
+   the + and − icons and on the +50 Late Charge button. */
+.charge-late-line .loan-step-buttons{gap:8px}
+.charge-late-line .loan-step-buttons button{border-radius:10px;color:var(--tint)}
+.charge-late-line .loan-step-buttons button:disabled{color:var(--label-secondary)}
+.charge-late-line>.secondary-button{min-height:44px;border-radius:10px;color:var(--tint)}
 /* UX-APPLE-LIST-01: pressed feedback on rows and tiles that act on a tap (the desktop split view keeps its selected
    highlight), and a trailing chevron in the tertiary label colour on rows that open a record. Rows that carry their own
    trailing buttons (chat, New loan, Receive) keep those instead of a chevron. */

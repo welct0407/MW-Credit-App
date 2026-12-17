@@ -95,20 +95,6 @@ export async function routeSyntheticPreferences(target:Page|BrowserContext,origi
 export async function openPayments(page:Page) {
  await openDestination(page,'Payments');
 }
-/** R225 B4 (decision 11): a Collection charge row's late-charge steps sit behind its ··· button (a menu). Returns the step
- * to act on or check: the stepper's own button where one shows (charge details, the charge form), else the menu item, opening
- * the menu first; while the row saves (its ··· disabled) it returns the disabled ··· itself, which is what the row offers then. */
-export async function lateChargeStep(scope:Locator|Page,direction:'increase'|'decrease'):Promise<Locator>{
- const name=direction==='increase'?/^Increase late charge by 50/:/^Decrease late charge by 50/;
- const stepper=scope.getByRole('button',{name});if(await stepper.count())return stepper;
- const item=scope.getByRole('menuitem',{name});if(await item.count())return item;
- const more=scope.getByRole('button',{name:/^More Actions for /});await expect(more).toHaveCount(1);
- if(await more.isDisabled())return more;
- await more.click();const menu=scope.getByRole('menu');await expect(menu).toBeVisible();
- // UX-R225-B4-02: the open menu is never under the phone's tab bar (it opens above the button when there is no room below).
- expect(await menu.evaluate(e=>{const bar=document.querySelector('.live-bottom-nav')?.getBoundingClientRect(),box=e.getBoundingClientRect();return !bar||bar.height===0||box.bottom<=bar.top+0.5||box.top>=bar.bottom})).toBe(true);
- return item;
-}
 /** R225 B4 (decision 8): under 1051 px Receive Payment opens as a sheet (a modal dialog); from 1051 px it is the pane. */
 export const paymentInSheet=(page:Page)=>page.viewportSize()!.width<1051;
 /** Leaves Receive Payment the way a person would: the sheet's Cancel, or the pane's header Back. Both run the same onBack. */

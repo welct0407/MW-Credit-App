@@ -24,7 +24,7 @@ import {BcgBadge} from './BcgBadge';
 import {closingAmountText} from './closing-amount';
 import {proposedAccountView} from './proposed-account';
 import {SelectedCharges,type CommandAccess} from './SelectedCharges';
-import {LateChargeMenu,LateChargeSaving,LATE_STEP,lateAtFloor,lateNote,useLateChargeShortcut,type LatePending} from './LateChargeStepper';
+import {LateChargeStepper,LateChargeSaving,LATE_STEP,lateAtFloor,lateNote,useLateChargeShortcut,type LatePending} from './LateChargeStepper';
 import {useOnline} from './online-status';
 import {wholeText} from './whole-number-input';
 import { ErrorReference, ListPlaceholder, type ReadFailure } from './ReadFailure';
@@ -360,8 +360,10 @@ export function CollectionRecords({ thai, request, cancel, onStatus, refreshToke
   // without one reads "Saving…"); a held one is dimmed without it; a refused one is plain disabled until the refresh lands.
   const savingOf=(pending:LatePending|undefined)=>!pending||pending.state==='reverted'?null:pending.state==='held'?'held' as const:pending.direction;
   const lateLine=(charge:Charge)=>{const due=wholeText(charge.lateChargeDue??'0')??'0',paid=latePaidOf(charge),context=charge.loanDisplayKey+' '+date(charge.chargeDate),pending=late.pending[charge.id],saving=savingOf(pending),locked=busy||!!late.busy||!!late.held[charge.id];
-    // R225 B4 (decision 11): the steps sit behind the row's ··· button (LateChargeMenu); the same handler, floor and saving state.
-    return <div className="charge-late-line" aria-busy={saving?true:undefined}><LateChargeMenu value={due} floor={paid} thai={thai} context={context} disabled={locked} saving={saving} describedBy={lateAtFloor(due,paid)?'charge-late-note-'+charge.id:undefined} onChange={next=>void stepLateCharge(charge,BigInt(next)>BigInt(due)?LATE_STEP:-LATE_STEP)}/></div>;};
+    // R225 B6 (owner, reverses B4 decision 11): the R224 inline steps are back on every row (+50 Late Charge while there is
+    // none, then the + and − pair); the same handler, floor and saving state.
+    return <div className="charge-late-line" aria-busy={saving?true:undefined}>{due==='0'?<button type="button" className={'secondary-button'+(saving?' saving':'')} disabled={locked||!!saving} aria-label={t('Increase late charge by '+LATE_STEP+' for ','เพิ่มค่าปรับล่าช้า '+LATE_STEP+' สำหรับ ')+context} onClick={()=>void stepLateCharge(charge,LATE_STEP)}>{saving&&saving!=='held'?<><span className="collection-spinner" aria-hidden="true"></span>{t('Saving…','กำลังบันทึก…')}</>:t('+'+LATE_STEP+' Late Charge','+'+LATE_STEP+' ค่าปรับล่าช้า')}</button>
+      :<LateChargeStepper value={due} floor={paid} thai={thai} context={context} disabled={locked} saving={saving} describedBy={lateAtFloor(due,paid)?'charge-late-note-'+charge.id:undefined} onChange={next=>void stepLateCharge(charge,BigInt(next)>BigInt(due)?LATE_STEP:-LATE_STEP)}/>}</div>;};
   const upcomingView = (detail: UpcomingDetail | null) => <UpcomingCharges thai={thai} access={commandAccess} borrowerId={selected?.id} summary={upcoming} detail={detail} page={upcomingPage} busy={busy} error={upcomingError} onDate={value => void openUpcoming(value)} onBack={() => { cancel(); revision.current++; setBusy(false); setUpdateState('idle'); restoreDetailScroll.current = true; setUpcomingError(null); setUpcomingDetail(null); }} onRefresh={() => void refreshUpcoming()} onDetailRefresh={() => upcomingDetail && void openUpcoming(upcomingDetail.dueDate, undefined, 1, true)} onPrevious={upcomingPage>1&&upcomingDetail?()=>void openUpcoming(upcomingDetail.dueDate,upcomingCursors.current[upcomingPage-2],upcomingPage-1,true):undefined} onNext={() => upcomingDetail?.nextCursor && void openUpcoming(upcomingDetail.dueDate, upcomingDetail.nextCursor, upcomingPage + 1)} />;
   // R118 owner feedback: a tap applies at once (no Confirm page) and reports in a bottom toast; the row then refreshes in
   // place, the list keeping its scroll position (LC-COL-R2-1) through the refresh that briefly shortens it.

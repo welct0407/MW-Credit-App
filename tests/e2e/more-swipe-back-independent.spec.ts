@@ -37,6 +37,12 @@ async function swipe(page:Page,x:number){
  await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
  await expect(page.locator('[data-back-transition]')).toHaveCount(0);await session.detach();
 }
+/** R225 B6: what the back swipe draws. The layer behind (the screen it returns to) and the last position of the moving layer:
+ *  a committed swipe ends off-screen to the right, a cancelled one springs back to 0. */
+async function recordLayers(page:Page){await page.evaluate(()=>{const w=window as any;w.__moves=[];w.__behind=null;for(const o of (w.__observers??[]) as MutationObserver[])o.disconnect();
+ const moves=new MutationObserver(records=>{for(const r of records){const n=r.target as HTMLElement;if(n.dataset?.backLayer==='current')w.__moves.push(n.style.transform)}});moves.observe(document.body,{subtree:true,attributes:true,attributeFilter:['style']});
+ const behind=new MutationObserver(()=>{const layer=document.querySelector('[data-back-layer="previous"]');if(layer&&w.__behind===null)w.__behind={managementList:!!layer.querySelector('.more-management-list'),moreRoot:!!layer.querySelector('.live-more-nav:not(.more-management-list)'),section:!!layer.querySelector('main[data-workspace="management"]')}});behind.observe(document.body,{childList:true});w.__observers=[moves,behind]})}
+const layers=(page:Page)=>page.evaluate(()=>{const w=window as any;return {behind:w.__behind,last:w.__moves.at(-1) as string|undefined}});
 const bar=(page:Page)=>page.locator('nav.live-bottom-nav'),more=(page:Page)=>page.locator('section.more-view'),moreRow=(page:Page,name:string)=>more(page).locator('.live-more-nav').getByRole('button',{name,exact:true});
 async function openMore(page:Page){await bar(page).getByRole('button',{name:/^More(,|$)/}).click();await expect(more(page)).toBeVisible()}
 
@@ -58,8 +64,13 @@ test.describe('the back swipe on pages opened from More',()=>{
   await openMore(page);await moreRow(page,'Management').click();const sections=more(page).locator('.more-management-list').getByRole('button',{name:'Cash Accounts',exact:true});
   await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await sections.first().click();
   await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await page.waitForTimeout(300);
-  await swipe(page,12);await expect(sections.first()).toBeVisible();await page.waitForTimeout(300);
-  await swipe(page,12);await expect(more(page)).toBeVisible();await expect(moreRow(page,'Management')).toBeVisible();await expect(page.locator('.more-management-list')).toHaveCount(0);await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
+  // B6 (owner): the section is its own step, so the swipe shows the Management list behind it and commits (no spring back).
+  await expect(page.getByRole('button',{name:'Back to Management',exact:true})).toBeVisible();
+  await recordLayers(page);await swipe(page,12);await expect(sections.first()).toBeVisible();
+  let drawn=await layers(page);expect(drawn.behind).toEqual({managementList:true,moreRoot:false,section:false});expect(drawn.last).not.toBe('translate3d(0px, 0px, 0px)');expect(drawn.last).toMatch(/^translate3d\([1-9]/);
+  await page.waitForTimeout(300);await recordLayers(page);
+  await swipe(page,12);await expect(more(page)).toBeVisible();
+  drawn=await layers(page);expect(drawn.behind).toEqual({managementList:false,moreRoot:true,section:false});expect(drawn.last).toMatch(/^translate3d\([1-9]/);await expect(moreRow(page,'Management')).toBeVisible();await expect(page.locator('.more-management-list')).toHaveCount(0);await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
  });
 
  test('a bottom tab switch never creates a swipe-back: the swipe on the new tab stays there',async({page})=>{

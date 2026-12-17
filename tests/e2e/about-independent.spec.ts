@@ -72,7 +72,7 @@ test('About is a signed-in view with release, environment and commit in English 
  await expect(value('Source commit')).toHaveText(/^([0-9a-f]{7,}|unknown)$/);
  await expect(value('Build')).toHaveText(/^([0-9a-f]{24}|Unavailable)$/);
  await expect(value('Access')).toHaveText('Read-only');await expect(value('Waiting to sync')).toHaveText('None');await expect(value('Language')).toHaveText('English');
- await expect(about.locator('img')).toHaveAttribute('alt','');await expect(about.getByText('DEV',{exact:true})).toBeVisible();
+ await expect(about.locator('img')).toHaveAttribute('alt','');/* R225 B6 (owner): no DEV tag; the Environment row names it. */await expect(about.getByText('DEV',{exact:true})).toHaveCount(0);
  await about.getByRole('button',{name:'Copy Details'}).click();await expect(about.getByRole('status')).toHaveText('Copied');
  const copied=await page.evaluate(()=>navigator.clipboard.readText());
  expect(copied).toContain('\nRelease: '+releaseNumber+' · in development\n');expect(copied).toMatch(/^MW Credit\nRelease: (R\d{3}|dev) · in development\nBuild: ([0-9a-f]{24}|unavailable)\nCommit: ([0-9a-f]{7,}|unknown)\nEnvironment: Development \(https:\/\/dev-lm\.mw-credit\.com\)\nApp mode: Browser tab\nConnection: Online\nWaiting to sync: 0$/);

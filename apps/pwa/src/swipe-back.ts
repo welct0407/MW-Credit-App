@@ -6,8 +6,7 @@ type Gesture={id:number;x:number;y:number;dx:number;lastX:number;lastTime:number
 type Layers={host:HTMLDivElement;front:HTMLDivElement;back:HTMLDivElement;width:number};
 const modalOpen=()=>!!document.querySelector('dialog[open],[aria-modal="true"]');
 // R225 B5: true only while a committed swipe clicks the Back button. The swipe has already slid the page, so changeView runs
-// no view transition then (a second slide; and the swipe's cloned layers repeat the shell's view-transition-names, so the
-// browser would abort it with an unhandled InvalidStateError).
+// no push or Back motion then (it would be a second slide; nav-motion.ts).
 let swipeCommit=false;
 export const swipeBackCommitting=()=>swipeCommit;
 /** A successful create can replace its temporary chooser/form branch with the saved record. */

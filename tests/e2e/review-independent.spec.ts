@@ -176,6 +176,19 @@ test('a list read answered 403 gives the four tabs and More without Review',asyn
  await expect(bar(page)).toHaveCount(5);await expect(page.locator('.live-bottom-nav').getByRole('button',{name:/to do|Review/})).toHaveCount(0);
 });
 
+test('R225 B6: a known reviewer keeps Review as the fourth tab when a list read fails and after a reload, from the first frame',async({page})=>{
+ const mock=await open(page);const labels=page.locator('.live-bottom-nav .live-nav-label');
+ await expect(labels).toHaveText(['Dashboard','Collection','Borrowers','Review','More']);
+ // A failed read (503, no answer) decides nothing: moving between pages and reopening the app keep the reviewer's tab set.
+ mock.listStatus=503;const reads=mock.listReads;await page.locator('.live-bottom-nav').getByRole('button',{name:'Borrowers'}).click();await expect.poll(()=>mock.listReads).toBeGreaterThan(reads);
+ await expect(labels).toHaveText(['Dashboard','Collection','Borrowers','Review','More']);
+ // Every tab set the bar shows after the reload is recorded: Chat never takes the fourth place, as the hint for this user applies before any read answers.
+ await page.addInitScript(()=>{const w=window as any;w.__tabSets=[];new MutationObserver(()=>{const set=[...document.querySelectorAll('.live-bottom-nav .live-nav-label')].map(node=>node.textContent).join('|');if(set&&w.__tabSets.at(-1)!==set)w.__tabSets.push(set)}).observe(document,{subtree:true,childList:true,characterData:true})});
+ await page.reload();await page.getByRole('button',{name:/^(Continue with Google|ดำเนินการต่อด้วย Google)$/}).click();
+ await expect(labels).toHaveText(['Dashboard','Collection','Borrowers','Review','More']);
+ expect(await page.evaluate(()=>(window as any).__tabSets)).toEqual(['Dashboard|Collection|Borrowers|Review|More']);
+});
+
 test('R215 link: a review item opens its borrower in Collection; Back and the swipe return to the same item',async({page})=>{
  const mock=await open(page,{},440);await openReview(page);
  // No link without a known borrower (the unidentified held slip).

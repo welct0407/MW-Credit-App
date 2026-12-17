@@ -4,7 +4,7 @@ import {wholeText} from './whole-number-input';
 import {beginRequest} from './request-activity';
 import {syncSavedRequest,savedRejectionMessage,type SavedSyncResult} from './offline-sync';
 import type {CommandAccess} from './SelectedCharges';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useOnline} from './online-status';
 import {LATE_STEP,stepLate,lateAtFloor,lateRejection,lateNote} from './late-charge';
 export {LATE_STEP,stepLate,lateAtFloor,latePart,lateRejection,latePaidFloorText,lateNote} from './late-charge';
@@ -19,36 +19,6 @@ export function LateChargeStepper({value,floor='0',thai,context='',disabled=fals
  // (queued) step is dimmed without one.
  const icon=(name:'increase'|'decrease')=>saving===name?<span className="collection-spinner" aria-hidden="true"></span>:<Icon name={name}/>;
  return <span className={'loan-step-buttons'+(saving?' saving'+(saving==='held'?' held':''):'')} aria-busy={saving?true:undefined}><button type="button" disabled={disabled||!!saving} aria-label={t('Increase late charge by '+LATE_STEP,'เพิ่มค่าปรับล่าช้า '+LATE_STEP)+suffix} onClick={()=>onChange(stepLate(value,LATE_STEP,floor))}>{icon('increase')}</button><button type="button" disabled={disabled||!!saving||atFloor} aria-describedby={atFloor?describedBy:undefined} aria-label={t('Decrease late charge by '+LATE_STEP,'ลดค่าปรับล่าช้า '+LATE_STEP)+suffix} onClick={()=>onChange(stepLate(value,-LATE_STEP,floor))}>{icon('decrease')}</button></span>;
-}
-/** R225 B4 (decision 11, UX-APPLE-LIST-01): the Collection row's late-charge steps behind a ··· button: a small menu
- * (role="menu") with +50 Late Charge and, where the row showed − before (a late charge above zero), −50 Late Charge. Same
- * contract as LateChargeStepper (onChange gets the stepped value; the floor, disabled and saving rules and the accessible
- * names of the two steps are the stepper's), so the caller's handler, R134 reconciliation and saving state are unchanged.
- * While a step saves the ··· button shows the spinner; Escape or a tap outside closes the menu. */
-export function LateChargeMenu({value,floor='0',thai,context='',disabled=false,describedBy,onChange,saving=null}:{value:string;floor?:string|null;thai:boolean;context?:string;disabled?:boolean;describedBy?:string;onChange:(next:string)=>void;saving?:'increase'|'decrease'|'held'|null}){
- const t=(en:string,th:string)=>thai?th:en,suffix=context?t(' for ',' สำหรับ ')+context:'',atFloor=lateAtFloor(value,floor);
- const [open,setOpen]=useState(false),root=useRef<HTMLSpanElement>(null),trigger=useRef<HTMLButtonElement>(null),menuId=useRef('late-menu-'+Math.random().toString(36).slice(2)).current;
- // UX-R225-B4-02: the menu opens below the button, or above it when the space below (to the tab bar on a phone, else the
- // window's bottom) cannot hold it and the space above can.
- const [above,setAbove]=useState(false),list=useRef<HTMLSpanElement>(null);
- useLayoutEffect(()=>{if(!open){setAbove(false);return}const button=trigger.current?.getBoundingClientRect(),menu=list.current?.getBoundingClientRect();if(!button||!menu)return;
-  const bar=document.querySelector('.live-bottom-nav')?.getBoundingClientRect(),limit=bar&&bar.height>0?Math.min(innerHeight,bar.top):innerHeight;
-  setAbove(button.bottom+4+menu.height>limit&&button.top-4-menu.height>=0)},[open]);
- useEffect(()=>{if(!open)return;root.current?.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')?.focus({preventScroll:true});
-  const outside=(event:PointerEvent)=>{if(!root.current?.contains(event.target as Node))setOpen(false)};
-  // Escape closes the open menu wherever focus sits (a tap on a disabled item leaves focus outside it).
-  const onEscape=(event:KeyboardEvent)=>{if(event.key!=='Escape')return;event.preventDefault();event.stopPropagation();setOpen(false);trigger.current?.focus({preventScroll:true})};
-  document.addEventListener('pointerdown',outside);document.addEventListener('keydown',onEscape,true);return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',onEscape,true)}},[open]);
- const close=(focus=true)=>{setOpen(false);if(focus)trigger.current?.focus({preventScroll:true})};
- const step=(amount:number)=>{close();onChange(stepLate(value,amount,floor))};
- const busy=!!saving&&saving!=='held';
- return <span ref={root} className={'late-charge-menu'+(saving?' saving'+(saving==='held'?' held':''):'')} aria-busy={saving?true:undefined}>
-  <button ref={trigger} type="button" className="late-charge-more" disabled={disabled||!!saving} aria-haspopup="menu" aria-expanded={open} aria-controls={open?menuId:undefined} aria-label={t('More Actions','การทำงานเพิ่มเติม')+suffix} title={t('More Actions','การทำงานเพิ่มเติม')} onClick={()=>setOpen(value=>!value)}>{busy?<span className="collection-spinner" aria-hidden="true"></span>:<Icon name="more"/>}</button>
-  {open&&<span ref={list} role="menu" id={menuId} className={'late-charge-menu-list'+(above?' above':'')} aria-label={t('Late charge','ค่าปรับล่าช้า')+suffix}>
-   <button type="button" role="menuitem" disabled={disabled||!!saving} aria-label={t('Increase late charge by '+LATE_STEP,'เพิ่มค่าปรับล่าช้า '+LATE_STEP)+suffix} onClick={()=>step(LATE_STEP)}><Icon name="increase"/><span>{t('+'+LATE_STEP+' Late Charge','+'+LATE_STEP+' ค่าปรับล่าช้า')}</span></button>
-   {value!=='0'&&<button type="button" role="menuitem" disabled={disabled||!!saving||atFloor} aria-describedby={atFloor?describedBy:undefined} aria-label={t('Decrease late charge by '+LATE_STEP,'ลดค่าปรับล่าช้า '+LATE_STEP)+suffix} onClick={()=>step(-LATE_STEP)}><Icon name="decrease"/><span>{t('−'+LATE_STEP+' Late Charge','−'+LATE_STEP+' ค่าปรับล่าช้า')}</span></button>}
-  </span>}
- </span>;
 }
 /** The before → after figure of a changed amount (Echo LC-FORM-4); an unchanged amount shows once. */
 export function ChangedAmount({before,after,thai}:{before:string|null|undefined;after:string;thai:boolean}){

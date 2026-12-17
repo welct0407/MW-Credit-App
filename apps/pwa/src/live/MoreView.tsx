@@ -5,8 +5,3 @@ import type React from 'react';
 export function MoreView({thai,children}:{thai:boolean;children:React.ReactNode}){
  return <section className="more-view" aria-label={thai?'เพิ่มเติม':'More'}>{children}</section>;
 }
-/** UX-APPLE-NAV-05 (decision 13): the environment tag beside the large and the bar title (DEV only; PROD shows none). It uses
- * the environment colour and its computed label, not the partner's theme tint. Presentational: About names the environment. */
-export function EnvironmentTag(){
- return <span className="env-tag" aria-hidden="true">DEV</span>;
-}

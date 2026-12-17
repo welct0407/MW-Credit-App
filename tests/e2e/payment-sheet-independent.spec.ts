@@ -234,7 +234,10 @@ test('A posted result whose body is not the result shape shows the error text, n
 test('UX-R225-B4-07: the borrower\'s Receive Payment pill stays on one line in English and Thai',async({page})=>{
  await setup(page);await openBorrower(page);
  for(const language of ['EN','ไทย'] as const){await chooseLanguage(page,language);const button=page.locator('.collection-receive-button');await expect(button).toBeVisible();
-  const box=(await button.boundingBox())!,label=await button.locator('.record-action-label').evaluate(e=>e.getClientRects().length);expect(box.height,language).toBeLessThanOrEqual(50);expect(label,language).toBe(1)}
+  const box=(await button.boundingBox())!,label=await button.locator('.record-action-label').evaluate(e=>e.getClientRects().length);expect(box.height,language).toBeLessThanOrEqual(50);expect(label,language).toBe(1);
+  // R225 B6 (owner: "huge on iPhone"): a 44 px capsule in 15 px type that sits beside the heading and never covers it.
+  expect(box.height,language).toBeGreaterThanOrEqual(44);expect(await button.locator('.record-action-label').evaluate(e=>getComputedStyle(e).fontSize)).toBe('15px');
+  const heading=(await button.locator('xpath=..').locator('h3').boundingBox())!;expect(heading.x+heading.width,language).toBeLessThanOrEqual(box.x+0.5)}
 });
 
 test('A payment saved on this device, then Done and an owner change: its later outcome never announces to the new owner',async({page,context})=>{

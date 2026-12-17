@@ -1,4 +1,3 @@
-import type {ReactNode} from 'react';
 import type {ManagementSection} from '../ManagementWorkspace';
 // APP-ARCH-06: live shell header pieces extracted from live-main.tsx without behaviour change.
 // R129: Referrers (business workspace only, beside Borrowers, not frequent).
@@ -32,9 +31,9 @@ export function liveTitle(view:LiveView,managementSection:ManagementSection,t:Tr
  return view==='management'?t(managementViews.find(item=>item.id===managementSection)?.en??'Management',managementViews.find(item=>item.id===managementSection)?.th??'การจัดการ'):view==='loans'?t('Loans','สินเชื่อ'):view==='payments'?t('Payments','รายการรับชำระ'):view === 'collection' ? t('Collection', 'งานติดตาม') : view==='expenses'?t('Expenses','ค่าใช้จ่าย'):view==='referrers'?t('Referrers','ผู้แนะนำ'):view==='cash'?t('Cash','เงินสด'):view==='upcoming'?t('Upcoming Charges','รายการเรียกเก็บล่วงหน้า'):view==='notifications'?t('Notifications','การแจ้งเตือน'):view==='about'?t('About','เกี่ยวกับ'):view==='chat'?t('Chat','แชท'):view==='review'?t('Review','ตรวจสลิป'):view==='dashboard'?t('Dashboard','ภาพรวม'):view==='more'?t('More','เพิ่มเติม'):t('Borrowers', 'ผู้กู้');
 }
 /** The bar title. R225 B3: the h1 keeps today's accessible names; on a child screen that names its record (HeaderBack barTitle)
- * the bar shows that name instead and the h1 stays for assistive technology only. tag is the DEV tag on top-level screens.
+ * the bar shows that name instead and the h1 stays for assistive technology only.
  * B5 (UX-R225-B3-07): child marks a pushed screen (a Back button in the bar); under 1051 px its logo is hidden. */
-export function LiveBrand({logo,title,query,alt,recordTitle,tag,child=false}:{logo:string;title:string;query:string;alt:string;recordTitle?:string;tag?:ReactNode;child?:boolean}){
+export function LiveBrand({logo,title,query,alt,recordTitle,child=false}:{logo:string;title:string;query:string;alt:string;recordTitle?:string;child?:boolean}){
  const full=title+(query?' · '+query:'');
- return <div className={'live-brand'+(child?' is-child':'')}><img className="brand-logo" src={logo} alt={alt} /><div className="live-bar-title"><h1 className={recordTitle?'visually-hidden':undefined} title={full}>{full}</h1>{recordTitle&&<span className="live-record-title" aria-hidden="true" title={recordTitle}>{recordTitle}</span>}{!recordTitle&&tag}</div></div>;
+ return <div className={'live-brand'+(child?' is-child':'')}><img className="brand-logo" src={logo} alt={alt} /><div className="live-bar-title"><h1 className={recordTitle?'visually-hidden':undefined} title={full}>{full}</h1>{recordTitle&&<span className="live-record-title" aria-hidden="true" title={recordTitle}>{recordTitle}</span>}</div></div>;
 }

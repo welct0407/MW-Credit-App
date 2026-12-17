@@ -5,7 +5,7 @@ import {spawn,type ChildProcess} from 'node:child_process';
 // then Chat or Review) and More, never more than five, always exactly one current; every More row opens its page with a Back
 // that returns to More; a read-only user sees no business rows; a reviewer with Chat finds Review in More with the count on the
 // More tab; signed out (and while an update waits) the account controls sit on the status card; from 1051 px the sidebar is
-// unchanged and there is no More. Large titles collapse into the bar on scroll; the DEV tag sits beside the title. Invented
+// unchanged and there is no More. Large titles collapse into the bar on scroll; there is no DEV tag (B6, owner: the app icon and theme colour tell the environments apart). Invented
 // borrowers and review rows only, on mocked read, command and chat APIs.
 const READ='https://mw-credit-app-read-dev-test.run.app',COMMAND='https://mw-credit-app-command-dev-test.run.app',CHAT='https://mw-credit-app-chat-dev-test.run.app';
 const servers:ChildProcess[]=[];let business:string,readOnly:string;
@@ -62,12 +62,12 @@ test('four tabs and More, one current at a time; every More row opens its page a
 await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
  }
  // UX-R225-B3-06: Management pushes its own screen, a list of its sections (no disclosure); a section opens from it, Back
- // returns to that list and Back again to More.
+ // returns to that list ("Back to Management", B6) and Back again to More.
  await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();
  const managementList=page.locator('nav.more-management-list');await expect(managementList).toBeVisible();await expect(more(page).getByRole('heading',{name:'Management',exact:true})).toHaveCount(1);/* UX-R225-B4-06: Management is the large title. */await expect(page.locator('.large-title-text')).toHaveText('Management');
  await expect(page.locator('.live-more-nav [aria-expanded]')).toHaveCount(0);await oneCurrent(page,'More');
  await managementList.locator('.management-nav-item').first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await oneCurrent(page,'More');
- await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(managementList).toBeVisible();
+ await page.getByRole('button',{name:'Back to Management',exact:true}).click();await expect(managementList).toBeVisible();
  await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(managementList).toHaveCount(0);await expect(page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true})).toBeVisible();
  // The More tab itself also returns to the root of More.
  await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await expect(managementList).toBeVisible();
@@ -135,16 +135,16 @@ test('a user with Chat who is not a reviewer keeps the Chat tab, and More does n
  await expect(page.locator('.live-more-nav').getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);await expect(page.locator('.live-more-nav').getByRole('button',{name:/^Review/})).toHaveCount(0);
 });
 
-test('large titles: the DEV tag beside the Dashboard title, and the bar title appears once a top-level list scrolls',async({page})=>{
+test('large titles: no DEV tag beside the Dashboard title (B6), and the bar title appears once a top-level list scrolls',async({page})=>{
  await open(page,{height:700});
  const shell=page.locator('.live-shell'),large=page.locator('.large-title'),barTitle=page.locator('.topbar .live-bar-title');
- await bar(page).getByRole('button',{name:'Dashboard',exact:true}).click();await expect(large).toContainText('Dashboard');await expect(large.locator('.env-tag')).toHaveText('DEV');
+ await bar(page).getByRole('button',{name:'Dashboard',exact:true}).click();await expect(large).toContainText('Dashboard');await expect(large).toHaveText('Dashboard');await expect(page.locator('.env-tag,.about-environment-tag')).toHaveCount(0);
  await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
  await bar(page).getByRole('button',{name:'Borrowers',exact:true}).click();await expect(page.locator('.borrower-tile-main')).toHaveCount(40);
  await expect(large).toContainText('Borrowers');await expect(page.locator('.large-title-block').getByRole('button',{name:'Search Borrowers',exact:true})).toBeVisible();
  await page.evaluate(()=>window.scrollTo(0,0));await expect(shell).not.toHaveAttribute('data-title-collapsed',/.*/);await expect.poll(()=>barTitle.evaluate(e=>getComputedStyle(e).opacity)).toBe('0');
  await page.evaluate(()=>window.scrollTo(0,600));await expect(shell).toHaveAttribute('data-title-collapsed','');await expect.poll(()=>barTitle.evaluate(e=>getComputedStyle(e).opacity)).toBe('1');
- await expect(barTitle).toContainText('Borrowers');await expect(barTitle.locator('.env-tag')).toHaveText('DEV');
+ await expect(barTitle).toContainText('Borrowers');await expect(barTitle.locator('.env-tag')).toHaveCount(0);
  // UX-R225-B3-04: at the largest Text Size the bar title stays one line at 17 px and the bar keeps its height.
  const header=page.locator('.topbar'),before=(await header.boundingBox())!.height;
  await bar(page).getByRole('button',{name:'More',exact:true}).click();await more(page).getByRole('button',{name:'Upcoming Charges',exact:true}).click();await expect(page.locator('main[data-workspace="upcoming"]')).toBeVisible();
@@ -157,6 +157,20 @@ test('large titles: the DEV tag beside the Dashboard title, and the bar title ap
 
 // R225 B5: iPad portrait keeps the tab bar with one centred column of at most 700 px (NAV-04); More is capped near 560 px
 // (UX-R225-B3-10) with 44 px language buttons (UX-R225-B4-11); the logo shows on top-level screens only (UX-R225-B3-07).
+// R225 B6 (owner, installed iPhone: "empty space below the bottom bar"): the bar is the iOS height, 50 px of items above the
+// home-indicator inset, its background runs to the screen edge and the labels end just above the inset (a 34 px inset is
+// simulated on Chromium; WebKit's inset is 0 here, so the bar is then exactly 50 px).
+test('the tab bar is 50 px of items above the home-indicator inset and reaches the bottom edge',async({page,browserName})=>{
+ await open(page,{width:440,height:956});const inset=browserName==='chromium'?34:0;
+ if(inset){const cdp=await page.context().newCDPSession(page);await cdp.send('Emulation.setSafeAreaInsetsOverride' as never,{insets:{top:62,bottom:inset,left:0,right:0}} as never)}
+ const nav=bar(page);await expect.poll(()=>nav.evaluate(e=>getComputedStyle(e).paddingBottom)).toBe(inset+'px');
+ const m=await nav.evaluate(e=>{const r=e.getBoundingClientRect(),labels=[...e.querySelectorAll('.live-nav-label')].map(l=>l.getBoundingClientRect().bottom);return {top:r.top,bottom:r.bottom,height:r.height,label:Math.max(...labels),buttons:[...e.querySelectorAll('button')].map(b=>b.getBoundingClientRect().height)}});
+ expect(m.bottom).toBe(956);expect(Math.abs(m.height-(50+inset))).toBeLessThanOrEqual(1);
+ expect(956-inset-m.label).toBeGreaterThanOrEqual(0);expect(956-inset-m.label).toBeLessThanOrEqual(6);for(const h of m.buttons)expect(h).toBeGreaterThanOrEqual(44);
+ // UX-R225-B6-06: the bar's fill continues below its edge (a standalone viewport that ends early never shows the page there).
+ expect(await nav.evaluate(e=>{const after=getComputedStyle(e,'::after');return {below:Math.abs(Number.parseFloat(after.top)-e.clientHeight)<=1,height:after.height,fill:after.backgroundColor===getComputedStyle(e).backgroundColor,events:after.pointerEvents}})).toEqual({below:true,height:'120px',fill:true,events:'none'});
+});
+
 test('iPad portrait: a centred 700 px column, More near 560 px with 44 px language buttons, the logo on top-level screens only',async({page})=>{
  await open(page,{width:820,height:1106});await expect(bar(page)).toBeVisible();
  const column=async(locator:any)=>locator.evaluate((node:Element)=>{const r=node.getBoundingClientRect();return {width:r.width,left:r.left,right:innerWidth-r.right}});

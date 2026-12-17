@@ -33,7 +33,7 @@ export function About({pwa,thai,email,signedIn,logo,hasCommandAccess,pendingVisi
  // biome-ignore lint/correctness/useExhaustiveDependencies: read once on open; Refresh reads again.
  useEffect(()=>{readBuild();prepare();return()=>{generation.current++;fileGeneration.current++}},[]);
  useContextRefresh(true,t('Refresh About','รีเฟรชหน้าเกี่ยวกับ'),()=>{readBuild();prepare()});
- const standalone=pwa.standalone||matchMedia('(display-mode: standalone)').matches,dev=applicationEnvironment!=='prod',updateAvailable=pwa.waiting||pwa.reloadAvailable;
+ const standalone=pwa.standalone||matchMedia('(display-mode: standalone)').matches,updateAvailable=pwa.waiting||pwa.reloadAvailable;
  const text=copyText({release:releaseNumber,environment:applicationEnvironment,build:build??null,commit:__SOURCE_COMMIT__,standalone,online,pending:signedIn?pendingVisible:0});
  useEffect(()=>{if(notice==='copy-failed')fallback.current?.select()},[notice]);
  const download=(file:File)=>{const url=URL.createObjectURL(file),link=document.createElement('a');link.href=url;link.download=file.name;link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('downloaded');prepare()};
@@ -44,7 +44,7 @@ export function About({pwa,thai,email,signedIn,logo,hasCommandAccess,pendingVisi
  const row=(label:string,value:React.ReactNode)=><div><dt>{label}</dt><dd>{value}</dd></div>;
  const failedSaves=prepared?.failedSaves??0,status=notice==='file-failed'?t('Could not create the file. Try again or use Copy Details.','สร้างไฟล์ไม่สำเร็จ ลองอีกครั้งหรือใช้คัดลอกรายละเอียด'):notice==='copied'?t('Copied','คัดลอกแล้ว'):notice==='copy-failed'?t('Could not copy. Select the text below.','คัดลอกไม่สำเร็จ กรุณาเลือกข้อความด้านล่างเพื่อคัดลอก'):notice==='shared'?t('Shared.','แชร์แล้ว'):notice==='downloaded'?(computer?t('Saved. Send the file to the owner by LINE or email.','บันทึกแล้ว ส่งไฟล์ให้เจ้าของทาง LINE หรืออีเมล'):t('Downloaded. Send the file to the owner by LINE or email.','ดาวน์โหลดแล้ว ส่งไฟล์ให้เจ้าของทาง LINE หรืออีเมล')):'';
  return <section className="borrower-record about-record" aria-label={t('About','เกี่ยวกับ')}><h2>{t('About','เกี่ยวกับ')}</h2>
-  <div className="about-identity"><img src={logo} alt=""/><strong>{t('MW Credit','MW สินเชื่อ')}</strong>{dev&&<span className="about-environment-tag">DEV</span>}</div>
+  <div className="about-identity"><img src={logo} alt=""/><strong>{t('MW Credit','MW สินเชื่อ')}</strong></div>
   <section><h3>{t('Version','เวอร์ชัน')}</h3><dl>
    {row(t('Release','รีลีส'),releaseLabel(releaseNumber,applicationEnvironment,thai))}
    {row(t('Build','บิลด์'),build===undefined?t('Checking…','กำลังตรวจสอบ…'):build===null?t('Unavailable','ไม่พร้อมใช้งาน'):<code>{build}</code>)}
