@@ -375,7 +375,8 @@ test('Collection row: a tap on the blank part of the late charge line opens the 
  const tap=async(row:ReturnType<Page['locator']>,target:'blank'|'decrease'|'increase'|'gap')=>{await row.scrollIntoViewIfNeeded();
   await expect.poll(async()=>{const a=await row.boundingBox();await page.waitForTimeout(150);const b=await row.boundingBox();return !!a&&!!b&&a.x===b.x&&a.y===b.y&&a.height===b.height}).toBe(true);
   const point=await row.evaluate((el,target)=>{const box=el.getBoundingClientRect(),line=el.querySelector('.charge-late-line')!.getBoundingClientRect(),q=(s:string)=>el.querySelector('.charge-late-line '+s)!.getBoundingClientRect(),inc=q('[aria-label^="Increase"]'),dec=el.querySelector('.charge-late-line [aria-label^="Decrease"]')?.getBoundingClientRect();
-   const [x,y]=target==='blank'?[line.left+4,line.top+line.height/2]:target==='increase'?[inc.left+inc.width/2,inc.top+inc.height/2]:target==='decrease'?[dec!.left+dec!.width/2,dec!.top+dec!.height/2]:[(inc.right+dec!.left)/2,inc.top+inc.height/2];
+   /* R225 B6 (two-line rows): the steps start the second line on the left, so its blank part is after them. */const stepsRight=Math.max(...[...el.querySelectorAll('.charge-late-line button')].map(b=>b.getBoundingClientRect().right));
+   const [x,y]=target==='blank'?[(stepsRight+line.right)/2,line.top+line.height/2]:target==='increase'?[inc.left+inc.width/2,inc.top+inc.height/2]:target==='decrease'?[dec!.left+dec!.width/2,dec!.top+dec!.height/2]:[(inc.right+dec!.left)/2,inc.top+inc.height/2];
    return {x:Math.round(x-box.left),y:Math.round(y-box.top)}},target);
   await row.click({position:point});};
  const nothingOpened=async(row:ReturnType<Page['locator']>)=>{await page.waitForTimeout(300);await expect(detail).toHaveCount(0);await expect(row).toBeVisible()};

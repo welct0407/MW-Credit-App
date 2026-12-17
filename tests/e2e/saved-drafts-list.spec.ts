@@ -83,8 +83,11 @@ test('6 the last draft Remove is reachable by scrolling with five drafts and two
  for(const [width,height] of [[1280,720],[1440,900],[1180,820],[820,1180],[390,844]]){
   await page.setViewportSize({width,height});const region=await open(page);
   const rows=region.locator('ul.saved-drafts-list > li');await expect(rows).toHaveCount(5);
+  // R225 B6 (UX-R225-B6-21): Remove All Drafts and each Remove are plain red text buttons (no red outline), 44 px tall.
+  for(const button of [region.locator('.saved-drafts-remove-all'),rows.first().locator('.saved-discard-button')])expect(await button.evaluate(e=>{const s=getComputedStyle(e);return {color:s.color,border:s.borderTopColor,background:s.backgroundColor,tall:e.getBoundingClientRect().height>=44}})).toEqual({color:'rgb(179, 38, 30)',border:'rgba(0, 0, 0, 0)',background:'rgba(0, 0, 0, 0)',tall:true});
   const last=rows.nth(4).getByRole('button',{name:'Remove Draft SYNTHETIC draft one'});
-  await region.getByRole('heading',{name:'Saved Changes'}).hover();
+  /* R225 B6 (UX-R225-B6-12): the heading is for assistive technology only now (the large title shows the name); the pointer
+  rests on the first paragraph for the wheel. */await region.locator('p').first().hover();
   for(let i=0;i<10;i++){await page.mouse.wheel(0,600);if(await last.evaluate(e=>{const r=e.getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0}))break}
   await expect(last,`${width}×${height}`).toBeInViewport({ratio:1});
   await last.click({trial:true});

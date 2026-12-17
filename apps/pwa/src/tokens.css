@@ -61,9 +61,15 @@
   --separator: rgba(60, 60, 67, .29);
   --control-edge: #8a8a8e;
   --shadow: rgba(0, 0, 0, .2);
-  /* R225 B3 (UX-APPLE-NAV-01): neutral translucent bars (header and tab bar); Increase Contrast makes them opaque. */
-  --bar-bg: rgba(249, 249, 249, 0.94);
+  /* R225 B3 (UX-APPLE-NAV-01): neutral translucent bars (header and tab bar); Increase Contrast makes them opaque.
+     R225 B6 (UX-R225-B6-07): the bar and sheet material is these tokens only (fill, blur and saturation, the opaque fill
+     where blur is unsupported or Increase Contrast is on), so a later material can replace it without touching components. */
+  --bar-bg: rgba(249, 249, 249, 0.88);
+  --bar-bg-opaque: #f9f9f9;
+  --bar-filter: saturate(180%) blur(20px);
   --bar-separator: rgba(60, 60, 67, 0.29);
+  --sheet-bar-bg: var(--bar-bg);
+  --sheet-bar-filter: var(--bar-filter);
   /* Signals: text grade (4.5:1 on cell and ground), a soft background, an edge and a fill that carries white text. */
   --positive: #146c2e;
   --positive-soft: #e6f4ea;
@@ -173,7 +179,8 @@
     --separator: rgba(84, 84, 88, .6);
     --control-edge: #8e8e93;
     --shadow: rgba(0, 0, 0, .6);
-    --bar-bg: rgba(29, 29, 31, 0.94);
+    --bar-bg: rgba(29, 29, 31, 0.88);
+    --bar-bg-opaque: #1d1d1f;
     --bar-separator: rgba(84, 84, 88, 0.6);
     --positive: #30d158;
     --positive-soft: #1f3927;
@@ -225,9 +232,14 @@
     --label-tertiary: var(--label);
     --separator: #8a8a8e;
     --bar-bg: #f9f9f9;
+    --bar-filter: none;
     --bar-separator: #8a8a8e;
   }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
   :root { --separator: #8e8e93; --bar-bg: #1d1d1f; --bar-separator: #8e8e93; }
+}
+/* R225 B6 (UX-R225-B6-07): without backdrop blur the translucent fill would show the page through the bars; they are opaque. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --bar-bg: var(--bar-bg-opaque); --bar-filter: none; }
 }

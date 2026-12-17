@@ -1023,12 +1023,11 @@ p {
 .brand { gap: 10px; padding-left: 6px; }
 /* R225 B3 (UX-APPLE-NAV-01): the header is a neutral translucent bar in both appearances (opaque with Increase Contrast);
    the environment shows in the status bar (theme-color) and the DEV tag, not as a header fill. */
-.topbar { border-top: 0; border-bottom: 0.5px solid var(--bar-separator); background: var(--bar-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+.topbar { border-top: 0; border-bottom: 0.5px solid var(--bar-separator); background: var(--bar-bg); -webkit-backdrop-filter: var(--bar-filter); backdrop-filter: var(--bar-filter); }
 .topbar, .topbar .breadcrumb, .topbar .breadcrumb strong, .topbar .live-brand { color: var(--label); }
 /* R225 B3 (NAV-05): with neutral bars, the environment shows as a small tag beside the title (the live header and the static
    preview); theme-color and the manifest keep the environment colour. */
 .env-tag { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 1px 6px; border-radius: 5px; background: var(--env-fill); color: var(--env-on-fill); font-size: var(--type-caption1); font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
-@media (prefers-contrast: more) { .topbar { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .nav-item { color: var(--label-secondary); border-left: 3px solid transparent; }
 .nav-item.active { border-left-color: var(--label-secondary); background: var(--bg-cell); color: var(--label); }
 .nav-item:hover { background: var(--fill-quiet); }

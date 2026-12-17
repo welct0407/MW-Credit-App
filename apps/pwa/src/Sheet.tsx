@@ -1,4 +1,6 @@
 import type React from 'react';
+import {focusQuietly,markQuiet} from './quiet-focus';
+import {runSheetExit} from './sheet-exit';
 import {useLayoutEffect,useRef,useSyncExternalStore} from 'react';
 import {republishHeaderBack} from './HeaderBack';
 // R225 B4 (decision 8, UX-APPLE-FEEDBACK-02): a modal sheet. showModal() gives the focus trap, the inert page behind and
@@ -87,9 +89,10 @@ export function Sheet({label,className,children}:{label:string;className?:string
   const opener=document.activeElement instanceof HTMLElement?document.activeElement:null;
   const cancel=(event:Event)=>{event.preventDefault();const control=node.querySelector<HTMLButtonElement>('[data-sheet-cancel]');if(control&&!control.disabled)control.click()};
   node.addEventListener('cancel',cancel);
-  return()=>{node.removeEventListener('cancel',cancel);if(node.open)node.close();republishHeaderBack();
+  // R225 B6 (UX-R225-B6-04): it slides down as it goes (sheet-exit.ts).
+  return()=>{node.removeEventListener('cancel',cancel);if(node.open){runSheetExit(node);/* UX-R225-B6-05b: close() refocuses the opener itself; after a tap, no ring. */markQuiet(opener);node.close()}republishHeaderBack();
    // After the sheet's own Done or Cancel, focus goes back to what opened it, when that is still on the page.
-   requestAnimationFrame(()=>{if(opener?.isConnected&&!opener.closest('[inert]')&&(document.activeElement===document.body||!document.activeElement))opener.focus({preventScroll:true})})};
+   requestAnimationFrame(()=>{if(opener?.isConnected&&!opener.closest('[inert]')&&(document.activeElement===document.body||!document.activeElement||document.activeElement===opener))focusQuietly(opener)})};
  },[]);
  useLayoutEffect(()=>{
   const node=dialog.current;if(!node)return;

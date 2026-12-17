@@ -174,6 +174,21 @@ test.describe('swipe down to dismiss the Receive Payment sheet',()=>{
  });
 });
 
+// R225 B6 (UX-R225-B6-04): the bar behind the open sheet keeps the borrower's name (it said "Collection"), and Cancel slides
+// the sheet down: a still, inert copy moves off the bottom over a fading backdrop and is gone when the slide ends.
+test('the bar keeps the borrower behind the sheet, and the sheet slides down when it closes',async({page})=>{
+ test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
+ await setup(page);await openBorrower(page);const title=page.locator('.topbar .live-record-title');const behind=await title.textContent();expect(behind).toContain('Sheet synthetic borrower');
+ await openSheet(page);await expect(title).toHaveText(behind!);
+ await page.evaluate(()=>{const w=window as any;w.__exit=[];const original=Element.prototype.animate;Element.prototype.animate=function(this:Element,...args:any[]){const animation=(original as any).apply(this,args);if(document.querySelector('[data-sheet-exit]')){animation.pause();w.__exit.push({animation,frames:JSON.stringify(args[0])})}return animation}});
+ const top=(await sheet(page).boundingBox())!.y;
+ await sheet(page).getByRole('button',{name:'Cancel',exact:true}).click();await expect(sheet(page)).toHaveCount(0);
+ const layer=page.locator('[data-sheet-exit]');await expect(layer).toHaveCount(1);expect(await layer.evaluate(e=>({inert:(e as HTMLElement).inert,hidden:e.getAttribute('aria-hidden')}))).toEqual({inert:true,hidden:'true'});
+ const exit=await page.evaluate(()=>(window as any).__exit.map((entry:any)=>entry.frames));expect(exit).toHaveLength(2);
+ expect(exit[0]).toBe(JSON.stringify([{transform:'none'},{transform:'translateY('+(page.viewportSize()!.height-top)+'px)'}]));expect(exit[1]).toBe(JSON.stringify([{opacity:1},{opacity:0}]));
+ await page.evaluate(()=>{for(const entry of (window as any).__exit)entry.animation.play()});await expect(layer).toHaveCount(0);
+ await expect(receive(page)).toBeVisible();await expect(title).toHaveText(behind!);
+});
 test('From 1051 px Receive Payment is the pane, without a dialog',async({page},info)=>{
  test.skip(paymentInSheet(page)&&deviceClass(info)!=='computer','The pane is used from 1051 px.');
  await page.setViewportSize({width:1280,height:900});const s=await setup(page);await openBorrower(page);
@@ -240,6 +255,35 @@ test('UX-R225-B4-07: the borrower\'s Receive Payment pill stays on one line in E
   const heading=(await button.locator('xpath=..').locator('h3').boundingBox())!;expect(heading.x+heading.width,language).toBeLessThanOrEqual(box.x+0.5)}
 });
 
+// R225 B6 (Chase, B6a check): at the largest Text Size the pill squeezed "Today's Charges" to 0 px and, at 320 px, left the
+// screen. The row wraps: at every phone width, size and language the heading keeps its words whole and the button stays on
+// screen, beside the heading or under it, never over it.
+test('R225 B6: the charges heading and Receive Payment never squeeze or overlap, 320 to 440 px, Default and Largest, English and Thai',async({page})=>{
+ test.skip(!paymentInSheet(page),'phone and tablet widths');
+ await setup(page);await openBorrower(page);
+ for(const size of ['default','largest'] as const)for(const language of ['EN','ไทย'] as const){
+  await chooseLanguage(page,language);
+  await page.evaluate(size=>{const root=document.documentElement;if(size==='default'){root.removeAttribute('data-text-size');root.style.removeProperty('--text-scale')}else{root.setAttribute('data-text-size',size);root.style.setProperty('--text-scale','1.5')}},size);
+  for(const width of [320,360,390,440]){
+   await page.setViewportSize({width,height:844});
+   const m=await page.locator('.collection-charges-heading').evaluate(row=>{const h=row.querySelector('h3')!,b=row.querySelector('.collection-receive-button')!,hr=h.getBoundingClientRect(),br=b.getBoundingClientRect();
+    const words=Math.max(...(h.textContent??'').split(/\s+/).map(word=>{const r=document.createRange();const node=h.firstChild!;const at=(h.textContent??'').indexOf(word);r.setStart(node,at);r.setEnd(node,at+word.length);return r.getBoundingClientRect().width}));
+    return {heading:hr.width,words,left:br.left,right:br.right,beside:hr.right<=br.left+0.5,under:br.top>=hr.bottom-0.5}});
+   const where=size+' '+language+' '+width;
+   expect(m.heading,where).toBeGreaterThanOrEqual(m.words-0.5);expect(m.left,where).toBeGreaterThanOrEqual(0);expect(m.right,where).toBeLessThanOrEqual(width);expect(m.beside||m.under,where).toBe(true);
+  }
+ }
+});
+// R225 B6 (UX-R225-B6-13): a charge is two lines (it was about 150 px): the date and loan, then the late charge control, with
+// Remaining level with the first line and Paid with the second.
+test('R225 B6: each charge row is two lines, Remaining beside the date and Paid beside the late charge control',async({page})=>{
+ test.skip(!paymentInSheet(page),'phone and tablet widths');
+ await setup(page);await openBorrower(page);const row=page.locator('.collection-charge-row').first();await row.scrollIntoViewIfNeeded();
+ const m=await row.evaluate(e=>{const mid=(q:string)=>{const r=e.querySelector(q)!.getBoundingClientRect();return r.top+r.height/2};return {height:e.getBoundingClientRect().height,date:mid('.charge-row-left > strong'),loan:mid('.charge-loan-link'),remaining:mid('.charge-remaining'),late:mid('.charge-late-line > *'),paid:mid('.charge-received')}});
+ expect(m.height).toBeLessThanOrEqual(120);
+ for(const [a,b] of [[m.date,m.loan],[m.date,m.remaining],[m.late,m.paid]] as const)expect(Math.abs(a-b)).toBeLessThanOrEqual(6);
+ expect(m.late-m.date).toBeGreaterThan(30);
+});
 test('A payment saved on this device, then Done and an owner change: its later outcome never announces to the new owner',async({page,context})=>{
  test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
  const s=await setup(page);await openBorrower(page);await openSheet(page);await fillPayment(page);
@@ -256,4 +300,17 @@ test('A payment saved on this device, then Done and an owner change: its later o
  // The new owner's workspace (and its tab bar) can take longer than openDestination's 5 s wait on a loaded runner.
  await context.setOffline(false);await expect(page.locator('nav.live-bottom-nav')).toBeVisible({timeout:20000});await openDestination(page,'Collection');await expect(page.locator('.collection-tile-main').first()).toBeVisible();
  await expect(page.locator('.payment-success')).toHaveCount(0);expect(s.posts).toHaveLength(0);
+});
+
+// R225 B6 (UX-R225-B6-05b): the dialog's own close puts focus back on Receive Payment before any script; after a tap on
+// Cancel it is already quiet then, so no tint ring shows while the sheet slides down. A key press brings the ring back.
+test('R225 B6: Receive Payment has focus again after a tapped Cancel, without a ring',async({page})=>{
+ test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
+ await setup(page);await openBorrower(page);await openSheet(page);
+ await page.evaluate(()=>{const w=window as any;w.__ring=[];document.addEventListener('focusin',event=>{const e=event.target as HTMLElement;if(e.closest('dialog'))return;w.__ring.push({quiet:e.hasAttribute('data-quiet-focus'),outline:getComputedStyle(e).outlineStyle})},true)});
+ await sheet(page).getByRole('button',{name:'Cancel',exact:true}).click();await expect(sheet(page)).toHaveCount(0);await expect(receive(page)).toBeFocused();
+ // Every focus the close moved back to the page (the tap itself focuses Cancel in the sheet), from the first one on, is quiet
+ // and draws no outline.
+ const ring=await page.evaluate(()=>(window as any).__ring);expect(ring.length).toBeGreaterThan(0);for(const entry of ring)expect(entry).toEqual({quiet:true,outline:'none'});
+ await page.keyboard.press('Shift');expect(await receive(page).evaluate(e=>e.hasAttribute('data-quiet-focus'))).toBe(false);
 });

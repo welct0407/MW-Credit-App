@@ -36,8 +36,8 @@ test('tokens.css: colour-scheme light dark on the root, a dark value for each ap
  const light=block(tokens.indexOf(':root {\n  color-scheme')),dark=block(tokens.indexOf(':root {',tokens.indexOf('@media (prefers-color-scheme: dark)')));
  const names=text=>[...text.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map(match=>[match[1],match[2].trim()]);
  const darkNames=new Set(names(dark).map(([name])=>name));
- // Constant in both appearances by design: references to other roles, fills that carry white text, the payment lights, the viewer.
- const constant=/^(--status-(not-paid|paid)|--on-fill|--on-fill-dark|--(positive|negative|warning|info)-fill|--payment-light-.*|--media-.*)$/;
+ // Constant in both appearances by design: the bar blur (not a colour, R225 B6), references to other roles, fills that carry white text, the payment lights, the viewer.
+ const constant=/^(--bar-filter|--status-(not-paid|paid)|--on-fill|--on-fill-dark|--(positive|negative|warning|info)-fill|--payment-light-.*|--media-.*)$/;
  for(const [name,value] of names(light)){if(constant.test(name)||value.startsWith('var('))continue;assert.ok(darkNames.has(name),name+' has a dark value')}
  assert.match(tokens,/@media \(prefers-color-scheme: dark\) \{[\s\S]*--tint: var\(--tint-d, var\(--env-tint-d\)\);/);
  assert.match(tokens,/@media \(prefers-contrast: more\) \{\s*:root \{[^}]*--label-secondary: var\(--label\);/);
@@ -92,4 +92,16 @@ test('R225 B6: during a push or Back the live page is opaque and sits between th
  const css=strip(read('live-style.css')).replace(/\s+/g,'');
  assert.match(css,/:root\[data-nav-motion\]\.live-shellmain\{position:relative;z-index:35;background:var\(--bg-grouped\)\}/);
  assert.doesNotMatch(css,/view-transition/);
+});
+// R225 B6 (UX-R225-B6-07): the bar and sheet material lives in tokens.css only (fill 85 to 90% with blur and saturation, an
+// opaque fill where blur is unsupported and with Increase Contrast), so a later material replaces it without touching components.
+test('R225 B6: bar and sheet material are tokens: 85 to 90% fill with blur, opaque without blur support or with Increase Contrast',()=>{
+ const alpha=[...tokens.matchAll(/--bar-bg:\s*rgba\([^)]*,\s*([0-9.]+)\)/g)].map(match=>Number(match[1]));
+ assert.equal(alpha.length,2);for(const value of alpha)assert.ok(value>=0.85&&value<=0.9,String(value));
+ assert.match(tokens,/--bar-filter:\s*saturate\(180%\) blur\(20px\)/);assert.match(tokens,/--sheet-bar-bg:\s*var\(--bar-bg\)/);assert.match(tokens,/--sheet-bar-filter:\s*var\(--bar-filter\)/);
+ assert.match(tokens,/@supports not \(\(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\)\)\s*\{\s*:root\s*\{\s*--bar-bg:\s*var\(--bar-bg-opaque\);\s*--bar-filter:\s*none;/);
+ assert.match(tokens,/@media \(prefers-contrast: more\)\s*\{\s*:root\s*\{[^}]*--bar-filter:\s*none;/);
+ // The components only read the tokens: no blur value of their own in the live bars and the sheet bar.
+ const live=strip(read('live-style.css')),legacy=strip(read('style.css'));
+ for(const [sheet,selector] of [[live,'.live-bottom-nav { position: fixed'],[live,'.sheet-bar { box-sizing'],[legacy,'.topbar { border-top']]){const rule=sheet.slice(sheet.indexOf(selector),sheet.indexOf('}',sheet.indexOf(selector)));assert.match(rule,/backdrop-filter: var\(--(?:sheet-)?bar-filter\)/,selector);assert.doesNotMatch(rule,/blur\(/,selector)}
 });

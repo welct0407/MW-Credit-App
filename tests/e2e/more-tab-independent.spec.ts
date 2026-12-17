@@ -20,7 +20,7 @@ test.beforeAll(async({},info)=>{
 });
 test.afterAll(()=>{for(const server of servers)server.kill()});
 test.setTimeout(150000);
-const authMock=`let listener;export const browserLocalPersistence='local';export const inMemoryPersistence='memory';export const browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){}export function onAuthStateChanged(a,fn){listener=fn;fn(null);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener({uid:'synthetic-more',getIdToken:async()=>'synthetic-bearer'})};export async function signOut(){listener(null)};`;
+const authMock=`let listener;export const browserLocalPersistence='local';export const inMemoryPersistence='memory';export const browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){}export function onAuthStateChanged(a,fn){listener=fn;fn(null);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener({uid:'synthetic-more',getIdToken:async()=>'synthetic-bearer'})};export async function signOut(){window.__signOuts=(window.__signOuts||0)+1;listener(null)};`;
 const borrowers=Array.from({length:40},(_,i)=>({id:'more-b-'+i,name:'ชื่อ '+i,borrowerDisplayName:'ชื่อ '+i+' - English '+i,totalProfitEarned:'10',createdDate:'2026-10-07',hasActiveLoan:true,outstandingPrincipal:'9000',note:null}));
 const reviewItem={id:'a'.repeat(64),kind:'approve',state:'open',createdAt:'2026-12-03T02:02:00Z',expiresAt:'2099-12-03T11:20:00Z',closedAt:null,updatedAt:'2026-12-03T02:02:00Z',hasImage:false,decision:{state:'none',code:null,outcome:null,requestedAt:null,completedAt:null,by:null,mine:false},answerable:true,codes:['yes','reject'],designationOpen:false,notice:{en:'Slip ฿100 from Synthetic A.: approval needed',th:'สลิป ฿100 จาก Synthetic A.: รออนุมัติ'},decided:null,result:null,facts:{borrowerId:'more-b-1',borrowerName:{en:'Synthetic A.',th:'Synthetic A.'},amount:'100',transferAt:'2026-12-03 09:02',account:'Bank ••0000',bankReference:'000',lines:{en:[],th:[]},warnLines:{en:[],th:[]}},approvalAction:{en:'record ฿100',th:'บันทึก ฿100'},choices:[],notes:{en:[],th:[]},flags:{unidentified:false,namedByReviewer:false,updated:false}};
 // Phone and portrait-tablet projects keep their own size; a wider project runs the phone checks at 390 px.
@@ -28,7 +28,7 @@ async function open(page:Page,{base=business,width,height,reviewer=false,signIn=
  const project=page.viewportSize()!,stacked=project.width<=1050;await page.setViewportSize({width:width??(stacked?project.width:390),height:height??(stacked?project.height:844)});page.on('pageerror',error=>console.log('pageerror: '+error.message));
  await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:authMock}));
  const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'},envelope={ok:true,source:'dev',businessDate:'2026-12-03',timezone:'Asia/Bangkok',asOf:new Date().toISOString(),horizonEnd:'2027-03-03',reviewRequired:false,nextCursor:null};
- await page.route(READ+'/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify(path==='/api/borrowers'?{...envelope,items:borrowers}:{...envelope,items:[]})}).catch(()=>{})});
+ await page.route(READ+'/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify(path==='/api/borrowers'?{...envelope,items:borrowers}:/* the borrower detail answers with its row, so the record stays open once it is read */borrowers.some(b=>path==='/api/borrowers/'+b.id)?{...envelope,item:borrowers.find(b=>path==='/api/borrowers/'+b.id)}:{...envelope,items:[]})}).catch(()=>{})});
  await page.route(CHAT+'/**',r=>r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,threads:[],models:[],items:[]})}).catch(()=>{}));
  await page.route(COMMAND+'/**',r=>{const request=r.request(),path=new URL(request.url()).pathname,json=(body:unknown,status=200)=>r.fulfill({status,contentType:'application/json',headers:cors,body:JSON.stringify(body)}).catch(()=>{});
   if(request.method()==='OPTIONS')return r.fulfill({status:204,headers:cors}).catch(()=>{});
@@ -217,4 +217,96 @@ test('installed app on a phone: Install app and Update and reload sit on the sig
   await expect(card.getByRole('button',{name:'Update and Reload',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Open Navigation',exact:true})).toHaveCount(0);
  }finally{await browser.close();await fixture.close()}
+});
+
+// R225 B6 (UX-R225-B6-08, 08b): the status bar style stays default (black-translucent drew white status text over the light
+// bar; the edge-to-edge status area is B7), but the page is viewport-fit=cover, so a top inset is still honoured: with the
+// iPhone's 59 px inset, nothing readable or tappable starts above it on any screen at the top of its scroll.
+test('with a 59 px status-bar inset no screen puts text or a control under the status bar',async({page,browserName})=>{
+ test.skip(browserName!=='chromium','The inset is simulated through Chromium only');
+ const top=59,inset=async()=>{const cdp=await page.context().newCDPSession(page);await cdp.send('Emulation.setSafeAreaInsetsOverride' as never,{insets:{top,bottom:34,left:0,right:0}} as never)};
+ const under=()=>page.evaluate(limit=>{const found:string[]=[];for(const node of Array.from(document.querySelectorAll<HTMLElement>('body *'))){
+   const style=getComputedStyle(node);if(style.visibility==='hidden'||style.display==='none'||Number(style.opacity)===0||node.closest('[aria-hidden="true"],[inert]'))continue;
+   const own=[...node.childNodes].some(child=>child.nodeType===3&&child.textContent!.trim())||node.matches('button,input,select,textarea,a[href],img,svg');if(!own)continue;
+   const r=node.getBoundingClientRect();if(r.width>0&&r.height>0&&r.bottom>0&&r.top<limit-.5)found.push((node.className||node.tagName)+' @'+Math.round(r.top))}
+  return found},top);
+ const check=async(screen:string)=>{await expect(page.locator('[data-nav-layer]')).toHaveCount(0);await page.evaluate(()=>window.scrollTo(0,0));await page.waitForTimeout(120);expect(await under(),screen).toEqual([])};
+ await open(page,{signIn:false});await inset();await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeVisible();await check('sign in');
+ await page.getByRole('button',{name:'Continue with Google',exact:true}).click();await expect(bar(page)).toBeVisible();
+ for(const tab of ['Dashboard','Collection','Borrowers','Chat','More']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await oneCurrent(page,tab);await check(tab)}
+ for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming Charges','upcoming'],['Cash','cash']]){
+  await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();await check(row);await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible()}
+ await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await expect(page.locator('nav.more-management-list')).toBeVisible();await check('Management');
+ await page.locator('nav.more-management-list button').first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await check('Management section');
+ await page.getByRole('button',{name:'Back to Management',exact:true}).filter({visible:true}).first().click();await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible();
+ for(const row of [/^(?:Waiting to sync|Saved changes)/,'About']){
+  await more(page).getByRole('button',{name:row,exact:typeof row==='string'}).click();await expect(more(page)).toHaveCount(0);await check(String(row));await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible()}
+ await bar(page).getByRole('button',{name:'Borrowers',exact:true}).click();await page.locator('.borrower-tile-main').first().click();await expect(page.getByRole('button',{name:/^Back to/}).filter({visible:true}).first()).toBeVisible();await check('borrower record');
+});
+
+// R225 B6 (UX-R225-B6-05): after a tap on Back the opened row has focus again without a focus ring (a brief grey highlight
+// instead); a key press gives the ring back, so keyboard focus is always drawn.
+test('Back after a tap focuses the opened row without a ring; a key press brings the ring back',async({page})=>{
+ await open(page);await bar(page).getByRole('button',{name:'Borrowers',exact:true}).click();
+ const row=page.locator('.borrower-tile-main').nth(3);await row.click();
+ await page.getByRole('button',{name:'Back to Borrowers',exact:true}).filter({visible:true}).first().click();
+ const focused=()=>page.evaluate(()=>{const e=document.activeElement as HTMLElement;return {row:e.classList.contains('borrower-tile-main'),quiet:e.hasAttribute('data-quiet-focus'),outline:getComputedStyle(e).outlineStyle}});
+ await expect.poll(focused).toEqual({row:true,quiet:true,outline:'none'});
+ await page.keyboard.press('Shift');expect((await focused()).quiet).toBe(false);
+});
+
+// R225 B6 (Chase, B6a check): the tapped More row leaves with the push, so focus fell to <body>. After the push the new page's
+// heading has focus, and after Back the row that opened it; both without a ring after a tap.
+test('push focuses the new page heading and Back the More row that opened it, without a ring',async({page})=>{
+ await open(page);await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
+ const active=()=>page.evaluate(()=>{const e=document.activeElement as HTMLElement;return {tag:e.tagName,label:e.getAttribute('aria-label')??e.textContent?.trim(),quiet:e.hasAttribute('data-quiet-focus'),outline:getComputedStyle(e).outlineStyle}});
+ await page.locator('.live-more-nav').getByRole('button',{name:'Payments',exact:true}).click();await expect(page.locator('main[data-workspace="payments"]')).toBeVisible();
+ await expect.poll(async()=>{const a=await active();return /^H[1-3]$/.test(a.tag)&&a.quiet&&a.outline==='none'}).toBe(true);
+ await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible();
+ await expect.poll(active).toEqual({tag:'BUTTON',label:'Payments',quiet:true,outline:'none'});
+});
+
+// R225 B6 (UX-R225-B6-12, B6-15): every page opened from More, Chat and Saved Changes included, opens with its large title,
+// and About and Saved Changes do not repeat it as a visible heading. The borrower-name search shows only on the pages it
+// filters (Borrowers, Collection, Payments), never on a Management section or Referrers.
+test('R225 B6c: More pages open with the large title and no repeated heading; the name search only where it filters',async({page})=>{
+ test.skip(page.viewportSize()!.width>1050,'Large titles and More are the stacked layout');
+ await open(page,{reviewer:true});
+ const largeTitle=page.locator('.large-title-text'),search=page.locator('.large-title-block > :not(.large-title)');
+ const toMore=async()=>{const back=page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true});if(await back.count())await back.first().click();else await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible()};
+ const shownOnce=async(name:string)=>{const heading=page.locator('main').getByRole('heading',{name,exact:true});await expect(heading).toHaveCount(1);return heading.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().width>1))};
+ await toMore();await page.locator('.live-more-nav').getByRole('button',{name:'Chat',exact:true}).click();await expect(page.locator('main[data-workspace="chat"]')).toBeVisible();
+ await expect(largeTitle).toHaveText('Chat');await expect(search).toHaveCount(0);
+ await toMore();await more(page).getByRole('button',{name:/^(?:Waiting to sync|Saved changes)/}).click();await expect(largeTitle).toHaveText('Saved Changes');
+ // The page's own heading stays for assistive technology (and as the focus target), drawn nowhere.
+ expect(await shownOnce('Saved Changes')).toEqual([false]);await expect(search).toHaveCount(0);
+ await toMore();await more(page).getByRole('button',{name:'About',exact:true}).click();await expect(largeTitle).toHaveText('About');expect(await shownOnce('About')).toEqual([false]);
+ for(const [row,shows] of [['Payments',true],['Referrers',false],['Expenses',false],['Cash',false]] as const){
+  await toMore();await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();await expect(largeTitle).toHaveText(row);await expect(search,row).toHaveCount(shows?1:0)}
+ await toMore();await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await page.locator('nav.more-management-list button').first().click();
+ await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await expect(largeTitle).toBeVisible();await expect(search).toHaveCount(0);
+ for(const tab of ['Borrowers','Collection']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await expect(largeTitle).toHaveText(tab);await expect(search,tab).toHaveCount(1)}
+ // UX-R225-B6-21: To Do and Done are a segmented control: one rounded track, the chosen segment raised, 44 px segments.
+ await bar(page).getByRole('button',{name:/^Review/}).click();const tabs=page.getByRole('tablist',{name:'Review lists',exact:true});await expect(tabs).toBeVisible();
+ expect(await tabs.evaluate(node=>{const style=getComputedStyle(node),segments=[...node.querySelectorAll('[role=tab]')].map(tab=>{const s=getComputedStyle(tab);return {selected:tab.getAttribute('aria-selected'),raised:s.boxShadow!=='none',underline:s.borderBottomWidth,tall:tab.getBoundingClientRect().height>=44}});return {radius:style.borderTopLeftRadius,segments}})).toEqual({radius:'9px',segments:[{selected:'true',raised:true,underline:'0px',tall:true},{selected:'false',raised:false,underline:'0px',tall:true}]});
+});
+
+// R225 B6 (UX-R225-B6-20): Sign Out asks first, in an action sheet with Cancel focused; Cancel, Escape and a tap outside keep
+// the session; the red Sign Out signs out.
+test('R225 B6c: Sign Out asks in an action sheet; Cancel, Escape and a tap outside keep the session',async({page})=>{
+ await open(page);
+ const stacked=page.viewportSize()!.width<=1050;if(stacked)await bar(page).getByRole('button',{name:'More',exact:true}).click();
+ const signOut=page.locator('.live-account-signout').filter({visible:true}).first(),sheet=page.locator('dialog.action-sheet');
+ await signOut.click();await expect(sheet).toBeVisible();await expect(sheet).toHaveJSProperty('open',true);
+ await expect(sheet.getByRole('button',{name:'Cancel',exact:true})).toBeFocused();await expect(sheet).toContainText('Sign out of MW Credit on this device?');
+ const geometry=await sheet.evaluate(node=>{const r=node.getBoundingClientRect(),buttons=[...node.querySelectorAll('button')].map(button=>button.getBoundingClientRect().height);return {bottom:Math.round(innerHeight-r.bottom),centred:Math.abs(r.left+r.width/2-innerWidth/2)<2,buttons,destructive:getComputedStyle(node.querySelector('.action-sheet-destructive')!).color}});
+ expect(geometry.centred).toBe(true);for(const height of geometry.buttons)expect(height).toBeGreaterThanOrEqual(44);expect(geometry.destructive).toBe('rgb(179, 38, 30)');
+ if(page.viewportSize()!.width<768)expect(geometry.bottom).toBeLessThanOrEqual(8);
+ await sheet.getByRole('button',{name:'Cancel',exact:true}).click();await expect(sheet).toHaveCount(0);await expect(signOut).toBeFocused();
+ await signOut.click();await expect(sheet).toBeVisible();await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);
+ await signOut.click();await expect(sheet).toBeVisible();await page.mouse.click(page.viewportSize()!.width/2,8);await expect(sheet).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toHaveCount(0);
+ // Two presses in one task (a script's double click) sign out once, as a real double tap does.
+ await signOut.click();await sheet.locator('.action-sheet-destructive').evaluate(button=>{(button as HTMLElement).click();(button as HTMLElement).click()});await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeVisible();
+ await page.waitForTimeout(300);expect(await page.evaluate(()=>(window as any).__signOuts)).toBe(1);
 });

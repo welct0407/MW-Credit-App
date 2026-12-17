@@ -46,6 +46,6 @@ test('F12 actual Firebase SDK mixed-domain drafts and pending survive offline bo
   // APP-OFFLINE-02: sign-out is blocked while the pending row is unsynced; after it is removed, sign-out purges the namespace as before.
   const blocked=page.getByRole('button',{name:'Sign Out',exact:true});await expect(blocked).toBeVisible();await expect(blocked).toBeDisabled();await expect(blocked).toHaveAccessibleDescription('1 saved change not synced yet. Sync before signing out.');expect((await stored()).pending).toHaveLength(1);
   await page.evaluate(async()=>{const repo=(window as any).__syntheticRepo({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-offline-sdk-owner'});await repo.remove('pending','ec7d0be2-2607-49c7-8bc7-5cda99485710')});
-  await page.getByRole('button',{name:'Sign Out',exact:true}).click();await expect(page.getByRole('button',{name:/Google/})).toBeVisible();expect((await stored()).drafts).toHaveLength(0);expect((await stored()).pending).toHaveLength(0);expect(posts).toBe(0);
+  await page.getByRole('button',{name:'Sign Out',exact:true}).click();/* R225 B6 (UX-R225-B6-20): confirmed in the action sheet. */await page.locator('dialog.action-sheet .action-sheet-destructive').click();await expect(page.getByRole('button',{name:/Google/})).toBeVisible();expect((await stored()).drafts).toHaveLength(0);expect((await stored()).pending).toHaveLength(0);expect(posts).toBe(0);
  }finally{await context?.close();await fixture.close();rmSync(root,{recursive:true,force:true})}
 });

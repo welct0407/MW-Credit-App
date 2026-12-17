@@ -524,8 +524,14 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
  test('LRP-BOR-1: a legacy loan opened from the borrower returns to its row',async({page})=>{
   await signIn(page,base,read,()=>undefined);
   await expect(page.locator('.borrower-tile-main').first()).toBeVisible();
+  // The loans can show from the device copy before the borrower's own read answers; that read then puts the page at the top
+  // (R131). Since R225 B6 the borrower pushes, which can move that answer after the loans, so wait for the loans read and
+  // the motion before scrolling.
+  const loansRead=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/borrowers/lb-50/loans');
   await page.locator('.borrower-tile-main').nth(50).scrollIntoViewIfNeeded();await page.locator('.borrower-tile-main').nth(50).click();
-  await expect(page.locator('.loan-record')).toHaveCount(25);
+  await expect(page.locator('.loan-record')).toHaveCount(25);await loansRead;
+  await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-nav-motion')&&!document.querySelector('[data-nav-layer]'));
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(null)))));
   const sel='.loan-record[data-record-id="ll-20"]';await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);
   await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('article',{name:'Loan Details'})).toBeVisible();
   await page.getByRole('button',{name:'Back to Loans'}).click();

@@ -198,7 +198,7 @@
   /* R225 B6 (owner, installed iPhone): the bar is the iOS height, 49 to 50 pt of items above the home-indicator inset (it was
      64 px, which left a 43 px translucent band under the labels). The bar background still runs to the screen edge, under the
      indicator. --tab-bar-height grows with Text Size so the label never leaves the bar; the offsets below follow it. */
-  .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--bar-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); color: var(--label-secondary); border-top: 0.5px solid var(--bar-separator); }
+  .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--bar-bg); -webkit-backdrop-filter: var(--bar-filter); backdrop-filter: var(--bar-filter); color: var(--label-secondary); border-top: 0.5px solid var(--bar-separator); }
   /* R225 B6 (UX-R225-B6-06): the bar's fill also runs past its own bottom edge, so a standalone viewport that ends above the
      screen edge, or a rubber-band scroll, never shows the page under the home indicator. */
   .live-bottom-nav::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--bar-bg); pointer-events: none; }
@@ -1105,11 +1105,15 @@ button.line-action:not(#_):disabled{cursor:default;opacity:.7}
 /* R221: a long draft label wraps on a phone instead of pushing the time or Remove off screen. */
 .borrower-card.saved-change-card>strong{min-width:0;overflow-wrap:anywhere}
 .saved-drafts-list{list-style:none;margin:0;padding:0}
-/* R223: Remove all drafts reads as destructive like the card Remove. */
-.saved-drafts-section .saved-drafts-remove-all{min-height:44px;margin:4px 0 8px;color:var(--negative);border:1px solid var(--negative);background:var(--bg-cell)}
+/* R225 B6 (UX-R225-B6-21): a form's one draft action, Clear Draft, is a text button of its own (it was the only item behind a
+   "Draft Actions" disclosure triangle). */
+.draft-actions{margin:8px 0 0}.draft-actions .text-action{min-height:44px}
+/* R223: Remove all drafts reads as destructive like the card Remove. R225 B6 (UX-R225-B6-21): both are plain red text buttons, as
+   iOS draws a destructive action in a list (they were red-outlined boxes); the 44 px target stays. */
+.saved-drafts-section .saved-drafts-remove-all{min-height:44px;margin:4px 0 8px;padding-inline:0;color:var(--negative);border:1px solid transparent;background:transparent}
 /* R156 Echo review: the card Discard reads as destructive (as borrower Delete); Send is the normal primary choice; below
    480px the three dialog choices stack full width, Cancel first. */
-.borrower-card.saved-change-card .saved-discard-button{color:var(--negative);border:1px solid var(--negative);background:var(--bg-cell)}
+.borrower-card.saved-change-card .saved-discard-button{color:var(--negative);border:1px solid transparent;background:transparent}
 .saved-discard-dialog .saved-send-button{background:var(--tint-button);border:1px solid var(--tint-edge);color:var(--tint-on-button)}
 @media(max-width:480px){.saved-discard-actions{flex-direction:column;align-items:stretch}.saved-discard-actions button{width:100%}}
 /* R182: payment history toggle and list (Echo PH-UX-01 to 09, PH-TGL-01 to 03). The row is the Payments page row idiom in two lines. */
@@ -1286,9 +1290,11 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .live-nav-count{position:absolute;top:-7px;left:calc(100% - 9px);box-sizing:border-box;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--bg-cell);color:var(--negative);font-size:var(--type-caption1);font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
 .live-vertical-nav .live-nav-count{background:var(--negative-fill);color:var(--on-fill)}
 .review-workspace{min-width:0;background:var(--bg-cell)}
-.review-tabs{display:flex;border-bottom:1px solid var(--separator);background:var(--bg-cell)}
-.review-tabs button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:8px;border:0;border-bottom:3px solid transparent;background:none;color:var(--label-secondary);font-size:var(--type-body)}
-.review-tabs button[aria-selected=true]{border-bottom-color:var(--brand-primary);color:var(--label);font-weight:700}
+/* R225 B6 (UX-R225-B6-21): To Do and Done are a segmented control, as iOS draws a two-way choice (the same tabs, roles and
+   names; it was an underlined tab pair). */
+.review-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;margin:12px 16px 4px;padding:2px;border-radius:9px;background:var(--fill-quiet)}
+.review-tabs button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:4px 8px;border:0;border-radius:7px;background:none;color:var(--label);font-size:var(--type-subhead)}
+.review-tabs button[aria-selected=true]{background:var(--bg-elevated);box-shadow:0 1px 3px var(--shadow);font-weight:600}
 .review-tab-count{min-width:22px;padding:1px 7px;border-radius:11px;background:var(--brand-primary);color:var(--header-foreground,var(--on-fill));font-size:var(--type-footnote);font-weight:700;line-height:20px}
 .review-intro{margin:0;padding:10px 16px;font-size:var(--type-subhead);line-height:1.5;color:var(--label-secondary)}
 .review-empty{padding:24px 16px;font-size:var(--type-body)}
@@ -1426,7 +1432,6 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
  .live-shell .topbar { padding-top: max(6px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
  .live-shell main { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
 }
-@media (prefers-contrast: more) { .live-bottom-nav { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 /* Bar title: the h1 (today's names), or the record's name on a child screen, then the DEV tag on top-level screens. Under
    1051 px it fades in only once the large title has scrolled under the bar (data-title-collapsed on the shell). */
 .live-bar-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1523,6 +1528,27 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .4); }
 }
 @keyframes sheet-rise { from { transform: translateY(100%); } }
 @keyframes sheet-fade { from { opacity: 0; } }
+/* R225 B6 (UX-R225-B6-20): the action sheet that confirms Sign Out (ActionSheet.tsx). Under 768 px two rounded groups rise
+   from the bottom (the question and the red action, then Cancel in bold), above the home indicator; from 768 px a centred
+   alert of the same groups. Rows are 57 px, as iOS draws them; Text Size grows the text, never clips it. */
+dialog.action-sheet { box-sizing: border-box; margin: 0; padding: 0 8px calc(8px + env(safe-area-inset-bottom)); border: 0; background: transparent; color: var(--label); overscroll-behavior: contain; }
+dialog.action-sheet::backdrop { background: rgba(0, 0, 0, .4); }
+dialog.action-sheet[open] { display: flex; flex-direction: column; gap: 8px; }
+.action-sheet-group { display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: var(--bg-elevated); }
+.action-sheet-message { margin: 0; padding: 14px 16px; color: var(--label-secondary); font-size: var(--type-footnote); text-align: center; border-bottom: 0.5px solid var(--separator); }
+.action-sheet-button { min-height: 57px; padding: 12px 16px; border: 0; background: transparent; color: var(--tint); font-size: var(--type-title3); text-align: center; }
+.action-sheet-button:active { background: var(--fill-pressed); }
+.action-sheet-destructive { color: var(--negative); }
+.action-sheet-cancel { font-weight: 600; }
+@media (max-width: 767px) {
+ dialog.action-sheet { position: fixed; inset: auto 0 0 0; width: 100%; max-width: none; max-height: 100dvh; }
+ dialog.action-sheet[open] { animation: sheet-rise 300ms cubic-bezier(.2, .8, .2, 1) both; }
+}
+@media (min-width: 768px) {
+ dialog.action-sheet { position: fixed; inset: 0; width: min(320px, calc(100vw - 48px)); height: fit-content; margin: auto; padding: 0; }
+ dialog.action-sheet[open] { animation: sheet-fade 200ms ease-out both; }
+}
+@media (prefers-reduced-motion: reduce) { dialog.action-sheet[open] { animation: sheet-fade 200ms ease-out both; } }
 @media (prefers-reduced-motion: reduce) { dialog.sheet[open] { animation: sheet-fade 200ms ease-out both; } }
 dialog.sheet .selected-payment.in-sheet { padding: 0 16px 24px; }
 /* The allocation summary sticks under the sheet's bar, not the page header. */
@@ -1535,8 +1561,7 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
  .collection-workspace:has(~ dialog.payment-sheet:not(:modal)) { display: none; }
 }
 /* The sheet's bar: Cancel or Back leading, the title, Review trailing; it stays at the top as the sheet scrolls. */
-.sheet-bar { box-sizing: border-box; position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 56px; margin: 0 -16px 8px; padding: 6px 16px; background: var(--bar-bg); border-bottom: 0.5px solid var(--bar-separator); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
-@media (prefers-contrast: more) { .sheet-bar { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.sheet-bar { box-sizing: border-box; position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 56px; margin: 0 -16px 8px; padding: 6px 16px; background: var(--sheet-bar-bg); border-bottom: 0.5px solid var(--bar-separator); -webkit-backdrop-filter: var(--sheet-bar-filter); backdrop-filter: var(--sheet-bar-filter); }
 /* One bar height at the default text size, so the allocation summary sticks flush under it (top: 56px); larger text sizes let
    it grow (the summary is not sticky there). */
 .sheet-bar { height: 56px; }
@@ -1573,7 +1598,11 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
 /* R225 B6 (owner, iPhone: "the Receive Payment button is huge"): the heading's grid kept the 44px column of the old icon-only
    button (style.css), so the B4 pill overflowed it and covered the heading. The column now fits the button, which is a
    normal iOS capsule: 44px high, 15px type, 14px side padding. */
-.related-loans-heading.collection-charges-heading { grid-template-columns: minmax(0, 1fr) auto; }
+/* R225 B6 (Chase, B6a check): at the largest Text Size the button squeezed the heading to nothing and, at 320 px, ran off the
+   left edge. The row wraps instead: the heading keeps its longest word whole, and the button drops under it when both do not fit. */
+.live-shell .related-loans-heading.collection-charges-heading:not(#_) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.live-shell .collection-charges-heading:not(#_) > h3 { flex: 1 1 0; min-width: min-content; }
+.live-shell .collection-charges-heading > .collection-receive-button.record-action:not(#_):not(#_) { max-width: 100%; }
 .collection-receive-button.record-action:not(#_):not(#_) { width: auto; flex: 0 0 auto; min-height: 44px; padding: 0 14px; border-color: var(--tint-edge); background: var(--tint-button); color: var(--tint-on-button); font-weight: 600; }
 .collection-receive-button.record-action:not(#_):not(#_):active:not(:disabled) { filter: brightness(.92); }
 .collection-receive-button .record-action-label:not(#_):not(#_) { display: inline; font-size: var(--type-subhead); line-height: 1.3; }
@@ -1658,13 +1687,13 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
 .live-shell .repeats-title { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .live-shell .analytics-actions-heading { justify-content: flex-end; }
 /* UX-R225-B5-16: the Cash Dashboard and All Balance Details disclosures use the app's chevron (right when closed, down when
-   open), not the browser's triangle. */
-.live-shell :is(.cash-dashboard-card, .cash-position-more) > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; }
-.live-shell :is(.cash-dashboard-card, .cash-position-more) > summary::-webkit-details-marker { display: none; }
-.live-shell :is(.cash-dashboard-card, .cash-position-more) > summary::before { content: none; }
-.live-shell :is(.cash-dashboard-card, .cash-position-more) > summary::after { content: ""; flex: 0 0 8px; width: 8px; height: 13px; background: var(--label-tertiary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform .2s ease; }
-.live-shell :is(.cash-dashboard-card, .cash-position-more)[open] > summary::after { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) { .live-shell :is(.cash-dashboard-card, .cash-position-more) > summary::after { transition: none; } }
+   open), not the browser's triangle. R225 B6 (UX-R225-B6-21): so does every Request Reference disclosure. */
+.live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference) > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; }
+.live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference) > summary::-webkit-details-marker { display: none; }
+.live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference) > summary::before { content: none; }
+.live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference) > summary::after { content: ""; flex: 0 0 8px; width: 8px; height: 13px; background: var(--label-tertiary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform .2s ease; }
+.live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference)[open] > summary::after { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference) > summary::after { transition: none; } }
 /* UX-R225-B5-10: the colour save status spans the options grid under the Theme Colour heading. */
 .theme-options > .theme-status { grid-column: 1 / -1; margin: 0 0 4px; }
 /* UX-R225-B5-07: on phone a cash row's title is the transaction and the counterparty ("Payment · Nok"); the whole row opens
@@ -1700,3 +1729,23 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
  dialog.sheet:modal > .sheet-grabber { display: flex; justify-content: center; position: sticky; top: 0; z-index: 6; height: 0; pointer-events: none; }
  dialog.sheet:modal > .sheet-grabber::before { content: ""; width: 36px; height: 5px; margin-top: 5px; border-radius: 3px; background: var(--control-edge); }
 }
+
+/* R225 B6 (UX-R225-B6-05): focus the app puts back after Back, a back swipe or a closed sheet (quiet-focus.ts) draws no ring
+   after a tap; the row shows the brief grey highlight iOS uses. A key press removes the mark, so keyboard focus keeps its ring. */
+[data-quiet-focus]:not(#_):focus, [data-quiet-focus]:not(#_):focus-visible { outline: none; }
+@media (prefers-reduced-motion: no-preference) { [data-quiet-focus]:not(h1, h2, h3, h4):focus { animation: quiet-focus-highlight 600ms ease-out; } }
+@keyframes quiet-focus-highlight { from { background-color: var(--fill-pressed); } }
+/* R225 B6 (UX-R225-B6-03): a record that is still loading shows its title and grey rows in its shape, not a blank card. */
+.record-placeholder { display: flex; flex-direction: column; gap: 16px; padding: 12px 0 4px; }
+.record-placeholder span { display: block; height: 14px; width: 62%; border-radius: 7px; background: var(--fill-quiet); }
+.record-placeholder span:nth-child(2n) { width: 38%; }
+.record-placeholder span:nth-child(3) { width: 74%; }
+/* R225 B6 (UX-R225-B6-13): a charge is two lines (it was about 150 px of mostly empty space): the date and the loan, then the
+   late charge control, on the left; Remaining and Paid on the right, each level with its line. */
+.live-shell .collection-charge-row:not(#_) { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 12px; row-gap: 4px; align-items: center; }
+.live-shell .collection-charge-row:not(#_) > .charge-row-left { grid-area: 1 / 1; flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 0; }
+.live-shell .collection-charge-row:not(#_) > .charge-row-left > small { flex-basis: 100%; }
+.live-shell .collection-charge-row:not(#_) > .charge-row-right { grid-area: 1 / 2 / 3 / 3; align-self: stretch; display: grid; grid-template-rows: 1fr 1fr; align-items: center; justify-items: end; gap: 0; }
+.live-shell .collection-charge-row:not(#_) > .charge-late-line { grid-area: 2 / 1; justify-content: flex-start; }
+.related-loans-heading:has(> .record-placeholder) { flex-wrap: wrap; }
+.related-loans-heading > .record-placeholder { flex: 1 0 100%; }

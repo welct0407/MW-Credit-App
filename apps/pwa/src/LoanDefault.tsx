@@ -44,7 +44,7 @@ export function LoanDefault({access,item,thai,onBack,onApplied,onEditLoan}:{acce
  </dl>;
  if(command)return <OperationConfirm key={command.requestId} access={access} command={command} domain="loan" label={heading} thai={thai} onBack={()=>{setCommand(null);setBlockedCode('')}} onApplied={onApplied} onBlocked={setBlockedCode}>{detail}<p>{summary}</p>{blockedHint&&<p role="alert">{blockedHint}</p>}</OperationConfirm>;
  return <section className="borrower-record loan-default" aria-label={t('Default Loan','บันทึกผิดนัด')}>
-  <div className="related-loans-heading"><HeaderBack navigationKey="loan-default" className="icon-action" aria-label={t('Back to Loan Details','กลับไปที่รายละเอียดสินเชื่อ')} onClick={onBack}><Icon name="back"/></HeaderBack><h2>{t('Default Loan','บันทึกผิดนัด')} · {item.borrowerDisplayName}</h2></div>
+  <div className="related-loans-heading"><HeaderBack navigationKey="loan-default" barTitle={t('Default Loan','บันทึกผิดนัด')} className="icon-action" aria-label={t('Back to Loan Details','กลับไปที่รายละเอียดสินเชื่อ')} onClick={onBack}><Icon name="back"/></HeaderBack><h2>{t('Default Loan','บันทึกผิดนัด')} · {item.borrowerDisplayName}</h2></div>
   {loadError&&<p role="alert">{t('Default Loan is unavailable. Try again when connected.','บันทึกผิดนัดไม่ได้ ลองอีกครั้งเมื่อเชื่อมต่อ')}<button type="button" onClick={()=>void load()}>{t('Retry','ลองอีกครั้ง')}</button></p>}
   <form onSubmit={event=>{event.preventDefault();review()}}>
    <section className="close-summary" aria-label={t('Current Position','สถานะปัจจุบัน')}><dl>

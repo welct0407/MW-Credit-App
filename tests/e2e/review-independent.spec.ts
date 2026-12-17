@@ -189,6 +189,15 @@ test('R225 B6: a known reviewer keeps Review as the fourth tab when a list read 
  expect(await page.evaluate(()=>(window as any).__tabSets)).toEqual(['Dashboard|Collection|Borrowers|Review|More']);
 });
 
+// R225 B6 (Chase, B6a check): the hint is kept per user, so this user's 403 leaves another user's hint on the device alone;
+// an earlier version's single key (its value a uid) becomes that user's own key.
+test('R225 B6: a 403 clears only this user\'s reviewer hint; another user\'s hint stays',async({page})=>{
+ await page.addInitScript(()=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('mw-review-reviewer','earlier-user');localStorage.setItem('mw-review-reviewer:second-user','1');localStorage.setItem('mw-review-reviewer:synthetic-reviewer','1')}});
+ const mock=await open(page,{listStatus:403});await expect.poll(()=>mock.listReads).toBeGreaterThan(0);
+ await expect(page.locator('.live-bottom-nav .live-nav-label')).toHaveText(['Dashboard','Collection','Borrowers','Chat','More']);
+ await expect.poll(()=>page.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith('mw-review-reviewer')).sort())).toEqual(['mw-review-reviewer:earlier-user','mw-review-reviewer:second-user']);
+});
+
 test('R215 link: a review item opens its borrower in Collection; Back and the swipe return to the same item',async({page})=>{
  const mock=await open(page,{},440);await openReview(page);
  // No link without a known borrower (the unidentified held slip).

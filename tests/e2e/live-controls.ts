@@ -55,6 +55,8 @@ export async function chooseLanguage(page:Page, language:'EN'|'ไทย') {
 /** Signs out the way a person would: the More tab on a phone, the card when the workspace is blocked, else the sidebar. */
 export async function signOut(page:Page) {
  await openDestination(page,/^(Sign Out|ออกจากระบบ)$/);
+ // R225 B6 (UX-R225-B6-20): Sign Out asks first in an action sheet; its red Sign Out confirms.
+ const sheet=page.locator('dialog.action-sheet');await expect(sheet).toBeVisible();await sheet.locator('.action-sheet-destructive').click();
 }
 // Responsive retained-form harness: use the real desktop language control while
 // the same form stays mounted, then restore narrow geometry. This does not claim

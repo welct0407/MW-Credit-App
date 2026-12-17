@@ -482,7 +482,7 @@ test('V169 theme colour tints the selected tab and primary buttons while the bar
   const openAbout=async()=>{await openDestination(page,'About');await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible()};
   const group=page.getByRole('group',{name:'Theme Colour',exact:true}),radio=(name:string)=>group.getByRole('radio',{name,exact:true});
   // The default: neutral bars (no environment fill, no strip), the environment colour as the tint.
-  const bar='rgba(249, 249, 249, 0.94)',label='rgb(28, 28, 30)',initial=await chrome(),plain=initial.header!,envTint=initial.button,height=plain.height;expect(plain).toMatchObject({fill:bar,strip:'none',text:label});expect(initial.nav).toMatchObject({fill:bar,text:'rgb(95, 95, 100)'});const envTab=initial.tab;/* The tab uses the readable tint (text on the bar), the button the fill. */if(envTab)expect(envTab).not.toBe('rgb(95, 95, 100)');
+  const bar='rgba(249, 249, 249, 0.88)',label='rgb(28, 28, 30)',initial=await chrome(),plain=initial.header!,envTint=initial.button,height=plain.height;expect(plain).toMatchObject({fill:bar,strip:'none',text:label});expect(initial.nav).toMatchObject({fill:bar,text:'rgb(95, 95, 100)'});const envTab=initial.tab;/* The tab uses the readable tint (text on the bar), the button the fill. */if(envTab)expect(envTab).not.toBe('rgb(95, 95, 100)');
   await openAbout();await expect(page.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await expect(radio('Environment colour')).toBeChecked();
   // Echo THEME-UX-9: every option is one compact row (radio, round swatch and name side by side), not a stacked block.
   const rows=await group.locator('.theme-option').evaluateAll(options=>options.map(o=>{const r=o.getBoundingClientRect(),s=o.querySelector('.theme-swatch')!.getBoundingClientRect(),i=o.querySelector('input')!.getBoundingClientRect();return {height:r.height,swatch:s.width,radio:i.width}}));
@@ -535,5 +535,19 @@ test('V169 theme colour tints the selected tab and primary buttons while the bar
   // R225: Appearance stays for the per-device Text size; the theme colour needs a signed-in partner.
   await expect(page.getByRole('group',{name:'Theme Colour',exact:true})).toHaveCount(0);await expect(page.getByRole('group',{name:'Text Size',exact:true})).toBeVisible();
   expect(s.posts).toEqual([]);
+ }finally{await context.close()}
+});
+
+// R225 B6 (UX-R225-B6-21): on a phone the cash row's "Payment details" button is drawn as text, but its hit area is the whole
+// row (UX-R225-B5-07): a tap anywhere on the row, its chevron end included, reaches the button, at least 44 px tall.
+test('R225 B6: a phone cash row opens Payment details from anywhere on the row',async()=>{
+ const{context,page}=await launch();
+ try{
+  await seed(page,'preference','own',{preferences:preferenceA,account:'C-account',date:'2026-10-09',language:'English'});await saved(page,'Synthetic preference');
+  await page.setViewportSize({width:440,height:956});
+  const button=page.locator('.cash-transactions td.cash-row-transaction .text-action').first();await expect(button).toBeVisible();
+  const hits=await button.evaluate(node=>{const row=node.closest('tr')!.getBoundingClientRect(),y=row.top+row.height/2;
+   return {height:row.height,points:[row.left+4,row.left+row.width/2,row.right-6].map(x=>document.elementFromPoint(x,y)?.closest('button')===node)}});
+  expect(hits.height).toBeGreaterThanOrEqual(44);expect(hits.points).toEqual([true,true,true]);
  }finally{await context.close()}
 });

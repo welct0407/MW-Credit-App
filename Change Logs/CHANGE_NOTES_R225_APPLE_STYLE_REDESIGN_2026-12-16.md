@@ -26,8 +26,8 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | `c99acb3c`, CI fix `872c1d74`; on DEV |
 | B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | Pushed; `Development checks` run 50068346291 on `aa4b9d6d` green; verified by Chase and Echo; fixes re-run |
 | B6a Owner review of B5, Will's six items | Navigation motion, bar height, Management back, inline stepper, Receive Payment fix, DEV tag removed, reviewer tab remembered | UX-R225-B6-01, 02, 06, 09, 10, 13 | M | `nav-motion.ts` (new), `live-main.tsx`, `live-style.css`, `swipe-back.ts`, `CollectionRecords.tsx`, `LateChargeStepper.tsx`, `About.tsx`, `live/LiveHeader.tsx`, `live/MoreView.tsx`, `chat/chat.css` | `738a2f53` (local, not yet pushed); Chase's check pending |
-| B6b Echo's remaining UX items | Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows | UX-R225-B6-03, 04, 05, 07, 08, 11 | M | To fill | In progress |
-| B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | To fill | In progress, built with B6b as one batch |
+| B6b Echo's remaining UX items | Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows | UX-R225-B6-03, 04, 05, 07, 08, 11 | M | `ActionSheet.tsx`, `quiet-focus.ts`, `sheet-exit.ts` (new), `Sheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css` | Built with B6c; Chase pass, Echo's blocker and fixes done; pushed for CI |
+| B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | `About.tsx`, `LoanClose.tsx`, `PaymentCorrectionForm.tsx`, `live-main.tsx`, `ActionSheet.tsx` | Built with B6b; Chase pass, Echo's fixes done; pushed for CI |
 | B7 Liquid Glass | Glass tab bar, bars, sheet and buttons (see below); approved, after B6 | Echo's B7 spec | L | To fill | Not started |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
@@ -420,3 +420,57 @@ Package `aa4b9d6df277f16522d5c37be9859e16b18713c8` (`aa4b9d6d`); CI: `Developmen
 - Services unchanged: read `00130-9wf`, command `00147-z6c` and chat `00099-ln7` on `ca982c02…`; notify `00038-6vq` and jobs `00038-sv9` on `47ffed16…`; `/health` for read, command and chat reports R224 `63e36986`.
 - Rollback target: Hosting `662240c4d46d824a` (release `1797495788967000`, B3 and B4, `872c1d74`). The next batch's rollback target is `5a7538c1123bf9c3`. No secret value was printed.
 - Not checked: signed-in screens on a device, which is for the owner's DEV review. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+
+## DEV Review switch and synthetic review items (17 December 2026 UTC)
+Owner instruction: "Enable Review in DEV".
+- Terraform: commit `4606548e` (DEV-only change: the Review app routes no longer require the agent receipt API) applied from `e7640cf3`. Plan: 1 to change, `REVIEW_APP_ENABLED=true` on the DEV command service, same image `ca982c02…`; applied 17:43Z; a second plan showed no changes. Command revision `00147-z6c` became `00148-rkk`; read, chat, notify and jobs unchanged. The DEV activation file was uploaded as generation `1797529445031479` (previously `1797430896531606`).
+- Readback: an unauthenticated review list read answers 401 (it answered 404 before). `claude-dev-test` gets 403 as expected (it has AI Reviewer but not IG Integration Enabled) and was left unchanged. The owner's company-domain account already maps to partner A with both flags, so nothing was changed for it. Decisions stay "Recording now" in DEV because there is no agent; no money is posted. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+
+Synthetic DEV review items. Owner: "yes, seed a few synthetic review items in DEV", then "insert directly".
+- Why directly: `pwa_put_review_items_v1` can run only as `mw_app_dev`, because EXECUTE on `pwa_notify_review_requested_v1` is checked even when notify is false. So five rows went into `public.pwa_review_items` directly, as `postgres` (the table owner), through the admin route, at 18:16:11Z, using the same column expressions as the live function and `ON CONFLICT DO NOTHING`; no grant, no event, no DELETE.
+- Items: approve open, options open, hold open (no borrower), approve closed REJECTED, manual open. All carry the notice "SYNTHETIC R225"; the borrower is an invented `SYNTHETIC-R225-B1` or none; the image is null; the open items expire on 24 December.
+- IDs (sha256 of "SYNTHETIC-R225-<n>"):
+  - `920db2944714d454c38d1e79452a98c9134c65fa74424c5df81f0d9081d15e6a`
+  - `09af2537185dd981c1072f9d7730501a11ae8c6b812ce8eaa84bbb8f300cf709`
+  - `0a297647430aa539c814908aa60d4a81492ed019fd8c5f4b6e467cddff9b1a35`
+  - `4a6960c1631b51458b6e48caf6137c458a368563d9bac4bda263ada072fd67ec`
+  - `cae11183961ffb5d343fb358a980961b0b9dfe26355fb3af81483bafdbe42450`
+- Read-back: 75 items (70 plus 5) and still 47 `review.requested` events. The app's list read through the PWA parser gave 27 items, 0 rejected, and a to-do count of 4.
+- Removal, not run: a DELETE of those five IDs guarded by the "SYNTHETIC R225" notice, as `postgres`.
+- Finding: DEV holds 70 refreshed closed review items from the PROD snapshot, and those from the last 7 days show under Done.
+
+## B6b and B6c as built (Byte)
+B6b and B6c are one batch (owner: "i'll validate after all are done"), built on `e7640cf3`, uncommitted.
+- B6-03: opening a borrower, a Collection tile or a loan uses the same slide as the More pages; a loan shows its title and placeholder rows at once. B6-04: the sheet slides down when it closes and the bar title behind it stays the same. B6-11: the bar title is the action's name on New and Edit Charge, Close Loan, Rollover Loan and Default Loan, in English and Thai.
+- B6-07: the bars are 88% opaque with blur, set as tokens in `tokens.css`, solid where blur is unsupported and without blur in high contrast. B6-08: built as black-translucent, then reverted to `default` on Echo's blocker (B6-08b below); `index.html` is unchanged. The 59 px top-inset test stays.
+- B6-05: after opening a page focus moves to its heading; after Back or a swipe it returns to the row that was opened, with no focus ring after a tap. The test checks the mechanism, since the test browsers never draw this ring.
+- Two-line charge rows: each row went from 152 px to 113 px. Chase's items: the "Today's Charges" heading row wraps instead of squeezing the heading (tested at 320, 360, 390 and 440 px, Default and Largest, English and Thai); the reviewer hint is kept per user (the old shared key is migrated and a 403 clears only that user's hint); the `quiet-focus` import fix for `npm test`.
+- B6-12: Chat, Saved Changes and each Management section open with the large title; About and Saved Changes keep their heading for screen readers only. B6-15: the name search shows only on Borrowers, Collection, Loans and Payments (removed from Management sections and Referrers). B6-20: Sign Out now asks for confirmation in an action sheet (`ActionSheet.tsx`; bottom sheet on a phone, centred alert from 768 px; Cancel has focus first). B6-21: the Draft Actions disclosure becomes a 44 px Clear Draft button; Request Reference uses the app chevron; Review's To Do and Done is a segmented control; Saved Changes' Remove buttons are plain red text, still 44 px; Cash "Payment details" needed no change (a tap anywhere on the row opens it, at least 44 px tall). Held items 14 and 16 to 19 are untouched.
+- Tests changed for the new behaviour: the shared sign-out helper and `phase5-offline-sdk` confirm in the action sheet; the R201 and late-charge blank-tap tests tap after the stepper; `openR199` waits for the slide; `saved-drafts-list` hovers a paragraph.
+- Byte's checks: typecheck pass; lint the two old findings only; `npm test` 1636 tests, 1635 passed, 0 failed; 29 focused specs on mobile-webkit, mobile-chromium and tablet-webkit-portrait: 1163 passed, 203 skipped, 5 failed (three test updates fixed, then passed on all three projects; `payment-command:324`, "Notifications not updated" clipped in the header, fails the same way at `e7640cf3` and `e10dbde8` on local WebKit, so B6b did not cause it; watch CI's WebKit shard).
+- Echo's review covered a phone in English light and Thai dark, iPad portrait in Thai light, and desktop at 1280 px in English light and Thai dark. Result: one blocker and three fixes, all made in this batch.
+  - The blocker was B6-08b: `black-translucent` would draw white status-bar text over the light bars, and iOS reads that setting only when the app is added to the Home Screen. It is reverted to `default`, and the edge-to-edge status zone moves to B7.
+  - B6-05b: after a tapped Cancel, Receive Payment no longer shows a focus ring. The new `markQuiet` in `quiet-focus.ts` is used by `Sheet.tsx` and `ActionSheet.tsx`.
+  - B6-11b: Payment History's bar title reads "Payment History" ("ประวัติรับชำระ").
+  - B6-03b: form opens from a loan now slide in like the other pages; this took two lines in `LoanRecord.tsx`.
+  - Deferred to B7 or held item 17: the native disclosure triangles on the Payments and Payment History rows (B6-21b), and Clear Draft as a boxed icon in the payment sheet (B6-21c).
+  - Bar opacity can't be judged in headless WebKit; B7 replaces those tokens.
+- Chase's adversarial check passed all ten areas with no product defect:
+  - Sign Out sheet: geometry, focus, every cancel path, and exactly one sign-out.
+  - Rapid push and Back: no nav layer or inert element left behind.
+  - Sheet exit: no stuck sheet or inert element.
+  - Bars and Increase Contrast.
+  - The Today's Charges wrap at 320 and 360 px at Largest, in English and Thai.
+  - The per-user reviewer hint, including the migration and a 403 for a second user.
+  - Large titles and search, and Clear Draft, which removes only the draft.
+
+  Fixed after Chase's check: the `more-tab:271` heading race (5 of 5 with `--repeat-each=5`), and a guard so a second tap on Sign Out is ignored.
+
+  Open: a restored view can briefly use another user's reviewer hint, because the uid isn't known when the view mounts. It is low, and was not seen on screen.
+
+  Not checked live: the Thai Sign Out sheet, the Thai action titles, and the no-blur fallback.
+- Test fixes after the last round, test files only:
+  - `more-tab:249`: its mock now answers the borrower detail read.
+  - `list-return:524` (LRP-BOR-1): now waits for the loans read and the end of the motion. It passed 30 of 30.
+- Byte's final checks: typecheck passed; lint shows only the two old findings; `npm test` passed 1635 of 1636 tests, with 0 failing and 1 skipped. The focused run of payment-sheet, phase5-borrower, more-tab, header-back, loan-rollover and list-return on the three projects gave 517 passed, 26 skipped and 0 failed.
+- DEV deployment: pending a green CI run on this push. B6a, B6b and B6c deploy together; B6a was not deployed alone, because the owner validates after all of B6.
