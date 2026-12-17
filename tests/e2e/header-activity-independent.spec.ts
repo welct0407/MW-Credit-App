@@ -32,7 +32,7 @@ async function launch(language:'English'|'ไทย'='English'){
   return r.abort()});
  await page.goto('https://dev-lm.mw-credit.com');assertServed(fixture);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
  await page.evaluate(async()=>{const sdk=(window as any).__syntheticSdk;await sdk.fixtureSignIn(sdk.fixtureGetAuth(),'synthetic-custom-token')});
- const kpis=page.getByRole('heading',{name:'KPIs',exact:true});await expect(refresh(page)).toBeVisible();await expect.poll(()=>repo(page,'authorized')).toBe(true);
+ const kpis=page.getByRole('heading',{name:'Key Figures',exact:true});await expect(refresh(page)).toBeVisible();await expect.poll(()=>repo(page,'authorized')).toBe(true);
  await page.reload();await expect(refresh(page)).toBeVisible();await expect.poll(async()=>!!await repo(page,'cached','json:https://mw-credit-app-command-dev-test.run.app/api/dashboard')).toBe(true);
  // Records every moment a `.activity` label or a `.syncing` bar exists in the header cell, even for a few milliseconds.
  await page.addInitScript(()=>{const seen={activity:[] as string[],syncing:0,percent:false};(window as any).__headerSeen=seen;const scan=()=>{for(const el of document.querySelectorAll('.header-sync-cell .live-sync-status.activity'))if(!seen.activity.includes(el.textContent??''))seen.activity.push(el.textContent??'');const bar=document.querySelector('.header-sync-cell .live-sync-status.syncing');if(bar){seen.syncing++;if(bar.querySelector('.header-load-percent')&&bar.querySelector('progress'))seen.percent=true}};new MutationObserver(scan).observe(document,{subtree:true,childList:true,characterData:true,attributes:true});scan()});

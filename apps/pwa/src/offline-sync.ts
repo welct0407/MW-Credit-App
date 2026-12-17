@@ -81,7 +81,7 @@ const REJECTION_MESSAGES:Record<string,[string,string]>={
   request_discarded:['This saved change was discarded on this device.','รายการที่บันทึกนี้ถูกทิ้งบนอุปกรณ์นี้แล้ว'],
  };
 /** R136 (V139): the cash pool refusal of a new loan (loan.create only; the shared code's text stays neutral). */
-export const LOAN_CASH_POOL_REFUSAL:[string,string]=['Not enough cash in the cash pool. Lower the amount or add contributed capital.','เงินในกองทุนไม่พอ ลดจำนวนเงินหรือเพิ่มเงินทุนสมทบ'];
+export const LOAN_CASH_POOL_REFUSAL:[string,string]=['Not enough cash in the cash pool. Lower the amount or add contributed capital.','เงินกองกลางไม่พอ ลดจำนวนเงินหรือเพิ่มเงินสมทบกองกลาง'];
 /** The plain reason of a rejection code, or null for an unknown code; loan.create names the cash pool for insufficient_funds. */
 export function rejectionReason(code:string,thai:boolean,operation?:string|null):string|null{
  const entry=operation==='loan.create'&&code==='insufficient_funds'?LOAN_CASH_POOL_REFUSAL:REJECTION_MESSAGES[code];return entry?entry[thai?1:0]:null;

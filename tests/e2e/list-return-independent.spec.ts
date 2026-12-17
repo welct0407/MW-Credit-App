@@ -222,7 +222,7 @@ test.describe('list return on the real pages',()=>{
   await scrollTo(page,'[data-record-id="R-X30"]');await page.waitForTimeout(100);
   const before=await track(page,'[data-record-id="R-X30"]');expect(before.scrollY+before.scrollerTops.reduce((a,b)=>a+b,0)).toBeGreaterThan(300);
   await page.locator('[data-record-id="R-X30"]').evaluate(node=>(node as HTMLElement).click());
-  await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
   const top=await page.evaluate(()=>{const scrolled:number[]=[];document.querySelectorAll('main *').forEach(n=>{if(/^(auto|scroll)$/.test(getComputedStyle(n).overflowY)&&n.scrollTop>0)scrolled.push(n.scrollTop)});return {y:scrollY,scrolled}});
   expect(top.y,'the referrer page opens at the top').toBe(0);expect(top.scrolled).toEqual([]);
   // In the detail: go to the bottom, open a history row, come back.
@@ -253,11 +253,11 @@ test.describe('list return on the real pages',()=>{
   const before=await track(page,target);expect(before.scrollY+before.scrollerTops.reduce((a,b)=>a+b,0)).toBeGreaterThan(300);
   await page.locator(target).evaluate(node=>(node as HTMLElement).click());await expect(page.locator('[data-record-id="relatedLoanLabel"]')).toBeVisible();
   await scrollTo(page,'[data-record-id="relatedLoanLabel"]');const inner=await track(page,'[data-record-id="relatedLoanLabel"]');
-  await page.locator('[data-record-id="relatedLoanLabel"]').evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.locator('[data-record-id="relatedLoanLabel"]').evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,'[data-record-id="relatedLoanLabel"]')).focus).toBe('relatedLoanLabel');await settleBack(page);
   near((await track(page,'[data-record-id="relatedLoanLabel"]')).rowTop!,inner.rowTop!,3);
-  await page.getByRole('button',{name:/^Back to expenses/}).first().click();
+  await page.getByRole('button',{name:/^Back to Expenses/}).first().click();
   await expect.poll(async()=>(await track(page,target)).focus).toBe('rr1:L-X30');await settleBack(page);
   const after=await track(page,target);near(after.rowTop!,before.rowTop!,3);near(after.scrollY,before.scrollY,3);
  });
@@ -319,7 +319,7 @@ test.describe('list return on the real pages',()=>{
   // Compact (1051-1199px, iPad landscape): the board beside the detail on one page scroll and no section scrollers. A charge
   // detail and Back, then the loan link (a workspace remount) and Back, each return the page and the row where they were.
   if(layout(page)==='compact'){
-   for(const [selector,back,focus] of [['.charge-tile-action[data-record-id="ch-20"]','Back to charges','ch-20'],['.charge-loan-link[data-record-id="ch-20:loan"]','Back to loans','ch-20:loan']]){
+   for(const [selector,back,focus] of [['.charge-tile-action[data-record-id="ch-20"]','Back to Charges','ch-20'],['.charge-loan-link[data-record-id="ch-20:loan"]','Back to Loans','ch-20:loan']]){
     await scrollTo(page,selector);await page.waitForTimeout(100);
     const before=await track(page,selector);expect(before.scrollerTops,'no section scroller').toEqual([]);expect(before.scrollY,'the page scrolled to the row').toBeGreaterThan(100);
     await page.locator(selector).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:back})).toBeVisible();
@@ -334,15 +334,15 @@ test.describe('list return on the real pages',()=>{
   const lists=await panelTops(page);expect(lists.list).toBeGreaterThan(100);
   const chargeSel='.charge-tile-action[data-record-id="ch-20"]';await scrollTo(page,chargeSel);await page.waitForTimeout(100);
   const detail0=await panelTops(page),row0=await track(page,chargeSel);expect(detail0.detail).toBeGreaterThan(100);
-  await page.locator(chargeSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to charges'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to charges'}).click();
+  await page.locator(chargeSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Charges'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Charges'}).click();
   await expect.poll(async()=>(await track(page,chargeSel)).focus).toBe('ch-20');await settleBack(page);
   let tops=await panelTops(page);near(tops.list!,lists.list!,2);near(tops.detail!,detail0.detail!,3);near((await track(page,chargeSel)).rowTop!,row0.rowTop!,3);
   // The loan link replaces the whole workspace (grid remount): both panels come back.
   const loanSel='.charge-loan-link[data-record-id="ch-20:loan"]';await scrollTo(page,loanSel);await page.waitForTimeout(100);
   const detail1=await panelTops(page),loan0=await track(page,loanSel);
-  await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,loanSel)).focus).toBe('ch-20:loan');await settleBack(page);
   tops=await panelTops(page);near(tops.list!,lists.list!,2);near(tops.detail!,detail1.detail!,3);near((await track(page,loanSel)).rowTop!,loan0.rowTop!,3);
  });
@@ -370,22 +370,22 @@ test.describe('list return on the real pages',()=>{
    return undefined;
   });
   await menu(page,'Borrowers');await page.locator('.borrower-tile-main').first().click();
-  await expect(page.locator('.loan-record')).toHaveCount(25);await page.getByRole('button',{name:'Next loans page',exact:true}).click();
+  await expect(page.locator('.loan-record')).toHaveCount(25);await page.getByRole('button',{name:'Next Loans Page',exact:true}).click();
   const loanSel='.loan-record[data-record-id="pl-27"]';await expect(page.locator(loanSel)).toBeVisible();await expect(page.locator('.loan-record')).toHaveCount(5);
   await scrollTo(page,loanSel);await page.waitForTimeout(100);const loan0=await track(page,loanSel);
-  await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
+  await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
   // Related charges page 2, then a charge.
-  await expect(page.locator('[data-record-id="rc-3"]')).toBeVisible();await page.getByRole('button',{name:'Next related page',exact:true}).click();
+  await expect(page.locator('[data-record-id="rc-3"]')).toBeVisible();await page.getByRole('button',{name:'Next Related Page',exact:true}).click();
   const chargeSel='[data-record-id="rc-27"]';await expect(page.locator(chargeSel)).toBeVisible();await scrollTo(page,chargeSel);await page.waitForTimeout(100);const charge0=await track(page,chargeSel);
   await page.locator(chargeSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByText('Charge date').first()).toBeVisible();
   await page.getByRole('button',{name:/^Back/}).first().click();
-  await expect(page.getByRole('button',{name:'Previous related page',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Previous Related Page',exact:true})).toBeVisible();
   await expect.poll(async()=>(await track(page,chargeSel)).focus).toBe('rc-27');await settleBack(page);
-  near((await track(page,chargeSel)).rowTop!,charge0.rowTop!,3);await expect(page.getByRole('button',{name:'Previous related page',exact:true})).toBeVisible();
+  near((await track(page,chargeSel)).rowTop!,charge0.rowTop!,3);await expect(page.getByRole('button',{name:'Previous Related Page',exact:true})).toBeVisible();
   // Back to the borrower: page 2 of the loans and the opened loan.
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,loanSel)).focus).toBe('pl-27');await settleBack(page);
-  await expect(page.locator('.loan-record')).toHaveCount(5);await expect(page.getByRole('button',{name:'Previous loans page',exact:true})).toBeVisible();
+  await expect(page.locator('.loan-record')).toHaveCount(5);await expect(page.getByRole('button',{name:'Previous Loans Page',exact:true})).toBeVisible();
   near((await track(page,loanSel)).rowTop!,loan0.rowTop!,3);
  });
 
@@ -399,28 +399,28 @@ test.describe('list return on the real pages',()=>{
    const one=/^\/api\/upcoming-charges\/([^/]+)\/(.+)$/.exec(path);if(one)return {ok:true,source:'dev',businessDate:BD,asOf:ASOF,borrowerLabel:'ผู้กู้ Upcoming',items:events,dateTotals:dates,nextCursor:null};
    return undefined;
   });
-  await menu(page,'Upcoming charges');const target='[data-record-id="up-20"]';await expect(page.locator(target)).toBeVisible();
+  await menu(page,'Upcoming Charges');const target='[data-record-id="up-20"]';await expect(page.locator(target)).toBeVisible();
   await scrollTo(page,target);await page.waitForTimeout(100);const before=await track(page,target);expect(before.scrollY+before.scrollerTops.reduce((a,b)=>a+b,0)).toBeGreaterThan(200);
   await page.locator(target).evaluate(node=>(node as HTMLElement).click());await expect(page.locator('[data-record-id="ev-3"]')).toBeVisible();await page.waitForTimeout(300);
   const top=await page.evaluate(()=>{const scrolled:number[]=[];document.querySelectorAll('main *').forEach(n=>{if(/^(auto|scroll)$/.test(getComputedStyle(n).overflowY)&&n.scrollTop>0)scrolled.push(n.scrollTop)});return {y:scrollY,scrolled}});
   expect(top.y,'window scroll when the date opened').toBe(0);expect(top.scrolled).toEqual([]);
   await scrollTo(page,'[data-record-id="ev-15"]');const inner=await track(page,'[data-record-id="ev-15"]');
-  await page.locator('[data-record-id="ev-15"]').evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to upcoming date'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to upcoming date'}).click();
+  await page.locator('[data-record-id="ev-15"]').evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Upcoming Date'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Upcoming Date'}).click();
   await expect.poll(async()=>(await track(page,'[data-record-id="ev-15"]')).focus).toBe('ev-15');await settleBack(page);near((await track(page,'[data-record-id="ev-15"]')).rowTop!,inner.rowTop!,3);
-  await page.getByRole('button',{name:'Back to upcoming charges'}).click();
+  await page.getByRole('button',{name:'Back to Upcoming Charges'}).click();
   await expect.poll(async()=>(await track(page,target)).focus).toBe('up-20');await settleBack(page);
   const after=await track(page,target);near(after.rowTop!,before.rowTop!,3);near(after.scrollY,before.scrollY,3);
  });
 
  test('Referrers: a settlement and the rebate opened from it each return to their own row',async({page})=>{
   await signIn(page,base,()=>undefined,(path,_u,method)=>{if(method!=='GET')return undefined;const r=referrerRoute(path);return r?{...r.body,__status:r.status}:undefined});
-  await menu(page,'Referrers');await page.locator('[data-record-id="R-MAI"]').click();await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await menu(page,'Referrers');await page.locator('[data-record-id="R-MAI"]').click();await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
   const settlement='[data-record-id^="settlement:"]';await expect(page.locator(settlement)).toBeVisible();await scrollTo(page,settlement);
   const key=(await page.locator(settlement).getAttribute('data-record-id'))!,sel=`[data-record-id="${key}"]`,inDetail=await track(page,sel);
   await page.locator(sel).evaluate(node=>(node as HTMLElement).click());
   const rebate='[data-record-id="rr1:L-PAID"]';await expect(page.locator(rebate)).toBeVisible();await scrollTo(page,rebate);const inSettlement=await track(page,rebate);
-  await page.locator(rebate).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:/^Back to referrer/}).first()).toBeVisible();
+  await page.locator(rebate).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:/^Back to Referrer/}).first()).toBeVisible();
   await page.getByRole('button',{name:/^Back/}).first().click();
   await expect.poll(async()=>(await track(page,rebate)).focus).toBe('rr1:L-PAID');await settleBack(page);near((await track(page,rebate)).rowTop!,inSettlement.rowTop!,3);
   await page.getByRole('button',{name:/^Back/}).first().click();
@@ -436,7 +436,7 @@ test.describe('list return on the real pages',()=>{
  async function openAssessments(page:Page){
   await signIn(page,base,()=>undefined,assessmentCommand);
   await menu(page,'Management');
-  const section=page.getByRole('button',{name:'Loan assessments',exact:true}).filter({visible:true});
+  const section=page.getByRole('button',{name:'Loan Assessments',exact:true}).filter({visible:true});
   await section.first().click();
   await expect(page.locator('[data-record-id="as-30"]')).toBeVisible();
  }
@@ -444,7 +444,7 @@ test.describe('list return on the real pages',()=>{
   await openAssessments(page);const sel='[data-record-id="as-40"]';
   await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);expect(before.scrollY+before.scrollerTops.reduce((a,b)=>a+b,0)).toBeGreaterThan(300);
   await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('heading',{name:'ASSESS-40'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to assessments'}).first().click();
+  await page.getByRole('button',{name:'Back to Assessments'}).first().click();
   await expect.poll(async()=>(await track(page,sel)).focus).toBe('as-40');await settleBack(page);
   const after=await track(page,sel);near(after.rowTop!,before.rowTop!,3);
  });
@@ -456,7 +456,7 @@ test.describe('list return on the real pages',()=>{
   expect(shape.scrollers.length,'exactly one scrolling container around the rows: '+shape.scrollers.join(' > ')).toBe(1);expect(shape.scrollers[0]).toContain('management-workspace');expect(shape.windowScrolls,'the window itself must not scroll').toBe(false);
   await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);expect(before.scrollerTops[0]).toBeGreaterThan(300);
   await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('heading',{name:'ASSESS-40'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to assessments'}).first().click();
+  await page.getByRole('button',{name:'Back to Assessments'}).first().click();
   await expect.poll(async()=>(await track(page,sel)).focus).toBe('as-40');await settleBack(page);
   const after=await track(page,sel);near(after.rowTop!,before.rowTop!,3);near(after.scrollerTops[0],before.scrollerTops[0],3);
  });
@@ -481,8 +481,8 @@ test.describe('list return on the real pages',()=>{
   await menu(page,'Borrowers');await page.locator('.borrower-tile-main').first().click();
   await expect(page.locator('.loan-record')).toHaveCount(25);
   const sel='.loan-record[data-record-id="ol-20"]';await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);
-  await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,sel)).focus,{timeout:4000}).toBe('ol-20');await settleBack(page);
   near((await track(page,sel)).rowTop!,before.rowTop!,3);expect(recordReads,'the borrower record was fetched again after Back').toBeGreaterThan(1);
  });
@@ -492,7 +492,7 @@ test.describe('list return on the real pages',()=>{
   await page.setViewportSize({width:1280,height:720});
   const rows=Array.from({length:40},(_,i)=>({id:'ch-'+i,label:'Holder '+i,name:'Holder '+i,holderId:'ch-0',currentBalance:'10',cashIn:'1',cashOut:'1',active:true,isDefault:false}));
   await signIn(page,base,()=>undefined,(path,_u,method)=>{if(method!=='GET')return undefined;if(path.startsWith('/api/management/'))return {ok:true,source:'dev',asOf:ASOF,businessDate:BD,items:rows,nextCursor:null};return undefined});
-  await menu(page,'Management');await page.getByRole('button',{name:'Cash accounts',exact:true}).filter({visible:true}).first().click();
+  await menu(page,'Management');await page.getByRole('button',{name:'Cash Accounts',exact:true}).filter({visible:true}).first().click();
   await expect(page.locator('.cash-accounts-layout')).toBeVisible();await page.waitForTimeout(500);
   const shape=await page.evaluate(()=>{const layout=document.querySelector('.cash-accounts-layout') as HTMLElement,panes=Array.from(layout.children) as HTMLElement[],cash=document.querySelector('main>.management-cash') as HTMLElement,heading=cash.querySelector('header') as HTMLElement;
    return {panes:panes.map(p=>({overflow:getComputedStyle(p).overflowY,scrolls:p.scrollHeight>p.clientHeight+1,h:p.clientHeight})),winScrolls:document.documentElement.scrollHeight>innerHeight+1,cashScrolls:cash.scrollHeight>cash.clientHeight+1,headingTop:heading.getBoundingClientRect().top,mainTop:(document.querySelector('main') as HTMLElement).getBoundingClientRect().top}});
@@ -527,8 +527,8 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
   await page.locator('.borrower-tile-main').nth(50).scrollIntoViewIfNeeded();await page.locator('.borrower-tile-main').nth(50).click();
   await expect(page.locator('.loan-record')).toHaveCount(25);
   const sel='.loan-record[data-record-id="ll-20"]';await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);
-  await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('article',{name:'Loan details'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('article',{name:'Loan Details'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,sel)).focus).toBe('ll-20');await settleBack(page);
   near((await track(page,sel)).rowTop!,before.rowTop!,3);await expect(page.locator('.loan-record')).toHaveCount(25);
  });
@@ -541,7 +541,7 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
   await page.locator(tile).evaluate(node=>(node as HTMLElement).click());await expect(page.locator('.loan-record')).toHaveCount(25);await page.waitForTimeout(600);
   const open=await tops(page);expect(open.y,'window at the top').toBe(0);expect(open.detail??0,'detail panel at the top').toBe(0);
   if(open.list!==null&&page.viewportSize()!.width>1050)near(open.list,listBefore.list!,2);// two panes: the list stays where it was
-  await page.getByRole('button',{name:/^Back to (list|Borrowers)/}).first().click();
+  await page.getByRole('button',{name:/^Back to (List|Borrowers)/}).first().click();
   await expect.poll(async()=>(await track(page,tile)).focus).toBe('lb-50');await settleBack(page);
   const after=await track(page,tile);near(after.rowTop!,before.rowTop!,3);near(after.scrollY,before.scrollY,3);
  });
@@ -553,7 +553,7 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
    const one=/^\/api\/borrowers\/(pg-\d+)$/.exec(path);if(one)return {...env,item:records.find(r=>r.id===one[1])};
    return undefined;
   },()=>undefined);
-  const next=page.getByRole('button',{name:'Next borrowers page',exact:true}),previous=page.getByRole('button',{name:'Previous borrowers page',exact:true});
+  const next=page.getByRole('button',{name:'Next Borrowers Page',exact:true}),previous=page.getByRole('button',{name:'Previous Borrowers Page',exact:true});
   await expect(page.locator('.borrower-tile-main')).toHaveCount(100);
   // Two panes: a borrower is open on page 1; Next replaces the list and closes the detail.
   if(!stacked(page)){
@@ -563,7 +563,7 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
   }else{await next.scrollIntoViewIfNeeded();await next.click();await expect(page.locator('.borrower-tile-main')).toHaveCount(50)}
   // Page 2: open a row, Back, and change page at once.
   const tile='.borrower-tile-main[data-record-id="pg-140"]';await scrollTo(page,tile);await page.locator(tile).evaluate(node=>(node as HTMLElement).click());await expect(page.locator('.detail-panel')).toContainText('English 140');
-  await page.getByRole('button',{name:/^Back to (list|Borrowers)/}).first().click();
+  await page.getByRole('button',{name:/^Back to (List|Borrowers)/}).first().click();
   await previous.scrollIntoViewIfNeeded();await previous.click();await expect(page.locator('.borrower-tile-main')).toHaveCount(100);
   await page.waitForTimeout(2300);
   const top=await page.evaluate(()=>window.scrollY+((document.querySelector('.list-panel') as HTMLElement)?.scrollTop??0));
@@ -586,7 +586,7 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
   const panel=page.locator('.detail-panel');await expect(panel).toContainText('English 5');await expect(panel).toContainText('9,000');
   await expect.poll(()=>detailReads).toBeGreaterThan(0);
   // Back while the read is pending, then let it land: the list stays, the borrower does not reopen.
-  await page.getByRole('button',{name:/^Back to (list|Borrowers)/}).first().click();
+  await page.getByRole('button',{name:/^Back to (List|Borrowers)/}).first().click();
   await expect(page.locator('.detail-panel.unselected, .list-panel').first()).toBeVisible();
   const frames:string[]=[];for(let i=0;i<14;i++){frames.push(await page.evaluate(()=>String(!!document.querySelector('.detail-panel:not(.unselected) h2')||/English 5/.test((document.querySelector('.detail-panel')as HTMLElement)?.innerText??'')&&innerWidth<=1050&&!!document.querySelector('.loan-record-list')))); await page.waitForTimeout(100)}
   expect(frames.filter(f=>f==='true').length,'borrower page reappeared after Back').toBe(0);

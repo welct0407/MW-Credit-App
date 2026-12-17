@@ -22,9 +22,9 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | --- | --- | --- | --- | --- | --- |
 | B1 Accessibility floor and type | Text follows the iPhone text size and an in-app Text Size; system font; one type scale; contrast and naming fixes; lists do not claim empty while loading | A11Y-01, 02, 04; COLOR-03; TYPE-01, 02; FEEDBACK-01, 03 | M | `tokens.css` (new), `text-size.ts` (new), the three stylesheets, `About.tsx`, `CollectionRecords.tsx`, `ReadFailure.tsx` | `5129a168`, corrections `c6e478f5`, `5c2bb419`; verified; CI fix `9c8709bd`; `Development checks` run 49899871402 green |
 | B2 Colour tokens and dark | Every colour is a role token; dark follows the system; tint passes in light and dark; Dashboard figures use label colour plus signal roles | COLOR-01, 02, 04, 05; A11Y-03; THEME-UX-18 to 21 (Appearance preview) | L | `tokens.css`, the three stylesheets, `theme-colour.ts`, `About.tsx`, `Dashboard.tsx`, `ManagementAnalytics.tsx`, `offline.html` (dark rule only) | `b4eb1bdc`, CI fix `f6883449`; verified by Chase and Echo; on DEV |
-| B3 Navigation and bars | Neutral translucent bars; four tabs with More; no drawer; large titles that collapse; push and back motion; DEV tag; safe areas | NAV-01, 02, 03, 05; MOTION-01; LAYOUT-01 | L | `LiveHeader.tsx`, `MoreView.tsx` (new), `live-main.tsx`, `menu-drawer.ts` (deleted), `workspace-gestures.ts`, `live-style.css`, root `index.html`, `theme-colour.ts` | Pushed with this batch (hash at the next push or closure); verified by Chase and Echo; fixes re-run |
-| B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | Pushed with this batch (hash at the next push or closure); verified by Chase and Echo; fixes re-run |
-| B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | To fill |
+| B3 Navigation and bars | Neutral translucent bars; four tabs with More; no drawer; large titles that collapse; push and back motion; DEV tag; safe areas | NAV-01, 02, 03, 05; MOTION-01; LAYOUT-01 | L | `LiveHeader.tsx`, `MoreView.tsx` (new), `live-main.tsx`, `menu-drawer.ts` (deleted), `workspace-gestures.ts`, `live-style.css`, root `index.html`, `theme-colour.ts` | `9a076982`; on DEV |
+| B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | `c99acb3c`, CI fix `872c1d74`; on DEV |
+| B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | This commit; verified by Chase and Echo; fixes re-run |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
 
@@ -203,6 +203,78 @@ B4 re-run after the fixes (Byte):
 
 Chase's quick check of findings 9 and 10 on mobile-webkit: pass. One banner when a held POST completes after Done, none for a rejected result; posting, queue and reconciliation code unchanged; PaymentResult renders the real present, changed and missing shapes and shows "Current details could not be loaded" for a malformed body. Chase noted the post-Done listener survived sign-out; it is now owner-bound (`posted-announcements.ts`): armed per owner's offline repository and dropped on a final outcome, sign-out or owner change. A new `payment-sheet-independent` case (queue, Done, different owner signs in, first request posts: no banner) fails with the drop disabled. Rerun: lint pass (two existing warnings), typecheck pass, `npm test` 1622/0, `payment-sheet-independent` on mobile-webkit 8 passed, 1 skipped. The B4 commit hash goes in at the next push or at closure.
 
+B5 summary (Byte):
+
+- Wording (COPY-01, 02): a Title Case pass on about 290 strings, each with a Thai pair; "This Month", "Last 30 Days" and "Key Figures" (ตัวเลขสำคัญ) replace KPIs; figure labels are sentence case, for example "Total cash pool".
+- Charts (CHART-01, 02): Analytics bar lists use the new `bar-share.ts` with a lead sentence; incomplete totals fall back to amounts; the Values disclosure is gone for those lists, while line and bar charts keep theirs.
+- Cash and NAV-04: cash rows take two lines on phones (presentation only); the iPad portrait column is capped at 700 px and More at 560 px.
+- Folded-in deferrals: B2-11, B3-07, B3-08, B3-09, B4-09, B4-10, B4-11, B4-12, B4-13.
+- THEME-UX-19, 20, 21 (carried from R224): `preference-save.ts` has a 13-line, message-only diff.
+- Test harness fix: `collection-read` gets a versioned preference answer for the R208 race.
+- Deviations: B3-11 (record slide) is deferred (decision below); the R208 reopen flake at line 347 was not investigated (0 in 45 runs); icon-button names are Title-Cased too; the saved-changes status row stays sentence case; bar rows take two lines and use the pager.
+- Tests: new `bar-share.test.mjs`; 52 specs updated; an `editPayment` helper is added.
+
+UX-R225-B3-11 deferred (Archie). Push/back slide applies to More pages only. Records open through staged component state in more than a dozen places, with scroll and list-return effects, and Back is registered in 36 components, so there is no single point to wrap without changing list-return behaviour. Decision 12 of the plan is narrowed accordingly. A later release can do it by first routing record open and close through one navigation helper (phone layouts only), then adding the transition there. For the owner's DEV review: a record still opens without a slide.
+
+B5 checks (Byte, working tree):
+
+| Command | Result |
+| --- | --- |
+| lint, typecheck | Pass |
+| `npm test` | 1626 pass, 0 fail, 1 skipped |
+| Focused specs, three projects, after fixes | Pass, apart from `payment-command:321`, which fails at baseline |
+| R208 repeated | 45 of 45 |
+
+Chase's B5 verdict: pass with notes.
+
+- `preference-save.ts` changes the message and the error flag only; command build, `expectedVersion`, `savePending`, sync, retry and the mirror are unchanged. In the browser the interim copy appears with `role=status`, in English and Thai, Custom hides the saved text, and the failure path uses `role=alert` and `is-error` (V169).
+- Wording diff: 193 removed literals checked against every comparison (only 'New chat' is still compared, and only its display string changed); no command field, enum, path or storage key changed; the five statuses are untouched; 855 `t()` pairs all have Thai; 48 aria-labels changed, all case-only; `offline.html` and `sw.js` have no diff.
+- `bar-share`: display-only float shares at 0.1% (they may not sum to exactly 100%); the incomplete or non-positive fallback is covered by 4 of 4 unit tests; values match the old Values table, minus the "Other borrowers" aggregate; the P6 T8 analytics spec passes.
+- `payment-sheet` passes 16, 2 skipped on mobile-webkit and tablet portrait; LoanForm 5 of 5 with the payload unchanged; cash rows show no overflow at 440, 820 or 1180 px (Chromium).
+- Not verified: dark appearance of the bar list and cash rows, and a real iPhone.
+
+Echo's B5 verdict: no blockers. Fixed in B5: B5-01, 02 (remaining Title Case headings and buttons; "Active Loans"); B5-03 (field and column labels to sentence case); B5-04, 05, 06 (one Thai term per concept; the owner may change สินเชื่อ, เงินกองกลาง, เงินต้นคงค้าง, ที่คาดการณ์, รายการเรียกเก็บล่วงหน้า, กลับไปที่ …, รายการรับชำระ; Byte will send the full list); B5-07 (cash rows titled by counterparty, whole row tappable); B5-08 (duplicate Analytics heading removed); B5-09 (expense sign and colour follow Cash); B5-10 (theme status under the heading); B5-11 ("Colour saved."); B5-12 (iPad More title aligned); B5-13 (sidebar collapse button fixed); B5-14 (cash-holder toggle named); B5-15 (grey boxed section headers become plain group headings); B5-16, part (app chevrons on Cash disclosures). Left for owner feedback: boxed allocation rows in the payment sheet, the native date plus formatted date, and the record slide (B3-11, deferred). Echo did not review: dark in Thai, iPad and desktop dark, English Largest, iPad landscape, the queued path, Payment Details, real data, and device-only items.
+
+B5 review fixes as built (Byte): Title Case headings and button names; sentence case field, figure and column labels; "Open loans" became "Active Loans". Cash rows show labels instead of raw server codes (`cashTransactionLabel`, new in `cash-view.ts`): title "Payment · Nok", the whole row tappable, with a chevron ("Payment details" is not a real server code, so it shows as sent). Theme, layout and LoanForm items are fixed as Echo listed, including "Colour saved." and "Fill in this field." as the LoanForm fallback. B5-09: no code change; Cash sends the expense amount negative and Analytics positive (V132 lines 1090 and 1146), and each screen shows it correctly with real data (Echo's harness fed -2400 to both).
+
+Thai terms changed: loan สัญญา/เงินกู้ to สินเชื่อ (the rollover's ต่อสัญญา stays), New Loan สินเชื่อใหม่, loan date วันที่กู้, Active Loans สินเชื่อที่ใช้งาน; cash pool เงินกองกลางรวม, เงินกองกลางที่พร้อมใช้, เงินกองกลางสูงสุด 30 วันล่าสุด (Analytics' เงินทุนสูงสุด treated as the same pool), เงินสมทบกองกลาง, "เงินกองกลางไม่พอ…"; outstanding principal เงินต้นคงค้าง; Expected ที่คาดการณ์; Upcoming charges รายการเรียกเก็บล่วงหน้า; Payments page รายการรับชำระ (Receive Payment stays รับชำระ); Back labels กลับไปที่ …; Payment Details รายละเอียดรับชำระ; borrower lists ผู้กู้ที่มีสินเชื่อ and ผู้กู้ที่ไม่มีสินเชื่อ; Recent Payments การรับชำระล่าสุด. Cash row labels: รับชำระ, จ่ายสินเชื่อ, ค่าใช้จ่ายธุรกิจ, ค่าแนะนำ, จ่ายค่าแนะนำ, ชำระให้หุ้นส่วน, โอนระหว่างบัญชี, โอนเงินสด, คืนค่าใช้จ่าย, ยอดยกมา, ปรับปรุงยอด, รายการอื่น. New strings: บันทึกสีแล้ว, แสดงบัญชีของ, กรอกช่องนี้, รับชำระแล้ววันนี้ · N%, รวมเงินที่ได้คืนจากยอดค้างชำระ ฿Y, ได้คืนจากยอดค้างชำระ.
+
+Owner additions to B5 (Will, through the other session, 17 December 2026):
+
+1. Remaining to Collect Today (`collection-progress.ts`): remaining counts Not Paid and Partially Paid only; collected counts every status; today's dues are what was collected from Not Paid, Partially Paid and Fully Paid, plus remaining; progress = collected divided by dues, with no 100% cap (shown as a whole percent, rounded down, so 100% appears only when everything due today is in). Above 100% the bar fills, a 2 px tick marks 100%, a lighter recovery segment follows (`--positive-recovery`: light #3a8a52, 3.41:1 on the track; dark #a8e6b8, 7.93:1) and a line reads "Includes ฿Y recovered from overdue". When nothing is due but overdue money came in, there is no bar or percent, only "Recovered from overdue". A missing total in any status used makes the figure Unavailable. Caveat: Fully Paid collections can include an overdue borrower's catch-up payment or money paid in advance; separating them needs an API change, which is out of scope.
+2. Colour regressions found by Echo (R224 compared with B4) are restored: Dashboard profit figures (green above zero, red below, label colour at zero), status count numbers in their status colour, the Collection row name and remaining amount in the status colour as in R224 (฿0 stays in the label colour), and Collected today green. The neutral bars and section strips stay as intended. Every text colour reaches 4.5:1 in light and dark.
+3. Swipe-back from More destinations (a B3 regression: the scope included `view`, so frames reset on More to destination). The scope is now `moreStack?'more-stack':reviewVisit?'review':view`, with a Review visit counted as part of the More stack when Review is not a bottom tab; Byte changed Archie's exact expression because it broke `review-independent:180`. New spec `more-swipe-back-independent.spec.ts`. Wide layouts are unchanged. Chase's earlier More to Cash crashes were fixture-only (his fixture lacked `accounts` and `dashboard`). One unexplained log line, "Multiple elements found with view-transition-name: workspace", appeared with the stub fixture on More to Cash; not investigated and may predate this change.
+4. Swipe down to close the Receive Payment sheet (`Sheet.tsx`): touch, one finger, modal sheet only; it starts on the bar or in the body when scrolled to the top, and leaves fields, selects, sliders and sideways scrollers alone. At 35% of the sheet height, or fast after 60 px, it clicks Cancel so Cancel's guards run; otherwise it springs back (no animation with reduced motion). A grabber shows under 768 px and takes no height. On the Review step the swipe goes back to entry, as Escape does. The edge swipe stays blocked on the modal. Test limits: the sending state could not be held in a test (Cancel is disabled directly), and Cancel has no draft confirm today, so the guard test injects its own.
+
+B5 re-run after the fixes and additions (Byte, 2 workers, CI fonts):
+
+| Command | Result |
+| --- | --- |
+| lint | Clean; one warning and one info in two untouched test files |
+| typecheck | Pass |
+| `npm test` | 1633 pass, 0 fail, 1 skipped |
+| 59 wording-affected specs, tablet-webkit-portrait (earlier tree) | 515 passed, 4 failed; 3 passed alone (`pay-forward:79`, `payment-command:40`, `upcoming-read:75`); `payment-command:321` fails at baseline |
+| 15 focused specs, mobile-webkit | 157 passed, 3 failed; two fixed, the third passed alone; final re-run 23 passed |
+| Same 15 plus `phase5-final-ui`, desktop-chromium | 190 passed, 4 failed; one expectation updated to the new colour, then all passed alone |
+| 7 swipe and back specs plus the 3 earlier failures, tablet-webkit-portrait | 85 passed; the one failure fixed; swipe-down specs pass on tablet and mobile |
+| Thai Largest Cash rows (one-off spec, deleted) | No row overlaps the one above |
+
+Chase's verdict on the additions: pass, with one finding (M1), now fixed.
+
+- M1: the over-100% note showed collected minus dues instead of the actual overdue recovery. Fixed: a new `recovered` value (Overdue plus Long Overdue collected) is shown whenever it is above zero.
+- L1: the bar width now rounds down, like the text (fixed). L2: a huge-fraction case gives an unrealistic percentage (accepted). L3: the recovery tone against `--positive` is about 1.5:1 (accepted: the 2 px tick separates the two, and the tone is at least 3:1 against the track). L4: the language save message is still a plain status, consistent with THEME-UX-19.
+- The swipe-back probe passed 8 of 8 at the Safari edge and 8 of 8 standalone; `more-swipe-back` passed 6 of 6 on mobile and tablet; review, header-back and list-return: 48 pass, 7 skipped (cause not checked).
+- `payment-sheet`: 27 pass, 2 skipped, and one flake at line 56 that did not recur (4 of 4 with repeat-each); 8 adversarial sheet probes, all as designed.
+- `preference-save.ts` was read line by line and is message-only.
+- The "Multiple view-transition-name" message is a by-product of the stub fixture's crash, not B5: there is one `<main>` in R224, in `872c1d74` and in the working tree.
+- Not verified: real iPhone gestures, Notifications as a More destination, Review as a bottom tab with a visit swipe, layouts of 1051 px and wider, and a rendered dark-mode Dashboard.
+
+Echo's verdict on the additions: pass. All three lead-card states, all four colour restorations and the grabber were checked in light and dark, in English and Thai. UX-R225-B5-17 (the sheet title showed a focus ring) is fixed; the "Payment Saved" title is left as it is.
+
+Byte's final fixes: unit tests 18 pass, 0 fail; typecheck pass; lint clean on the touched files; `payment-sheet-independent` on mobile-webkit 14 pass, 1 skipped.
+
+The B5 commit hash: this commit.
+
 B2 fixes as built:
 
 - B2-01: field and select borders use `--control-edge`.
@@ -227,13 +299,13 @@ B2 re-run after the fixes (Byte):
 B2 CI: the first run, 49917506864 on `b4eb1bdc`, failed twice over: three shards on one stale expectation (the wide-layout BCG label colour at `collection-read.spec.ts:312`, fixed in `f6883449`), and iPad landscape shard l2 hit the 30-minute timeout while its tests were still passing (looks like runner variance). The re-run on `f6883449`, run 49923520932, is green.
 
 ## Not run
-Wide browser suite (the pull request's `Development checks` is the broad run, pending). B3: offline state in isolation, `payment-command:315` on WebKit, Echo's unreviewed Chat-plus-Review, Increase Contrast, reduced-motion and install and update rows. B4: device Back, installed-iPhone sheet safe areas, dark mode on the new Dashboard lead and sheet, the read-cache quiet read at run time, and Echo's unreviewed chat-column, Expenses, Referrers, receipt picker and dark or Thai posted state. Real installed iPhone (also safe areas, status bar, title collapse): `-apple-system-body`, Thai on iOS fonts, VoiceOver, dark mode and status bar. B2: WebKit with the CI fonts, and dark screens with real row data. Known: the R182 flake was a test race with the existing scroll-to-top (test fixed); a Thai desktop sticky collapse button overlap at Largest is likely pre-existing (low).
+Wide browser suite (the pull request's `Development checks` is the broad run, pending). B3: offline state in isolation, `payment-command:315` on WebKit, Echo's unreviewed Chat-plus-Review, Increase Contrast, reduced-motion and install and update rows. B5 additions: real iPhone gestures, Notifications as a More destination, Review as a bottom tab with a visit swipe, layouts of 1051 px and wider, a rendered dark-mode Dashboard. B5: dark appearance of the bar list and cash rows; Echo's unreviewed dark Thai, iPad and desktop dark, English Largest, iPad landscape, queued path, Payment Details and real data. B4: device Back, installed-iPhone sheet safe areas, dark mode on the new Dashboard lead and sheet, the read-cache quiet read at run time, and Echo's unreviewed chat-column, Expenses, Referrers, receipt picker and dark or Thai posted state. Real installed iPhone (also safe areas, status bar, title collapse): `-apple-system-body`, Thai on iOS fonts, VoiceOver, dark mode and status bar. B2: WebKit with the CI fonts, and dark screens with real row data. Known: the R182 flake was a test race with the existing scroll-to-top (test fixed); a Thai desktop sticky collapse button overlap at Largest is likely pre-existing (low).
 
 ## Recovery
 Git baseline `main` `be2c10c3` (R224 closure); revert the batch commits. DEV only; PROD is untouched until a separate owner promotion.
 
 ## Open questions
-None now. The owner reviews DEV and sends feedback for a further round.
+None now. For the DEV review, tell the owner that a record still opens without a slide (UX-R225-B3-11 deferred). The owner reviews DEV and sends feedback for a further round.
 
 ## Remaining work
 All batches; DEV deployment and the owner's DEV review. Wording of Thai labels and any unaccepted detail wait for that feedback.
@@ -245,3 +317,10 @@ B2 (package `f6883449`, which includes `b4eb1bdc`). Owner authority: the R225 in
 - Rollback target: Hosting `8a2bb9b5de2b87bb`. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
 - Disclosure: a masking slip in one read-only command made Forge's tool output show the DEV Firebase web API key once. It is public client configuration served to every dev-lm visitor, was written to no file or repository, and needs no action.
 - Documentation check (Dewey): the live DEV bundle carries eight settings, not nine; `VITE_NOTIFICATIONS` is unset, so the Notifications screen is hidden on DEV (the served bundle has no notifications view code). `docs/Development.md` said nine and is corrected; the R224 record's "all nine settings" is left as written.
+
+## DEV deployment record, B3 and B4 (Forge, 17 December 2026 UTC)
+Package `872c1d74` (B3 `9a076982`, the R220 acceptance records cherry-picked as `1469f022` from `44ea532f`, B4 `c99acb3c`, CI fix `872c1d74`). Owner authority: the R225 instruction above (DEV only). Hosting only: services stay on R224 `63e36986`; no SQL or infrastructure change.
+- CI: B3 run 49957848780 green. B4 run 50001613206 failed only on the sign-out order expectation (mobile-chromium, mobile-webkit, tablet-webkit-portrait). `872c1d74` sets the sign-out group order in More to match UX-R225-B4-05 under 1051 px; `live-signout-blocked-independent.spec.ts` now expects the order for each layout. Run 50003683317: shard w1 failed at `collection-read.spec.ts:353`, a harness race (the spec's `/api/preferences` answer has no version, so the save fails and the R224 rollback flips Thai back to English; 1 in 10 locally; not an app defect; PR comment 7799662740). One re-run of that job, attempt 2, was green. The harness fix rides B5.
+- Hosting `1b93ed37739149ea` to `662240c4d46d824a` (release `1797495788967000`), deployed 08:22:59Z to 08:23:09Z on 17 December. Public version `1fc7a4c745dd417783cbf7ed`, labelled R225.
+- Readback on the three hosts: commit `872c1d7`, the more-view and payment-sheet code present, `viewport-fit=cover` and the status-bar meta served, `sw.js` no-store; `/health` unchanged at R224 `63e36986`. The dark media query count in the built CSS went from 4 to 3, the expected removal of the section-heading and group-label dark fill in `style.css` when B3 retired the themed section fills.
+- Rollback target: Hosting `1b93ed37739149ea`. No secret value appeared in tool output. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).

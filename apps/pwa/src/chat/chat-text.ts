@@ -28,7 +28,7 @@ export function failureAction(code:string|undefined):FailureAction{
  if(code==='thread_full')return 'new';
  return 'retry';
 }
-const ACTIONS:Record<FailureAction,Pair>={retry:['Retry','ลองอีกครั้ง'],edit:['Edit question','แก้คำถาม'],model:['Choose model','เลือกโมเดล'],new:['New chat','แชทใหม่']};
+const ACTIONS:Record<FailureAction,Pair>={retry:['Retry','ลองอีกครั้ง'],edit:['Edit Question','แก้คำถาม'],model:['Choose Model','เลือกโมเดล'],new:['New Chat','แชทใหม่']};
 export const failureActionLabel=(action:FailureAction,thai:boolean)=>pick(ACTIONS[action],thai);
 
 /** Tool names as the status row and the sources line show them. */
@@ -103,7 +103,7 @@ export function modelFallbackText(previous:string,label:string,thai:boolean){
  if(thai)return (gemini?'Gemini ':'โมเดลนี้')+'ไม่มีให้ใช้แล้ว ข้อความถัดไปจะใช้ '+label;
  return (gemini?'Gemini':'This model')+' is no longer available. Your next message uses '+label+'.';
 }
-export const threadTitle=(title:string|undefined,thai:boolean)=>!title||title==='New chat'?(thai?'แชทใหม่':'New chat'):title;
+export const threadTitle=(title:string|undefined,thai:boolean)=>!title||title==='New chat'?(thai?'แชทใหม่':'New Chat'):title;
 /** Short relative time for the thread list ("5 minutes ago", "yesterday"); null past a week (the caller shows the date). */
 export function relativeTime(iso:string|undefined|null,thai:boolean,now=Date.now()){
  const at=iso?Date.parse(iso):Number.NaN;if(!Number.isFinite(at))return null;
@@ -138,7 +138,7 @@ const PROPOSAL_CODES:Record<string,Pair>={
  outcome_unknown:['Checking whether the change was saved…','กำลังตรวจสอบว่าบันทึกการเปลี่ยนแปลงแล้วหรือไม่…'],
  // R112: a remainder choice that could not be planned at Confirm (nothing was sent).
  purpose_not_offered:['That choice is no longer offered. Nothing was applied. Ask again for a new card.','ไม่มีตัวเลือกนี้แล้ว ยังไม่มีการบันทึก ถามใหม่เพื่อรับการ์ดใหม่'],
- pay_forward_settles:['This settles the loan. Use Close loan.','ยอดนี้ปิดสินเชื่อได้ กรุณาใช้ ปิดสินเชื่อ'],
+ pay_forward_settles:['This settles the loan. Use Close Loan.','ยอดนี้ปิดสินเชื่อได้ กรุณาใช้ ปิดสินเชื่อ'],
  pay_forward_uncovered:['Part of the remainder is beyond the next 93 days. Nothing was applied.','ยอดคงเหลือบางส่วนเกินช่วง 93 วันข้างหน้า ยังไม่มีการบันทึก'],
 };
 /** A chat-layer code's text, or null when the code is the command service's (the caller uses the app's table). */

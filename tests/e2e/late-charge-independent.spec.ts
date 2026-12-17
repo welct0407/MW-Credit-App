@@ -277,14 +277,14 @@ test('Charge details: the late charge sits with a stepper and shows paid and rem
  await expect((await increase(page.locator('dd.late-charge-value')))).toBeEnabled();
  expect(s.operations).toHaveLength(operations);
  // A charge whose late charge is fully paid cannot be stepped down at all.
- await page.getByRole('button',{name:'Back to charges',exact:true}).click();
+ await page.getByRole('button',{name:'Back to Charges',exact:true}).click();
  await openDetails(page,'Late loan C');
  await expect((await decrease(page.locator('dd.late-charge-value')))).toBeDisabled();await expect(page.locator('dd.late-charge-value')).toContainText('฿50');
 });
 
 test('Charge edit page: the Late charge field steps by 50, stops at the paid floor, refuses a figure below it, and Confirm shows the change',async({page})=>{
  const s=await setup(page);
- await openDetails(page,'Late loan B');await page.getByRole('button',{name:'Edit charge',exact:true}).click();
+ await openDetails(page,'Late loan B');await page.getByRole('button',{name:'Edit Charge',exact:true}).click();
  const field=page.locator('input[data-field="lateChargeDue"]'),form=page.locator('form');
  await expect(field).toHaveValue('50');await expect(page.getByLabel('Late Charge Due',{exact:true})).toHaveCount(1);
  await (await increase(form)).click();await expect(field).toHaveValue('100');
@@ -293,11 +293,11 @@ test('Charge edit page: the Late charge field steps by 50, stops at the paid flo
  // Keyboard ArrowDown at the floor stays; ArrowUp steps by 50.
  await field.focus();await page.keyboard.press('ArrowDown');await expect(field).toHaveValue('20');await page.keyboard.press('ArrowUp');await expect(field).toHaveValue('70');
  // A typed figure below what was paid is refused with the field marked and focused; nothing is confirmed.
- await field.fill('10');await page.getByRole('button',{name:'Review change',exact:true}).click();
+ await field.fill('10');await page.getByRole('button',{name:'Review Change',exact:true}).click();
  await expect(page.getByRole('alert').filter({hasText:'Late charge cannot be less than the ฿20 already paid on it.'})).toBeVisible();await expect(field).toHaveAttribute('aria-invalid','true');await expect(field).toBeFocused();
- await field.fill('20');await page.getByRole('button',{name:'Review change',exact:true}).click();
+ await field.fill('20');await page.getByRole('button',{name:'Review Change',exact:true}).click();
  // Waived down to exactly what was paid is allowed: Confirm shows ฿50 → ฿20.
- const card=page.getByRole('region',{name:'Edit charge',exact:true});
+ const card=page.getByRole('region',{name:'Edit Charge',exact:true});
  await expect(card.locator('dt',{hasText:/^Late charge( due)?$/i})).toBeVisible();await expect(card.locator('.chat-proposal-before')).toHaveText('฿50');await expect(card.locator('dd strong').filter({hasText:'฿20'})).toBeVisible();
  expect(s.operations).toHaveLength(0);
  await confirm(page).click();await expect.poll(()=>s.operations.length).toBe(1);
@@ -306,11 +306,11 @@ test('Charge edit page: the Late charge field steps by 50, stops at the paid flo
 
 test('Charge edit page: a charge with no late charge shows 0 and Confirm reads "Late charge ฿0 → ฿50"',async({page})=>{
  const s=await setup(page);
- await openDetails(page,'Late loan A');await page.getByRole('button',{name:'Edit charge',exact:true}).click();
+ await openDetails(page,'Late loan A');await page.getByRole('button',{name:'Edit Charge',exact:true}).click();
  const field=page.locator('input[data-field="lateChargeDue"]');await expect(field).toHaveValue('0');await expect((await decrease(page.locator('form')))).toBeDisabled();
  await (await increase(page.locator('form'))).click();await expect(field).toHaveValue('50');
- await page.getByRole('button',{name:'Review change',exact:true}).click();
- const card=page.getByRole('region',{name:'Edit charge',exact:true});
+ await page.getByRole('button',{name:'Review Change',exact:true}).click();
+ const card=page.getByRole('region',{name:'Edit Charge',exact:true});
  await expect(card.locator('dt',{hasText:/^Late charge( due)?$/i})).toBeVisible();await expect(card.locator('.chat-proposal-before')).toHaveText('฿0');await expect(card.locator('dd strong').filter({hasText:'฿50'})).toBeVisible();
  await confirm(page).click();await expect.poll(()=>s.operations.length).toBe(1);
  expect(s.operations[0].inputs.lateChargeDue).toBe('50');
@@ -335,7 +335,7 @@ test('Receive payment: the third Late charge input appears only on a charge that
  await amount.fill('30');await page.getByRole('checkbox',{name:/^Allocate to Late payable 2026-10-08/}).uncheck();await page.getByRole('checkbox',{name:/^Allocate to Late payable 2026-10-08/}).check();
  await expect(page.getByRole('textbox',{name:'Interest for Late payable 2026-10-08'})).toHaveValue('10');await expect(late).toHaveValue('20');await expect(page.getByRole('textbox',{name:'Principal for Late payable 2026-10-08'})).toHaveValue('0');
  // Review sends the eight-key line; the review card names the late part; Confirm posts schemaVersion 11.
- await page.getByRole('button',{name:'Review payment',exact:true}).click();
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();
  await expect.poll(()=>s.reviews.length).toBe(1);
  expect(s.reviews[0].allocations).toEqual([{chargeId:'lc-p1',principal:'0',interest:'10',lateCharge:'20',expectedPrincipalRemaining:'100',expectedInterestRemaining:'10',expectedLateChargeRemaining:'50',chargeDate:businessDate}]);
  expect(Object.keys(s.reviews[0].allocations[0])).toEqual(['chargeId','principal','interest','lateCharge','expectedPrincipalRemaining','expectedInterestRemaining','expectedLateChargeRemaining','chargeDate']);
@@ -346,9 +346,9 @@ test('Receive payment: the third Late charge input appears only on a charge that
 
 test('Charge edit page: a server refusal of the changed late charge asks for a refresh',async({page})=>{
  const s=await setup(page);
- await openDetails(page,'Late loan B');await page.getByRole('button',{name:'Edit charge',exact:true}).click();
+ await openDetails(page,'Late loan B');await page.getByRole('button',{name:'Edit Charge',exact:true}).click();
  const field=page.locator('input[data-field="lateChargeDue"]');await (await increase(page.locator('form'))).click();await expect(field).toHaveValue('100');
- await page.getByRole('button',{name:'Review change',exact:true}).click();
+ await page.getByRole('button',{name:'Review Change',exact:true}).click();
  s.rejectNext=true;await confirm(page).click();
  await expect(page.getByRole('alert').filter({hasText:REFUSED})).toBeVisible();
 });
@@ -368,7 +368,7 @@ test('Collection shortcut: the long list keeps its place when a tap applies',asy
 // the blank left of the stepper opens the charge; the stepper (its buttons and the gap between them) keeps every tap, also while
 // a button is disabled at the paid floor or while a step saves, so those taps open nothing and send nothing more.
 test('Collection row: a tap on the blank part of the late charge line opens the charge; ··· and its menu taps never fall through, disabled or saving',async({page})=>{
- const s=await setup(page),detail=page.getByRole('button',{name:'Back to charges'});
+ const s=await setup(page),detail=page.getByRole('button',{name:'Back to Charges'});
  // Taps at a point of the row once it stops moving (the reads around it may still shift the list).
  const tap=async(row:ReturnType<Page['locator']>,target:'blank'|'decrease'|'more')=>{await row.scrollIntoViewIfNeeded();
   await expect.poll(async()=>{const a=await row.boundingBox();await page.waitForTimeout(150);const b=await row.boundingBox();return !!a&&!!b&&a.x===b.x&&a.y===b.y&&a.height===b.height}).toBe(true);

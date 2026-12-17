@@ -58,7 +58,7 @@ export const refreshRemaining=(value:GroupChatRefresh|null,now:number,seenAt:num
 /** The card's texts for a phase (Echo R165 UX 01, 02, 08, 10, 12, 13, 14, 16). `clock` formats completedAt as HH:MM. */
 export function refreshTexts(phase:RefreshPhase,thai:boolean,online:boolean,clock:string){
  const t=(en:string,th:string)=>thai?th:en;
- const label=t('Refresh group chat summary','รีเฟรชสรุปแชทกลุ่ม');
+ const label=t('Refresh Group Chat Summary','รีเฟรชสรุปแชทกลุ่ม');
  const title=phase==='pending'?label:!online?t('Refresh needs an internet connection','ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อรีเฟรช'):phase==='failed'?t('Refresh failed — tap to retry','รีเฟรชไม่สำเร็จ — แตะเพื่อลองอีกครั้ง'):label;
  const meta=phase==='pending'?t('Refreshing summary… this can take a few minutes','กำลังรีเฟรชสรุป… อาจใช้เวลาสักครู่')
   :phase==='unchanged'?t('No new messages · checked ','ไม่มีข้อความใหม่ · ตรวจเมื่อ ')+clock

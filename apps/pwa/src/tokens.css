@@ -69,6 +69,8 @@
   --positive-soft: #e6f4ea;
   --positive-edge: #b7dfc4;
   --positive-fill: #146c2e;
+  /* R225 B5 (owner, Will): the Dashboard bar past 100%, a lighter positive at 3:1 on --fill-muted (3.41; dark 7.93). */
+  --positive-recovery: #3a8a52;
   --negative: #b3261e;
   --negative-soft: #fdecea;
   --negative-edge: #f0c4c0;
@@ -176,6 +178,7 @@
     --positive: #30d158;
     --positive-soft: #1f3927;
     --positive-edge: #256d38;
+    --positive-recovery: #a8e6b8;
     --negative: #ff6961;
     --negative-soft: #402829;
     --negative-edge: #823f3c;

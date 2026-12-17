@@ -36,11 +36,11 @@ test('amount-first manual grid retains edits and returns to Collection after exp
  const row=page.locator('.payment-allocation-row').first();await row.getByRole('checkbox').check();
  await expect(row.getByRole('textbox',{name:/Principal for/})).toHaveValue('5');await expect(row.getByRole('textbox',{name:/Interest for/})).toHaveValue('2');
  await row.getByRole('textbox',{name:/Principal for/}).fill('7');await row.getByRole('textbox',{name:/Interest for/}).fill('0');
- await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('9');await expect(row.getByRole('textbox',{name:/Principal for/})).toHaveValue('7');await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeDisabled();
+ await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('9');await expect(row.getByRole('textbox',{name:/Principal for/})).toHaveValue('7');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('7');await page.getByRole('textbox',{name:/^Notes(?: \*)?$/}).fill('manual ไทย');
  await page.locator('.payment-charge-scroll').evaluate(el=>el.scrollTop=0);await page.evaluate(()=>window.scrollTo(0,0));await page.locator('.selected-payment').evaluate(el=>el.scrollTop=0);
  mkdirSync('test-results/r052-unified-receiving',{recursive:true});const device=deviceClass(info),sizes=device==='tablet'?[page.viewportSize()!]:(device==='phone'?[320,390]:[1440]).map(width=>({width,height:850}));for(const size of sizes){const width=size.width;await page.setViewportSize(size);await page.evaluate(()=>window.scrollTo(0,0));await page.locator('.selected-payment').evaluate(el=>el.scrollTop=0);await page.locator('.payment-charge-scroll').evaluate(el=>el.scrollTop=0);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'test-results/r052-unified-receiving/amount-first-'+info.project.name+'-'+width+'.png'});}
- await page.getByRole('button',{name:'Review payment',exact:true}).click();await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toBeEnabled();
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toBeEnabled();
  expect(fixture.posts).toHaveLength(0);await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page);
  expect(fixture.posts).toHaveLength(1);expect(fixture.posts[0]).toMatchObject({schemaVersion:11,amountReceived:'7',notes:'manual ไทย',allocations:[{principal:'7',interest:'0'}]});
 });

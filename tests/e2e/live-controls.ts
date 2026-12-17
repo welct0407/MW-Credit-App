@@ -15,7 +15,7 @@ export async function openDestination(page:Page,name:string|RegExp):Promise<'tab
  const card=page.locator('.card-account-controls').filter({visible:true}).getByRole('button',{name,exact});
  if(await card.count()){await card.first().click();return 'card';}
  const sidebar=page.locator('#live-desktop-navigation');
- const expand=sidebar.getByRole('button',{name:/^(Expand navigation|ขยายเมนู)$/});
+ const expand=sidebar.getByRole('button',{name:/^(Expand Navigation|ขยายเมนู)$/});
  if(!await sidebar.getByRole('button',{name,exact}).filter({visible:true}).count()&&await expand.count())await expand.click();
  await sidebar.getByRole('button',{name,exact}).filter({visible:true}).first().click();return 'sidebar';
 }
@@ -54,7 +54,7 @@ export async function chooseLanguage(page:Page, language:'EN'|'ไทย') {
 }
 /** Signs out the way a person would: the More tab on a phone, the card when the workspace is blocked, else the sidebar. */
 export async function signOut(page:Page) {
- await openDestination(page,/^(Sign out|ออกจากระบบ)$/);
+ await openDestination(page,/^(Sign Out|ออกจากระบบ)$/);
 }
 // Responsive retained-form harness: use the real desktop language control while
 // the same form stays mounted, then restore narrow geometry. This does not claim
@@ -102,7 +102,7 @@ export async function lateChargeStep(scope:Locator|Page,direction:'increase'|'de
  const name=direction==='increase'?/^Increase late charge by 50/:/^Decrease late charge by 50/;
  const stepper=scope.getByRole('button',{name});if(await stepper.count())return stepper;
  const item=scope.getByRole('menuitem',{name});if(await item.count())return item;
- const more=scope.getByRole('button',{name:/^More actions for /});await expect(more).toHaveCount(1);
+ const more=scope.getByRole('button',{name:/^More Actions for /});await expect(more).toHaveCount(1);
  if(await more.isDisabled())return more;
  await more.click();const menu=scope.getByRole('menu');await expect(menu).toBeVisible();
  // UX-R225-B4-02: the open menu is never under the phone's tab bar (it opens above the button when there is no room below).
@@ -116,14 +116,19 @@ export async function leavePayment(page:Page){
  if(paymentInSheet(page))await page.locator('dialog.payment-sheet').getByRole('button',{name:'Cancel',exact:true}).click();
  else await page.getByRole('button',{name:'Back to Collection',exact:true}).click();
 }
+/** R225 B5 (UX-R225-B4-10): from Review back to the entry: the sheet bar's Back (the sheet's Review has no Edit), or the pane's Edit. */
+export async function editPayment(page:Page){
+ if(paymentInSheet(page))await page.locator('dialog.payment-sheet .sheet-bar').getByRole('button',{name:'Back',exact:true}).click();
+ else await page.getByRole('button',{name:'Edit',exact:true}).click();
+}
 /** R225 B4 (decision 9): a posted payment. In the sheet the Payment Saved moment is the one confirmation and Done closes it
  * (unless `keepOpen`, to read the result's details first), back on the borrower; the pane returns to Collection, with the
- * "Payment received" banner (`banner`) or the board heading. */
+ * "Payment received" banner (`banner`) or the board list. */
 export async function paymentPosted(page:Page,pane:'board'|'banner'='board',{keepOpen=false}:{keepOpen?:boolean}={}){
  if(paymentInSheet(page)){const sheet=page.locator('dialog.payment-sheet');await expect(sheet.locator('.payment-saved.is-posted')).toContainText('Payment Saved');await expect(page.locator('.payment-success')).toHaveCount(0);
   if(!keepOpen)await paymentDone(page);return;}
  if(pane==='banner')await expect(page.locator('.payment-success')).toContainText('Payment received');
- else await expect(page.getByRole('heading',{name:'Collection borrowers',exact:true})).toBeVisible();
+ else await expect(page.getByRole('region',{name:'Collection borrower list',exact:true})).toBeVisible();
 }
 /** Where Receive Payment's own content is: the sheet under 1051 px (the borrower stays mounted, inert, behind it), else the page. */
 export const paymentScope=(page:Page):Page|Locator=>paymentInSheet(page)?page.locator('dialog.payment-sheet'):page;

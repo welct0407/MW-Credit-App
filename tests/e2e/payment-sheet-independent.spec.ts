@@ -1,4 +1,4 @@
-import {test,expect,deviceClass,type Page} from './fixtures/test';
+import {test,expect,deviceClass,touchDevice,touchSession,type Page} from './fixtures/test';
 import {chooseLanguage,openDestination,paymentInSheet,routeSyntheticPreferences} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 // R225 B4 (decisions 8 and 9): Receive Payment is a modal sheet under 1051 px (a bottom sheet on phones, a form sheet on
@@ -14,11 +14,11 @@ const borrowers=[row('sheet-B','Sheet synthetic borrower','not_paid','520','0','
 const due=Array.from({length:6},(_,i)=>({id:'sheet-C'+i,chargeDate:'2026-10-07',loanDisplayKey:'Sheet loan',amountRemaining:'10',principalRemaining:'10',interestRemaining:'0'}));
 const draft={ok:true,mode:'dev-owner-testing',scope:'all',businessDate:'2026-10-08',asOf:'2026-10-08T05:00:00Z',borrower:{id:'sheet-B',displayName:'Sheet synthetic borrower'},accounts:[{id:'sheet-A',label:'Synthetic receiving account'}]};
 type Fixture={posts:any[];result:'full'|'malformed'};
-async function setup(page:Page){
+async function setup(page:Page,board:unknown[]=borrowers){
  const state:Fixture={posts:[],result:'full'};
  await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:auth}));
  await page.route('https://mw-credit-app-read-dev-test.run.app/**',r=>{const u=new URL(r.request().url()),charges=u.pathname.endsWith('/charges'),upcoming=u.pathname.endsWith('/upcoming');
-  return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,source:'dev',businessDate:draft.businessDate,timezone:'Asia/Bangkok',asOf:draft.asOf,items:upcoming?[]:charges?due.map(x=>({...x,loanId:'sheet-L',paymentStatus:'ยังไม่ชำระ',paymentDate:null,totalPaid:'0',receivedToday:'0'})):borrowers,borrower:borrowers[0],nextCursor:null,horizonEnd:'2027-01-08',reviewRequired:false})})});
+  return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,source:'dev',businessDate:draft.businessDate,timezone:'Asia/Bangkok',asOf:draft.asOf,items:upcoming?[]:charges?due.map(x=>({...x,loanId:'sheet-L',paymentStatus:'ยังไม่ชำระ',paymentDate:null,totalPaid:'0',receivedToday:'0'})):board,borrower:borrowers[0],nextCursor:null,horizonEnd:'2027-01-08',reviewRequired:false})})});
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{
   const u=new URL(r.request().url()),path=u.pathname;
   if(path.includes('payment-drafts')){
@@ -72,13 +72,19 @@ test('Receive Payment opens as a modal sheet with focus inside; Escape and Cance
 
 test('Back from Review returns to the entry with its values; Confirm Payment posts exactly one command, a double tap included; Done returns focus',async({page})=>{
  test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
- const s=await setup(page);await openBorrower(page);await openSheet(page);await fillPayment(page);
+ const s=await setup(page);await openBorrower(page);await openSheet(page);
  const bar=sheet(page).locator('.sheet-bar');
- await bar.getByRole('button',{name:'Review payment',exact:true}).click();await expect(bar.getByRole('heading',{name:'Review Payment',exact:true})).toBeVisible();
+ // UX-R225-B4-13 (B5): the sheet opens with focus on its heading, not on Cancel.
+ await expect(bar.getByRole('heading',{name:'Receive Payment',exact:true})).toBeFocused();
+ await fillPayment(page);
+ await bar.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(bar.getByRole('heading',{name:'Review Payment',exact:true})).toBeVisible();
  // UX-R225-B4-01: each step change moves focus to that step's heading.
  await expect(bar.getByRole('heading',{name:'Review Payment',exact:true})).toBeFocused();
  await bar.getByRole('button',{name:'Back',exact:true}).click();await expect(amount(page)).toHaveValue('10');await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('Sheet synthetic note');
- await bar.getByRole('button',{name:'Review payment',exact:true}).click();const confirm=sheet(page).getByRole('button',{name:'Confirm Payment',exact:true});await expect(confirm).toBeEnabled();
+ await bar.getByRole('button',{name:'Review Payment',exact:true}).click();const confirm=sheet(page).getByRole('button',{name:'Confirm Payment',exact:true});await expect(confirm).toBeEnabled();
+ // UX-R225-B4-10 (B5): Review has no Edit (the bar's Back returns to the entry) and Confirm Payment spans the row.
+ await expect(sheet(page).getByRole('button',{name:'Edit',exact:true})).toHaveCount(0);
+ expect(await confirm.evaluate(button=>{const b=getComputedStyle(button),p=getComputedStyle(button.parentElement!);const outer=button.getBoundingClientRect().width+parseFloat(b.marginLeft)+parseFloat(b.marginRight),inner=button.parentElement!.clientWidth-parseFloat(p.paddingLeft)-parseFloat(p.paddingRight);return Math.abs(outer-inner)})).toBeLessThanOrEqual(1);
  expect(s.posts).toHaveLength(0);
  // Two taps in the same task: the second finds the confirm guard set and sends nothing.
  await confirm.evaluate(button=>{(button as HTMLButtonElement).click();(button as HTMLButtonElement).click()});
@@ -89,7 +95,7 @@ test('Back from Review returns to the entry with its values; Confirm Payment pos
  expect(await sheet(page).evaluate(e=>{const controls=[...e.querySelectorAll<HTMLElement>('button,summary,a[href],input,select,textarea')].filter(c=>c.offsetParent!==null);return controls.at(-1)?.textContent})).toBe('Done');
  await expect(sheet(page).getByText(/^Recorded: /)).toBeVisible();
  // The details read the full result (services/payment-command/result.mjs's shape).
- await sheet(page).getByRole('button',{name:'Payment details',exact:true}).click();await expect(sheet(page).getByRole('heading',{name:'Allocations',exact:true})).toBeVisible();await expect(sheet(page).locator('.payment-result')).toContainText('Matches original payment');
+ await sheet(page).getByRole('button',{name:'Payment Details',exact:true}).click();await expect(sheet(page).getByRole('heading',{name:'Allocations',exact:true})).toBeVisible();await expect(sheet(page).locator('.payment-result')).toContainText('Matches original payment');
  expect(s.posts).toHaveLength(1);expect(s.posts[0]).toMatchObject({amountReceived:'10',paymentMethod:'Cash',notes:'Sheet synthetic note',allocations:[{chargeId:'sheet-C0',principal:'10',interest:'0'}]});
  // One success moment: no "Payment received" banner after a sheet result.
  await expect(page.locator('.payment-success')).toHaveCount(0);
@@ -100,9 +106,9 @@ test('Back from Review returns to the entry with its values; Confirm Payment pos
 test('Offline, Confirm saves on this device and the sheet shows the clock state',async({page,context})=>{
  test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
  const s=await setup(page);await openBorrower(page);await openSheet(page);await fillPayment(page);
- await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review payment',exact:true}).click();await expect(sheet(page).getByRole('button',{name:'Confirm Payment',exact:true})).toBeEnabled();
+ await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review Payment',exact:true}).click();await expect(sheet(page).getByRole('button',{name:'Confirm Payment',exact:true})).toBeEnabled();
  await context.setOffline(true);
- await sheet(page).getByRole('button',{name:'Save for sync',exact:true}).click();
+ await sheet(page).getByRole('button',{name:'Save for Sync',exact:true}).click();
  // UX-R225-B4-03: its own title, and "Will sync when connected" right above Done.
  await expect(sheet(page).getByRole('heading',{name:'Saved on This Device',exact:true})).toBeVisible();await expect(sheet(page).locator('.payment-saved [data-icon=clock]')).toHaveCount(1);
  await expect(sheet(page).locator('.payment-saved-end')).toHaveText('Will sync when connectedDone');expect(s.posts).toHaveLength(0);
@@ -115,7 +121,7 @@ test('Offline, Confirm saves on this device and the sheet shows the clock state'
 test('A close request (Escape, the Android Back) steps back inside the sheet and then closes it, never the borrower',async({page})=>{
  test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
  await setup(page);await openBorrower(page);await openSheet(page);await fillPayment(page);
- await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review payment',exact:true}).click();await expect(sheet(page).getByRole('button',{name:'Confirm Payment',exact:true})).toBeEnabled();
+ await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review Payment',exact:true}).click();await expect(sheet(page).getByRole('button',{name:'Confirm Payment',exact:true})).toBeEnabled();
  // Review: the request is the bar's Back, to the entry with its values.
  await page.keyboard.press('Escape');await expect(sheet(page)).toBeVisible();await expect(amount(page)).toHaveValue('10');
  // Entry: the request is Cancel; the sheet closes and the borrower stays open.
@@ -123,34 +129,104 @@ test('A close request (Escape, the Android Back) steps back inside the sheet and
  await expect(page.getByRole('region',{name:'Collection charge details'})).toContainText('Sheet synthetic borrower');
 });
 
+// R225 B5 (owner, Will): swipe down dismisses the modal sheet, iOS-style, through the same [data-sheet-cancel] path as Escape.
+// Touch projects only (WebKit: synthetic touch records, tests/e2e/fixtures/test.ts); the moves are dispatched quickly, so a
+// short drag stays under 60 px to test the distance rule alone.
+async function dragSheet(page:Page,from:'bar'|'body',distance:number){
+ const box=await sheet(page).boundingBox(),bar=await sheet(page).locator('.sheet-bar').boundingBox(),session=await touchSession(page);
+ // The body point: plain text below the bar, never a field or a control (those keep their own gestures).
+ const plain=from==='body'?await sheet(page).evaluate(e=>{const top=e.querySelector('.sheet-bar')!.getBoundingClientRect().bottom;for(const node of Array.from(e.querySelectorAll<HTMLElement>('p,h3,dt,span'))){const r=node.getBoundingClientRect();if(r.width<20||r.top<top+8||r.bottom>innerHeight-8)continue;const x=r.left+Math.min(r.width/2,20),y=r.top+r.height/2,hit=document.elementFromPoint(x,y);if(hit&&(hit===node||node.contains(hit))&&!hit.closest('input,select,textarea,button,a,label,[contenteditable]'))return {x,y}}return null}):null;
+ if(from==='body')expect(plain).not.toBeNull();
+ const x=Math.round(plain?.x??box!.x+box!.width/2),y=Math.round(plain?.y??bar!.y+bar!.height/2),dy=Math.round(distance);
+ await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+ for(let i=1;i<=8;i++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+dy*i/8}]});
+ const during=await sheet(page).evaluate(e=>e.isConnected?getComputedStyle(e).translate:null);
+ await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await session.detach();return during;
+}
+const atRest=(page:Page)=>expect.poll(()=>sheet(page).evaluate(e=>[e.style.translate,getComputedStyle(e).translate])).toEqual(['','none']);
+test.describe('swipe down to dismiss the Receive Payment sheet',()=>{
+ test.beforeEach(async({page},info)=>{test.skip(!touchDevice(info)||!paymentInSheet(page),'a touch layout with the sheet (under 1051 px)');await setup(page);await openBorrower(page);await openSheet(page)});
+ test('a long swipe from the bar closes the sheet as Cancel does, back to the borrower; a short drag springs back',async({page})=>{
+  const height=(await sheet(page).boundingBox())!.height;
+  expect(await dragSheet(page,'bar',50)).not.toBe('none');await expect(sheet(page)).toBeVisible();await atRest(page);
+  await dragSheet(page,'bar',height*.6);await expect(sheet(page)).toHaveCount(0);await expect(receive(page)).toBeVisible();
+  await expect(page.getByRole('region',{name:'Collection charge details'})).toContainText('Sheet synthetic borrower');
+ });
+ test('from the body: closes at the top; scrolled down, the drag is the scroll\'s and the sheet stays',async({page})=>{
+  const height=(await sheet(page).boundingBox())!.height;
+  await sheet(page).evaluate(e=>{e.scrollTop=120});expect(await sheet(page).evaluate(e=>e.scrollTop)).toBeGreaterThan(0);
+  expect(await dragSheet(page,'body',height*.6)).toBe('none');await expect(sheet(page)).toBeVisible();await atRest(page);
+  await sheet(page).evaluate(e=>{e.scrollTop=0});await dragSheet(page,'body',height*.6);await expect(sheet(page)).toHaveCount(0);
+ });
+ test('while Cancel is disabled (as while a payment is being sent) the sheet springs back and stays',async({page})=>{
+  // SelectedCharges disables the sheet's Cancel while sending or unknown (unchanged); the queued path makes that window too
+  // short to hold here, so the control is disabled directly, as it is then.
+  await sheet(page).locator('[data-sheet-cancel]').evaluate(e=>{(e as HTMLButtonElement).disabled=true});
+  const height=(await sheet(page).boundingBox())!.height;expect(await dragSheet(page,'bar',height*.6)).not.toBe('none');
+  await expect(sheet(page)).toBeVisible();await atRest(page);await expect(amount(page)).toBeVisible();
+ });
+ test('a guard that asks first: its prompt shows, and when it keeps the sheet the sheet returns to rest',async({page})=>{
+  // The Cancel control's own guard runs on the click the swipe makes; a guard here is a capturing listener that asks first.
+  await sheet(page).evaluate(e=>e.addEventListener('click',event=>{if(event.target instanceof Element&&event.target.closest('[data-sheet-cancel]')&&!window.confirm('Leave this payment?')){event.preventDefault();event.stopImmediatePropagation()}},true));
+  const asked:string[]=[];page.on('dialog',dialog=>{asked.push(dialog.message());void dialog.dismiss()});
+  const height=(await sheet(page).boundingBox())!.height;await dragSheet(page,'bar',height*.6);
+  await expect.poll(()=>asked).toEqual(['Leave this payment?']);await expect(sheet(page)).toBeVisible();await atRest(page);
+ });
+});
+
 test('From 1051 px Receive Payment is the pane, without a dialog',async({page},info)=>{
  test.skip(paymentInSheet(page)&&deviceClass(info)!=='computer','The pane is used from 1051 px.');
  await page.setViewportSize({width:1280,height:900});const s=await setup(page);await openBorrower(page);
  await receive(page).click();await expect(amount(page)).toBeVisible();await expect(page.locator('dialog')).toHaveCount(0);
- await fillPayment(page);await page.getByRole('button',{name:'Review payment',exact:true}).click();await page.getByRole('button',{name:'Confirm Payment',exact:true}).click();
+ await fillPayment(page);await page.getByRole('button',{name:'Review Payment',exact:true}).click();await page.getByRole('button',{name:'Confirm Payment',exact:true}).click();
  await expect(page.locator('.payment-success')).toContainText('Payment received');expect(s.posts).toHaveLength(1);
 });
 
-test('Dashboard Remaining to Collect equals the Collection board group totals for the same data',async({page})=>{
+test('Dashboard Remaining to Collect equals the Not Paid and Partially Paid group totals on the Collection board, with the percent of today\'s dues',async({page})=>{
  await setup(page);await openDestination(page,'Collection');await expect(page.locator('.record-group-heading')).toHaveCount(4);
  const digits=(text:string)=>Number(text.replace(/[^0-9.]/g,''));
- const headings=await page.locator('.record-group-heading strong').allInnerTexts();
- const boardRemaining=headings.filter(text=>text.startsWith('Remaining')).reduce((sum,text)=>sum+digits(text),0);
- const boardCollected=headings.filter(text=>text.startsWith('Collected')).reduce((sum,text)=>sum+digits(text),0);
- expect(boardRemaining).toBe(2070);expect(boardCollected).toBe(400);
+ // Owner (R225 B5): Overdue and Long overdue are left out of Remaining to Collect Today; Fully Paid adds only to collected.
+ const included=await page.locator('.record-group-heading:is(.collection-status-not_paid,.collection-status-partially_paid) strong').allInnerTexts();
+ const boardRemaining=included.filter(text=>text.startsWith('Remaining')).reduce((sum,text)=>sum+digits(text),0);
+ const boardCollected=(await page.locator('.record-group-heading.collection-status-fully_paid strong').allInnerTexts()).reduce((sum,text)=>sum+digits(text),0);
+ expect(boardRemaining).toBe(820);expect(boardCollected).toBe(400);
  await openDestination(page,'Dashboard');
  await expect(page.locator('.dashboard-lead-figure')).toHaveText(/^฿/);
  expect(digits(await page.locator('.dashboard-lead-figure').innerText())).toBe(boardRemaining);
- // Collected today is every group's collected amount (the fully paid group and the part already paid of the others).
- expect(digits(await page.locator('.dashboard-lead-collected').innerText())).toBe(600);
+ // Owner (Will, R225 B5): collected today is every group's collected amount (Overdue's ฿0 included); today's dues are the
+ // remaining plus the Not Paid, Partially Paid and Fully Paid collected amounts (820 + 600 = 1,420), so 600 ÷ 1,420 is 42%.
+ await expect(page.locator('.dashboard-lead-collected')).toHaveText('฿600 collected today · 42%');
+ await expect(page.locator('.dashboard-progress')).toHaveAttribute('aria-hidden','true');await expect(page.locator('.dashboard-progress-over, .dashboard-lead-note')).toHaveCount(0);
  await expect(page.locator('.dashboard-lead')).not.toContainText(/ of ฿/);
+});
+
+// Owner (Will, R225 B5): money recovered from Overdue takes the line past 100%. The board below has remaining ฿200 (Not Paid and
+// Partially Paid), collected ฿1,300 (every group) and dues ฿900 (200 + 0 + 300 + 400): 144%; ฿600 recovered from Overdue (the
+// note names that amount, not collected − dues, which would net the ฿200 still remaining). Synthetic rows.
+test('Dashboard above 100%: the track fills, a 2px tick marks 100%, the recovery tone follows, and the text says what was recovered',async({page})=>{
+ await setup(page,[row('over-B','Over synthetic not paid','not_paid','100','0','100','0'),row('over-P','Over synthetic partly paid','partially_paid','100','300','100','300'),row('over-O','Over synthetic overdue','overdue','900','600','900','600'),row('over-F','Over synthetic fully paid','fully_paid','0','400','0','400')]);
+ await openDestination(page,'Dashboard');
+ await expect(page.locator('.dashboard-lead-figure')).toHaveText('฿200');
+ await expect(page.locator('.dashboard-lead-collected')).toHaveText('฿1,300 collected today · 144%');
+ await expect(page.locator('.dashboard-lead-note')).toHaveText('Includes ฿600 recovered from overdue');
+ const bar=page.locator('.dashboard-progress.dashboard-progress-over');await expect(bar).toHaveAttribute('aria-hidden','true');
+ const [track,before,after]=await bar.evaluate(node=>[node,...node.children].map(element=>{const box=element.getBoundingClientRect(),style=getComputedStyle(element);return {left:box.left,width:box.width,background:style.backgroundColor,tick:style.borderLeftWidth}}));
+ expect(Math.abs(before.width-track.width*900/1300)).toBeLessThan(1);expect(Math.abs(before.width+after.width-track.width)).toBeLessThan(0.5);expect(after.tick).toBe('2px');
+ expect(before.background).toBe('rgb(20, 108, 46)');expect(after.background).toBe('rgb(58, 138, 82)');
+});
+test('Dashboard with no dues but money recovered from overdue: no bar and no percent, only what was recovered',async({page})=>{
+ await setup(page,[row('recovery-O','Recovery synthetic overdue','overdue','900','250','900','250')]);
+ await openDestination(page,'Dashboard');
+ await expect(page.locator('.dashboard-lead-figure')).toHaveText('฿0');
+ await expect(page.locator('.dashboard-lead-collected')).toHaveText('฿250 collected today');
+ await expect(page.locator('.dashboard-lead-note')).toHaveText('Recovered from overdue');await expect(page.locator('.dashboard-progress')).toHaveCount(0);
 });
 
 test('A posted result whose body is not the result shape shows the error text, not a blank app',async({page})=>{
  test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
  const s=await setup(page);s.result='malformed';await openBorrower(page);await openSheet(page);await fillPayment(page);
- await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review payment',exact:true}).click();await sheet(page).getByRole('button',{name:'Confirm Payment',exact:true}).click();
- await expect(sheet(page).locator('.payment-saved.is-posted')).toBeVisible();await sheet(page).getByRole('button',{name:'Payment details',exact:true}).click();
+ await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review Payment',exact:true}).click();await sheet(page).getByRole('button',{name:'Confirm Payment',exact:true}).click();
+ await expect(sheet(page).locator('.payment-saved.is-posted')).toBeVisible();await sheet(page).getByRole('button',{name:'Payment Details',exact:true}).click();
  await expect(sheet(page).locator('.payment-result [role=alert]').first()).toContainText('Current details could not be loaded');
  await expect(sheet(page).getByRole('button',{name:'Done',exact:true})).toBeVisible();expect(s.posts).toHaveLength(1);
 });
@@ -164,8 +240,8 @@ test('UX-R225-B4-07: the borrower\'s Receive Payment pill stays on one line in E
 test('A payment saved on this device, then Done and an owner change: its later outcome never announces to the new owner',async({page,context})=>{
  test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
  const s=await setup(page);await openBorrower(page);await openSheet(page);await fillPayment(page);
- await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review payment',exact:true}).click();await expect(sheet(page).getByRole('button',{name:'Confirm Payment',exact:true})).toBeEnabled();
- await context.setOffline(true);await sheet(page).getByRole('button',{name:'Save for sync',exact:true}).click();
+ await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review Payment',exact:true}).click();await expect(sheet(page).getByRole('button',{name:'Confirm Payment',exact:true})).toBeEnabled();
+ await context.setOffline(true);await sheet(page).getByRole('button',{name:'Save for Sync',exact:true}).click();
  await expect(sheet(page).getByRole('heading',{name:'Saved on This Device',exact:true})).toBeVisible();
  const requestId=await page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const rows=await ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'payment-sheet-owner'}).list('pending');return (rows[0] as any)?.value?.command?.requestId??null});
  expect(requestId).toBeTruthy();

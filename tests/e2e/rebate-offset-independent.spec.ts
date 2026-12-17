@@ -29,14 +29,14 @@ async function setup(page:Page){const s:State={writes:[],status:200,lost:false,h
   else if(path.startsWith('/api/operations/')){expect(method).toBe('GET');s.statusReads.push(path.split('/').at(-1)!);if(s.statusOutcome==='unavailable')return r.fulfill({status:503,contentType:'application/json',body:'{"ok":false}'});result=s.statusOutcome==='unresolved'?{ok:true,kind:'unresolved',safeToUseNewRequestId:false}:{ok:true,kind:'recorded',originalOutcome:{status:s.statusOutcome,code:s.statusOutcome==='rejected'?'source_conflict':null,result:null}};}
   if(result.item?.id&&result.item?.version){result.asOf=Date.now();result.businessDate='2026-10-09'}return r.fulfill({contentType:'application/json',body:JSON.stringify(result)}).catch(()=>{});
  });
- await page.route('https://mw-credit-app-command-dev-test.run.app/api/dashboard',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]})}));await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add borrower',exact:true})).toBeVisible();return s;
+ await page.route('https://mw-credit-app-command-dev-test.run.app/api/dashboard',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]})}));await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();return s;
 }
 
 const loanFullC={id:'C-loan',version:'b'.repeat(64),borrowerId:record.id,borrowerDisplayName:'Synthetic loan borrower',loanDate:'2026-10-06',principal:'100',transferFee:'2',disbursingAccountId:'C-account',disbursingAccountLabel:'Synthetic Lisa account',type:'ดอกเบี้ยรายวัน',dueDate:null,dailyPayment:null,fixedInterest:null,currentDailyInterest:'5',originalRate:5,paymentInterval:1,scheduleAnchor:'2026-10-06',arrangement:'source terms\nไทย',autoChargeEnabled:true,status:'ยังไม่ปิดยอด',defaulted:false,closeDate:null,defaultLoss:null,outstandingPrincipal:'100',principalReceived:'0',interestReceived:'7',amountReceived:'7',defaultLossDate:null,lastDefaultLoss:null,unpaidChargeCount:1,unpaidChargeAmount:'5.00'};
-async function fullLoan(page:Page,s:State){s.loanRows=[{id:'C-loan',borrowerId:record.id,borrowerDisplayName:'Synthetic loan borrower',originalDailyInterestRate:'5',loanDate:'2026-10-06',dueDate:null,closeDate:null,loanType:'ดอกเบี้ยรายวัน',status:'ยังไม่ปิดยอด',principalAmount:'100',outstandingPrincipal:'100',totalPrincipalReceived:'0',totalInterestReceived:'7',totalAmountReceived:'7',defaulted:false,autoChargeEnabled:true}];await page.locator('.borrower-tile-main').click();await page.locator('.loan-record').click();await expect(page.getByRole('button',{name:'Edit loan',exact:true})).toBeVisible()}
+async function fullLoan(page:Page,s:State){s.loanRows=[{id:'C-loan',borrowerId:record.id,borrowerDisplayName:'Synthetic loan borrower',originalDailyInterestRate:'5',loanDate:'2026-10-06',dueDate:null,closeDate:null,loanType:'ดอกเบี้ยรายวัน',status:'ยังไม่ปิดยอด',principalAmount:'100',outstandingPrincipal:'100',totalPrincipalReceived:'0',totalInterestReceived:'7',totalAmountReceived:'7',defaulted:false,autoChargeEnabled:true}];await page.locator('.borrower-tile-main').click();await page.locator('.loan-record').click();await expect(page.getByRole('button',{name:'Edit Loan',exact:true})).toBeVisible()}
 const expenseCategoriesUiC=['Collection Cost / ค่าใช้จ่ายติดตามหนี้','Transportation / ค่าเดินทาง','Bank / Transfer Fee / ค่าธรรมเนียมธนาคารและโอนเงิน','Software / Subscription / ค่าซอฟต์แวร์และสมาชิก','Other / อื่น ๆ','Referral Rebate / เงินคืนค่าแนะนำลูกค้า'];
 const expenseFullC={id:'C-expense',version:'d'.repeat(64),expenseDate:'2026-10-09',category:expenseCategoriesUiC[4],amount:'10.00',payeeName:'Synthetic expense payee',payeeBorrowerId:null,payeeBorrowerLabel:null,relatedBorrowerId:null,relatedBorrowerLabel:null,relatedLoanId:null,relatedLoanLabel:null,notes:'source expense note',paidByAccountId:'C-account',paidByAccountLabel:'Synthetic Dad paying account',paidByHolderId:'ch:dad',paidByHolderLabel:'Dad',sourceType:'Manual',sourceKey:null,grossProfitBasis:null,allocationBasis:'Expense Date Contribution Ratio',partnerAShare:'0.6',partnerBShare:'0.4',partnerAExpense:'6.00',partnerBExpense:'4.00',ruleVersion:null,createdAt:'2026-10-09 12:00:00',createdBy:'synthetic-origin@example.invalid',canEdit:true,canDelete:true,reimbursements:[]};
-async function openExpensesC(page:Page){await openDestination(page,'Expenses');await expect(page.getByRole('button',{name:'Add expense',exact:true})).toBeVisible()}
+async function openExpensesC(page:Page){await openDestination(page,'Expenses');await expect(page.getByRole('button',{name:'Add Expense',exact:true})).toBeVisible()}
 
 // R111 Referral rebate offset (Release 2): the rebate choice in Loan Close and the Expenses "Settled by offset" read
 // (the Collection prepayment source caption, COL-2, is deferred out of R111). Synthetic seams only; the preview, command and read shapes follow Byte's V122 contract (align the
@@ -45,8 +45,8 @@ const expenseOffsetC={...expenseFullC,id:'rr1:C-loan',category:expenseCategories
 const rebate=(over:any={})=>({amount:'300',referrer:{id:'C-referrer',displayName:'ผู้แนะนำจำลอง'},hasOpenLoan:true,previousPath:null,
  offset:{loans:{'C-referrer-loan':'L-0398'},rows:[{loanId:'C-referrer-loan',chargeDate:'2026-10-09',principalDue:'0',interestDue:'75',partial:false},{loanId:'C-referrer-loan',chargeDate:'2026-10-10',principalDue:'0',interestDue:'75',partial:false},{loanId:'C-referrer-loan',chargeDate:'2026-10-11',principalDue:'0',interestDue:'75',partial:false},{loanId:'C-referrer-loan',chargeDate:'2026-10-12',principalDue:'0',interestDue:'75',partial:false}],paidThrough:{'C-referrer-loan':'2026-10-12'},covered:'300',payable:'0'},businessDate:'2026-10-09',profit:'3000',rate:10,cap:1000,custom:false,...over});
 const preview=(s:State,r:any)=>({ok:true,businessDate:'2026-10-09',sourceVersion:loanFullC.version,amount:'115',planHash:'c'.repeat(64),accounts:s.loanAccounts,...(r?{rebate:r}:{})});
-async function openClose(page:Page,s:State,r:any){s.closePreview=preview(s,r);await fullLoan(page,s);await page.getByRole('button',{name:'Close loan',exact:true}).click();await expect(page.getByRole('button',{name:'Review close',exact:true})).toBeDisabled()}
-async function reviewAndConfirm(page:Page){await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('C-account');await page.getByRole('combobox',{name:/^Payment Method(?: \*)?$/}).selectOption('Cash');await page.getByRole('button',{name:'Review close',exact:true}).click();await expect(page.getByRole('button',{name:'Confirm',exact:true})).toBeVisible()}
+async function openClose(page:Page,s:State,r:any){s.closePreview=preview(s,r);await fullLoan(page,s);await page.getByRole('button',{name:'Close Loan',exact:true}).click();await expect(page.getByRole('button',{name:'Review Close',exact:true})).toBeDisabled()}
+async function reviewAndConfirm(page:Page){await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('C-account');await page.getByRole('combobox',{name:/^Payment Method(?: \*)?$/}).selectOption('Cash');await page.getByRole('button',{name:'Review Close',exact:true}).click();await expect(page.getByRole('button',{name:'Confirm',exact:true})).toBeVisible()}
 const group=(page:Page)=>page.getByRole('group',{name:/^Referral rebate ฿300/});
 const choice=(page:Page,name:RegExp)=>page.getByRole('radio',{name});
 const sentPath=(s:State)=>s.writes.at(-1)?.body.inputs.rebatePath;
@@ -99,7 +99,7 @@ test('the preselected pending payment sends rebatePath expense, names the pendin
   return r.fallback();});
  const writes=s.writes.length;
  await note.getByRole('button',{name:'Allocate',exact:true}).click();
- await expect(page.getByRole('heading',{name:/Pay rebates/})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Pay Rebates/})).toBeVisible();
  await expect(page.getByRole('radio',{name:"Offset to referrer's loan"})).toBeChecked();
  await expect(page.getByRole('checkbox',{name:/L-0412/})).toBeChecked();
  await expect(page.getByLabel('Amount to offset')).toHaveValue('75');
@@ -118,7 +118,7 @@ test('a rebate beyond the referrer schedule says what stays pending and does not
  await choice(page,/^Offset referrer's loan/).check();
  await expect(page.locator('.field-help').filter({hasText:'฿200 offset to L-0398, paid through 12 Oct · ฿100 pending'})).toBeVisible();
  await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('C-account');await page.getByRole('combobox',{name:/^Payment Method(?: \*)?$/}).selectOption('Cash');
- await expect(page.getByRole('button',{name:'Review close',exact:true})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Review Close',exact:true})).toBeEnabled();
 });
 
 test('a referrer without an open loan has no choice, only the pending line on the form and the confirmation',async({page})=>{
@@ -156,7 +156,7 @@ test('Expenses: an offset-settled rebate reads "Settled by offset" with the refe
  await expect(page.locator('main')).toContainText('Settled by offset');await expect(page.locator('main')).toContainText('ผู้แนะนำจำลอง');await expect(page.locator('main')).toContainText('L-0398');
  await expect(page.locator('main')).not.toContainText('Synthetic Dad paying account');
  await expect(page.locator('main')).not.toContainText('Paid By Cash Holder');
- await expect(page.getByRole('button',{name:'Delete expense',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Edit expense',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Delete Expense',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Edit Expense',exact:true})).toHaveCount(0);
  /* R140 EXP-REC-10: the delete note at the bottom */await expect(page.locator('main')).toContainText("Can't delete here; remove through the closing payment");await expect(page.locator('main')).toContainText("Offset against referrer's loan");expect(s.writes).toHaveLength(0);
 });
 

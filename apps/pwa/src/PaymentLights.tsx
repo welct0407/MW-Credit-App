@@ -16,7 +16,7 @@ export function PaymentLights({lights,loading=false,thai,level}:{lights:unknown;
  const t=(en:string,th:string)=>thai?th:en,id=useId(),state=paymentLightsState(lights,loading),Heading=level===3?'h3':'h4';
  const legend:[PaymentLightStatus,string][]=[['on_time',t('On time','ตรงเวลา')],['late',t('Late','ล่าช้า')],['overdue',t('Overdue','ค้างชำระ')]];
  return <section className={'payment-lights-section payment-lights-level-'+level} aria-labelledby={id} aria-busy={state.kind==='loading'||undefined}>
-  <Heading id={id} className="payment-lights-heading">{t('Recent payments','การชำระล่าสุด')}</Heading>
+  <Heading id={id} className="payment-lights-heading">{t('Recent Payments','การรับชำระล่าสุด')}</Heading>
   <div className="payment-lights-body">
    {state.kind==='lights'?<>
     <ol className="payment-lights">{state.lights.map(light=>{const [day,month]=paymentLightDateParts(displayDate(light.date,thai)),words=paymentLightWords(light.status,thai);

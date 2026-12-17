@@ -37,14 +37,14 @@ test('Upcoming Charges records the next projected charge: button only on the off
  await routeSyntheticPreferences(page);await page.route('https://mw-credit-app-command-dev-test.run.app/api/dashboard',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]})}));
  await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguagePreservingForm(page,'EN');await page.getByRole('button',{name:'Collection',exact:true}).click();await page.locator('.collection-tile-main').first().click();
  await page.locator('.upcoming-date-row').first().click();
- const upcomingRegion=page.getByRole('region',{name:'Upcoming charges'}),record=upcomingRegion.getByRole('button',{name:/^Record charge/});
+ const upcomingRegion=page.getByRole('region',{name:'Upcoming Charges'}),record=upcomingRegion.getByRole('button',{name:/^Record Charge/});
  await expect(upcomingRegion.locator('article.collection-charge')).toHaveCount(3);
  await expect(record).toHaveCount(1,{timeout:10000});
- await expect(upcomingRegion.locator('article.collection-charge').filter({hasText:'Next A'}).getByRole('button',{name:/^Record charge/})).toBeVisible();
- await expect(record).toHaveAccessibleName('Record charge · Next A / เงินกู้จำลอง');
+ await expect(upcomingRegion.locator('article.collection-charge').filter({hasText:'Next A'}).getByRole('button',{name:/^Record Charge/})).toBeVisible();
+ await expect(record).toHaveAccessibleName('Record Charge · Next A / เงินกู้จำลอง');
  // UPC-R01: the caption stays visible at phone width, full width under the row.
- await expect(record).toContainText('Record charge');const box=await record.boundingBox(),article=await upcomingRegion.locator('article.collection-charge').filter({hasText:'Next A'}).boundingBox();expect(box!.width).toBeGreaterThan(article!.width*0.9);
- const confirm=async(shown='12-Oct')=>{await record.click();const section=page.getByRole('region',{name:'Record charge'});await expect(section).toContainText('Next A / เงินกู้จำลอง');
+ await expect(record).toContainText('Record Charge');const box=await record.boundingBox(),article=await upcomingRegion.locator('article.collection-charge').filter({hasText:'Next A'}).boundingBox();expect(box!.width).toBeGreaterThan(article!.width*0.9);
+ const confirm=async(shown='12-Oct')=>{await record.click();const section=page.getByRole('region',{name:'Record Charge'});await expect(section).toContainText('Next A / เงินกู้จำลอง');
   await expect(section.locator('dl')).toContainText('Charge date');await expect(section.locator('dl')).toContainText(shown);await expect(section.locator('dl')).toContainText('Principal');await expect(section.locator('dl')).toContainText('Interest');await expect(section.locator('dl')).toContainText('70');
   await expect(section).toContainText(`Not yet due: this records the charge now for ${shown}.`);await section.getByRole('button',{name:'Confirm',exact:true}).click()};
  // The projection moved on (recorded as plan_changed): the refresh message, no automatic retry.
@@ -53,7 +53,7 @@ test('Upcoming Charges records the next projected charge: button only on the off
  await expect(record).toHaveCount(0);// UPC-R02: the refused row keeps no button until the detail is refreshed
  expect(s.posts).toHaveLength(1);expect(s.posts[0]).toMatchObject({operation:'loan.book-projected-charge',targetId:'pc-LA',expectedVersion:version,predecessorRequestId:null,receiptId:null,inputs:{chargeDate:dueDate,principalDue:'0',interestDue:'70'}});
  const before={details:s.details,drafts:s.drafts};
- await page.getByRole('button',{name:'Refresh upcoming charges',exact:true}).click();
+ await page.getByRole('button',{name:'Refresh Upcoming Charges',exact:true}).click();
  await expect.poll(()=>[s.details>before.details,s.drafts>before.drafts]).toEqual([true,true]);
  await expect(page.getByText('This projected charge is no longer available. Refresh upcoming charges.')).toHaveCount(0);expect(s.posts).toHaveLength(1);
  // Applied: the detail and the offers are read again; no toast.
@@ -64,9 +64,9 @@ test('Upcoming Charges records the next projected charge: button only on the off
  await expect(upcomingRegion.locator('article.collection-charge')).toHaveCount(3);
  // V117: the booked row is Recorded now and has no button; the loan's next date 10-19 is recordable.
  await expect(record).toHaveCount(0);
- await page.getByRole('button',{name:'Back to borrower summary',exact:true}).click();await page.locator('.upcoming-date-row').nth(1).click();
- await expect(record).toHaveCount(1,{timeout:10000});await expect(record).toHaveAccessibleName('Record charge · Next A / เงินกู้จำลอง');
- await record.click();const second=page.getByRole('region',{name:'Record charge'});await expect(second).toContainText('Not yet due: this records the charge now for 19-Oct.');await page.getByRole('button',{name:'Back to details',exact:true}).click();await expect(record).toHaveCount(1);
+ await page.getByRole('button',{name:'Back to Borrower Summary',exact:true}).click();await page.locator('.upcoming-date-row').nth(1).click();
+ await expect(record).toHaveCount(1,{timeout:10000});await expect(record).toHaveAccessibleName('Record Charge · Next A / เงินกู้จำลอง');
+ await record.click();const second=page.getByRole('region',{name:'Record Charge'});await expect(second).toContainText('Not yet due: this records the charge now for 19-Oct.');await page.getByRole('button',{name:'Back to Details',exact:true}).click();await expect(record).toHaveCount(1);
  // UPC-06/R03: offline, the button is disabled and its help line sits directly under it.
  await expect(record).toBeEnabled();await page.context().setOffline(true);
  await expect(record).toBeDisabled();const help=record.locator('xpath=following-sibling::*[1]');

@@ -28,7 +28,7 @@ export function BorrowerTypeahead({label,thai,disabled,search,onChoose,onFreeTex
  for(const row of shown){const shownLabel=borrowerOptionLabel(row,unnamed),name=typeof row.label==='string'&&row.label.trim()?row.label.trim():null,english=typeof row.description==='string'&&row.description.trim()?row.description.trim():null;
   // EXP-NEW-23: two lines at most: the name, then the English name smaller; each ends with an ellipsis. The text still reads "Thai - English".
   rows.push({key:'b-'+row.id,text:<><span className="borrower-typeahead-names"><span className="borrower-typeahead-name">{name??english??unnamed}</span>{name&&english&&<><span className="borrower-typeahead-separator"> - </span><span className="borrower-typeahead-description">{english}</span></>}</span>{row.isReferrer&&<small className="expense-payee-tag">{t('Referrer','ผู้แนะนำ')}</small>}</>,choose:()=>{onChoose(row,shownLabel);reset()}});}
- if(more)rows.push({key:'more',text:t('Show more','แสดงเพิ่ม'),choose:()=>{setShowAll(true);setOpen(true)},className:'expense-payee-more'});
+ if(more)rows.push({key:'more',text:t('Show More','แสดงเพิ่ม'),choose:()=>{setShowAll(true);setOpen(true)},className:'expense-payee-more'});
  const expanded=open&&!!text&&(rows.length>0||offline||busy);
  // EXP-NEW-17: an opening list brings the field to the top of the visible area (scroll-margin-top clears the header) so its
  // options sit above the keyboard; the form hides its sticky action bar while a list is open.

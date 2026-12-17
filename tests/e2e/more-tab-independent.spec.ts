@@ -49,14 +49,14 @@ test('four tabs and More, one current at a time; every More row opens its page a
  expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Chat','More']);
  for(const tab of ['Dashboard','Collection','Borrowers','More']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await oneCurrent(page,tab)}
  // More: the drawer's destinations first, then its account controls (no tab repeated, no menu button anywhere).
- await expect(more(page)).toBeVisible();await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toHaveCount(0);await expect(page.locator('.live-menu-dialog')).toHaveCount(0);
+ await expect(more(page)).toBeVisible();await expect(page.getByRole('button',{name:'Open Navigation',exact:true})).toHaveCount(0);await expect(page.locator('.live-menu-dialog')).toHaveCount(0);
  const rows=await page.locator('.live-more-nav > button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
- expect(rows).toEqual(['Payments','Referrers','Expenses','Upcoming charges','Cash','Management']);
- for(const name of [/^(?:Waiting to sync|Saved changes)/,'About','EN','ไทย','Sign out'])await expect(more(page).getByRole('button',{name,exact:typeof name==='string'})).toBeVisible();
+ expect(rows).toEqual(['Payments','Referrers','Expenses','Upcoming Charges','Cash','Management']);
+ for(const name of [/^(?:Waiting to sync|Saved changes)/,'About','EN','ไทย','Sign Out'])await expect(more(page).getByRole('button',{name,exact:typeof name==='string'})).toBeVisible();
  // UX-R225-B4-05: Sign Out is the last row of its group.
  await expect(more(page).locator('.live-account-signout-group > button').last()).toHaveClass(/live-account-signout(?:\s|$)/);
  // Each destination row: its page, More still current, and Back to More.
- for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming charges','upcoming'],['Cash','cash']] as const){
+ for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming Charges','upcoming'],['Cash','cash']] as const){
   await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();
   await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();await expect(more(page)).toHaveCount(0);await oneCurrent(page,'More');
 await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
@@ -110,7 +110,7 @@ test('a read-only user sees no business tab or More row; More keeps About, langu
  await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
  await expect(page.locator('.live-more-nav')).toHaveCount(0);
  for(const name of ['Payments','Referrers','Expenses','Cash','Management','Dashboard'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
- for(const name of ['About','EN','ไทย','Sign out'])await expect(more(page).getByRole('button',{name,exact:true})).toBeVisible();
+ for(const name of ['About','EN','ไทย','Sign Out'])await expect(more(page).getByRole('button',{name,exact:true})).toBeVisible();
 });
 
 test('a reviewer with Chat finds Review first in More and its count on the More tab',async({page})=>{
@@ -128,13 +128,13 @@ test('large titles: the DEV tag beside the Dashboard title, and the bar title ap
  await bar(page).getByRole('button',{name:'Dashboard',exact:true}).click();await expect(large).toContainText('Dashboard');await expect(large.locator('.env-tag')).toHaveText('DEV');
  await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
  await bar(page).getByRole('button',{name:'Borrowers',exact:true}).click();await expect(page.locator('.borrower-tile-main')).toHaveCount(40);
- await expect(large).toContainText('Borrowers');await expect(page.locator('.large-title-block').getByRole('button',{name:'Search borrowers',exact:true})).toBeVisible();
+ await expect(large).toContainText('Borrowers');await expect(page.locator('.large-title-block').getByRole('button',{name:'Search Borrowers',exact:true})).toBeVisible();
  await page.evaluate(()=>window.scrollTo(0,0));await expect(shell).not.toHaveAttribute('data-title-collapsed',/.*/);await expect.poll(()=>barTitle.evaluate(e=>getComputedStyle(e).opacity)).toBe('0');
  await page.evaluate(()=>window.scrollTo(0,600));await expect(shell).toHaveAttribute('data-title-collapsed','');await expect.poll(()=>barTitle.evaluate(e=>getComputedStyle(e).opacity)).toBe('1');
  await expect(barTitle).toContainText('Borrowers');await expect(barTitle.locator('.env-tag')).toHaveText('DEV');
  // UX-R225-B3-04: at the largest Text Size the bar title stays one line at 17 px and the bar keeps its height.
  const header=page.locator('.topbar'),before=(await header.boundingBox())!.height;
- await bar(page).getByRole('button',{name:'More',exact:true}).click();await more(page).getByRole('button',{name:'Upcoming charges',exact:true}).click();await expect(page.locator('main[data-workspace="upcoming"]')).toBeVisible();
+ await bar(page).getByRole('button',{name:'More',exact:true}).click();await more(page).getByRole('button',{name:'Upcoming Charges',exact:true}).click();await expect(page.locator('main[data-workspace="upcoming"]')).toBeVisible();
  const title=page.locator('.topbar .live-bar-title h1'),size=await title.evaluate(h=>getComputedStyle(h).fontSize);
  await page.evaluate(()=>{document.documentElement.style.setProperty('--text-scale','1.5');window.scrollTo(0,400)});
  expect(await title.evaluate(h=>({size:getComputedStyle(h).fontSize,wrap:getComputedStyle(h).whiteSpace,overflow:getComputedStyle(h).textOverflow,oneLine:h.getBoundingClientRect().height<1.6*parseFloat(getComputedStyle(h).fontSize)}))).toEqual({size,wrap:'nowrap',overflow:'ellipsis',oneLine:true});
@@ -142,13 +142,26 @@ test('large titles: the DEV tag beside the Dashboard title, and the bar title ap
  await page.evaluate(()=>document.documentElement.style.removeProperty('--text-scale'));
 });
 
+// R225 B5: iPad portrait keeps the tab bar with one centred column of at most 700 px (NAV-04); More is capped near 560 px
+// (UX-R225-B3-10) with 44 px language buttons (UX-R225-B4-11); the logo shows on top-level screens only (UX-R225-B3-07).
+test('iPad portrait: a centred 700 px column, More near 560 px with 44 px language buttons, the logo on top-level screens only',async({page})=>{
+ await open(page,{width:820,height:1106});await expect(bar(page)).toBeVisible();
+ const column=async(locator:any)=>locator.evaluate((node:Element)=>{const r=node.getBoundingClientRect();return {width:r.width,left:r.left,right:innerWidth-r.right}});
+ const main=await column(page.locator('main#main'));expect(main.width).toBeLessThanOrEqual(700);expect(Math.abs(main.left-main.right)).toBeLessThanOrEqual(1);
+ await expect(page.locator('.live-brand .brand-logo')).toBeVisible();
+ await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
+ const view=await column(more(page));expect(view.width).toBeLessThanOrEqual(560);expect(Math.abs(view.left-view.right)).toBeLessThanOrEqual(1);
+ for(const name of ['EN','ไทย'])expect((await more(page).getByRole('button',{name,exact:true}).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ await page.locator('.live-more-nav').getByRole('button',{name:'Upcoming Charges',exact:true}).click();await expect(page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first()).toBeVisible();
+ await expect(page.locator('.live-brand .brand-logo')).toBeHidden();
+});
 test('from 1051 px the sidebar keeps every destination and there is no More',async({page})=>{
  await open(page,{width:1280,height:900,reviewer:true});
  const sidebar=page.locator('#live-desktop-navigation');await expect(sidebar).toBeVisible();await expect(bar(page)).toBeHidden();
  const entries=await sidebar.locator('nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
- expect(entries).toEqual(['Dashboard','Collection','Payments','Borrowers','Referrers','Expenses','Upcoming charges','Cash','Management','Chat','Review, 1 to do']);
+ expect(entries).toEqual(['Dashboard','Collection','Payments','Borrowers','Referrers','Expenses','Upcoming Charges','Cash','Management','Chat','Review, 1 to do']);
  await expect(page.getByRole('button',{name:/^More/}).filter({visible:true})).toHaveCount(0);await expect(more(page)).toHaveCount(0);
- for(const name of ['About','Sign out'])await expect(sidebar.getByRole('button',{name,exact:true})).toBeVisible();
+ for(const name of ['About','Sign Out'])await expect(sidebar.getByRole('button',{name,exact:true})).toBeVisible();
  // A phone left on More that widens past 1051 px lands on a sidebar destination.
  await page.setViewportSize({width:390,height:844});await bar(page).getByRole('button',{name:/^More/}).click();await expect(more(page)).toBeVisible();
  await page.setViewportSize({width:1280,height:900});await expect(more(page)).toHaveCount(0);await expect(page.locator('main[data-workspace="dashboard"]')).toBeVisible();
@@ -157,7 +170,7 @@ test('from 1051 px the sidebar keeps every destination and there is no More',asy
 test('signed out on a phone: no menu button; the card keeps About and the language choice',async({page})=>{
  await open(page,{signIn:false});
  await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();
- await expect(bar(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toHaveCount(0);
+ await expect(bar(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'Open Navigation',exact:true})).toHaveCount(0);
  const card=page.locator('.access-blocked');await expect(card.getByRole('button',{name:'About',exact:true})).toBeVisible();await expect(card.getByRole('button',{name:'ไทย',exact:true})).toBeVisible();
  // The card's own About and language are not repeated by the account controls below it.
  await expect(page.getByRole('button',{name:'About',exact:true}).filter({visible:true})).toHaveCount(1);await expect(page.getByRole('button',{name:'ไทย',exact:true}).filter({visible:true})).toHaveCount(1);
@@ -171,9 +184,9 @@ test('installed app on a phone: Install app and Update and reload sit on the sig
   const page=await context.newPage();await page.goto('https://dev-lm.mw-credit.com');assertServed(fixture);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   const card=page.locator('.card-account-controls').filter({visible:true});
   await page.evaluate(()=>{const event=new Event('beforeinstallprompt',{cancelable:true});Object.assign(event,{prompt:async()=>{},userChoice:Promise.resolve({outcome:'dismissed'})});window.dispatchEvent(event)});
-  await expect(card.getByRole('button',{name:'Install app',exact:true})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Install App',exact:true})).toBeVisible();
   fixture.setVersion('more-tab-next');await page.evaluate(async()=>{await(await navigator.serviceWorker.getRegistration())!.update()});
-  await expect(card.getByRole('button',{name:'Update and reload',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Update and Reload',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open Navigation',exact:true})).toHaveCount(0);
  }finally{await browser.close();await fixture.close()}
 });

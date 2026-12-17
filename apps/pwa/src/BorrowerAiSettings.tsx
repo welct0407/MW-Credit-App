@@ -107,7 +107,7 @@ export function BorrowerAiSettings({access,thai,onBack}:{access:CommandAccess;th
  }
  async function check(requestId:string,id:string){patch(id,{error:undefined});let result:SavedSyncResult;try{result=await syncSavedRequest(access,requestId)}catch{result={kind:'queued'}}if(watching.current.has(requestId))await settle(requestId,result,true);else void readPending()}
  const visible=rows?filterAiSettingsRows(rows,query):[];
- const groupTitle=(key:string)=>key==='active'?t('Active borrowers','ผู้กู้ที่มีสัญญา'):key==='inactive'?t('Inactive borrowers','ผู้กู้ที่ไม่มีสัญญา'):t('Loan status unavailable','ไม่มีข้อมูลสถานะสัญญา');
+ const groupTitle=(key:string)=>key==='active'?t('Active Borrowers','ผู้กู้ที่มีสินเชื่อ'):key==='inactive'?t('Inactive Borrowers','ผู้กู้ที่ไม่มีสินเชื่อ'):t('Loan status unavailable','ไม่มีข้อมูลสถานะสินเชื่อ');
   // AIM-19: the row's sync or error line first, then the permanent "No Instagram" note when it applies.
   const status=(row:AiSettingsRow)=>{const line=syncLine(row),noInstagram=!String(row.record?.instagramUsername??'').trim();
   return line||noInstagram?<>{line}{noInstagram&&<p className="ai-settings-line">{t('No Instagram','ไม่มี Instagram')}</p>}</>:null};
@@ -123,11 +123,11 @@ export function BorrowerAiSettings({access,thai,onBack}:{access:CommandAccess;th
   if(value===undefined){const unavailable=t('Not available yet','ยังไม่พร้อมใช้งาน');return <td className="ai-settings-cell"><span role="img" title={unavailable} aria-label={unavailable}>—</span></td>}
   return <td className="ai-settings-cell"><Switch checked={value} busy={entry.busy?.flag===flag} disabled={readOnly||!!entry.busy||(saved?.length??0)>0} aria-label={(flag==='aiCollectionEnabled'?'AI Collection':t('AI Messages','ข้อความ AI'))+', '+nameOf(row)} onChange={next=>void toggle(row,flag,next)}/></td>};
  return <section className="standalone-records borrower-ai-settings" aria-labelledby={headingId}>
-  <div className="related-loans-heading root-record-heading"><HeaderBack navigationKey="borrower-ai-settings" className="icon-action" aria-label={t('Back to borrowers','กลับรายชื่อผู้กู้')} onClick={onBack}><Icon name="back"/></HeaderBack><h2 id={headingId}>{t('AI settings','ตั้งค่า AI')}</h2></div>
+  <div className="related-loans-heading root-record-heading"><HeaderBack navigationKey="borrower-ai-settings" className="icon-action" aria-label={t('Back to Borrowers','กลับไปที่รายชื่อผู้กู้')} onClick={onBack}><Icon name="back"/></HeaderBack><h2 id={headingId}>{t('AI Settings','ตั้งค่า AI')}</h2></div>
   <label className="ai-settings-search">{t('Search borrowers','ค้นหาผู้กู้')}<input type="search" autoComplete="off" value={query} onChange={event=>setQuery(event.target.value)}/></label>
   {readOnly&&<p className="field-help">{t('View only.','ดูได้อย่างเดียว')}</p>}
   <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
-  {rows===null?loading?<p className="live-empty" role="status">{t('Loading…','กำลังโหลด…')}</p>:failed?<div className="live-empty" role="alert"><p>{t('AI settings unavailable. Try again.','ไม่สามารถโหลดการตั้งค่า AI ลองอีกครั้ง')}</p><button type="button" className="secondary-button" onClick={()=>void load()}>{t('Try again','ลองอีกครั้ง')}</button></div>:null
+  {rows===null?loading?<p className="live-empty" role="status">{t('Loading…','กำลังโหลด…')}</p>:failed?<div className="live-empty" role="alert"><p>{t('AI settings unavailable. Try again.','ไม่สามารถโหลดการตั้งค่า AI ลองอีกครั้ง')}</p><button type="button" className="secondary-button" onClick={()=>void load()}>{t('Try Again','ลองอีกครั้ง')}</button></div>:null
   :!visible.length?<p className="live-empty">{query.trim()?t('No matching borrowers.','ไม่พบผู้กู้ที่ตรงกับการค้นหา'):t('No visible borrower records.','ไม่พบรายการผู้กู้ที่แสดงได้')}</p>
   :aiSettingsGroups(visible).map(group=><div key={group.key} className="ai-settings-group">
    {/* AIM-04: the group heading carries the column labels on its line (shown); the table's own header row is for assistive technology. */}

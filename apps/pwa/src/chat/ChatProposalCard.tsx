@@ -60,10 +60,10 @@ function RemainderChoice({options,choice,choosing,thai,onChoose,onChange,changeR
   {options.forward&&<label><input type="radio" name={'remainder-'+options.businessDate} checked={choice?.kind==='forward'} onChange={()=>onChoose({kind:'forward'})}/><span>{t('Pay forward','ชำระล่วงหน้า')}</span>{forwardText&&<small>{forwardText}</small>}</label>}
   {options.principal.length>0&&<label><input type="radio" name={'remainder-'+options.businessDate} checked={choice?.kind==='principal'} onChange={()=>option&&onChoose({kind:'principal',loanId:option.loanId})}/><span>{t('Repay principal','ชำระเงินต้น')}</span><small>{principalText(option)}</small></label>}
   {options.split&&<label><input type="radio" name={'remainder-'+options.businessDate} checked={choice?.kind==='split'} onChange={split}/><span>{t('Split','แบ่งชำระ')}</span><small>{t('Enter the principal part; the rest pays forward.','กรอกส่วนเงินต้น ส่วนที่เหลือชำระล่วงหน้า')}</small></label>}
-  {options.principal.length>1&&<label><span className="field-title">{t('Loan','สัญญา')}</span><select value={option?.loanId??''} onChange={event=>{setLoanId(event.target.value);if(choice?.kind==='principal')onChoose({kind:'principal',loanId:event.target.value});else if(choice?.kind==='split'&&/^[1-9][0-9]{0,16}$/.test(amount))onChoose({kind:'split',loanId:event.target.value,amount});}}>
+  {options.principal.length>1&&<label><span className="field-title">{t('Loan','สินเชื่อ')}</span><select value={option?.loanId??''} onChange={event=>{setLoanId(event.target.value);if(choice?.kind==='principal')onChoose({kind:'principal',loanId:event.target.value});else if(choice?.kind==='split'&&/^[1-9][0-9]{0,16}$/.test(amount))onChoose({kind:'split',loanId:event.target.value,amount});}}>
    {options.principal.map(row=><option key={row.loanId} value={row.loanId}>{row.loanDisplayKey??row.loanId}</option>)}</select></label>}
   {options.split&&<label><span className="field-title">{t('Principal part','ส่วนเงินต้น')}</span><input inputMode="numeric" value={amount} onChange={event=>{const next=event.target.value.trim();setAmount(next);if(/^[1-9][0-9]{0,16}$/.test(next)&&option)onChoose({kind:'split',loanId:option.loanId,amount:next});else if(choice?.kind==='split')onChoose(null);}}/></label>}
-  {options.settles&&<p className="field-help" role="status">{t('This settles the loan. Use Close loan.','ยอดนี้ปิดสินเชื่อได้ กรุณาใช้ ปิดสินเชื่อ')}</p>}
+  {options.settles&&<p className="field-help" role="status">{t('This settles the loan. Use Close Loan.','ยอดนี้ปิดสินเชื่อได้ กรุณาใช้ ปิดสินเชื่อ')}</p>}
   {options.uncovered&&<p className="field-help" role="status">{t(money(options.uncovered)+' is beyond the next 93 days and cannot be allocated.','ยอด '+money(options.uncovered)+' เกินช่วง 93 วันข้างหน้า ไม่สามารถจัดสรรได้')}</p>}
  </fieldset>;
 }
@@ -209,7 +209,7 @@ export function ChatProposalCard({lines,access,thai,online,onChange,onOpenRecord
    {state==='done'&&onOpenRecord&&openable(line.record)&&<button type="button" data-proposal-id={line.id} className="text-action chat-proposal-open" onClick={()=>onOpenRecord(line.record as ProposalRecord)}>{pair(proposalButtons.open,thai)}</button>}
   </li>})}</ol>:<>
    {options&&waiting&&<RemainderChoice options={options} choice={choice} choosing={choosing||!purpose} thai={thai} changeRef={changeButton} fieldRef={remainderFieldset} onChoose={next=>{setChoice(next);if(next&&next.kind!=='split'){focusAfter.current='change';setChoosing(false);}}} onChange={()=>{focusAfter.current='choice';setChoosing(true);}}/>}
-   {options&&waiting&&choice?.kind==='split'&&purpose&&choosing&&<button type="button" className="secondary-button" onClick={()=>{focusAfter.current='change';setChoosing(false);}}>{t('Use this split','ใช้การแบ่งนี้')}</button>}
+   {options&&waiting&&choice?.kind==='split'&&purpose&&choosing&&<button type="button" className="secondary-button" onClick={()=>{focusAfter.current='change';setChoosing(false);}}>{t('Use This Split','ใช้การแบ่งนี้')}</button>}
    <LineBody line={first} thai={thai}/>
    {options&&purpose&&choice&&<ChosenRows options={options} choice={choice} thai={thai}/>}
   </>}

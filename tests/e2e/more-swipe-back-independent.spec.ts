@@ -1,0 +1,72 @@
+import {test,expect,touchSession,stacked,touchDevice,type Page} from './fixtures/test';
+import {chooseLanguage} from './live-controls';
+import {spawn,type ChildProcess} from 'node:child_process';
+// R225 B5 owner feedback (Chase's diagnosis): a page opened from More (a More destination or a Management section) returns to
+// More with the app's own back swipe, at the Safari edge and mid-screen, as "Back to More" does. The swipe-back scope keeps one
+// More stack while the view changes inside it (live-main.tsx), so the frames are kept; a bottom tab switch is a new scope and
+// never creates a swipe-back. Real touch on the touch projects (WebKit: synthetic touch records, tests/e2e/fixtures/test.ts).
+const BD='2026-11-05',ASOF='2026-11-05T05:00:00Z';
+const auth=`let listener;const user={uid:'more-swipe-owner',getIdToken:async()=>'synthetic-bearer'};export const browserLocalPersistence='local',inMemoryPersistence='memory',browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function onAuthStateChanged(a,fn){listener=fn;fn(localStorage.getItem('more-swipe-owner')?user:null);return()=>{}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){localStorage.setItem('more-swipe-owner','1');listener(user)};export async function signOut(){localStorage.removeItem('more-swipe-owner');listener(null)};`;
+async function signIn(page:Page,base:string){
+ await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));
+ await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:auth}));
+ const envelope={ok:true,source:'dev',businessDate:BD,timezone:'Asia/Bangkok',asOf:ASOF,horizonEnd:'2027-02-05',reviewRequired:false};
+ const json=(r:import('@playwright/test').Route,body:unknown)=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)}).catch(()=>{});
+ await page.route('https://mw-credit-app-read-dev-test.run.app/**',r=>json(r,{...envelope,items:[],nextCursor:null}));
+ await page.route('https://mw-credit-app-command-dev-test.run.app/**',r=>{const path=new URL(r.request().url()).pathname,method=r.request().method();
+  return json(r,path==='/api/preferences'?{ok:true,item:{id:'R-partner',version:'b'.repeat(64),language:null,statementAccountId:null,statementDate:null},accounts:[],dates:[BD]}
+   :path==='/api/expense-options'?{ok:true,businessDate:BD,categories:[],accounts:[]}
+   :path==='/api/cash-overview'?{dashboard:{},balances:[],accounts:[]}
+   :path==='/api/dashboard'?{collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]}
+   :path.startsWith('/api/operations/')&&method==='GET'?{ok:true,kind:'unresolved',safeToUseNewRequestId:false}
+   :{ok:true,items:[],nextCursor:null})});
+ await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');
+}
+// /api/preferences carries the active cash accounts and the statement dates (services/business/preferences.mjs) and
+// /api/cash-overview its dashboard object; Cash reads both (a fixture without them crashes Cash, the real services send them).
+/** A rightward swipe from x (the Safari edge at 12, or mid-screen), the way a finger moves. */
+async function swipe(page:Page,x:number){
+ // On the page's own content (a short synthetic page leaves the lower half outside the workspace).
+ const main=(await page.locator('main[data-workspace]').boundingBox())!,session=await touchSession(page),y=Math.round(main.y+Math.min(main.height/2,120)),w=page.viewportSize()!.width;
+ await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+ await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+ for(let i=1;i<=6;i++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+w*.6*i/6,y}]});
+ await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await expect(page.locator('[data-back-transition]')).toHaveCount(0);await session.detach();
+}
+const bar=(page:Page)=>page.locator('nav.live-bottom-nav'),more=(page:Page)=>page.locator('section.more-view'),moreRow=(page:Page,name:string)=>more(page).locator('.live-more-nav').getByRole('button',{name,exact:true});
+async function openMore(page:Page){await bar(page).getByRole('button',{name:/^More(,|$)/}).click();await expect(more(page)).toBeVisible()}
+
+test.describe('the back swipe on pages opened from More',()=>{
+ let server:ChildProcess,base:string;
+ test.beforeAll(async({},info)=>{const port=9900+info.workerIndex;base=`http://127.0.0.1:${port}`;server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/more-swipe-${port}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-key',VITE_FIREBASE_APP_ID:'synthetic-app',VITE_API_ORIGIN:'https://mw-credit-app-read-dev-test.run.app',VITE_COMMAND_API_ORIGIN:'https://mw-credit-app-command-dev-test.run.app',VITE_COMMAND_MODE:'dev-owner-testing'},stdio:'pipe'});await expect.poll(async()=>{try{return(await fetch(base)).status}catch{return 0}},{timeout:30000}).toBe(200)});
+ test.afterAll(()=>server?.kill());test.setTimeout(90000);test.use({actionTimeout:8000});
+ test.beforeEach(async({page},info)=>{test.skip(!touchDevice(info)||!stacked(page),'the tab bar and More are the touch layouts up to 1050 px');await signIn(page,base);await expect(bar(page)).toBeVisible()});
+
+ test('a More destination returns to More with the swipe, from the edge and from mid-screen',async({page})=>{
+  for(const [name,workspace,x] of [['Expenses','expenses',12],['Cash','cash',Math.round(page.viewportSize()!.width/2)]] as const){
+   await openMore(page);await moreRow(page,name).click();await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();
+   await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await page.waitForTimeout(300);
+   await swipe(page,x);await expect(more(page)).toBeVisible();await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
+  }
+ });
+
+ test('a Management section returns to the Management list, then to More, with the swipe',async({page})=>{
+  await openMore(page);await moreRow(page,'Management').click();const sections=more(page).locator('.more-management-list').getByRole('button',{name:'Cash Accounts',exact:true});
+  await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await sections.first().click();
+  await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await page.waitForTimeout(300);
+  await swipe(page,12);await expect(sections.first()).toBeVisible();await page.waitForTimeout(300);
+  await swipe(page,12);await expect(more(page)).toBeVisible();await expect(moreRow(page,'Management')).toBeVisible();await expect(page.locator('.more-management-list')).toHaveCount(0);await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
+ });
+
+ test('a bottom tab switch never creates a swipe-back: the swipe on the new tab stays there',async({page})=>{
+  await bar(page).getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('main[data-workspace="collection"]')).toBeVisible();
+  await bar(page).getByRole('button',{name:'Borrowers',exact:true}).click();await expect(page.locator('main[data-workspace="borrowers"]')).toBeVisible();await page.waitForTimeout(300);
+  await swipe(page,12);await page.waitForTimeout(400);await expect(page.locator('main[data-workspace="borrowers"]')).toBeVisible();
+  // From a More destination to a tab: the tab is a new scope, so the swipe does not return to the More page.
+  await openMore(page);await moreRow(page,'Expenses').click();await expect(page.locator('main[data-workspace="expenses"]')).toBeVisible();
+  await bar(page).getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('main[data-workspace="collection"]')).toBeVisible();await page.waitForTimeout(300);
+  await swipe(page,Math.round(page.viewportSize()!.width/2));await page.waitForTimeout(400);
+  await expect(page.locator('main[data-workspace="collection"]')).toBeVisible();await expect(more(page)).toHaveCount(0);
+ });
+});

@@ -138,7 +138,9 @@
 .live-vertical-nav { display: flex; flex-direction: column; gap: 6px; padding: 12px; }
 .live-vertical-nav button { display: flex; align-items: center; gap: 10px; text-align: left; min-height: 48px; padding: 10px 14px; border: 0; border-radius: 5px; background: transparent; color: var(--label); font-size: var(--type-sidebar-label); }
 .live-vertical-nav button:hover, .live-vertical-nav button[aria-current="page"] { background: var(--fill-muted); }
-.live-vertical-nav button[aria-current="page"] { box-shadow: inset 3px 0 var(--label-secondary); font-weight: 600; }
+/* R225 B5 (UX-R225-B3-09): the selected sidebar item uses the tint: a soft tint fill, a tint edge and a tint icon; the label keeps the primary colour for contrast. */
+.live-vertical-nav button[aria-current="page"] { background: var(--tint-soft); box-shadow: inset 3px 0 var(--tint); font-weight: 600; }
+.live-vertical-nav button[aria-current="page"] .live-nav-icon { color: var(--tint); }
 .live-desktop-nav { display: flex; flex-direction: column; border-right: 1px solid var(--control-edge); background: var(--bg-cell); overflow-y: auto; }
 .live-menu-toggle { display: none; }
 @media (min-width: 1051px) {
@@ -486,7 +488,7 @@ input[inputmode=numeric]::placeholder{color:var(--label-tertiary);opacity:1}
 
 .management-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}.management-cards article{background:var(--bg-cell);border:1px solid var(--separator);border-radius:8px;padding:16px}
 
-.management-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.management-chart{background:var(--bg-cell);border:1px solid var(--separator);border-radius:8px;padding:12px;min-width:0}.management-pie{width:170px;height:170px;border-radius:50%;margin:12px auto}.management-line-chart{display:block;width:100%;height:auto}.management-chart table{width:100%;font-size:var(--type-subhead)}.management-chart th{text-align:left;font-weight:400}.management-chart td{text-align:right;white-space:nowrap}
+.management-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.management-chart{background:var(--bg-cell);border:1px solid var(--separator);border-radius:8px;padding:12px;min-width:0}.management-line-chart{display:block;width:100%;height:auto}.management-chart table{width:100%;font-size:var(--type-subhead)}.management-chart th{text-align:left;font-weight:400}.management-chart td{text-align:right;white-space:nowrap}
 
 .management-inactive{color:var(--label-tertiary);background:var(--fill-quiet)}.management-position>article{margin-bottom:1rem}.management-position h2{font-size:var(--type-headline)}.management-position .management-chart>article+article{border-top:1px solid var(--separator);margin-top:.75rem;padding-top:.75rem}
 
@@ -525,7 +527,8 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .management-workspace .borrower-record dd,.management-financial-workspace .borrower-record dd{font-size:var(--type-headline);line-height:1.45;margin-left:0}
 .management-financial-workspace .borrower-card>span{display:flex;flex-direction:column;gap:7px;min-width:0}
 .management-workspace .borrower-direct-actions button,.management-financial-workspace .borrower-direct-actions button,.management-related-actions>button{border:1px solid var(--separator);border-radius:6px;background:var(--tint-soft);padding:8px 12px;min-height:44px;color:var(--tint)}
-.management-workspace .borrower-direct-actions button:disabled,.management-financial-workspace .borrower-direct-actions button:disabled{background:var(--fill-quiet);color:var(--label-tertiary);opacity:.65}
+/* R225 B5 (UX-R225-B2-11): a disabled action (Recalculate offline) reads in the secondary label at full opacity, so it stays legible in dark. */
+.management-workspace .borrower-direct-actions button:disabled,.management-financial-workspace .borrower-direct-actions button:disabled{background:var(--fill-quiet);color:var(--label-secondary);opacity:1}
 .management-related-actions{grid-column:1/-1;gap:10px;flex-wrap:wrap}
 
 .management-reference .management-reference-option{min-height:44px;padding:6px 10px;margin:3px 0;gap:10px}.management-reference-option small{font-size:var(--type-subhead)}
@@ -687,7 +690,16 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .referrer-truncated{display:block}
 .referrer-results{display:flex;flex-direction:column;gap:4px;max-height:264px;overflow-y:auto;margin:4px 0 12px;border:1px solid var(--separator);border-radius:4px;padding:4px}.referrer-result{min-height:44px;text-align:left;background:var(--bg-cell);border:0;border-radius:4px;padding:8px;font:inherit;color:inherit;overflow-wrap:anywhere}.referrer-result:hover,.referrer-result:focus-visible{background:var(--info-soft)}.referrer-result[aria-pressed=true]{font-weight:600;background:var(--fill-muted)}
 .settlement-status{width:fit-content;border:1px solid var(--separator);border-radius:4px;padding:1px 6px;color:var(--label);background:var(--fill-quiet);font-size:var(--type-subhead)}.settlement-status:not(#_){display:inline-block}
-.chart-tick{font-size:var(--type-body);fill:var(--label);font-variant-numeric:tabular-nums}.analytics-pie-legend{list-style:none;padding:0;margin:12px 0;font-size:var(--type-subhead)}.analytics-pie-legend li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:baseline;margin:6px 0}.analytics-pie-legend li>span:nth-child(2){overflow-wrap:anywhere}.pie-swatch{width:12px;height:12px;display:inline-block;border:1px solid var(--control-edge)}.analytics-pie-legend strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.chart-tick{font-size:var(--type-body);fill:var(--label);font-variant-numeric:tabular-nums}
+/* R225 B5 CHART-01: share charts are bar lists: label and value (with share) on the first line, the bar beneath, largest first. */
+.analytics-bar-summary{color:var(--label-secondary);font-size:var(--type-subhead)}
+.analytics-bar-list{list-style:none;padding:0;margin:12px 0;font-size:var(--type-subhead)}
+.analytics-bar-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:4px;align-items:baseline;margin:0 0 10px}
+.bar-list-label{overflow-wrap:anywhere;color:var(--label)}
+.bar-list-value{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600;color:var(--label)}
+.bar-list-share{font-weight:400;color:var(--label-secondary)}
+.bar-list-track{grid-column:1 / -1;display:block;height:8px;border-radius:4px;background:var(--chart-grid);overflow:hidden}
+.bar-list-fill{display:block;height:100%;border-radius:4px;background:var(--chart-1)}
 
 .notification-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .notifications-record ul{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:6px}.notifications-record .borrower-card.notification-history-row{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:44px;padding:8px 12px;border:1px solid var(--border-tint,var(--separator));border-radius:6px;font:inherit;color:inherit}.notification-history-row>*{min-width:0;overflow-wrap:anywhere}.notification-history-row>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}.notification-history-row>small{font-size:var(--type-subhead);line-height:1.5;color:var(--label)}
@@ -809,7 +821,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* FORM-SAVE-01: the primary action style is shared by Review, Confirm payment and the Save in a form's sticky actions bar. */
 .selected-payment .payment-selection-header .payment-review-button,.selected-payment .payment-confirm-button,.form-sticky-actions>button[type=submit]{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 14px;border:1px solid var(--tint-edge);border-radius:6px;background:var(--tint-button);color:var(--tint-on-button);font-weight:600}
 /* Review step: Edit and Confirm share one row box (same top, bottom and height) instead of baseline-aligning an inline-block beside an inline-flex. */
-.selected-payment .payment-review-actions{display:flex;flex-wrap:wrap;align-items:stretch}.selected-payment .payment-review-actions>button{display:inline-flex;align-items:center;justify-content:center}
+.selected-payment .payment-review-actions{display:flex;flex-wrap:wrap;align-items:stretch}.selected-payment .payment-review-actions>button{display:inline-flex;align-items:center;justify-content:center}.selected-payment .payment-review-actions.in-sheet>.payment-confirm-button{flex:1 1 100%;width:100%}
 .selected-payment .payment-selection-header .payment-review-button:disabled,.selected-payment .payment-confirm-button:disabled,.form-sticky-actions>button[type=submit]:disabled{background:var(--fill-quiet);border-color:var(--separator);color:var(--label-secondary)}
 .selected-payment .allocation-summary{grid-template-columns:auto 44px minmax(0,1fr) auto}
 @media(max-width:600px){.selected-payment .allocation-summary{grid-template-columns:minmax(0,1fr) 44px auto}}
@@ -872,7 +884,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .text-size-options{margin-top:12px}.text-size-options>.theme-custom-hint{grid-column:1/-1;padding:4px 4px 8px}
 /* UX-R225-B1-05: the iPhone note only where the root follows the iPhone text size (the tokens.css condition). */
 .text-size-system-hint{display:none}@supports (font:-apple-system-body) and (-webkit-touch-callout:none){.text-size-system-hint{display:block}}
-.theme-status{margin:8px 0 0;font-size:var(--type-subhead)}
+.theme-status{margin:8px 0 0;font-size:var(--type-subhead)}.theme-status.is-error{color:var(--negative)}
 /* R225 B2: the tint preview, a light and a dark sample of the text grade (inline colours from deriveTheme) and their contrast. */
 .theme-tint-preview{display:grid;gap:6px;padding:8px 4px 0}.theme-tint-title{margin:0;color:var(--label-secondary);font-size:var(--type-subhead)}
 .theme-tint-samples{display:flex;gap:8px}.theme-tint-sample{display:inline-flex;align-items:center;justify-content:center;min-width:56px;min-height:44px;padding:0 12px;border:1px solid var(--separator);border-radius:10px;font-size:var(--type-headline);font-weight:600}
@@ -1246,6 +1258,23 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:var(--fill-quiet)}
 /* UXR-MGMT-03: an empty Cash statement day and an empty charge section say so. */
 .cash-table-empty{padding:14px 8px;color:var(--label-secondary);text-align:left}
 .cash-transactions td.cash-table-empty{text-align:left;white-space:normal}
+/* R225 B5 CHART-02: on phone each transaction is a two-line row (transaction and amount; time, counterparty and balance
+   beneath in secondary); the five-column table stays from 768 px. The DOM is the same table, so links and names do not change. */
+@media(max-width:767px){
+ .live-shell .cash-transactions .cash-table-scroll,.cash-transactions .cash-table-scroll{overflow:visible}
+ .cash-transactions table,.cash-transactions tbody{display:block;width:100%}
+ .cash-transactions thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .cash-transactions tbody tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:8px;row-gap:2px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--separator)}
+ .cash-transactions tbody td{padding:0;border:0;text-align:left;white-space:normal;min-width:0}
+ .cash-transactions td.cash-row-transaction{grid-column:1 / 3;grid-row:1;overflow-wrap:anywhere}
+ .cash-transactions td.cash-row-amount{grid-column:3;grid-row:1;text-align:right;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
+ .cash-transactions td.cash-row-time{grid-column:1;grid-row:2;color:var(--label-secondary);font-variant-numeric:tabular-nums}
+ .cash-transactions td.cash-row-party{grid-column:2;grid-row:2;color:var(--label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .cash-transactions td.cash-row-balance{grid-column:3;grid-row:2;text-align:right;white-space:nowrap;color:var(--label-secondary);font-variant-numeric:tabular-nums}
+ .cash-transactions td.cash-row-balance::before{content:attr(data-label) " "}
+ .cash-transactions td.cash-table-empty{display:block;padding:10px 0}
+ .cash-transactions tbody tr:has(> td.cash-table-empty){display:block}
+}
 p.cash-table-empty{margin:0;padding:8px 0}
 /* UXR-COPY-01 #5: WebKit's own clear button would sit beside the app's eraser in the header search. */
 .live-shell header input[type=search]::-webkit-search-cancel-button{display:none}
@@ -1438,7 +1467,7 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .live-search-field span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-search-field:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
 /* More: grouped rows (destinations, then the account controls the drawer held). */
-.more-view { display: flex; flex-direction: column; gap: 24px; max-width: 700px; }
+.more-view { display: flex; flex-direction: column; gap: 24px; }
 .live-more-nav { display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; background: var(--bg-cell); }
 .live-more-nav button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 10px 16px; border: 0; border-bottom: 0.5px solid var(--separator); background: transparent; color: var(--label); font-size: var(--type-body); text-align: left; }
 .live-more-nav button:last-child { border-bottom: 0; }
@@ -1460,7 +1489,9 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .more-view .more-group [data-about-trigger]::after { content: ""; flex: 0 0 18px; width: 18px; height: 18px; background: var(--label-tertiary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; }
 .more-view .more-group > .language { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .more-view .more-group > .language::before { content: attr(aria-label); flex: 1; color: var(--label); }
-.more-view .more-group > .language > button { min-height: 32px; min-width: 52px; padding: 4px 12px; }
+/* R225 B5 (UX-R225-B4-11): the language buttons in More are 44 px targets; the row pads less so it keeps its height. */
+.more-view .more-group > .language { padding-top: 4px; padding-bottom: 4px; }
+.more-view .more-group > .language > button { min-height: 44px; min-width: 52px; padding: 4px 12px; }
 .more-view .live-account-signout-group > .live-account-signout { justify-content: center; color: var(--negative); text-align: center; }
 .more-view .live-account-signout-group > button:not(.live-account-signout) { color: var(--tint); }
 .more-view .live-account-signout-group > p { color: var(--label-secondary); font-size: var(--type-footnote); }
@@ -1481,8 +1512,12 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .live-shell .dashboard-record > .dashboard-lead { grid-column: 1 / -1; }
 .live-shell .dashboard-lead h2 { margin: 0; font-size: var(--type-subhead); font-weight: 600; color: var(--label-secondary); }
 .dashboard-lead-figure { margin: 0; font-size: var(--type-large-title); font-weight: 700; line-height: 1.15; color: var(--label); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.dashboard-progress { height: 6px; margin: 4px 0 0; border-radius: 3px; overflow: hidden; background: var(--fill-muted); }
-.dashboard-progress > span { display: block; height: 100%; border-radius: 3px; background: var(--tint); }
+.dashboard-progress { display: flex; height: 6px; margin: 4px 0 0; border-radius: 3px; overflow: hidden; background: var(--fill-muted); }
+.dashboard-progress > span { display: block; flex: none; height: 100%; border-radius: 3px; background: var(--positive); }
+/* R225 B5 (owner, Will): above 100% the track is full; a 2px tick in the card colour marks 100% and the recovery tone follows. */
+.dashboard-progress-over > span:first-child { border-radius: 3px 0 0 3px; }
+.dashboard-progress-over > .dashboard-progress-recovery { flex: 1 1 0; min-width: 0; border-left: 2px solid var(--bg-cell); border-radius: 0 3px 3px 0; background: var(--positive-recovery); }
+.dashboard-lead-note { margin: 0; font-size: var(--type-footnote); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
 .dashboard-lead-collected { margin: 0; font-size: var(--type-subhead); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
 .live-shell .dashboard-lead .dashboard-status-counts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0 0; padding-top: 10px; border-top: 0.5px solid var(--separator); }
 .live-shell .dashboard-status-counts > div { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: baseline; gap: 6px; min-width: 0; }
@@ -1528,6 +1563,8 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
 .sheet-bar-trailing { justify-self: end; }
 .live-shell .sheet-bar-title, .sheet-bar-title { margin: 0; font-size: var(--type-bar-title); font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet-bar-button { box-sizing: border-box; min-height: 44px; min-width: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--tint); font-size: var(--type-body); }
+/* R225 B5 (UX-R225-B4-09): the bar's buttons are capped like the bar title (17 pt at every text size) and stay on one line. */
+.sheet-bar .sheet-bar-button, .sheet-bar .payment-review-button { font-size: var(--type-bar-title); white-space: nowrap; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
 .sheet-bar-button:disabled { color: var(--label-secondary); }
 .sheet-bar .payment-review-button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--tint-edge); border-radius: 22px; background: var(--tint-button); color: var(--tint-on-button); font-weight: 600; }
 .sheet-bar .payment-review-button:disabled { background: var(--fill-quiet); border-color: var(--separator); color: var(--label-secondary); }
@@ -1544,7 +1581,9 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
 .payment-saved-end { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0 16px; text-align: center; }
 .payment-saved-sync { margin: 0; font-size: var(--type-subhead); color: var(--label-secondary); }
 .payment-saved-title:focus, .sheet-bar-title:focus { outline: none; }
-.payment-saved-title:focus-visible, .sheet-bar-title:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; border-radius: 4px; }
+.payment-saved-title:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; border-radius: 4px; }
+/* UX-R225-B5-17: the sheet title (tabindex=-1) is focused by the app when the sheet opens or changes step; it shows no ring. */
+.sheet-bar-title[tabindex="-1"]:is(:focus, :focus-visible) { outline: none; }
 /* The borrower's Receive Payment: a filled pill in the tint, beside Today's charges, on one line (UX-R225-B4-07). */
 .collection-charges-heading .collection-receive-button { width: auto; margin: 0; flex: 0 0 auto; border-radius: 22px; }
 .live-shell .collection-charges-heading > .collection-receive-button.record-action:not(#_), .collection-receive-button .record-action-label:not(#_):not(#_) { white-space: nowrap; max-width: none; }
@@ -1617,3 +1656,69 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
 .live-shell .segmented-option.selected { background: var(--bg-elevated); box-shadow: 0 1px 3px var(--shadow); font-weight: 600; }
 .live-shell .segmented-option > input[type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .live-shell .segmented-option:has(> input:focus-visible) { outline: 2px solid var(--tint); outline-offset: 1px; }
+/* R225 B5 (NAV-04, decision 4): on iPad portrait (768 to 1050 px, tab bar kept) the content is one centred column of at
+   most 700 px, the large title included; More is capped at about 560 px (UX-R225-B3-10). */
+@media (min-width: 768px) and (max-width: 1050px) {
+ .live-shell main { max-width: 700px; margin-left: auto; margin-right: auto; }
+}
+.more-view { max-width: 560px; width: 100%; margin-left: auto; margin-right: auto; }
+/* R225 B5 (COPY-02): the list legend is column headers above the values: the first on the left, the second on the right. */
+.list-meaning-legend.list-column-headers { display: flex; justify-content: space-between; gap: 12px; }
+/* R225 B5 (UX-R225-B3-07): under 1051 px the logo shows on top-level screens only; a pushed screen has Back there. */
+@media (max-width: 1050px) { .live-brand.is-child .brand-logo { display: none; } }
+/* R225 B5 review (UX-R225-B5-12): the More large title sits in the same 560 px column as the list. */
+.live-shell main:has(.more-view) > .large-title-block { max-width: 560px; width: 100%; margin-left: auto; margin-right: auto; }
+/* UX-R225-B5-13: the sidebar's collapse button sits in its own sticky header row, so the items scroll beneath it, not
+   beside it. */
+.live-desktop-nav .live-nav-collapse-row { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; flex: 0 0 auto; padding: 8px 12px 6px; background: var(--bg-cell); border-bottom: 0.5px solid var(--separator); }
+.nav-collapsed .live-desktop-nav .live-nav-collapse-row { justify-content: center; padding-inline: 8px; }
+.live-desktop-nav .live-nav-collapse-row > .live-nav-collapse:not(#_) { position: static; margin: 0; box-shadow: none; }
+/* UX-R225-B5-15: section and record headers are plain headings on the page background, like Key Figures (no grey box or
+   border); a heading that only repeats the page title (the bar and large title already show it) stays for assistive
+   technology only, so the actions beside it remain a plain row. */
+.live-shell :is(.root-record-heading, .related-loans-heading):not(#_) { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+.live-shell .repeats-title { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.live-shell .analytics-actions-heading { justify-content: flex-end; }
+/* UX-R225-B5-16: the Cash Dashboard and All Balance Details disclosures use the app's chevron (right when closed, down when
+   open), not the browser's triangle. */
+.live-shell :is(.cash-dashboard-card, .cash-position-more) > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; }
+.live-shell :is(.cash-dashboard-card, .cash-position-more) > summary::-webkit-details-marker { display: none; }
+.live-shell :is(.cash-dashboard-card, .cash-position-more) > summary::before { content: none; }
+.live-shell :is(.cash-dashboard-card, .cash-position-more) > summary::after { content: ""; flex: 0 0 8px; width: 8px; height: 13px; background: var(--label-tertiary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform .2s ease; }
+.live-shell :is(.cash-dashboard-card, .cash-position-more)[open] > summary::after { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .live-shell :is(.cash-dashboard-card, .cash-position-more) > summary::after { transition: none; } }
+/* UX-R225-B5-10: the colour save status spans the options grid under the Theme Colour heading. */
+.theme-options > .theme-status { grid-column: 1 / -1; margin: 0 0 4px; }
+/* UX-R225-B5-07: on phone a cash row's title is the transaction and the counterparty ("Payment · Nok"); the whole row opens
+   the record (the name button's hit area covers the row) and ends in a chevron, not an underlined link. */
+.cash-transactions .cash-row-title-party { display: none; }
+@media (max-width: 767px) {
+ .cash-transactions .cash-row-title-party { display: inline; font-weight: 600; }
+ .cash-transactions td.cash-row-party { display: none; }
+ .cash-transactions td.cash-row-transaction { font-weight: 600; }
+ .cash-transactions td.cash-row-time { grid-column: 1 / 3; }
+ .cash-transactions tbody tr:has(.text-action) { position: relative; padding-right: 22px; }
+ .cash-transactions tbody tr:has(.text-action)::after { content: ""; position: absolute; right: 4px; top: 50%; width: 8px; height: 13px; margin-top: -6.5px; background: var(--label-tertiary); pointer-events: none; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+ .cash-transactions tbody tr:has(.text-action):active { background: var(--fill-pressed); }
+ .cash-transactions td.cash-row-transaction .text-action:not(#_) { color: var(--label); font: inherit; text-decoration: none; padding: 0; min-height: 0; }
+ .cash-transactions td.cash-row-transaction .text-action::after { content: ""; position: absolute; inset: 0; }
+ .cash-transactions td.cash-row-transaction small { display: block; font-weight: 400; color: var(--label-secondary); }
+}
+/* R225 B5 owner feedback (Will; Echo's R224 comparison; partly reverts UX-R225-B2-07): a Collection row's borrower name and
+   remaining amount take the row's status colour again, as in R224, with the R225 type and spacing; the status line stays
+   coloured; ฿0 keeps the label colour (.zero-currency). Collected today is positive above ฿0 and the label colour at ฿0. Every
+   role reaches 4.5:1 light and dark (colour-tokens). */
+.collection-compact-tile.collection-status-not_paid :is(.collection-tile-main > strong, .collection-tile-remaining) { color: var(--status-not-paid); }
+.collection-compact-tile.collection-status-partially_paid :is(.collection-tile-main > strong, .collection-tile-remaining) { color: var(--status-partial); }
+.collection-compact-tile.collection-status-overdue :is(.collection-tile-main > strong, .collection-tile-remaining) { color: var(--status-overdue); }
+.collection-compact-tile.collection-status-long_overdue :is(.collection-tile-main > strong, .collection-tile-remaining) { color: var(--status-long-overdue); }
+.collection-compact-tile.collection-status-fully_paid :is(.collection-tile-main > strong, .collection-tile-remaining) { color: var(--positive); }
+.collection-compact-tile .collection-tile-remaining.zero-currency { color: var(--label); }
+.collection-compact-tile .collection-tile-right .positive-paid { color: var(--positive); }
+/* R225 B5 (owner, Will): the bottom sheet's grabber, drawn over the top of its bar without taking any height (the bar keeps
+   its geometry); none on the form sheet from 768 px or the in-page dialog from 1051 px. Swipe-down dismiss: Sheet.tsx. */
+.sheet-grabber { display: none; }
+@media (max-width: 767px) {
+ dialog.sheet:modal > .sheet-grabber { display: flex; justify-content: center; position: sticky; top: 0; z-index: 6; height: 0; pointer-events: none; }
+ dialog.sheet:modal > .sheet-grabber::before { content: ""; width: 36px; height: 5px; margin-top: 5px; border-radius: 3px; background: var(--control-edge); }
+}

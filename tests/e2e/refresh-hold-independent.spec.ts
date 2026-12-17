@@ -24,9 +24,9 @@ test('a Collection list does not reorder while it is touched or scrolled and app
  await expect.poll(names).toEqual(['Alpha','Bravo']);
  const applied=async(expected:string[],from:number)=>{await expect.poll(names,{timeout:15000}).toEqual(expected);return Date.now()-from};
  // A finger rests on the list: a reordering update with a new row waits, then applies about 1 s after release.
- await pointer(page,'.list-panel .section-heading','pointerdown');await publish(page,'collection',{items:[row('b','Bravo'),row('a','Alpha'),row('c','Charlie')],charges:[]});
+ await pointer(page,'.list-panel .list-meaning-legend','pointerdown');await publish(page,'collection',{items:[row('b','Bravo'),row('a','Alpha'),row('c','Charlie')],charges:[]});
  await page.waitForTimeout(1500);expect(await names()).toEqual(['Alpha','Bravo']);
- await pointer(page,'.list-panel .section-heading','pointerup');let elapsed=await applied(['Bravo','Alpha','Charlie'],Date.now());
+ await pointer(page,'.list-panel .list-meaning-legend','pointerup');let elapsed=await applied(['Bravo','Alpha','Charlie'],Date.now());
  expect(elapsed).toBeGreaterThanOrEqual(800);expect(elapsed).toBeLessThan(3000);
  // Scrolling the list (or the page it flows with) holds the swap until the scroll has been idle for about 1 s.
  await publish(page,'collection',{items:[row('a','Alpha'),row('b','Bravo'),row('c','Charlie')],charges:[]});await expect.poll(names).toEqual(['Alpha','Bravo','Charlie']);
@@ -41,9 +41,9 @@ test('a Collection list does not reorder while it is touched or scrolled and app
  elapsed=await applied(['Delta','Alpha'],pressed);expect(elapsed).toBeGreaterThanOrEqual(9000);expect(elapsed).toBeLessThan(12500);
  await pointer(page,'.collection-tile-main','pointerup',13);await page.waitForTimeout(1200);
  // An update still held when the tap opens a borrower (the list re-subscribes while busy) is applied afterwards, not lost.
- await pointer(page,'.list-panel .section-heading','pointerdown',14);await publish(page,'collection',{items:[row('e','Echo'),row('d','Delta')],charges:[]});
+ await pointer(page,'.list-panel .list-meaning-legend','pointerdown',14);await publish(page,'collection',{items:[row('e','Echo'),row('d','Delta')],charges:[]});
  await page.waitForTimeout(300);expect(await names()).toEqual(['Delta','Alpha']);
- await pointer(page,'.list-panel .section-heading','pointerup',14);await page.locator('.collection-tile-main').first().click();
+ await pointer(page,'.list-panel .list-meaning-legend','pointerup',14);await page.locator('.collection-tile-main').first().click();
  await applied(['Echo','Delta'],Date.now());
 });
 
@@ -56,7 +56,7 @@ test('a Collection list holds while the mouse rests on a row or keyboard focus i
  await page.locator('.collection-tile-main').first().hover();await publish(page,'collection',{items:[row('b','Bravo'),row('a','Alpha')],charges:[]});
  await page.waitForTimeout(1500);expect(await names()).toEqual(['Alpha','Bravo']);
  // Moving the mouse off the rows releases the held update.
- await page.locator('.list-panel .section-heading').hover();await expect.poll(names,{timeout:2000}).toEqual(['Bravo','Alpha']);
+ await page.locator('.list-panel .list-meaning-legend').hover();await expect.poll(names,{timeout:2000}).toEqual(['Bravo','Alpha']);
  await publish(page,'collection',{items:[row('a','Alpha'),row('b','Bravo')],charges:[]});await expect.poll(names,{timeout:2000}).toEqual(['Alpha','Bravo']);
  // Keyboard focus on a row holds too; a mouse resting on a row is capped at about 10 s.
  await page.locator('.collection-tile-main').first().focus();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');
@@ -94,7 +94,7 @@ test('Cash ends a filter hold once a pick has loaded, caps a hold at 10 s and cl
  await fixture(page,'hold-cash-pick',{cash:initial});
  await page.route('**/api/**',route=>{const url=new URL(route.request().url()),path=url.pathname;return path==='/api/cash-overview'?route.fulfill({json:initial.overview}):path==='/api/preferences'?route.fulfill({json:initial.preferences}):path==='/api/cash-statements'?route.fulfill({json:statement(url.searchParams.get('accountId')!,url.searchParams.get('accountId')==='acc-b'?'222':'111')}):route.fulfill({json:{ok:true,source:'synthetic',items:[],nextCursor:null}})});
  await page.evaluate(()=>(window as any).selectBackCase('prepared-cash'));
- const select=page.getByRole('combobox',{name:'Account'}),card=page.locator('.cash-dashboard-card'),daily=page.locator('.cash-statement-paper').filter({hasText:'Daily summary'});
+ const select=page.getByRole('combobox',{name:'Account'}),card=page.locator('.cash-dashboard-card'),daily=page.locator('.cash-statement-paper').filter({hasText:'Daily Summary'});
  await expect(daily).toContainText('111');await expect(card).toContainText('100');
  // A pick with the picker still focused (as iOS leaves it): once the new statement shows, updates apply again.
  await select.focus();await select.selectOption('acc-b');await expect(daily).toContainText('222');
@@ -108,7 +108,7 @@ test('Cash ends a filter hold once a pick has loaded, caps a hold at 10 s and cl
  // Opening a record while a filter is focused (a tap that does not move focus) and returning leaves no hold behind.
  await page.getByRole('button',{name:'Parent rerender'}).focus();await page.waitForTimeout(300);
  await select.focus();await page.getByRole('button',{name:'Payment acc-b'}).dispatchEvent('click');
- const back=page.getByRole('button',{name:'Back to payment history'});await expect(back).toBeVisible();await back.dispatchEvent('click');
+ const back=page.getByRole('button',{name:'Back to Payment History'});await expect(back).toBeVisible();await back.dispatchEvent('click');
  await expect(select).toBeVisible();await publish(page,'cash',data('500'));await expect(card).toContainText('500',{timeout:1500});
 });
 

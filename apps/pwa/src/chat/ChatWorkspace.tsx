@@ -151,7 +151,7 @@ export function ChatWorkspace({access,thai,onTitle,openRequest=null,onOpenRecord
    if(threadRef.current?.id===id)setRecordFailed(id);
   }
  }
- useContextRefresh(true,t('Refresh chat','รีเฟรชแชท'),()=>{void loadModels();void loadThreads(archivedRef.current);const open=threadRef.current;if(open&&!turnRef.current)void loadMessages(open,null)},10);
+ useContextRefresh(true,t('Refresh Chat','รีเฟรชแชท'),()=>{void loadModels();void loadThreads(archivedRef.current);const open=threadRef.current;if(open&&!turnRef.current)void loadMessages(open,null)},10);
 
  const finish=(messageId:string,user:ChatMessage|null,assistant:ChatMessage|null)=>{
   setItems(previous=>{const next=previous.map(item=>item.id===messageId?(user??{...item,status:'ok' as const,local:false}):item);return assistant&&!next.some(item=>item.id===assistant.id)?[...next,assistant]:next});
@@ -338,7 +338,7 @@ export function ChatWorkspace({access,thai,onTitle,openRequest=null,onOpenRecord
   <div className="chat-conversation">
    <div className="chat-toolbar">
     <button ref={sheetToggle} type="button" className="secondary-button chat-threads-toggle" aria-label={t('Threads','รายการแชท')+': '+threadTitle(thread?.title,thai)} title={threadTitle(thread?.title,thai)} aria-expanded={sheet} aria-controls="chat-threads" onClick={()=>setSheet(open=>!open)}><Icon name="history"/><span className="chat-threads-current">{threadTitle(thread?.title,thai)}</span><Icon name="down" className="chat-threads-caret"/></button>
-    <h2 className="chat-title">{thread?threadTitle(thread.title,thai):t('New chat','แชทใหม่')}</h2>
+    <h2 className="chat-title">{thread?threadTitle(thread.title,thai):t('New Chat','แชทใหม่')}</h2>
     <label className="chat-model"><span>{t('Model','โมเดล')}</span>
      <select ref={picker} value={currentModel??''} disabled={!models||readOnly} onChange={event=>void chooseModel(event.target.value)}>
       {!models&&<option value="">{modelsError?t('Unavailable','ใช้งานไม่ได้'):t('Loading…','กำลังโหลด…')}</option>}
@@ -346,15 +346,15 @@ export function ChatWorkspace({access,thai,onTitle,openRequest=null,onOpenRecord
       {modelOptions.map(model=><option key={model.id} value={model.id} disabled={!model.available}>{model.label}{model.available?'':' — '+(thai?'ใช้งานไม่ได้':model.reason??'unavailable')}</option>)}
      </select>
     </label>
-    <button type="button" className="secondary-button chat-new chat-new-in-toolbar" onClick={()=>startNew()}><Icon name="add"/><span>{t('New chat','แชทใหม่')}</span></button>
+    <button type="button" className="secondary-button chat-new chat-new-in-toolbar" onClick={()=>startNew()}><Icon name="add"/><span>{t('New Chat','แชทใหม่')}</span></button>
    </div>
    {notice&&<p className="chat-notice" role="alert">{notice}</p>}
    {modelsError&&!models&&<p className="chat-notice" role="alert">{t('Models unavailable. Refresh to try again.','โหลดรายการโมเดลไม่ได้ รีเฟรชเพื่อลองอีกครั้ง')}</p>}
    <section ref={listRef} className="chat-messages" aria-label={t('Messages','ข้อความ')}>
-    {itemsCursor&&<button type="button" className="secondary-button chat-earlier" disabled={itemsBusy} onClick={()=>{if(thread)void loadMessages(thread,itemsCursor)}}>{t('Load earlier messages','โหลดข้อความก่อนหน้า')}</button>}
+    {itemsCursor&&<button type="button" className="secondary-button chat-earlier" disabled={itemsBusy} onClick={()=>{if(thread)void loadMessages(thread,itemsCursor)}}>{t('Load Earlier Messages','โหลดข้อความก่อนหน้า')}</button>}
     {itemsBusy&&!items.length&&<p className="chat-loading" role="status">{t('Loading…','กำลังโหลด…')}</p>}
-    {recordFailed&&recordFailed===thread?.id&&<p className="chat-notice" role="alert">{failureText('thread_unavailable',thai)} <button type="button" className="text-action" onClick={()=>void loadRecord(recordFailed)}>{t('Try again','ลองอีกครั้ง')}</button></p>}
-    {itemsError&&<p className="chat-notice" role="alert">{t('Messages unavailable.','โหลดข้อความไม่ได้')} <button type="button" className="text-action" onClick={()=>{if(thread)void loadMessages(thread,null)}}>{t('Try again','ลองอีกครั้ง')}</button></p>}
+    {recordFailed&&recordFailed===thread?.id&&<p className="chat-notice" role="alert">{failureText('thread_unavailable',thai)} <button type="button" className="text-action" onClick={()=>void loadRecord(recordFailed)}>{t('Try Again','ลองอีกครั้ง')}</button></p>}
+    {itemsError&&<p className="chat-notice" role="alert">{t('Messages unavailable.','โหลดข้อความไม่ได้')} <button type="button" className="text-action" onClick={()=>{if(thread)void loadMessages(thread,null)}}>{t('Try Again','ลองอีกครั้ง')}</button></p>}
     {empty&&<div className="chat-welcome">
      <p>{t('Ask about loans, payments and cash. Answers come from the current records.','ถามเรื่องสินเชื่อ การรับชำระ และเงินสด คำตอบมาจากข้อมูลปัจจุบัน')}</p>
      {!readOnly&&<div className="chat-examples">{EXAMPLES.map(example=>{const text=thai?example[1]:example[0];return <button key={example[0]} type="button" className="secondary-button" onClick={()=>{setDrafts(previous=>({...previous,[key]:text}));requestAnimationFrame(()=>composer.current?.focus())}}>{text}</button>})}</div>}

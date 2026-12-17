@@ -35,7 +35,7 @@ const toggle=(page:Page)=>page.locator('.collection-context .payment-history-tog
 // R200: after paging, the toggle (which closes the panel) sits wholly in view and not under the sticky top bar, the panel
 // heading (with the focus) is in view below it, and neither is under the bottom navigation (PH-UX-09).
 async function pagedInView(page:Page){
- const title=panel(page).getByRole('heading',{level:3,name:'Payment history',exact:true});await expect(title).toBeFocused();
+ const title=panel(page).getByRole('heading',{level:3,name:'Payment History',exact:true});await expect(title).toBeFocused();
  await expect.poll(()=>page.evaluate(()=>{const bar=document.querySelector('.topbar'),fixed=bar&&/^(sticky|fixed)$/.test(getComputedStyle(bar).position)?bar.getBoundingClientRect().bottom:0,nav=document.querySelector('.live-bottom-nav'),floor=nav&&getComputedStyle(nav).position==='fixed'&&nav.getBoundingClientRect().height>0?nav.getBoundingClientRect().top:innerHeight;
   const toggle=document.querySelector('.collection-context .payment-history-toggle')!.getBoundingClientRect(),heading=document.querySelector('.ph-head h3')!.getBoundingClientRect();
   return {toggleBelowBar:toggle.top>=fixed-1,toggleAboveFloor:toggle.bottom<=floor+1,headingBelowToggle:heading.top>=toggle.bottom-1,headingAboveFloor:heading.bottom<=floor+1}})).toEqual({toggleBelowBar:true,toggleAboveFloor:true,headingBelowToggle:true,headingAboveFloor:true});
@@ -46,25 +46,25 @@ test('R182 payment history opens as a list under month headings and the same but
  await expect(button).toHaveAttribute('aria-expanded','false');await expect(button).not.toHaveAttribute('aria-controls',/.+/);await expect(panel(page)).toHaveCount(0);
  await button.click();await expect(rows(page)).toHaveCount(7);await expect(button).toHaveAttribute('aria-expanded','true');await expect(button).toBeEnabled();
  expect(await button.getAttribute('aria-controls')).toBe(await panel(page).getAttribute('id'));
- await expect(page.getByRole('region',{name:'Payment history',exact:true})).toBeVisible();await expect(panel(page).getByRole('heading',{level:3,name:'Payment history',exact:true})).toBeVisible();
+ await expect(page.getByRole('region',{name:'Payment History',exact:true})).toBeVisible();await expect(panel(page).getByRole('heading',{level:3,name:'Payment History',exact:true})).toBeVisible();
  await expect(page.locator('.ph-month')).toHaveText(['November 2026','October 2026']);
  // Exception-only status: Posted shows nothing; Confirming, Processing, Error and an unknown status are flagged.
  await expect(rows(page).nth(0).locator('.ph-flag')).toHaveText('Confirming…');await expect(rows(page).nth(1).locator('.ph-flag')).toHaveCount(0);await expect(rows(page).nth(2).locator('.ph-flag')).toHaveText('Processing');
  await expect(rows(page).nth(4).locator('.ph-flag')).toHaveText('Error');await expect(rows(page).nth(5).locator('.ph-meta')).toHaveCount(0);await expect(rows(page).nth(6).locator('.ph-flag')).toHaveText('Unavailable');
- await expect(panel(page)).not.toContainText('Posted');await expect(panel(page).getByRole('button',{name:'Payment details',exact:true})).toHaveCount(0);
+ await expect(panel(page)).not.toContainText('Posted');await expect(panel(page).getByRole('button',{name:'Payment Details',exact:true})).toHaveCount(0);
  await expect(rows(page).nth(1).locator('.ph-date')).toHaveText('20-Nov');await expect(rows(page).nth(1).locator('.ph-account')).toHaveText('Dad SCB');await expect(rows(page).nth(1).locator('.ph-amount')).toHaveText('฿400');
  await expect(rows(page).nth(3).locator('.ph-receipt')).toHaveText('Receipt');await expect(rows(page).nth(4).locator('.ph-receipt')).toHaveText('· Receipt');
  // The whole row is the button (owner testing opens every payment).
  expect(await rows(page).evaluateAll(list=>list.map(node=>node.tagName))).toEqual(Array(7).fill('BUTTON'));
  // Page 2, then close: the second tap closes without scrolling the page and keeps the focus on the button.
  // Page 2: the pressed pager button is gone, so the panel heading takes the focus; the toggle and the heading are in view (PH-UX-09, R200).
- await page.getByRole('button',{name:'Next payment history page',exact:true}).click();await expect(rows(page)).toHaveCount(2);
+ await page.getByRole('button',{name:'Next Payment History Page',exact:true}).click();await expect(rows(page)).toHaveCount(2);
  // A payment without a date is grouped under "No date"; a cancelled one is flagged in grey.
  await expect(page.locator('.ph-month')).toHaveText(['September 2026','No date']);await expect(rows(page).nth(1).locator('.ph-flag')).toHaveText('Cancelled');
  expect(await rows(page).nth(1).locator('.ph-flag').evaluate(e=>[getComputedStyle(e).color,e.querySelector('svg')])).toEqual(['rgb(95, 95, 100)',null]);
  await pagedInView(page);
- await page.getByRole('button',{name:'Previous payment history page',exact:true}).click();await expect(rows(page)).toHaveCount(7);await pagedInView(page);
- await page.getByRole('button',{name:'Next payment history page',exact:true}).click();await expect(rows(page)).toHaveCount(2);await pagedInView(page);
+ await page.getByRole('button',{name:'Previous Payment History Page',exact:true}).click();await expect(rows(page)).toHaveCount(7);await pagedInView(page);
+ await page.getByRole('button',{name:'Next Payment History Page',exact:true}).click();await expect(rows(page)).toHaveCount(2);await pagedInView(page);
  // Close: the second tap keeps the focus on the button and the button where it was on screen. Closing shortens the page:
  // when it can no longer hold its offset the browser clamps the scroll to the new end (the only move allowed), and the
  // button stays in view. Paging left the button in view below the top bar (R200), so it is tapped where it is.
@@ -81,7 +81,7 @@ test('R182 payment history closes while loading, from an open payment and after 
  // An error stays inside the panel with Try again; the button still closes it; reopening then loads.
  await button.click();const alert=panel(page).getByRole('alert');await expect(alert).toContainText('Payment history unavailable.');await expect(rows(page)).toHaveCount(0);await expect(panel(page)).toHaveAttribute('aria-busy','false');
  await button.click();await expect(panel(page)).toHaveCount(0);await expect(page.getByText('Payment history unavailable.')).toHaveCount(0);
- await button.click();await expect(alert).toBeVisible();state.status=200;await alert.getByRole('button',{name:'Try again',exact:true}).click();await expect(rows(page)).toHaveCount(7);await expect(alert).toHaveCount(0);
+ await button.click();await expect(alert).toBeVisible();state.status=200;await alert.getByRole('button',{name:'Try Again',exact:true}).click();await expect(rows(page)).toHaveCount(7);await expect(alert).toHaveCount(0);
  // From an open payment the second tap closes the whole panel (no confirmation); reopening shows the list again.
  await rows(page).nth(1).click();await expect(rows(page)).toHaveCount(0);await expect(panel(page)).toHaveCount(1);await expect(button).toHaveAttribute('aria-expanded','true');
  await button.click();await expect(panel(page)).toHaveCount(0);await expect(button).toHaveAttribute('aria-expanded','false');await expect(page.locator('dialog[open]')).toHaveCount(0);
@@ -89,8 +89,8 @@ test('R182 payment history closes while loading, from an open payment and after 
 });
 test('R200 at 320px the toggle stays in view below the top bar after each page, with the heading below it',async({page})=>{
  await page.setViewportSize({width:320,height:568});await setup(page);const button=toggle(page);await button.click();await expect(rows(page)).toHaveCount(7);
- await page.getByRole('button',{name:'Next payment history page',exact:true}).click();await expect(rows(page)).toHaveCount(2);await pagedInView(page);
- await page.getByRole('button',{name:'Previous payment history page',exact:true}).click();await expect(rows(page)).toHaveCount(7);await pagedInView(page);
+ await page.getByRole('button',{name:'Next Payment History Page',exact:true}).click();await expect(rows(page)).toHaveCount(2);await pagedInView(page);
+ await page.getByRole('button',{name:'Previous Payment History Page',exact:true}).click();await expect(rows(page)).toHaveCount(7);await pagedInView(page);
  // The panel is taller than the room between the top bar and the bottom navigation here: the toggle closes it from where it
  // is, without scrolling back up first.
  expect(await page.evaluate(()=>{const nav=document.querySelector('.live-bottom-nav'),floor=nav&&getComputedStyle(nav).position==='fixed'?nav.getBoundingClientRect().top:innerHeight;return document.querySelector('.payment-history-panel')!.getBoundingClientRect().height>floor-document.querySelector('.topbar')!.getBoundingClientRect().bottom})).toBe(true);

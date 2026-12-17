@@ -21,13 +21,13 @@ async function setup(page:Page,handle:Handler,loanRows:any[]=[]){
   if(result.item?.id&&result.item?.version&&!result.asOf){result.asOf=Date.now();result.businessDate='2026-10-09'}
   return r.fulfill({contentType:'application/json',body:JSON.stringify(result)}).catch(()=>{});
  });
- await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add borrower',exact:true})).toBeVisible();
+ await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();
 }
 
 test('R136 new daily instalment loan: defaults, typed values kept, helper lines, summary and the saved command',async({page})=>{
  const writes:any[]=[];
  await setup(page,(path,_url,method,body)=>{if(path==='/api/operations'&&method==='POST'){writes.push(body);return {ok:true,kind:'recorded',originalOutcome:{status:'applied',code:null,result:{operation:body.operation,targetType:'loan',targetId:body.targetId,paymentId:null,plan:null,predecessorRequestId:null}}}}return undefined});
- await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save loan',exact:true})).toBeEnabled();
+ await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New Loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save Loan',exact:true})).toBeEnabled();
  const money=(label:string)=>page.locator('label').filter({has:page.locator('.field-title').filter({hasText:new RegExp('^'+label+'$')})}).getByRole('textbox');
  await expect(page.locator('.field-title').filter({hasText:/^Documentation Fee$/})).toBeVisible();
  await money('Principal Amount').fill('10000');await page.getByRole('combobox',{name:/^Disbursing Cash Account/}).selectOption('C-account');
@@ -43,14 +43,14 @@ test('R136 new daily instalment loan: defaults, typed values kept, helper lines,
  await money('Documentation Fee').fill('800');await money('Principal Amount').fill('20001');
  await expect(money('Documentation Fee')).toHaveValue('800');await expect(money('Daily Payment Amount')).toHaveValue('1000');
  await expect(page.getByTestId('daily-payment-helper')).toHaveText('Daily principal ฿800 · daily interest ฿200 (1.00% of principal per day) · first 1 days +฿1 principal');
- await page.getByRole('button',{name:'Save loan',exact:true}).click();
+ await page.getByRole('button',{name:'Save Loan',exact:true}).click();
  await expect.poll(()=>writes.length).toBe(1);
  expect(writes[0]).toMatchObject({operation:'loan.create',inputs:{principal:'20001',transferFee:'800',dailyPayment:'1000',dueDate:'2026-11-02',loanDate:'2026-10-09',type:'ผ่อนชำระรายวัน',autoChargeEnabled:true}});
 });
 
 test('R136 leaving Daily instalment clears the fee, due date and daily payment the form filled; typed values stay (UX-19)',async({page})=>{
  await setup(page,()=>undefined);
- await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save loan',exact:true})).toBeEnabled();
+ await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New Loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save Loan',exact:true})).toBeEnabled();
  const money=(label:string)=>page.locator('label').filter({has:page.locator('.field-title').filter({hasText:new RegExp('^'+label+'$')})}).getByRole('textbox');
  await money('Principal Amount').fill('10000');await page.getByRole('radio',{name:'Daily instalment',exact:true}).check();await expect(money('Documentation Fee')).toHaveValue('1000');
  await page.getByRole('radio',{name:'Fixed due date',exact:true}).check();await expect(money('Documentation Fee')).toHaveValue('');await expect(page.getByLabel(/^Due Date/)).toHaveValue('');
@@ -62,17 +62,17 @@ test('V139 a new loan above the cash pool is refused, not retried: the form reop
  const writes:any[]=[];
  await setup(page,(path,_url,method,body)=>{if(path==='/api/operations'&&method==='POST'){writes.push(body);const refused=writes.length===1;
   return {ok:true,kind:'recorded',originalOutcome:refused?{status:'rejected',code:'insufficient_funds',result:null}:{status:'applied',code:null,result:{operation:body.operation,targetType:'loan',targetId:body.targetId,paymentId:null,plan:null,predecessorRequestId:null}}}}return undefined});
- await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save loan',exact:true})).toBeEnabled();
+ await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New Loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save Loan',exact:true})).toBeEnabled();
  const money=(label:string)=>page.locator('label').filter({has:page.locator('.field-title').filter({hasText:new RegExp('^'+label+'$')})}).getByRole('textbox');
  await money('Principal Amount').fill('4000');await page.getByRole('combobox',{name:/^Disbursing Cash Account/}).selectOption('C-account');
  await page.getByRole('radio',{name:'Daily interest',exact:true}).check();
- await page.getByRole('button',{name:'Save loan',exact:true}).click();
+ await page.getByRole('button',{name:'Save Loan',exact:true}).click();
  await expect(page.getByRole('alert')).toHaveText('Not enough cash in the cash pool. Lower the amount or add contributed capital.');
- await expect(page.getByRole('button',{name:'Check loan request',exact:true})).toHaveCount(0);await expect(money('Principal Amount')).toHaveAttribute('aria-invalid','true');
+ await expect(page.getByRole('button',{name:'Check Loan Request',exact:true})).toHaveCount(0);await expect(money('Principal Amount')).toHaveAttribute('aria-invalid','true');
  const pending=await page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');return ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'r136-owner'}).list('pending')});
  expect(pending).toHaveLength(0);
  await page.waitForTimeout(1500);expect(writes).toHaveLength(1);
- await money('Principal Amount').fill('1000');await page.getByRole('button',{name:'Save loan',exact:true}).click();
+ await money('Principal Amount').fill('1000');await page.getByRole('button',{name:'Save Loan',exact:true}).click();
  await expect.poll(()=>writes.length).toBe(2);expect(writes[1].requestId).not.toBe(writes[0].requestId);expect(writes[1].inputs.principal).toBe('1000');
 });
 
@@ -90,4 +90,19 @@ test('V139 the Saved changes list names the cash pool for a blocked new loan, as
  if(!await waiting.count())await openMore(page);
  await waiting.first().click();
  await expect(page.getByText('Could not apply: Not enough cash in the cash pool. Lower the amount or add contributed capital. (insufficient_funds)',{exact:true})).toBeVisible();
+});
+
+test('R225 B5 (UX-R225-B4-12): Save on an empty new loan flags every missing field at once in the app wording; New Loan is the bar title',async({page})=>{
+ const writes:any[]=[];await setup(page,(path,_url,method,body)=>{if(path==='/api/operations'&&method==='POST')writes.push(body);return undefined});
+ await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New Loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save Loan',exact:true})).toBeEnabled();
+ if(page.viewportSize()!.width<1051)await expect(page.locator('.live-record-title')).toHaveText('New Loan');
+ const money=(label:string)=>page.locator('label').filter({has:page.locator('.field-title').filter({hasText:new RegExp('^'+label+'$')})}).getByRole('textbox');
+ await page.getByRole('button',{name:'Save Loan',exact:true}).click();
+ const errors=page.locator('form .field-error');
+ await expect(errors.filter({hasText:/^Enter Principal Amount\.$/})).toHaveCount(1);await expect(errors.filter({hasText:/^Choose Loan Type\.$/})).toHaveCount(1);
+ expect(await errors.allTextContents()).not.toContain('Fill in this field.');
+ await expect(money('Principal Amount')).toHaveAttribute('aria-invalid','true');
+ // Editing one field clears its own message only.
+ await money('Principal Amount').fill('1000');await expect(errors.filter({hasText:/^Enter Principal Amount\.$/})).toHaveCount(0);await expect(errors.filter({hasText:/^Choose Loan Type\.$/})).toHaveCount(1);
+ expect(writes).toHaveLength(0);
 });

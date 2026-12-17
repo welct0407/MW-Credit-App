@@ -22,7 +22,7 @@ async function setup(page:Page,handle:Handler,loanRows:any[]=[]){
   if(result.item?.id&&result.item?.version&&!result.asOf){result.asOf=Date.now();result.businessDate='2026-10-09'}
   return r.fulfill({contentType:'application/json',body:JSON.stringify(result)}).catch(()=>{});
  });
- await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add borrower',exact:true})).toBeVisible();
+ await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();
 }
 
 const original={id:'R-loan',version:'b'.repeat(64),borrowerId:record.id,borrowerDisplayName:'Synthetic rollover borrower',loanDate:'2026-09-22',principal:'10000.00',transferFee:'1000.00',disbursingAccountId:'C-account',disbursingAccountLabel:'Synthetic Lisa lending account',type:'ผ่อนชำระรายวัน',dueDate:'2026-10-16',dailyPayment:'500.00',fixedInterest:null,currentDailyInterest:null,originalRate:1,paymentInterval:1,scheduleAnchor:null,arrangement:null,autoChargeEnabled:true,status:'ยังไม่ปิดยอด',defaulted:false,closeDate:null,defaultLoss:null,outstandingPrincipal:'2800',principalReceived:'7200',interestReceived:'2800',amountReceived:'10000',defaultLossDate:null,lastDefaultLoss:null,unpaidChargeCount:0,unpaidChargeAmount:'0',rolloverSourceLoanId:null,rolledOverToLoanId:null};
@@ -57,7 +57,7 @@ test('R136 rollover: record action, prefilled form, live statement, confirm and 
  await seedOldDraft(page);
  await page.getByRole('button',{name:'Rollover',exact:true}).click();
  await expect(page.getByRole('radio',{name:/^Today · /})).toBeChecked();
- await expect(page.getByRole('heading',{name:'Rollover loan · Synthetic rollover borrower'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Rollover Loan · Synthetic rollover borrower'})).toBeVisible();
  const statement=page.getByTestId('rollover-statement'),amount=(key:string)=>statement.locator(`[data-row="${key}"] .rollover-amount`);
  await expect(amount('available')).toHaveText('฿8,500');await expect(amount('settlement')).toHaveText('฿5,500');await expect(amount('cash')).toHaveText('฿3,000');await expect(amount('profit')).toHaveText('฿3,800');
  await expect(statement).toContainText('− 7 days not yet charged × ฿500');await expect(statement.locator('[data-row="uncharged"] small')).toHaveText('principal ฿2,800 · interest ฿700');
@@ -68,20 +68,20 @@ test('R136 rollover: record action, prefilled form, live statement, confirm and 
  await expect(page.getByRole('textbox',{name:/^Loan Arrangement/})).toHaveValue(/^Rollover of loan .*closed on 09-Oct-2026 with early closure penalty ฿2,000\.\nต่อสัญญาจากสินเชื่อ /);
  await expect(page.getByLabel('Due Date',{exact:true})).toHaveValue('2026-11-02');
  // One more day of penalty: the quote is read again and the statement follows.
- await page.getByRole('button',{name:'Increase penalty by one day',exact:true}).click();
+ await page.getByRole('button',{name:'Increase Penalty by One Day',exact:true}).click();
  await expect(page.getByText('฿2,500 = 5 days of ฿500',{exact:true})).toBeVisible();await expect(amount('cash')).toHaveText('฿2,500');
- await page.getByRole('button',{name:'Decrease penalty by one day',exact:true}).click();await expect(amount('cash')).toHaveText('฿3,000');
+ await page.getByRole('button',{name:'Decrease Penalty by One Day',exact:true}).click();await expect(amount('cash')).toHaveText('฿3,000');
  expect(previews.some(q=>q.includes('penalty=2500'))).toBe(true);
  // The device draft (design 5.3): leaving and reopening keeps the edited penalty and principal, and the statement is quoted again.
- await page.getByRole('button',{name:'Increase penalty by one day',exact:true}).click();await page.getByRole('textbox',{name:'Principal Amount',exact:true}).fill('11000');await expect(amount('cash')).toHaveText('฿3,350');
+ await page.getByRole('button',{name:'Increase Penalty by One Day',exact:true}).click();await page.getByRole('textbox',{name:'Principal Amount',exact:true}).fill('11000');await expect(amount('cash')).toHaveText('฿3,350');
  const quotes=previews.length;
- await page.getByRole('button',{name:'Back to loan details',exact:true}).click();await page.getByRole('button',{name:'Rollover',exact:true}).click();
+ await page.getByRole('button',{name:'Back to Loan Details',exact:true}).click();await page.getByRole('button',{name:'Rollover',exact:true}).click();
  await expect(page.getByRole('textbox',{name:'Principal Amount',exact:true})).toHaveValue('11000');await expect(page.getByText('฿2,500 = 5 days of ฿500',{exact:true})).toBeVisible();
  await expect(page.getByRole('textbox',{name:'Documentation Fee',exact:true})).toHaveValue('1100');await expect(amount('cash')).toHaveText('฿3,350');expect(previews.length).toBeGreaterThan(quotes);expect(previews.at(-1)).toContain('penalty=2500');
- await page.getByRole('button',{name:'Decrease penalty by one day',exact:true}).click();await page.getByRole('textbox',{name:'Principal Amount',exact:true}).fill('10000');await expect(amount('cash')).toHaveText('฿3,000');
+ await page.getByRole('button',{name:'Decrease Penalty by One Day',exact:true}).click();await page.getByRole('textbox',{name:'Principal Amount',exact:true}).fill('10000');await expect(amount('cash')).toHaveText('฿3,000');
  // UX-11: the penalty may be cleared while typing (no quote, an inline message, Review disabled); "750" is quoted as typed.
  const penaltyBox=page.getByRole('textbox',{name:'Early closure penalty (original loan)',exact:true});
- await penaltyBox.fill('');await expect(page.getByTestId('penalty-message')).toHaveText('Enter the penalty in whole baht (0 or more).');await expect(page.getByRole('button',{name:'Review rollover',exact:true})).toBeDisabled();
+ await penaltyBox.fill('');await expect(page.getByTestId('penalty-message')).toHaveText('Enter the penalty in whole baht (0 or more).');await expect(page.getByRole('button',{name:'Review Rollover',exact:true})).toBeDisabled();
  await penaltyBox.fill('0750');await expect(penaltyBox).toHaveValue('750');await expect(page.getByTestId('penalty-message')).toHaveCount(0);await expect(amount('cash')).toHaveText('฿4,250');
  expect(previews.some(q=>q.includes('penalty=750'))).toBe(true);
  await penaltyBox.fill('2000');await expect(amount('cash')).toHaveText('฿3,000');
@@ -91,7 +91,7 @@ test('R136 rollover: record action, prefilled form, live statement, confirm and 
  await feeBox.fill('1100');await principalBox.fill('14000');await expect(feeBox).toHaveValue('1100');await expect(dailyBox).toHaveValue('700');
  await feeBox.fill('');await principalBox.fill('10000');await expect(feeBox).toHaveValue('1000');await expect(dailyBox).toHaveValue('500');
  await expect(page.locator('.rollover-review-row')).toContainText('Cash issued ฿3,000');
- await page.getByRole('button',{name:'Review rollover',exact:true}).click();
+ await page.getByRole('button',{name:'Review Rollover',exact:true}).click();
  await expect(page.locator('.rollover-cash-lead')).toContainText('Cash issued to borrower ฿3,000');
  await expect(page.getByTestId('rollover-cash-lines')).toHaveText('Cash: ฿10,000 out (disbursement); in by net-off at disbursement: ฿1,500 first day of the new loan, ฿5,500 settlement of the original loan.');
  await page.getByRole('button',{name:'Confirm',exact:true}).click();

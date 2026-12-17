@@ -98,7 +98,7 @@ async function swipeBack(page:Page){
  const settle=()=>page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  const distance=page.viewportSize()!.width*.55;await settle();await touch('touchstart',30,300);await touch('touchmove',30+distance,300);await touch('touchend',30+distance,300);await expect(page.locator('[data-back-transition]')).toHaveCount(0);await settle();
 }
-const link=(page:Page)=>page.locator('.review-collection-link'),backToReview=(page:Page)=>page.getByRole('button',{name:'Back to review'});
+const link=(page:Page)=>page.locator('.review-collection-link'),backToReview=(page:Page)=>page.getByRole('button',{name:'Back to Review'});
 
 test('reviewer at 360 px: five buttons with the count on More, the slip, approve through the confirm step, the wait and the result',async({page})=>{
  const mock=await open(page);
@@ -109,16 +109,16 @@ test('reviewer at 360 px: five buttons with the count on More, the slip, approve
  expect(await bar(page).evaluateAll(nodes=>nodes.map(node=>{const label=node.querySelector('.live-nav-label') as HTMLElement,box=node.getBoundingClientRect();return {fits:label.scrollWidth<=label.clientWidth,inside:box.left>=0&&box.right<=innerWidth+0.5,tall:box.height>=44}}))).toEqual(Array(5).fill({fits:true,inside:true,tall:true}));
  await openReview(page);
  // To do: requests by time left (the urgent one first), then the held slip; the count on the tab.
- await expect(page.getByRole('tab',{name:/^To do/})).toHaveAttribute('aria-selected','true');await expect(page.locator('.review-tab-count')).toHaveText('5');
+ await expect(page.getByRole('tab',{name:/^To Do/})).toHaveAttribute('aria-selected','true');await expect(page.locator('.review-tab-count')).toHaveText('5');
  await expect(page.locator('.review-row .review-row-main>strong')).toHaveText(['Somchai K.','Ploy T.','Art W.','Nok S.','Borrower not known']);
  await expect(page.locator(`.review-row[data-review-id="${MANUAL}"] .review-pill`)).toHaveText('Record in app');
  await expect(page.locator('.review-row').first().locator('.review-urgent')).toHaveText('4 h 20 min left');await expect(page.locator('.review-row').first().locator('.review-pill')).toHaveText('Approve');
- await expect(page.getByRole('heading',{name:'Held: cannot be approved'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Held: Cannot Be Approved'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  // The request: the slip image, what was read from it, what approval records.
  await page.locator(`.review-row[data-review-id="${APPROVE}"]`).click();
  await expect(page.getByRole('heading',{name:'Slip ฿1,100 from Somchai K.: approval needed'})).toBeVisible();
- const slip=page.getByRole('button',{name:'Open the receipt full screen'});await expect(slip.locator('img')).toBeVisible();expect(await slip.locator('img').evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBe(300);
+ const slip=page.getByRole('button',{name:'Open Receipt Full Screen'});await expect(slip.locator('img')).toBeVisible();expect(await slip.locator('img').evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBe(300);
  await expect(page.locator('.review-amount')).toHaveText('฿1,100');await expect(page.locator('.review-approval')).toHaveText('If you approve: record the full ฿1,100 as Lump Sum');
  await expect(page.locator('.review-actions-note')).toHaveText('Nothing is recorded yet');await expect(page.locator('.review-line-warn')).toHaveText('฿500 more than what is due today (฿600)');await expect(page.locator('.review-lines svg')).toHaveCount(1);
  // RV-IMPL-01: scrolled to the end, the sticky bar covers nothing: the approval line ends above it.
@@ -142,7 +142,7 @@ test('reviewer at 360 px: five buttons with the count on More, the slip, approve
  // The 2 s poll (R203) brings the result; the item is in Done and the count dropped.
  await expect(page.locator('.review-result')).toContainText('Recorded',{timeout:20000});await expect(page.locator('.review-mine-line')).toHaveText('You answered: approved · 14:00');await expect(page.locator('.review-result')).not.toContainText('You (in the app)');await expect(page.locator('.review-result')).toContainText('Payment recorded: ฿1,100 as Lump Sum.');
  await expect(page.locator('.review-waiting')).toHaveCount(0);expect(mock.posts).toHaveLength(1);
- await page.getByRole('button',{name:'Back to list'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
+ await page.getByRole('button',{name:'Back to List'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
  await expect(page.locator('.live-bottom-nav').getByRole('button',{name:'More, 4 to do'})).toBeVisible();
  await page.getByRole('tab',{name:'Done'}).click();
  await expect(page.locator('.review-done-row').first()).toContainText('Somchai K. · Recorded');await expect(page.getByRole('heading',{name:'Today, 3 Dec'})).toBeVisible();await expect(page.getByRole('heading',{name:'Yesterday, 2 Dec'})).toBeVisible();
@@ -154,7 +154,7 @@ test('a late tap gets the "already answered" banner; options start with nothing 
  await openReview(page);
  // Options: nothing preselected, Confirm disabled until a card is chosen.
  await page.locator(`.review-row[data-review-id="${OPTIONS}"]`).click();
- const confirm=page.locator('.review-actions .review-primary');await expect(confirm).toBeDisabled();await expect(confirm).toHaveText('Choose an option');await expect(page.locator('.review-option input:checked')).toHaveCount(0);
+ const confirm=page.locator('.review-actions .review-primary');await expect(confirm).toBeDisabled();await expect(confirm).toHaveText('Choose an Option');await expect(page.locator('.review-option input:checked')).toHaveCount(0);
  await expect(page.locator('.review-option')).toHaveCount(2);await expect(page.getByRole('button',{name:'Recheck'})).toBeVisible();
  await page.getByRole('radio',{name:/^pay forward/}).check();await expect(confirm).toBeEnabled();await expect(confirm).toHaveText('Confirm ฿4,400: pay forward');await expect(page.locator('.review-option.chosen')).toHaveCount(1);
  // The same tap, answered on Instagram a moment earlier: a banner, no error, no actions.
@@ -162,7 +162,7 @@ test('a late tap gets the "already answered" banner; options start with nothing 
  await expect(page.locator('.review-confirm .review-primary')).toHaveText('Confirm ฿4,400: pay forward');await page.locator('.review-confirm .review-primary').click();
  await expect(page.locator('.review-banner-info').first()).toHaveText('Already answered on Instagram by Kai: approved 14:10 Your answer was not used.');await expect(page.locator('.review-pill-mine,.review-banner-mine,.review-mine-line')).toHaveCount(0);await expect(page.locator('[role=alert]')).toHaveCount(0);await expect(page.locator('.review-actions')).toHaveCount(0);
  expect(mock.posts).toMatchObject([{id:OPTIONS,code:'1'}]);
- await page.getByRole('button',{name:'Back to list'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
+ await page.getByRole('button',{name:'Back to List'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
  // The reviewer flag removed: the next list read answers 403 and the page and its button are gone.
  mock.listStatus=403;await page.locator('.live-bottom-nav').getByRole('button',{name:'Collection'}).click();
  await expect(bar(page)).toHaveCount(5);await expect(page.locator('.live-bottom-nav').getByRole('button',{name:/to do|Review/})).toHaveCount(0);await openMore(page);await expect(page.locator('.live-more-nav').getByRole('button',{name:/^Review/})).toHaveCount(0);
@@ -181,9 +181,9 @@ test('R215 link: a review item opens its borrower in Collection; Back and the sw
  const mock=await open(page,{},440);await openReview(page);
  // No link without a known borrower (the unidentified held slip).
  await page.locator(`.review-row[data-review-id="${HOLD}"]`).click();await expect(page.locator('.review-facts')).toContainText('Borrower not known');await expect(link(page)).toHaveCount(0);
- await page.getByRole('button',{name:'Back to list'}).first().click();
+ await page.getByRole('button',{name:'Back to List'}).first().click();
  // An options request: the link sits under the Borrower value; never on the confirm step.
- await page.locator(`.review-row[data-review-id="${OPTIONS}"]`).click();await expect(link(page)).toHaveText('Collection details');
+ await page.locator(`.review-row[data-review-id="${OPTIONS}"]`).click();await expect(link(page)).toHaveText('Collection Details');
  expect(await link(page).evaluate(node=>node.closest('dd')?.previousElementSibling?.textContent)).toBe('Borrower');
  await page.getByRole('radio',{name:/^pay forward/}).check();await page.locator('.review-actions .review-primary').click();await expect(page.locator('.review-confirm')).toBeVisible();await expect(link(page)).toHaveCount(0);
  await page.getByRole('button',{name:'Back',exact:true}).click();await expect(page.getByRole('radio',{name:/^pay forward/})).toBeChecked();
@@ -193,7 +193,7 @@ test('R215 link: a review item opens its borrower in Collection; Back and the sw
  await link(page).click();const left=await page.evaluate(()=>(window as any).leftAt as number);expect(left).toBeGreaterThan(0);
  await expect(navigation(page).getByRole('button',{name:'Collection'})).toHaveAttribute('aria-current','page');await expect(reviewTab(page)).not.toHaveAttribute('aria-current','page');
  await expect(page.locator('.collection-name-link')).toHaveText('Nok S.');await expect(page.locator('.collection-charge-row')).toHaveCount(1);await expect(page.locator('.collection-charge-row')).toContainText('Nok S.-฿20,000-01/11-10%');
- await expect(page.locator('header').getByRole('button',{name:'Back to review'})).toBeVisible();await expect(page.getByRole('button',{name:'Back to Collection'})).toHaveCount(0);
+ await expect(page.locator('header').getByRole('button',{name:'Back to Review'})).toBeVisible();await expect(page.getByRole('button',{name:'Back to Collection'})).toHaveCount(0);
  expect(mock.collectionReads).toContain('/api/collection/B-2/charges');await expect(page.locator('.collection-compact-tile')).toHaveCount(2);await expect(page.getByText('No borrowers in Collection today.')).toHaveCount(0);
  // Back: the same item, the same scroll position, focus on the link, the chosen option still chosen, and no list read.
  const lists=mock.listReads,reads=mock.itemReads;await backToReview(page).click();
@@ -204,7 +204,7 @@ test('R215 link: a review item opens its borrower in Collection; Back and the sw
  // The swipe (the app's own gesture) does the same; a second swipe goes to the list, not out of Review.
  await link(page).click();await expect(page.locator('.collection-charge-row')).toHaveCount(1);await swipeBack(page);
  await expect(page.getByRole('heading',{name:'Slip ฿5,000 from Nok S.: choose how to use ฿4,400'})).toBeVisible();await expect(page.getByRole('radio',{name:/^pay forward/})).toBeChecked();
- await swipeBack(page);await expect(page.locator('.review-row').first()).toBeVisible();await expect(page.getByRole('tab',{name:/^To do/})).toHaveAttribute('aria-selected','true');
+ await swipeBack(page);await expect(page.locator('.review-row').first()).toBeVisible();await expect(page.getByRole('tab',{name:/^To Do/})).toHaveAttribute('aria-selected','true');
  // The Collection button during a visit ends it: the board, and the details' normal Back.
  await page.locator(`.review-row[data-review-id="${APPROVE}"]`).click();await link(page).click();await expect(page.locator('.collection-name-link')).toHaveText('Somchai K.');
  await navigation(page).getByRole('button',{name:'Collection'}).click();
@@ -220,23 +220,23 @@ test('R215 mine: my answer is green and leaves the count while it is applied, th
  const start=rows();Object.assign(start.find(row=>row.id==='f'.repeat(64))!,{decided:{...ME,channel:'app'},decision:{state:'accepted',code:'yes',outcome:null,requestedAt:'2026-12-03T02:47:00Z',completedAt:'2026-12-03T02:48:00Z',by:ME,mine:true}});
  Object.assign(start.find(row=>row.id===CLOSE)!,{decision:{state:'waiting',code:'yes',outcome:null,requestedAt:'2026-12-03T06:59:00Z',completedAt:null,by:KAI,mine:false}});
  const mock=await open(page,{items:start},440);await openReview(page);
- // Another reviewer's waiting answer: a grey pill with the name, still under "Needs your answer" and still counted.
+ // Another reviewer's waiting answer: a grey pill with the name, still under "Needs Your Answer" and still counted.
  await expect(page.locator('.review-tab-count')).toHaveText('5');const other=page.locator(`.review-row[data-review-id="${CLOSE}"]`);await expect(other.locator('.review-pill-other')).toHaveText('Kai answered');await expect(other.locator('.review-pill-mine')).toHaveCount(0);
- await expect(page.getByRole('heading',{name:'Answered by you · being applied'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Answered by You · Being Applied'})).toHaveCount(0);
  // My approval: green in the detail (pill and banner), and the row moves to its own last group; the count is one lower.
  await page.locator(`.review-row[data-review-id="${APPROVE}"]`).click();await page.locator('.review-actions').getByRole('button',{name:'Approve ฿1,100'}).click();// (IMPL-04: the bottom-bar count drops with the answer itself; the list read that follows fails here and changes nothing.)
  mock.listStatus=503;await page.locator('.review-confirm').getByRole('button',{name:'Approve ฿1,100'}).click();
  await expect(page.locator('.review-waiting')).toHaveClass(/review-banner-mine/);await expect(page.locator('.review-status-line .review-pill-mine')).toHaveText('You approved');
  await expect(reviewTab(page)).toHaveAccessibleName(await countName(page,4));await expect(page.locator('.review-status-line')).not.toContainText('min left');await expect(page.locator('.review-status-line')).toContainText('also on Instagram');
  mock.listStatus=200;
- await page.getByRole('button',{name:'Back to list'}).first().click();
- await expect(page.getByRole('heading',{name:'Answered by you · being applied'})).toBeVisible();await expect(page.locator('.review-tab-count')).toHaveText('4');await expect(reviewTab(page)).toHaveAccessibleName(await countName(page,4));
+ await page.getByRole('button',{name:'Back to List'}).first().click();
+ await expect(page.getByRole('heading',{name:'Answered by You · Being Applied'})).toBeVisible();await expect(page.locator('.review-tab-count')).toHaveText('4');await expect(reviewTab(page)).toHaveAccessibleName(await countName(page,4));
  const mine=page.locator(`.review-row[data-review-id="${APPROVE}"]`);await expect(mine.locator('.review-pill-mine')).toHaveText('You approved');await expect(mine.locator('.review-row-wait')).toHaveText('Answered 14:00');await expect(mine).not.toContainText('min left');await expect(other).toContainText('min left');
  expect(await page.locator('.review-row').last().getAttribute('data-review-id')).toBe(APPROVE);
  expect(await mine.locator('.review-pill-mine').evaluate(node=>{const style=getComputedStyle(node);return [style.backgroundColor,style.color,!!node.querySelector('svg')]})).toEqual(['rgb(20, 108, 46)','rgb(255, 255, 255)',true]);
  // The agent's result: the 5 s list read moves the row to Done, with the bar and "Yours".
  const lists=mock.listReads;Object.assign(mock.items.find(row=>row.id===APPROVE)!,{state:'closed',closedAt:'2026-12-03T07:00:20Z',codes:[],answerable:false,decided:{...ME,channel:'app'},decision:{state:'accepted',code:'yes',outcome:null,requestedAt:NOW,completedAt:'2026-12-03T07:00:20Z',by:ME,mine:true},result:{status:'POSTED',en:'Payment recorded: ฿1,100 as Lump Sum.',th:'บันทึกการชำระแล้ว: ฿1,100 เป็น Lump Sum'}});
- await expect(page.getByRole('heading',{name:'Answered by you · being applied'})).toHaveCount(0,{timeout:15000});expect(mock.listReads).toBeGreaterThan(lists);await expect(page.locator('.review-tab-count')).toHaveText('4');
+ await expect(page.getByRole('heading',{name:'Answered by You · Being Applied'})).toHaveCount(0,{timeout:15000});expect(mock.listReads).toBeGreaterThan(lists);await expect(page.locator('.review-tab-count')).toHaveText('4');
  await page.getByRole('tab',{name:'Done'}).click();const done=page.locator(`.review-done-row[data-review-id="${APPROVE}"]`);
  await expect(done).toHaveClass(/review-done-mine/);await expect(done.locator('.review-pill-mine')).toHaveText('Yours');await expect(page.locator('.review-done-mine')).toHaveCount(2);
  await expect(page.locator(`.review-done-row[data-review-id="${'f'.repeat(64)}"] .review-pill-mine`)).toHaveCount(0);
@@ -244,7 +244,7 @@ test('R215 mine: my answer is green and leaves the count while it is applied, th
  // IMPL-02: the link reads as a link, the same colour as "Tap to enlarge" (R225 B2: the tint, --tint).
  expect(await link(page).evaluate(node=>{const style=getComputedStyle(node),like=getComputedStyle(document.querySelector('.review-receipt-open,.review-image-missing .text-action')??node);return [style.textDecorationLine,style.color,like.color===style.color||!document.querySelector('.review-receipt-open')]})).toEqual(['underline','rgb(162, 79, 7)',true]);
  // C-M2: my answer whose result is not confirmed keeps the amber state and no green, in the list and on its detail.
- await page.getByRole('button',{name:'Back to list'}).first().click();await page.locator(`.review-done-row[data-review-id="${'f'.repeat(64)}"]`).click();
+ await page.getByRole('button',{name:'Back to List'}).first().click();await page.locator(`.review-done-row[data-review-id="${'f'.repeat(64)}"]`).click();
  await expect(page.locator('.review-result')).toContainText('Not confirmed');await expect(page.locator('.review-result')).toContainText('You (in the app) approved');await expect(page.locator('.review-result')).toContainText('do not record it again');await expect(page.locator('.review-pill-mine,.review-mine-line,.review-banner-mine')).toHaveCount(0);
 });
 
@@ -277,7 +277,7 @@ test('review screens for the UX review',async({page},info)=>{
   await toList(thai);await expect(page.locator('.review-pill-other')).toBeVisible();await expect(page.locator('.review-group-mine')).toBeVisible();await shot('r215-mine-waiting-list');
   await page.locator(`.review-row[data-review-id="${APPROVE}"]`).click();await expect(link(page)).toBeVisible();await link(page).scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/r215-link-${tag}.png`});
   await link(page).click();await expect(page.locator('.collection-charge-row')).toHaveCount(1);await expect(page.locator('.collection-compact-tile')).toHaveCount(2);await shot('r215-collection-visit');
-  await page.locator('header').getByRole('button',{name:thai?'กลับไปตรวจสลิป':'Back to review'}).click();await expect(link(page)).toBeFocused();
+  await page.locator('header').getByRole('button',{name:thai?'กลับไปตรวจสลิป':'Back to Review'}).click();await expect(link(page)).toBeFocused();
   await toList(thai);await page.getByRole('tab').nth(1).click();await expect(page.locator('.review-done-mine').first()).toBeVisible();await shot('r215-mine-done-list');
   await page.locator('.review-done-mine').first().click();await expect(page.locator('.review-mine-line')).toBeVisible();await shot('r215-mine-done-detail');
   await toList(thai);mock.imageStatus=503;await page.getByRole('tab').nth(1).click();await page.locator(`.review-row[data-review-id="${'1'.repeat(64)}"]`).click();await expect(page.locator('.review-result')).toBeVisible();await shot('state-answered-instagram');

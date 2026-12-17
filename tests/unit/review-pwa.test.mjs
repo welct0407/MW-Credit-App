@@ -176,7 +176,7 @@ test('R202 late answer: a 409 is a state of the item with a banner, never an err
  const inApp=review.answerOutcome(409,{ok:false,code:'already_decided',decidedBy:{partnerId:'P-2',name:'Kai'},channel:'app',item:item({decision:waiting({mine:false,by:{partnerId:'P-2',name:'Kai'},code:'reject'})})});
  assert.equal(review.lateBanner(inApp,false,'14:10'),'Already answered in the app by Kai: rejected 14:10');
  const expired=review.answerOutcome(409,{ok:false,code:'expired',item:closed});assert.equal(expired.kind,'late');assert.equal(expired.reason,'expired');
- assert.equal(review.lateBanner(expired,false),'Time ran out; nothing recorded. Record it in Receive payment if needed.');assert.equal(review.lateBanner(expired,true),'หมดเวลา ยังไม่ได้บันทึกรายการ หากจำเป็นให้บันทึกในรับชำระ');
+ assert.equal(review.lateBanner(expired,false),'Time ran out; nothing recorded. Record it in Receive Payment if needed.');assert.equal(review.lateBanner(expired,true),'หมดเวลา ยังไม่ได้บันทึกรายการ หากจำเป็นให้บันทึกในรับชำระ');
  assert.equal(review.answerOutcome(409,{ok:false,code:'answers_off',item:closed}).reason,'answers_off');
  // The other answers of the route.
  assert.deepEqual(review.answerOutcome(200,{ok:true,requestId:'r',status:'waiting',item:item({decision:waiting()})}).kind,'sent');

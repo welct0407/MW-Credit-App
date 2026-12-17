@@ -256,9 +256,9 @@ test('R165 PWA clock skew: the 6-minute wait runs on the device clock from the t
 
 test('R165 PWA texts: labels, titles (retry, offline), meta lines and the live-region announcements in both languages',()=>{
  const en=(phase,online=true)=>pwa.refreshTexts(phase,false,online,'15:03'),th=(phase,online=true)=>pwa.refreshTexts(phase,true,online,'15:03');
- assert.deepEqual(en('idle'),{label:'Refresh group chat summary',title:'Refresh group chat summary',meta:null,announce:''});
+ assert.deepEqual(en('idle'),{label:'Refresh Group Chat Summary',title:'Refresh Group Chat Summary',meta:null,announce:''});
  assert.deepEqual(th('idle'),{label:'รีเฟรชสรุปแชทกลุ่ม',title:'รีเฟรชสรุปแชทกลุ่ม',meta:null,announce:''});
- assert.deepEqual(en('pending'),{label:'Refresh group chat summary',title:'Refresh group chat summary',meta:'Refreshing summary… this can take a few minutes',announce:'Refreshing summary'});
+ assert.deepEqual(en('pending'),{label:'Refresh Group Chat Summary',title:'Refresh Group Chat Summary',meta:'Refreshing summary… this can take a few minutes',announce:'Refreshing summary'});
  assert.deepEqual([th('pending').meta,th('pending').announce],['กำลังรีเฟรชสรุป… อาจใช้เวลาสักครู่','กำลังรีเฟรชสรุป']);
  assert.deepEqual([en('stored').meta,en('stored').announce,th('stored').announce],[null,'Summary updated','อัปเดตสรุปแล้ว'],'stored: the normal Updated line');
  assert.deepEqual([en('unchanged').meta,th('unchanged').meta],['No new messages · checked 15:03','ไม่มีข้อความใหม่ · ตรวจเมื่อ 15:03']);
@@ -266,7 +266,7 @@ test('R165 PWA texts: labels, titles (retry, offline), meta lines and the live-r
  assert.deepEqual([th('failed').meta,th('failed').title],['รีเฟรชสรุปไม่สำเร็จ แสดงสรุปล่าสุดแทน','รีเฟรชไม่สำเร็จ — แตะเพื่อลองอีกครั้ง']);
  assert.deepEqual([en('timeout').meta,th('timeout').meta,en('timeout').announce],['Still not updated. Try again later.','ยังไม่อัปเดต ลองอีกครั้งภายหลัง','Still not updated. Try again later.']);
  assert.equal(en('idle',false).title,'Refresh needs an internet connection');assert.equal(th('failed',false).title,'ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อรีเฟรช');
- assert.equal(en('pending',false).title,'Refresh group chat summary','a pending request offline keeps its state');
+ assert.equal(en('pending',false).title,'Refresh Group Chat Summary','a pending request offline keeps its state');
 });
 
 test('R165 PWA request: POST {} to the command service; accepted, pending and recent are taken; anything else is a failure',async()=>{

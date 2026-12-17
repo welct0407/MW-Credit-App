@@ -72,18 +72,18 @@ for(const size of sizes)test.describe(size.label,()=>{
   // Two by two on a phone, four across on a desktop.
   const tops=await tiles.evaluateAll(nodes=>nodes.map(n=>Math.round(n.getBoundingClientRect().top)));
   if(size.viewport.width<=500){expect(tops[0]).toBe(tops[1]);expect(tops[2]).toBe(tops[3]);expect(tops[2]).toBeGreaterThan(tops[0]);}else{expect(new Set(tops).size).toBe(1);}
-  await expect(page.getByText('Custom terms 15%, max ฿2,000')).toBeVisible();await expect(page.getByRole('button',{name:'Borrower record'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Pay rebates ฿400'})).toBeEnabled();
-  await expect(page.getByRole('heading',{name:'Unpaid rebates'})).toBeVisible();
+  await expect(page.getByText('Custom terms 15%, max ฿2,000')).toBeVisible();await expect(page.getByRole('button',{name:'Borrower Record'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Pay Rebates ฿400'})).toBeEnabled();
+  await expect(page.getByRole('heading',{name:'Unpaid Rebates'})).toBeVisible();
   const unpaid=page.locator('.referrer-line').filter({hasText:'rebate ฿300'});
   await expect(unpaid).toHaveCount(2);await expect(unpaid.nth(0)).toContainText('นก - Nok');await expect(unpaid.nth(0)).toContainText('฿300');
   await expect(unpaid.nth(1)).toContainText('฿200 offset');await expect(unpaid.nth(1).locator('strong')).toHaveText('฿100');
-  await expect(page.getByRole('heading',{name:'Unsettled on open loans'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Unsettled on Open Loans'})).toBeVisible();
   await expect(page.getByText('Estimated at the current terms from interest and late charges already received. The rebate is booked when the loan closes.')).toBeVisible();
   const accruing=page.locator('.referrer-line').filter({hasText:'received'});await expect(accruing).toHaveCount(2);
   await expect(accruing.nth(0)).toContainText('received ฿3,000');await expect(accruing.nth(0).locator('strong')).toHaveText('฿450');
   await expect(accruing.nth(1)).toContainText('received ฿0');await expect(accruing.nth(1).locator('strong')).toHaveText('฿0');
-  await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
   const history=page.locator('.referrer-line').filter({hasText:/^(Offset|Paid|Paid at close)/});
   await expect(history).toHaveCount(3);
   await expect(history.nth(0)).toContainText('Offset ฿200 to');
@@ -92,23 +92,23 @@ for(const size of sizes)test.describe(size.label,()=>{
   await noHorizontalScroll(page);
   // An unpaid row opens its expense record; Back returns to the referrer.
   await unpaid.nth(0).click();await expect(page.getByText('Pending payment').first()).toBeVisible();
-  await page.getByRole('button',{name:'Back to referrer',exact:true}).first().click();await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Referrer',exact:true}).first().click();await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
   // Back to the list, then Pond: nothing unpaid, so no Pay button and the empty states.
-  await page.getByRole('button',{name:'Back to referrers',exact:true}).click();
+  await page.getByRole('button',{name:'Back to Referrers',exact:true}).click();
   await page.locator('.referrer-row').filter({hasText:'Pond'}).click();
   await expect(page.getByRole('heading',{name:/Pond/}).first()).toBeVisible();
   await expect(page.getByText('Default terms (10%, max ฿1,000)')).toBeVisible();
-  await expect(page.getByRole('button',{name:/^Pay rebates/})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/^Pay Rebates/})).toHaveCount(0);
   await expect(page.getByText('No unpaid rebates',{exact:true})).toBeVisible();await expect(page.getByText('No open referred loans')).toBeVisible();await expect(page.getByText('No settlements yet')).toBeVisible();
  });
 
  test('Referred borrowers: one row each with the loans and the non-zero rebate parts, sorted; a row opens the Borrower record and an accruing row the loan, Back returns',async({page})=>{
   await setup(page);await openReferrers(page);
   await page.locator('.referrer-row').filter({hasText:'Mai'}).click();
-  const heading=page.getByRole('heading',{name:'Referred borrowers · 5',exact:true});await expect(heading).toBeVisible();
+  const heading=page.getByRole('heading',{name:'Referred Borrowers · 5',exact:true});await expect(heading).toBeVisible();
   // After the tiles and terms, before Unpaid rebates.
   const order=await page.locator('.referrer-tiles, h3').evaluateAll(nodes=>nodes.map(n=>n.classList.contains('referrer-tiles')?'tiles':n.textContent));
-  expect(order.slice(0,3)).toEqual(['tiles','Referred borrowers · 5','Unpaid rebates']);
+  expect(order.slice(0,3)).toEqual(['tiles','Referred Borrowers · 5','Unpaid Rebates']);
   const rows=page.locator('.referrer-referee');await expect(rows).toHaveCount(5);
   // Unpaid descending (Nok ฿300, Kaew ฿100), then accruing (Fon), then the Thai name (ต้น before ลี).
   const texts=await rows.allTextContents();
@@ -117,30 +117,30 @@ for(const size of sizes)test.describe(size.label,()=>{
   await noHorizontalScroll(page);
   // A row opens that borrower's record in place; Back returns to this referrer.
   await rows.first().click();
-  await expect(page.getByRole('button',{name:'Back to referrer',exact:true}).first()).toBeVisible();
-  await expect(page.locator('section[aria-label="Borrower record"]').getByRole('heading',{name:'นก - Nok'})).toBeVisible();await expect(heading).toHaveCount(0);
-  await page.getByRole('button',{name:'Back to referrer',exact:true}).first().click();
+  await expect(page.getByRole('button',{name:'Back to Referrer',exact:true}).first()).toBeVisible();
+  await expect(page.locator('section[aria-label="Borrower Record"]').getByRole('heading',{name:'นก - Nok'})).toBeVisible();await expect(heading).toHaveCount(0);
+  await page.getByRole('button',{name:'Back to Referrer',exact:true}).first().click();
   await expect(heading).toBeVisible();await expect(page.getByRole('heading',{name:/Mai/}).first()).toBeVisible();
   // An accruing row opens the full loan record; Back returns to this referrer.
   await page.locator('.referrer-line').filter({hasText:'received ฿3,000'}).click();
-  await expect(page.locator('section[aria-label="Full loan details"]')).toBeVisible();
+  await expect(page.locator('section[aria-label="Full Loan Details"]')).toBeVisible();
   await expect(page.getByText('ฝน - Fon').first()).toBeVisible();
-  await page.getByRole('button',{name:'Back to referrer',exact:true}).first().click();
-  await expect(page.getByRole('heading',{name:'Unsettled on open loans'})).toBeVisible();await expect(heading).toBeVisible();
+  await page.getByRole('button',{name:'Back to Referrer',exact:true}).first().click();
+  await expect(page.getByRole('heading',{name:'Unsettled on Open Loans'})).toBeVisible();await expect(heading).toBeVisible();
   // Pond's only referee has no rebates: "No rebates yet", muted.
-  await page.getByRole('button',{name:'Back to referrers',exact:true}).click();
+  await page.getByRole('button',{name:'Back to Referrers',exact:true}).click();
   await page.locator('.referrer-row').filter({hasText:'Pond'}).click();
-  await expect(page.getByRole('heading',{name:'Referred borrowers · 1',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Referred Borrowers · 1',exact:true})).toBeVisible();
   await expect(rows).toHaveCount(1);await expect(rows.first()).toContainText('พลอย - Ploy1 loan · ');await expect(rows.first().locator('.muted')).toHaveText('No rebates yet');
   // Thai: the heading and the breakdown words.
-  await page.getByRole('button',{name:'Back to referrers',exact:true}).click();
+  await page.getByRole('button',{name:'Back to Referrers',exact:true}).click();
   await chooseLanguage(page,'ไทย');
   await page.locator('.referrer-row').filter({hasText:'Mai'}).click();
   await expect(page.getByRole('heading',{name:'ผู้ที่แนะนำ · 5',exact:true})).toBeVisible();
   await expect(rows.nth(1)).toHaveText('แก้ว - Kaewสินเชื่อ 1 รายการ · ค้างจ่าย ฿100 · หัก ฿200');
   await expect(rows.nth(2)).toHaveText('ฝน - Fonสินเชื่อ 2 รายการ · ยังไม่ปิด 2 · กำลังสะสม ฿450');
   await noHorizontalScroll(page);
-  await page.getByRole('button',{name:'กลับรายชื่อผู้แนะนำ',exact:true}).click();
+  await page.getByRole('button',{name:'กลับไปที่รายชื่อผู้แนะนำ',exact:true}).click();
   await page.locator('.referrer-row').filter({hasText:'Pond'}).click();
   await expect(page.getByRole('heading',{name:'ผู้ที่แนะนำ · 1',exact:true})).toBeVisible();
   await expect(rows).toHaveCount(1);await expect(rows.first().locator('.muted')).toHaveText('ยังไม่มีค่าแนะนำ');await noHorizontalScroll(page);
@@ -149,9 +149,9 @@ for(const size of sizes)test.describe(size.label,()=>{
  test('Pay rebates with one rebate unticked: Review lists the ticked row, Confirm sends one command, the result names what stays unpaid',async({page})=>{
   const s=await setup(page);await openReferrers(page);
   await page.locator('.referrer-row').filter({hasText:'Mai'}).click();
-  await page.getByRole('button',{name:'Pay rebates ฿400'}).click();
-  await expect(page.getByRole('heading',{name:/Pay rebates/})).toBeVisible();
-  const group=page.getByRole('group',{name:'Unpaid rebates'});
+  await page.getByRole('button',{name:'Pay Rebates ฿400'}).click();
+  await expect(page.getByRole('heading',{name:/Pay Rebates/})).toBeVisible();
+  const group=page.getByRole('group',{name:'Unpaid Rebates'});
   const boxes=group.getByRole('checkbox');await expect(boxes).toHaveCount(3);
   for(let k=0;k<3;k++)await expect(boxes.nth(k)).toBeChecked();
   for(let k=0;k<3;k++)expect((await boxes.nth(k).locator('xpath=ancestor::label').boundingBox())!.height).toBeGreaterThanOrEqual(43);
@@ -192,8 +192,8 @@ for(const size of sizes)test.describe(size.label,()=>{
   expect(command.inputs).toEqual({referrerId:'R-MAI',destination:'referrer',allocations:[{expenseId:'rr1:L-PEND',amount:'300',expectedPending:'300'}],settlementDate:'2026-11-05',cashAccountId:'ca:lisa-scb',paymentMethod:'Bank Transfer',bankReference:'R129-REF',notes:null,expectedPlanHash:null});
   // Back to the referrer page, which reads the referrer again.
   const before=s.reads.filter(p=>p==='/api/referrers/R-MAI').length;
-  await page.getByRole('button',{name:'Back to referrer page',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Referrer Page',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
   await expect.poll(()=>s.reads.filter(p=>p==='/api/referrers/R-MAI').length).toBeGreaterThan(before);
  });
 
@@ -201,22 +201,22 @@ for(const size of sizes)test.describe(size.label,()=>{
   const s=await setup(page);await openReferrers(page);
   await page.locator('.referrer-row').filter({hasText:'Mai'}).click();
   await page.locator('.referrer-line:not(.referrer-referee)').filter({hasText:'Paid ฿450'}).click();
-  await expect(page.getByRole('heading',{name:'Rebate settlement'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Rebate Settlement'})).toBeVisible();
   const details=page.locator('dl');
   await expect(details).toContainText('฿450');await expect(details).toContainText('Lisa SCB');await expect(details).toContainText('Bank transfer');await expect(details).toContainText('1234');await expect(details).toContainText('owner@example.invalid');
-  await expect(page.getByRole('heading',{name:'Rebates paid'})).toBeVisible();await expect(page.locator('.referrer-line').filter({hasText:'ต้น - Ton'})).toContainText('฿450');
+  await expect(page.getByRole('heading',{name:'Rebates Paid'})).toBeVisible();await expect(page.locator('.referrer-line').filter({hasText:'ต้น - Ton'})).toContainText('฿450');
   await noHorizontalScroll(page);
-  await page.getByRole('button',{name:'Delete settlement',exact:true}).click();
+  await page.getByRole('button',{name:'Delete Settlement',exact:true}).click();
   await expect(page.getByRole('note')).toHaveText('Delete settlement ฿450? ฿450 returns to unpaid on 1 rebate. The cash entry is removed.');
   expect(s.writes).toHaveLength(0);
   // Back keeps the settlement; a second visit to the confirm and Confirm deletes it.
-  await page.getByRole('button',{name:'Back to details',exact:true}).click();await expect(page.getByRole('heading',{name:'Rebate settlement'})).toBeVisible();expect(s.writes).toHaveLength(0);
-  await page.getByRole('button',{name:'Delete settlement',exact:true}).click();
+  await page.getByRole('button',{name:'Back to Details',exact:true}).click();await expect(page.getByRole('heading',{name:'Rebate Settlement'})).toBeVisible();expect(s.writes).toHaveLength(0);
+  await page.getByRole('button',{name:'Delete Settlement',exact:true}).click();
   await page.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(()=>s.writes.length).toBe(1);
   expect(s.writes[0]).toMatchObject({operation:'rebate-settlement.delete',targetId:settlementS1.item.id,expectedVersion:settlementS1.item.version,inputs:{},predecessorRequestId:null,receiptId:null});
   // After the delete the page returns to the referrer.
-  await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
  });
 });
 
@@ -232,8 +232,8 @@ test.describe('phone 390px offset',()=>{
    lines:body.inputs.allocations.map((l:any)=>({expenseId:l.expenseId,amount:l.amount,pendingAfter:String(Number(l.expectedPending)-Number(l.amount))}))}}:{});
   await openReferrers(page);
   await page.locator('.referrer-row').filter({hasText:'Mai'}).click();
-  await page.getByRole('button',{name:'Pay rebates ฿400'}).click();
-  await expect(page.getByRole('heading',{name:/Pay rebates/})).toBeVisible();
+  await page.getByRole('button',{name:'Pay Rebates ฿400'}).click();
+  await expect(page.getByRole('heading',{name:/Pay Rebates/})).toBeVisible();
   const footer=page.locator('.rebate-settle-footer button');await expect(footer).toHaveText('Pay ฿400 · 2 rebates');
   // Choose the offset: account, method and reference go, the date is today and locked, the amount defaults to what is due.
   await page.getByRole('radio',{name:"Offset to referrer's loan"}).check();
@@ -258,7 +258,7 @@ test.describe('phone 390px offset',()=>{
   expect(s.writes).toHaveLength(0);
   await page.getByRole('button',{name:'Confirm',exact:true}).click();
   // The result: what was offset, to which loan, and the server's owedAfter.
-  await expect(page.getByRole('heading',{name:'Rebates offset'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Rebates Offset'})).toBeVisible();
   await expect(page.getByRole('status').filter({hasText:'Offset ฿120 to'})).toContainText('1 rebate');
   await expect(page.getByText('฿275 still owed to มาย - Mai')).toBeVisible();await expect(page.getByRole('button',{name:'Pay the rest ฿275'})).toBeVisible();
   expect(s.writes).toHaveLength(1);
@@ -276,19 +276,19 @@ test.describe('phone 390px offset',()=>{
    if(path==='/api/referrers/R-MAI'){s.reads.push(path);return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...detail})});}
    if(path==='/api/rebate-settlements/'+encodeURIComponent(id)){s.reads.push(path);return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...record})});}
    return r.fallback();});
-  await page.getByRole('button',{name:'Back to referrer page',exact:true}).click();
+  await page.getByRole('button',{name:'Back to Referrer Page',exact:true}).click();
   await page.locator('.referrer-line:not(.referrer-referee)').filter({hasText:'Offset ฿120 to'}).click();
-  await expect(page.getByRole('heading',{name:'Rebate settlement'})).toBeVisible();await expect(page.getByRole('heading',{name:'Rebates offset'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Rebate Settlement'})).toBeVisible();await expect(page.getByRole('heading',{name:'Rebates Offset'})).toBeVisible();
   const details=page.locator('dl');await expect(details).toContainText('Settle byOffset to '+label);await expect(details).not.toContainText('Paying account');
-  await expect(page.getByRole('button',{name:'Offset payment',exact:true})).toBeVisible();await expect(page.locator('.referrer-line').filter({hasText:'นก - Nok'})).toContainText('฿120');
+  await expect(page.getByRole('button',{name:'Offset Payment',exact:true})).toBeVisible();await expect(page.locator('.referrer-line').filter({hasText:'นก - Nok'})).toContainText('฿120');
   await noHorizontalScroll(page);
-  await page.getByRole('button',{name:'Delete offset',exact:true}).click();
+  await page.getByRole('button',{name:'Delete Offset',exact:true}).click();
   await expect(page.getByRole('note')).toHaveText('Delete offset ฿120? ฿120 returns to unpaid. The payment on '+label+' is removed and its charges become unpaid again.');
   expect(s.writes).toHaveLength(1);
   await page.getByRole('button',{name:'Confirm',exact:true}).click();
   await expect.poll(()=>s.writes.length).toBe(2);
   expect(s.writes[1]).toMatchObject({operation:'rebate-settlement.delete',targetId:id,expectedVersion:version,inputs:{},predecessorRequestId:null,receiptId:null});
-  await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
  });
 });
 // R218 (owner decision of 15 December 2026): every close books the rebate pending; "Offset to referrer's loan" on an unpaid rebate
@@ -302,7 +302,7 @@ test('R218 Offset to referrer\'s loan opens Pay rebates with the offset, that re
  // Kaew: 100 pending, 150 due on Mai's loan today: the amount is the 100 pending. The shortcut sits low on the page.
  await shortcut('แก้ว - Kaew').scrollIntoViewIfNeeded();
  await shortcut('แก้ว - Kaew').click();
- await expect(page.getByRole('heading',{name:/Pay rebates/})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Pay Rebates/})).toBeVisible();
  await expect(page.getByRole('radio',{name:"Offset to referrer's loan"})).toBeChecked();
  await expect(page.getByLabel('Amount to offset')).toHaveValue('100');
  await expect(page.locator('.rebate-settle-footer button')).toHaveText('Offset ฿100 · 1 rebate');
@@ -310,7 +310,7 @@ test('R218 Offset to referrer\'s loan opens Pay rebates with the offset, that re
  await expect(page.getByText('Full amount of the ticked rebates',{exact:true})).toHaveCount(0);
  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
  // Nok: 300 pending, 150 due: the amount is what is due and the rest stays unpaid.
- await page.getByRole('button',{name:'Back to referrer',exact:true}).first().click();
+ await page.getByRole('button',{name:'Back to Referrer',exact:true}).first().click();
  await shortcut('นก - Nok').click();
  await expect(page.getByLabel('Amount to offset')).toHaveValue('150');
  await expect(page.locator('.field-help').filter({hasText:"Due on the referrer's loan today · ฿150 stays unpaid. Pay it after this."})).toBeVisible();

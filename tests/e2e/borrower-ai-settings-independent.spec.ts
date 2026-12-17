@@ -45,8 +45,8 @@ const row=(page:Page,name:string)=>page.locator('.ai-settings-row').filter({hasT
 
 test('R210 AI settings: Borrowers list groups and order, a switch per flag, one toggle posts only that flag',async({page})=>{
  const s=server();await open(page,s);
- await expect(page.getByRole('heading',{level:2})).toHaveText('AI settings');
- await expect(page.locator('.ai-settings-heading h3')).toHaveText(['Active borrowers 2','Inactive borrowers 1']);
+ await expect(page.getByRole('heading',{level:2})).toHaveText('AI Settings');
+ await expect(page.locator('.ai-settings-heading h3')).toHaveText(['Active Borrowers 2','Inactive Borrowers 1']);
  await expect(page.locator('.ai-settings-name>span:first-child')).toHaveText(['SYNTHETIC Active','SYNTHETIC Before V161','SYNTHETIC Inactive']);
  await expect(page.locator('.ai-settings-row').nth(2)).toHaveClass(/inactive/);
  await expect(toggle(page,'AI Collection','SYNTHETIC Active')).toHaveAttribute('aria-checked','true');await expect(toggle(page,'AI Messages','SYNTHETIC Active')).toHaveAttribute('aria-checked','false');
@@ -69,7 +69,7 @@ test('R210 AI settings: Borrowers list groups and order, a switch per flag, one 
  await expect(page.locator('.borrower-ai-settings [role=status].visually-hidden')).toHaveText('AI Messages on for SYNTHETIC Active');
  await expect(toggle(page,'AI Collection','SYNTHETIC Active')).toHaveAttribute('aria-checked','true');
  await expect.poll(()=>pending(page)).toEqual([]);expect(s.posts).toHaveLength(1);
- const search=page.getByRole('searchbox',{name:'Search borrowers',exact:true});await search.fill('inactive');await expect(page.locator('.ai-settings-row')).toHaveCount(1);await expect(page.locator('.ai-settings-heading h3')).toHaveText(['Inactive borrowers 1']);
+ const search=page.getByRole('searchbox',{name:'Search borrowers',exact:true});await search.fill('inactive');await expect(page.locator('.ai-settings-row')).toHaveCount(1);await expect(page.locator('.ai-settings-heading h3')).toHaveText(['Inactive Borrowers 1']);
  await search.fill('synthetic.active');await expect(page.locator('.ai-settings-row')).toHaveCount(1);await search.fill('no such borrower');await expect(page.locator('.borrower-ai-settings')).toContainText('No matching borrowers.');
 });
 

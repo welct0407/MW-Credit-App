@@ -72,7 +72,7 @@ export function rolloverStatement(input:{type:string;principal:string|null;trans
   rows.push({key:'uncharged',label:t(`− ${days} days not yet charged × ${baht(daily)}`,`− ${days} วันที่ยังไม่เรียกเก็บ × ${baht(daily)}`),value:missing+interest,
    detail:t(`principal ${baht(missing)} · interest ${baht(interest)}`,`เงินต้น ${baht(missing)} · ดอกเบี้ย ${baht(interest)}`)+(q.interestClamped?t(' (interest not below ฿0)',' (ดอกเบี้ยไม่ต่ำกว่า ฿0)'):'')});
  }else{
-  rows.push({key:'outstanding',label:t('− Outstanding principal','− เงินต้นคงเหลือ'),value:missing});
+  rows.push({key:'outstanding',label:t('− Outstanding principal','− เงินต้นคงค้าง'),value:missing});
   const gap=amount(q.gapInterest)??0,gapDays=Number(q.gapDays??0);
   if(gap>0)rows.push({key:'gap',label:t(`− Interest for ${gapDays} days since the last charge × ${baht(daily)}`,`− ดอกเบี้ย ${gapDays} วันนับจากรายการล่าสุด × ${baht(daily)}`),value:gap});
  }

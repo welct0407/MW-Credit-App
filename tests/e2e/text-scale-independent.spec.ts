@@ -30,7 +30,7 @@ test('Text Size: Largest applies at once, is kept for the next start and grows C
  const bodySize=()=>page.evaluate(()=>Number.parseFloat(getComputedStyle(document.body).fontSize));
  const before=await bodySize();
  await page.locator('.access-blocked').getByRole('button',{name:'About',exact:true}).click();
- const sizes=page.getByRole('group',{name:'Text size',exact:true});await expect(sizes.getByRole('radio',{name:'Default'})).toBeChecked();
+ const sizes=page.getByRole('group',{name:'Text Size',exact:true});await expect(sizes.getByRole('radio',{name:'Default'})).toBeChecked();
  await sizes.getByRole('radio',{name:'Largest'}).check();
  await expect.poll(()=>page.evaluate(()=>document.documentElement.style.getPropertyValue('--text-scale'))).toBe('1.5');
  expect(await bodySize()).toBeCloseTo(before*1.5,1);
@@ -85,5 +85,5 @@ test('Cash position: a holder without a label still names its toggle',async({pag
  await page.setViewportSize({width:1440,height:956});
  await page.goto('http://127.0.0.1:4173/');await page.evaluate(()=>(window as any).selectBackCase('cash-position'));
  const toggle=page.locator('.cash-desktop-position .cash-holder-toggle');await expect(toggle).toBeVisible();
- await expect(toggle).toHaveAccessibleName('Unavailable');await expect(toggle).toHaveAttribute('aria-expanded','false');
+ await expect(toggle).toHaveAccessibleName('Show Accounts for Unavailable');await expect(toggle).toHaveAttribute('aria-expanded','false');
 });

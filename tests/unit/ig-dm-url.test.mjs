@@ -39,7 +39,7 @@ test('R161 chooseChat: a usable group link wins on both devices; the DM only wit
   assert.equal(pwa.chooseChat({},device),null);
  }
  assert.deepEqual([pwa.chatPurpose('group',false),pwa.chatPurpose('dm',false),pwa.chatPurpose('group',true),pwa.chatPurpose('dm',true)],
-  ['Open group chat in Instagram','Open Instagram direct message','เปิดแชทกลุ่มใน Instagram','เปิดแชทส่วนตัวใน Instagram']);
+  ['Open Group Chat in Instagram','Open Instagram Direct Message','เปิดแชทกลุ่มใน Instagram','เปิดแชทส่วนตัวใน Instagram']);
 });
 // R161 (owner's change: no offline shape bump): a row without server links takes the links derived from the borrower's
 // record held in the member's records bundle; a row with any server link keeps the server's. Never throws.

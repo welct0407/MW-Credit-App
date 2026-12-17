@@ -28,7 +28,7 @@ async function launch(){
   return r.abort()});
  await page.goto('https://dev-lm.mw-credit.com');assertServed(fixture);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
  await page.evaluate(async()=>{const sdk=(window as any).__syntheticSdk;await sdk.fixtureSignIn(sdk.fixtureGetAuth(),'synthetic-custom-token')});
- const kpis=page.getByRole('heading',{name:'KPIs',exact:true});await expect(kpis).toBeVisible();await expect.poll(()=>repo(page,uid,'authorized')).toBe(true);
+ const kpis=page.getByRole('heading',{name:'Key Figures',exact:true});await expect(kpis).toBeVisible();await expect.poll(()=>repo(page,uid,'authorized')).toBe(true);
  // The first read ran before the device lease existed; one confirmed reopen saves the Dashboard copy a device would hold.
  await page.reload();await expect(kpis).toBeVisible();await expect.poll(async()=>!!await repo(page,uid,'cached','json:https://mw-credit-app-command-dev-test.run.app/api/dashboard')).toBe(true);
  return {context,page,kpis,lookup,release,reads,setDashboard:(status:number)=>{dashboardStatus=status}};

@@ -61,7 +61,7 @@ test('Collection and payment entry: dark ground and cells, readable text and a r
  expect(await amount.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(28, 28, 30)');
  await readable(page,'.payment-received-input input');await readable(page,'.payment-received-input .field-title');
  await page.locator('.payment-allocation-row').first().getByRole('textbox',{name:/Principal for/}).fill('10');
- const review=page.getByRole('button',{name:'Review payment',exact:true});await expect(review).toBeEnabled();await review.evaluate(e=>e.setAttribute('data-dark-probe','review'));
+ const review=page.getByRole('button',{name:'Review Payment',exact:true});await expect(review).toBeEnabled();await review.evaluate(e=>e.setAttribute('data-dark-probe','review'));
  await readable(page,'[data-dark-probe=review]');
 });
 
@@ -77,9 +77,9 @@ test('Dashboard: every figure and label is readable on its dark cell; figures us
 for(const [name,colour] of [['Charcoal','#303030'],['a light custom colour','#ffd54f']] as const)test(`About: ${name} gives a readable tint in dark, and the preview shows the adjusted tint`,async({page})=>{
  await setup(page,false);
  const openAbout=async()=>{await openDestination(page,'About');await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible()};
- await openAbout();const group=page.getByRole('group',{name:'Theme colour',exact:true});
+ await openAbout();const group=page.getByRole('group',{name:'Theme Colour',exact:true});
  if(colour==='#303030')await group.getByRole('radio',{name:'Charcoal',exact:true}).check();
- else{await group.getByRole('radio',{name:'Custom',exact:true}).check();await page.getByLabel('Custom colour (#rrggbb)',{exact:true}).fill(colour);await page.getByRole('button',{name:'Use colour',exact:true}).click()}
+ else{await group.getByRole('radio',{name:'Custom',exact:true}).check();await page.getByLabel('Custom colour (#rrggbb)',{exact:true}).fill(colour);await page.getByRole('button',{name:'Use Colour',exact:true}).click()}
  await expect.poll(()=>page.evaluate(()=>document.documentElement.getAttribute('data-theme-colour'))).toBe(colour);
  // The tint in use (text and icons) against both dark surfaces.
  const tint=await page.evaluate(()=>{const probe=document.createElement('span');probe.style.color='var(--tint)';document.querySelector('.live-shell')!.append(probe);const value=getComputedStyle(probe).color;probe.remove();return value});

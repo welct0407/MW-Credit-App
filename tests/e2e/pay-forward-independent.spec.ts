@@ -55,7 +55,7 @@ async function setup(page:Page){
  await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();const account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});if(!await account.inputValue())await account.selectOption('pf-A');return state;
 }
 const amount=(page:Page)=>page.getByRole('textbox',{name:/^Amount received(?: \*)?$/});
-const review=(page:Page)=>page.getByRole('button',{name:'Review payment',exact:true});
+const review=(page:Page)=>page.getByRole('button',{name:'Review Payment',exact:true});
 const auto=(page:Page)=>page.getByRole('button',{name:'Auto-assign',exact:true});
 const block=(page:Page)=>page.getByRole('group',{name:/^Remainder ฿\d/});
 const choice=(page:Page,name:RegExp)=>page.getByRole('radio',{name});
@@ -119,7 +119,7 @@ test('the settlement guard blocks Review, and a remainder beyond 93 days shows w
  const s=await setup(page);await amount(page).fill('1010');await auto(page).click();
  await expect(option(page,/^Repay principal/)).toContainText('This settles the loan');
  await choice(page,/^Repay principal/).check();await expect.poll(()=>s.plans.length).toBe(1);
- await expect(hint(page)).toHaveText('This settles the loan. Use Close loan.');await expect(hint(page)).toHaveAttribute('role','status');await expect(review(page)).toBeDisabled();
+ await expect(hint(page)).toHaveText('This settles the loan. Use Close Loan.');await expect(hint(page)).toHaveAttribute('role','status');await expect(review(page)).toBeDisabled();
  await amount(page).fill('2000');await auto(page).click();await choice(page,/^Pay forward/).check();
  await expect(hint(page)).toContainText('is beyond the next 93 days and cannot be allocated.');await expect(review(page)).toBeDisabled();
  expect(s.reviews).toHaveLength(0);
@@ -128,10 +128,10 @@ test('the settlement guard blocks Review, and a remainder beyond 93 days shows w
 test('plan_changed on review reloads the plan; offline the remainder paths are replaced by a due-only payment',async({page,context})=>{
  const s=await setup(page);await amount(page).fill('60');await auto(page).click();await choice(page,/^Pay forward/).check();await expect(review(page)).toBeEnabled();
  s.drift=true;await review(page).click();await expect(paymentScope(page).getByRole('alert')).toContainText('The allocation plan changed');
- s.drift=false;await page.getByRole('button',{name:'Use current balances',exact:true}).click();await expect.poll(()=>s.plans.length).toBe(2);await expect(amount(page)).toHaveValue('60');await expect(review(page)).toBeEnabled();
+ s.drift=false;await page.getByRole('button',{name:'Use Current Balances',exact:true}).click();await expect.poll(()=>s.plans.length).toBe(2);await expect(amount(page)).toHaveValue('60');await expect(review(page)).toBeEnabled();
  await context.setOffline(true);
  await expect(page.getByText('Paying forward or repaying principal needs a connection. You can still receive the due amount now.')).toBeVisible();
- await page.getByRole('button',{name:'Use due amount',exact:true}).click();await expect(amount(page)).toHaveValue('10');await expect(review(page)).toBeEnabled();await expect(block(page)).toHaveCount(0);
+ await page.getByRole('button',{name:'Use Due Amount',exact:true}).click();await expect(amount(page)).toHaveValue('10');await expect(review(page)).toBeEnabled();await expect(block(page)).toHaveCount(0);
 });
 
 
@@ -177,7 +177,7 @@ test('Ying: Repay principal on a 3,220 slip closes both loans, shows the Closes 
  await choice(page,/^Repay principal/).check();await expect.poll(()=>plans.length).toBe(1);
  expect(plans[0].purpose).toEqual({forward:false,principal:[{loanId:'y-LA',amount:'1000'},{loanId:'y-LB',amount:'2000'}],loans:null});
  // The old guard line (use Close Loan) is gone; each loan shows what it closes, the first with its referral rebate (pending since R218 V166).
- await expect(page.getByText(/Use Close loan/)).toHaveCount(0);
+ await expect(page.getByText(/Use Close Loan/)).toHaveCount(0);
  const lines=page.locator('.remainder-closes');await expect(lines).toHaveCount(2);
  await expect(lines.nth(0)).toContainText('Closes Ying-A · payoff ฿1,020 (charges ฿20)');/* R218: a close by payment books the rebate pending, even with an older server's offset flag */await expect(lines.nth(0)).toContainText('Rebate ฿30 pending to Ying Referrer');await expect(lines.nth(0)).not.toContainText('offset');
  await expect(lines.nth(1)).toContainText('Closes Ying-B · payoff ฿2,200 (charges ฿200)');await expect(lines.nth(1)).not.toContainText('Rebate');

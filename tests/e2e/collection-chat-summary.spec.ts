@@ -57,7 +57,7 @@ async function open(page:Page,{desktop,replace={},now=NOW,links={},width,boardRo
 }
 const tile=(page:Page,id:string)=>page.locator(`.collection-tile-main[data-record-id="${id}"]`);
 const card=(page:Page)=>page.locator('.collection-chat-summary');
-const back=(page:Page)=>page.getByRole('button',{name:/^(Back to Collection|กลับงานติดตาม)$/}).click();
+const back=(page:Page)=>page.getByRole('button',{name:/^(Back to Collection|กลับไปที่งานติดตาม)$/}).click();
 // The record replaces the list up to 1050px (phones, iPad portrait) and sits beside it above (iPad landscape, desktop).
 const backIfStacked=async(page:Page)=>{if(stacked(page))await back(page)};
 // The header link is an icon button at 480px and below (narrow), a visible underlined label above (desktop and iPad).
@@ -90,13 +90,13 @@ test('list mark and card: hidden without a summary, everything shown without an 
   await expect(tile(page,'chat-f').locator('strong')).toHaveText('ผู้กู้ตัวอย่างชื่อยาวมากเป็นพิเศษสุดๆ');
   const original=page.viewportSize()!;for(const width of [320,360,390,412,440,original.width]){await page.setViewportSize({width,height:original.height});const word=(await end.boundingBox())!,icon=(await tile(page,'chat-a').locator('.collection-chat-mark').boundingBox())!;/* R157: the 22px circle is taller than the text box, so its centre (not its edges) lies on the last word's line. */const middle=icon.y+icon.height/2;expect(middle,'mark on the last word\'s line at '+width).toBeGreaterThanOrEqual(word.y);expect(middle).toBeLessThanOrEqual(word.y+word.height);expect(word.height).toBeLessThan(40)}}
  // No summary: no card, no placeholder.
- await tile(page,'chat-c').click();await expect(page.locator('.collection-charge')).toHaveCount(1);await expect(card(page)).toHaveCount(0);await expect(page.getByRole('heading',{name:'Group chat summary'})).toHaveCount(0);
+ await tile(page,'chat-c').click();await expect(page.locator('.collection-charge')).toHaveCount(1);await expect(card(page)).toHaveCount(0);await expect(page.getByRole('heading',{name:'Group Chat Summary'})).toHaveCount(0);
  await backIfStacked(page);
  await tile(page,'chat-e').click();await expect(page.locator('.collection-charge')).toHaveCount(1);await expect(card(page)).toHaveCount(0);await backIfStacked(page);
  // R150: title, freshness, headline, all four points and the last-message line, always; no expander. Both times fall on
  // 11 November in this browser's zone (today is the 12th here), so both show the date.
  await tile(page,'chat-a').click();await expect(card(page)).toBeVisible();
- await expect(card(page).getByRole('heading',{level:3,name:'Group chat summary'})).toBeVisible();
+ await expect(card(page).getByRole('heading',{level:3,name:'Group Chat Summary'})).toBeVisible();
  const meta=card(page).locator('.collection-chat-meta');
  await expect(meta.first()).toHaveText('Updated 11-Nov · last 3 days');await expect(meta.last()).toHaveText('Last message: Referrer · 11-Nov');
  await expect(card(page).locator('button:not(.collection-chat-refresh)')).toHaveCount(0); // R165: only the Refresh button (no expander)
@@ -221,16 +221,16 @@ test('R153 the latest point is bold on a current card; R158 the card has no link
 });
 
 // R158 (owner, 14 November 2026: "i want the link to the group to be moved out of the summary card. maybe just next to the
-// borrower's name. i want to open the group even there's no conversation"): "Open chat" in the Collection page header after
+// borrower's name. i want to open the group even there's no conversation"): "Open Chat" in the Collection page header after
 // the borrower's name, with or without a summary, read-only included (this page is read-only; the owner shell below has
 // command access); the device picks the link (R154 rule). Invented links only.
 const web='https://www.instagram.com/direct/t/100000000000001/',invite='https://ig.me/j/AbCdEfGh12345678/';
 const header=(page:Page)=>page.locator('.collection-context');
 const isPhone=(page:Page)=>page.evaluate(()=>/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1));
-// UX-HDR-CHAT-02/03: wider than 480px the visible "Open chat" names the link (no aria-label); at 480px and below (the phone
+// UX-HDR-CHAT-02/03: wider than 480px the visible "Open Chat" names the link (no aria-label); at 480px and below (the phone
 // projects) it is an icon button named by its aria-label. The title is always the full purpose.
-const purpose={en:'Open group chat in Instagram',th:'เปิดแชทกลุ่มใน Instagram'};
-const linkName=(narrow:boolean,lang:'en'|'th'='en')=>narrow?purpose[lang]:lang==='en'?'Open chat':'เปิดแชท';
+const purpose={en:'Open Group Chat in Instagram',th:'เปิดแชทกลุ่มใน Instagram'};
+const linkName=(narrow:boolean,lang:'en'|'th'='en')=>narrow?purpose[lang]:lang==='en'?'Open Chat':'เปิดแชท';
 // UX-HDR-CHAT-01: the link's left edge is within 16px of the name's right edge on the name's row, or it starts the next
 // line directly after the name.
 async function expectAfterName(page:Page,label:string){
@@ -373,7 +373,7 @@ test('two panes: after a borrower is selected, long-name tiles grow with the nar
 
 // R161 (owner, 15 November 2026): AI collection enabled and no usable group link: the same button opens the borrower's
 // Instagram direct message (chatDmUrl from the read service), pink, named as a direct message; a group link wins.
-const dmPurpose={en:'Open Instagram direct message',th:'เปิดแชทส่วนตัวใน Instagram'};
+const dmPurpose={en:'Open Instagram Direct Message',th:'เปิดแชทส่วนตัวใน Instagram'};
 test('R161 Collection list and header: the DM button (pink) without a group link, the group button with one, none for an invalid DM link; Thai',async({page},info)=>{
  const desktop=info.project.name.startsWith('desktop');
  await open(page,{desktop,links:{'chat-c':{chatDmUrl:'https://ig.me/m/invented.c'},'chat-b':{chatInviteUrl:invite,chatDmUrl:'https://ig.me/m/invented.b'},'chat-d':{chatDmUrl:'https://ig.me/m/a b'},'chat-f':{chatDmUrl:'https://ig.me/m/invented_f'}}});
@@ -386,7 +386,7 @@ test('R161 Collection list and header: the DM button (pink) without a group link
  await expect(tileChat(page,'chat-b')).toHaveAttribute('href',invite);await expect(tileChat(page,'chat-b')).toHaveAttribute('title',purpose.en);
  expect(await tileChat(page,'chat-b').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(162, 79, 7)');
  await expect(tileChat(page,'chat-d')).toHaveCount(0);await expect(tileChat(page,'chat-f')).toHaveAttribute('href','https://ig.me/m/invented_f');
- // The header: the DM colour; at 480px and below the icon named by aria-label, wider the visible "Open chat"; the title says DM.
+ // The header: the DM colour; at 480px and below the icon named by aria-label, wider the visible "Open Chat"; the title says DM.
  await tile(page,'chat-c').click();await expect(page.locator('.collection-charge')).toHaveCount(1);
  // UX-R161-TXT-01: wider than 480px the visible label says DM ("Open DM"); at 480px and below the icon, named by aria-label.
  const link=header(page).getByRole('link',{name:narrow(page)?dmPurpose.en:'Open DM',exact:true});if(!narrow(page))await expect(link.locator('span')).toHaveText('Open DM');
@@ -473,7 +473,7 @@ test.describe('owner testing shell',()=>{
    // Owner testing is on: the note is there, right below where the card goes.
    await expect(page.locator('.collection-note')).toHaveCount(1);
    if(headline===null)await expect(card(page)).toHaveCount(0);
-   else{await expect(card(page).locator('.collection-chat-headline')).toHaveText(headline);await expect(card(page)).toHaveCount(1);await expect(page.getByRole('heading',{level:3,name:'Group chat summary'})).toHaveCount(1)}
+   else{await expect(card(page).locator('.collection-chat-headline')).toHaveText(headline);await expect(card(page)).toHaveCount(1);await expect(page.getByRole('heading',{level:3,name:'Group Chat Summary'})).toHaveCount(1)}
    await backIfStacked(page);
   };
   await visit('chat-a','Borrower asks to pay 2,000 on Friday instead of today; partner agreed.');
@@ -492,7 +492,7 @@ test.describe('owner testing shell',()=>{
    await tile(page,id).click();await expect(page.locator('.collection-charge')).toHaveCount(1);
    for(const width of [1440,390,320]){
     await page.setViewportSize({width,height:800});const label=`command ${id} ${width}px`;
-    const history=page.locator('.collection-context').getByRole('button',{name:'Payment history',exact:true});await expect(history).toBeVisible();
+    const history=page.locator('.collection-context').getByRole('button',{name:'Payment History',exact:true});await expect(history).toBeVisible();
     const link=await expectAfterName(page,label);
     const after=await history.evaluate(node=>{const r=node.getBoundingClientRect(),o=node.parentElement!.getBoundingClientRect();return {left:r.left-o.left,right:r.right-o.left,top:r.top,bottom:r.bottom}});
     if(width===390){expect(after.top<link.bottom&&after.bottom>link.top,label+': Payment history on the link\'s row').toBe(true);expect(after.left-link.right,label).toBeGreaterThanOrEqual(0);expect(after.left-link.right,label).toBeLessThanOrEqual(16)}
@@ -508,7 +508,7 @@ test.describe('owner testing shell',()=>{
   const desktop=info.project.name.startsWith('desktop');
   await ownerOpen(page,desktop);
   const article=(id:string)=>page.locator('.collection-compact-tile').filter({has:tile(page,id)});
-  const receive=(id:string)=>page.getByRole('button',{name:'Receive payment for '+nameOf(id),exact:true});
+  const receive=(id:string)=>page.getByRole('button',{name:'Receive Payment for '+nameOf(id),exact:true});
   // DOM and tab order: tile button, chat, Receive.
   expect(await article('chat-c').evaluate(node=>[...node.querySelectorAll('button,a')].map(item=>item.className))).toEqual(['collection-tile-main','collection-tile-chat','secondary-button icon-action']);
   await expect(article('chat-a').locator('.collection-tile-chat')).toHaveCount(0);await expect(receive('chat-a')).toBeVisible();
@@ -527,7 +527,7 @@ test.describe('owner testing shell',()=>{
    const right=await page.locator('.collection-tile-right').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().width)));
    expect(new Set(right).size,label+': one right-column width '+JSON.stringify(right)).toBe(1);expect(right[0]).toBeGreaterThanOrEqual(96);
    // UX-R161-COL-01: Receive and the paid amount stay in one straight column on rows with and without a chat button.
-   const receiveX=await page.getByRole('button',{name:/^Receive payment for /}).evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().x)));
+   const receiveX=await page.getByRole('button',{name:/^Receive Payment for /}).evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().x)));
    const paidRight=await page.locator('.collection-tile-right>strong').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().right)));
    expect(new Set(receiveX).size,label+': Receive x '+JSON.stringify(receiveX)).toBe(1);expect(new Set(paidRight).size,label+': paid amount right '+JSON.stringify(paidRight)).toBe(1);
    console.log(`R161 Collection Receive x ${test.info().project.name} ${label}: ${JSON.stringify(receiveX)}; paid right ${JSON.stringify(paidRight)}`);

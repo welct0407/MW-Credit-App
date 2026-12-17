@@ -67,7 +67,7 @@ const reopen=async(page:Page)=>{await settleReads(page);await page.reload();awai
  * saved earlier version may show first), then return to the list where the record replaces it (1050px and narrower). */
 async function show(page:Page,id:string,version:string){
  await tile(page,id).click();await expect(card(page).locator('.collection-chat-headline')).toHaveText('Synthetic summary for '+id+' at '+version);
- if(stacked(page))await page.getByRole('button',{name:/^(Back to Collection|กลับงานติดตาม)$/}).click();
+ if(stacked(page))await page.getByRole('button',{name:/^(Back to Collection|กลับไปที่งานติดตาม)$/}).click();
  await expect(tile(page,id)).toBeVisible();
 }
 const unsent=(page:Page)=>page.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith('mw-credit.chat-seen-unsent:')).map(key=>localStorage.getItem(key)));

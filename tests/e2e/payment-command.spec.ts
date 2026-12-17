@@ -1,4 +1,4 @@
-import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences,paymentPosted,paymentInSheet,leavePayment,paymentQueued} from './live-controls';
+import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences,paymentPosted,paymentInSheet,leavePayment,paymentQueued,editPayment} from './live-controls';
 function preparedWire(value:any){const{data,...metadata}=value;return{...metadata,schemaVersion:2,generation:'fixture-'+value.domain,nextCursor:null,patches:Object.entries(data??{}).map(([key,value])=>({key,mode:'replace',value}))}}
 
 import {test,expect,touchSession} from './fixtures/test';
@@ -49,8 +49,8 @@ test('G06 bounded list preserves notes, total, scroll and bilingual review at 32
  await region.evaluate(el=>el.scrollTop=el.scrollHeight);const scroll=await region.evaluate(el=>el.scrollTop);
  await region.getByRole('checkbox').last().check();expect(await region.evaluate(el=>el.scrollTop)).toBe(scroll);
  await expect(page.locator('output')).toContainText('Allocated฿330');await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('Synthetic preserved notes');
- await page.getByRole('button',{name:'Review payment',exact:true}).click();await expect(page.locator('.selected-payment')).toContainText('Synthetic preserved notes');await expect(page.locator('.selected-payment')).toContainText('฿330');
- await page.getByRole('button',{name:'Edit',exact:true}).click();await chooseLanguagePreservingForm(page,'ไทย');await expect(page.getByRole('region',{name:'จัดสรรการรับชำระ'})).toBeVisible();
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(page.locator('.selected-payment')).toContainText('Synthetic preserved notes');await expect(page.locator('.selected-payment')).toContainText('฿330');
+ await editPayment(page);await chooseLanguagePreservingForm(page,'ไทย');await expect(page.getByRole('region',{name:'จัดสรรการรับชำระ'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'test-results/r052-payment-command-api/ui-'+info.project.name+'-'+width+'-th.png',fullPage:true});
  }
@@ -68,11 +68,11 @@ test('G07 queued unknown outcome keeps immutable request and reconciles before r
  });
  await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Immutable synthetic note');
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
+ await page.getByRole('button',{name:'Review Payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  await paymentQueued(page);await expect.poll(()=>posts.length).toBe(1);
  const original=posts[0];expect(original).toMatchObject({amountReceived:'110',notes:'Immutable synthetic note'});
  const pending=await page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');return (await ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-owner'}).list('pending'))[0].value.command});expect(pending).toEqual(original);
- await openSavedPayments(page);await page.getByRole('button',{name:'Sync now',exact:true}).click();await expect.poll(()=>posts.length).toBe(2);expect(posts[1]).toEqual(original);
+ await openSavedPayments(page);await page.getByRole('button',{name:'Sync Now',exact:true}).click();await expect.poll(()=>posts.length).toBe(2);expect(posts[1]).toEqual(original);
  expect(events).toEqual(['status:'+original.requestId,'post:'+original.requestId,'status:'+original.requestId,'post:'+original.requestId]);
  recorded=true;await page.route('https://mw-credit-app-read-dev-test.run.app/**',r=>r.fulfill({json:{ok:true,source:'dev',timezone:'Asia/Bangkok',items:[],nextCursor:null,businessDate:draft.businessDate,asOf:draft.asOf}}));
  await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:authMock.replace('fn(null)',"fn({uid:'synthetic-owner',getIdToken:async()=>'synthetic-bearer'})")}));await page.reload();await expect(page.locator('.live-body')).toBeVisible();
@@ -92,9 +92,9 @@ test('W4 busy command shows the busy state and is retried automatically with the
  });
  await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
+ await page.getByRole('button',{name:'Review Payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  await expect(page.getByRole('status').filter({hasText:'Busy — not saved yet'})).toBeVisible();await expect(page.getByText('Nothing was applied. Retrying automatically.',{exact:true})).toBeVisible();
- await expect(page.getByText('Outcome unknown')).toHaveCount(0);await expect(page.getByText(/Could not apply/)).toHaveCount(0);await expect(page.getByRole('button',{name:'Retry same command',exact:true})).toBeEnabled();
+ await expect(page.getByText('Outcome unknown')).toHaveCount(0);await expect(page.getByText(/Could not apply/)).toHaveCount(0);await expect(page.getByRole('button',{name:'Retry Same Command',exact:true})).toBeEnabled();
  await expect.poll(()=>posts.length,{timeout:15000}).toBe(2);expect(posts[1]).toEqual(posts[0]);expect(events.slice(0,3)).toEqual(['status','post','status']);
  await paymentPosted(page,'banner');await expect(page.getByText('Busy — not saved yet')).toHaveCount(0);
 });
@@ -120,15 +120,15 @@ test('G07 removed delayed upload cannot revive receipt and Posted retains notes 
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Posted synthetic notes');
  const input=page.locator('input[type=file]');const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVhQAAAAASUVORK5CYII=','base64');
  await input.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect.poll(()=>!!releaseUpload).toBe(true);
- await expect(input).toHaveCount(0);await page.getByRole('button',{name:'Remove receipt',exact:true}).click();await expect(input).toHaveCount(1);
+ await expect(input).toHaveCount(0);await page.getByRole('button',{name:'Remove Receipt',exact:true}).click();await expect(input).toHaveCount(1);
  releaseUpload!();await expect.poll(()=>oldUploadSettled).toBe(true);await expect(page.locator('.payment-receipt-preview')).toHaveCount(0);await expect(page.getByText('Uploading receipt…',{exact:true})).toHaveCount(0);
  await input.setInputFiles({name:'invalid.heic',mimeType:'image/heic',buffer:Buffer.from('invalid')});
- await expect(page.getByText('Uploading receipt…',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeDisabled();
- await page.getByRole('button',{name:'Remove receipt',exact:true}).click();
- await input.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
+ await expect(page.getByText('Uploading receipt…',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'Remove Receipt',exact:true}).click();
+ await input.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Review Payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  // R225 B4: Payment details is on the sheet's Payment Saved screen, as on the pane's banner.
- await paymentPosted(page,'banner',{keepOpen:true});await page.getByRole('button',{name:'Payment details',exact:true}).click();await expect(page.getByText('Current receipt could not be verified. Recorded payment is unchanged.')).toBeVisible();
+ await paymentPosted(page,'banner',{keepOpen:true});await page.getByRole('button',{name:'Payment Details',exact:true}).click();await expect(page.getByText('Current receipt could not be verified. Recorded payment is unchanged.')).toBeVisible();
  await expect(page.getByRole('region',{name:'Payment result details'})).toContainText('Posted synthetic notes');await expect(page.getByRole('region',{name:'Payment result details'})).toContainText('฿110');
  expect(posts).toBe(1);expect(receiptGets).toBe(1);expect(postedBody.receiptId).toMatch(/^[0-9a-f-]{36}$/);expect(postedBody.receiptId).not.toBe(oldReceiptId);
  expect(await page.evaluate(()=>sessionStorage.getItem('mw-credit.pending-command'))).toBeNull();
@@ -151,8 +151,8 @@ test('An online own payment with a matching receipt is shown and stored for the 
  });
  await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
+ await page.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Review Payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  await paymentPosted(page,'banner');
  const key='blob:https://mw-credit-app-command-dev-test.run.app/api/payment-records/synthetic-payment/receipt?source=manual';
  await expect.poll(()=>page.evaluate(async key=>{const names=await indexedDB.databases();for(const {name} of names){if(!name)continue;const db=await new Promise<IDBDatabase>((resolve,reject)=>{const request=indexedDB.open(name);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});if(!db.objectStoreNames.contains('records')){db.close();continue}const row=await new Promise<any>(resolve=>{const request=db.transaction('records').objectStore('records').get('dataset-media:'+key);request.onsuccess=()=>resolve(request.result);request.onerror=()=>resolve(null)});db.close();if(row)return row.savedAt}return null},key),{timeout:15000}).toBe(Date.parse(receiptAt));
@@ -172,12 +172,12 @@ for(const width of [320,390])test(`G07 receipt picker and large removable previe
  });
  await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
  const input=page.locator('input[type=file]');expect(await input.evaluate(node=>(node as HTMLInputElement).multiple)).toBe(false);
- await input.setInputFiles({name:'synthetic-receipt.png',mimeType:'image/png',buffer:receiptImage});await expect.poll(()=>uploadId).toBeTruthy();await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();await expect(input).toHaveCount(0);
+ await input.setInputFiles({name:'synthetic-receipt.png',mimeType:'image/png',buffer:receiptImage});await expect.poll(()=>uploadId).toBeTruthy();await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();await expect(input).toHaveCount(0);
  const image=page.getByRole('img',{name:'Selected receipt',exact:true});await expect(image).toBeVisible();await expect.poll(()=>image.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBe(320);expect((await image.boundingBox())!.width).toBeGreaterThan(width*.75);
- const remove=page.getByRole('button',{name:'Remove receipt',exact:true});const imageBox=await image.boundingBox(),removeBox=await remove.boundingBox();expect(removeBox!.x+removeBox!.width).toBeGreaterThan(imageBox!.x+imageBox!.width-55);expect(removeBox!.y).toBeLessThan(imageBox!.y+55);await page.screenshot({path:info.outputPath('selected-receipt-edit.png'),fullPage:true});
- await page.getByRole('button',{name:'Review payment',exact:true}).click();await expect(image).toBeVisible();expect((await image.boundingBox())!.width).toBeGreaterThan(width*.75);await page.screenshot({path:info.outputPath('selected-receipt-review.png'),fullPage:true});expect(posted).toHaveLength(0);
- await page.getByRole('button',{name:'Edit',exact:true}).click();await remove.click();await expect(image).toHaveCount(0);await expect(input).toHaveCount(1);await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
- await page.getByRole('button',{name:'Review payment',exact:true}).click();/* PAY-REVIEW-01: Confirm carries an icon beside its text, like Review. */await expect(page.getByRole('button',{name:/^Confirm payment$/i}).locator('svg.app-icon[data-icon=confirm]')).toHaveCount(1);await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');expect(posted).toHaveLength(1);expect(posted[0].receiptId).toBeNull();
+ const remove=page.getByRole('button',{name:'Remove Receipt',exact:true});const imageBox=await image.boundingBox(),removeBox=await remove.boundingBox();expect(removeBox!.x+removeBox!.width).toBeGreaterThan(imageBox!.x+imageBox!.width-55);expect(removeBox!.y).toBeLessThan(imageBox!.y+55);await page.screenshot({path:info.outputPath('selected-receipt-edit.png'),fullPage:true});
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(image).toBeVisible();expect((await image.boundingBox())!.width).toBeGreaterThan(width*.75);await page.screenshot({path:info.outputPath('selected-receipt-review.png'),fullPage:true});expect(posted).toHaveLength(0);
+ await editPayment(page);await remove.click();await expect(image).toHaveCount(0);await expect(input).toHaveCount(1);await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();/* PAY-REVIEW-01: Confirm carries an icon beside its text, like Review. */await expect(page.getByRole('button',{name:/^Confirm payment$/i}).locator('svg.app-icon[data-icon=confirm]')).toHaveCount(1);await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');expect(posted).toHaveLength(1);expect(posted[0].receiptId).toBeNull();
 });
 
 test('G07 pending-reference storage refusal warns; sign-out is blocked while queued and auth loss keeps the queued payment',async({page})=>{
@@ -194,7 +194,7 @@ test('G07 pending-reference storage refusal warns; sign-out is blocked while que
   throw new DOMException('blocked','SecurityError');
  }return original.call(this,key,value)}});
  await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
+ await page.getByRole('button',{name:'Review Payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  await expect(page.getByText('This browser cannot retain the reference. Copy it before leaving.')).toBeVisible();
  expect(posts).toBe(0);expect(await page.evaluate(()=>sessionStorage.getItem('mw-credit.pending-command'))).toBeNull();
  const reference=await page.locator('.selected-payment code').innerText();expect(reference).toMatch(/^[a-f0-9-]{36}$/);
@@ -203,7 +203,7 @@ test('G07 pending-reference storage refusal warns; sign-out is blocked while que
  await paymentQueued(page);
  // APP-OFFLINE-02: the queued payment blocks sign-out; APP-OFFLINE-01: an involuntary 401 expires the session but keeps pending:* rows.
  const viewport=page.viewportSize()!;if(viewport.width<=1050)await page.setViewportSize({...viewport,width:1440});
- const signOut=page.getByRole('button',{name:'Sign out',exact:true}).filter({visible:true});await expect(signOut).toBeDisabled();await expect(signOut).toHaveAccessibleDescription('1 saved change not synced yet. Sync before signing out.');
+ const signOut=page.getByRole('button',{name:'Sign Out',exact:true}).filter({visible:true});await expect(signOut).toBeDisabled();await expect(signOut).toHaveAccessibleDescription('1 saved change not synced yet. Sync before signing out.');
  if(viewport.width<=1050)await page.setViewportSize(viewport);
  const pending=()=>page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-owner'});return {pending:(await repo.list('pending')).map((row:any)=>row.value.command.requestId),authorized:await repo.authorized()}});
  expect((await pending()).pending).toEqual([reference]);
@@ -219,8 +219,8 @@ test('G07 offline before confirmation retains review without dispatching an unco
  await r.fulfill({json:{ok:true,kind:'unresolved',safeToUseNewRequestId:false}});
  });
  await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.getByRole('button',{name:'Review payment'}).click();await context.setOffline(true);
- await expect(page.locator('.selected-payment')).toBeVisible();await expect(page.getByRole('button',{name:'Save for sync',exact:true})).toBeEnabled();await expect(page.locator('.selected-payment')).toContainText('฿110');
+ await page.getByRole('button',{name:'Review Payment'}).click();await context.setOffline(true);
+ await expect(page.locator('.selected-payment')).toBeVisible();await expect(page.getByRole('button',{name:'Save for Sync',exact:true})).toBeEnabled();await expect(page.locator('.selected-payment')).toContainText('฿110');
  expect(posts).toBe(0);await context.setOffline(false);expect(posts).toBe(0);
 });
 
@@ -263,7 +263,7 @@ test('Native root left swipe opens nothing at phone tablet and collapsed desktop
  const session=await touchSession(page);await session.send('Emulation.setTouchEmulationEnabled',{enabled:true});
  for(const width of [390,900,1440]){
   await page.setViewportSize({width,height:844});await page.waitForTimeout(450);
-  if(width===1440&&await page.getByRole('button',{name:'Collapse navigation',exact:true}).count())await page.getByRole('button',{name:'Collapse navigation',exact:true}).click();
+  if(width===1440&&await page.getByRole('button',{name:'Collapse Navigation',exact:true}).count())await page.getByRole('button',{name:'Collapse Navigation',exact:true}).click();
   const main=await page.locator('main[data-workspace]').boundingBox();const x=Math.min(width-40,main!.x+Math.min(main!.width-30,250)),y=main!.y+150;
   await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(let i=1;i<=6;i++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-130*i/6,y}]});await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await page.waitForTimeout(450);await expect(page.locator('dialog[open]')).toHaveCount(0);await expect(page.locator('section.more-view')).toHaveCount(0);
@@ -307,7 +307,7 @@ test('G07 receipt downscale shows a preparing state and keeps review disabled un
   await r.fulfill({json:{ok:true,kind:'unresolved',safeToUseNewRequestId:false}});
  });
  await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- const review=page.getByRole('button',{name:'Review payment',exact:true});await expect(review).toBeEnabled();
+ const review=page.getByRole('button',{name:'Review Payment',exact:true});await expect(review).toBeEnabled();
  const noise=randomBytes(1700*1275*3);
  const photo=await sharp(noise,{raw:{width:1700,height:1275,channels:3}}).png().toBuffer();
  await page.locator('input[type=file]').setInputFiles({name:'synthetic-photo.png',mimeType:'image/png',buffer:photo});
@@ -330,7 +330,7 @@ test('One refresh icon: it delta-syncs every local dataset domain with a progres
  const region=page.locator('.header-sync-cell .sync-announcement');await expect(region).toHaveCount(1);await expect(region).toHaveAttribute('aria-live','polite');await expect(region).toHaveText(/^(?:Updated \d\d:\d\d)?$/);const cleared=async()=>{await expect.poll(()=>region.textContent(),{timeout:7000}).toBe('')};await cleared();await expect(page.locator('.header-sync-cell [role=status]')).toHaveCount(1);
  await expect(progress).toHaveCount(0);await expect(status).toContainText('Updated');await expect(refresh).toBeEnabled();
  // The status is text, not a second sync control.
- await expect(page.locator('.header-sync-cell button')).toHaveCount(0);await expect(page.getByRole('button',{name:/Sync now/})).toHaveCount(0);
+ await expect(page.locator('.header-sync-cell button')).toHaveCount(0);await expect(page.getByRole('button',{name:/Sync Now/})).toHaveCount(0);
  const after=async(action:()=>Promise<unknown>)=>{posts.length=0;await action();await expect.poll(()=>[...posts].sort()).toEqual([...all].sort());await page.waitForTimeout(600);expect(posts).toHaveLength(all.length)};
  // A tap delta-checks every domain (POST with the stored cursor); left of the icon a bar and percentage replace the time until the check completes.
  let release!:()=>void;hold=new Promise<void>(resolve=>release=resolve);posts.length=0;await refresh.click();await expect(progress).toBeVisible();await expect(status.locator('.header-load-percent')).toHaveText(/^\d+%$/);await expect(status).not.toContainText('Updated');
