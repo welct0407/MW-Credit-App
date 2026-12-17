@@ -56,7 +56,9 @@ test('a Collection list holds while the mouse rests on a row or keyboard focus i
  await page.locator('.collection-tile-main').first().hover();await publish(page,'collection',{items:[row('b','Bravo'),row('a','Alpha')],charges:[]});
  await page.waitForTimeout(1500);expect(await names()).toEqual(['Alpha','Bravo']);
  // Moving the mouse off the rows releases the held update.
- await page.locator('.list-panel .list-meaning-legend').hover();await expect.poll(names,{timeout:2000}).toEqual(['Bravo','Alpha']);
+ // (To the window's corner, clear of the list: R225 B5 removed the heading above the legend, and the legend sits right on
+ // the rows, so keyboard focus scrolling the list below would leave the resting mouse on a row, which holds by design.)
+ await page.mouse.move(1,1);await expect.poll(names,{timeout:2000}).toEqual(['Bravo','Alpha']);
  await publish(page,'collection',{items:[row('a','Alpha'),row('b','Bravo')],charges:[]});await expect.poll(names,{timeout:2000}).toEqual(['Alpha','Bravo']);
  // Keyboard focus on a row holds too; a mouse resting on a row is capped at about 10 s.
  await page.locator('.collection-tile-main').first().focus();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');

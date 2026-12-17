@@ -28,6 +28,9 @@ async function signIn(page:Page,base:string){
 async function swipe(page:Page,x:number){
  // On the page's own content (a short synthetic page leaves the lower half outside the workspace).
  const main=(await page.locator('main[data-workspace]').boundingBox())!,session=await touchSession(page),y=Math.round(main.y+Math.min(main.height/2,120)),w=page.viewportSize()!.width;
+ // The page push is a 420 ms view transition (data-nav-motion on <html> until it finishes). While it runs, Chromium hit-tests
+ // touches to the transition overlay (the root), not the app, so a swipe begun then is not the app's: wait for it to end.
+ await expect(page.locator('html')).not.toHaveAttribute('data-nav-motion',/./);
  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
  for(let i=1;i<=6;i++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+w*.6*i/6,y}]});

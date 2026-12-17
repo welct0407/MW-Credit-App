@@ -273,7 +273,14 @@ Echo's verdict on the additions: pass. All three lead-card states, all four colo
 
 Byte's final fixes: unit tests 18 pass, 0 fail; typecheck pass; lint clean on the touched files; `payment-sheet-independent` on mobile-webkit 14 pass, 1 skipped.
 
-The B5 commit hash: this commit.
+The B5 commit hash: 28d92416.
+
+B5 CI fix (run 50052041753: 14 of 16 jobs passed; e2e shards 2 and 3 failed). Only the test files changed; the app is unchanged:
+- `more-swipe-back-independent` on mobile-chromium: the test swiped during the 420 ms More push animation, when Chromium sends touches to `<html>`. The swipe helper now waits for `data-nav-motion` to clear. After the animation, a real touch swipes back in Chromium too. A swipe started mid-push is ignored, as on iOS.
+- `refresh-hold-independent:51` on desktop-chromium: the B5 test edit parked the mouse on the column legend over the rows, and a mouse resting on a row holds the update by design. The test now moves the mouse clear of the list; the hold code is unchanged.
+- `payment-sheet-independent:240` (flaky): after the owner switch, the test waits up to 20 s for the tab bar.
+- `unified-receiving-independent:39` at 390 px (flaky) also fails on 872c1d74, so it predates B5 (known variance); no change.
+- Byte's reruns (CI fonts, no retries): `more-swipe-back` 6/6 passed on each of mobile-chromium, mobile-webkit and tablet-webkit-portrait (two runs each); `payment-sheet` 14 passed and 1 skipped; `refresh-hold` plus `unified-receiving` 26 passed and 1 failed (the known flake).
 
 B2 fixes as built:
 

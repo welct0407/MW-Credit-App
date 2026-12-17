@@ -250,6 +250,7 @@ test('A payment saved on this device, then Done and an owner change: its later o
  await page.evaluate(()=>(window as any).__sheetAuth.switchTo(null));await expect(page.locator('nav.live-bottom-nav,dialog.payment-sheet')).toHaveCount(0);
  await page.evaluate(()=>(window as any).__sheetAuth.switchTo('payment-sheet-other-owner'));
  await page.evaluate(id=>window.dispatchEvent(new CustomEvent('mw-offline-sync-outcome',{detail:{requestId:id,data:{ok:true,kind:'recorded',originalOutcome:{status:'posted',paymentId:'synthetic-sheet-payment',code:null,recordedAt:'2026-10-08T05:00:00Z'}}}})),requestId);
- await context.setOffline(false);await openDestination(page,'Collection');await expect(page.locator('.collection-tile-main').first()).toBeVisible();
+ // The new owner's workspace (and its tab bar) can take longer than openDestination's 5 s wait on a loaded runner.
+ await context.setOffline(false);await expect(page.locator('nav.live-bottom-nav')).toBeVisible({timeout:20000});await openDestination(page,'Collection');await expect(page.locator('.collection-tile-main').first()).toBeVisible();
  await expect(page.locator('.payment-success')).toHaveCount(0);expect(s.posts).toHaveLength(0);
 });
