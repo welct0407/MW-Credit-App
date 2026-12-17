@@ -70,8 +70,9 @@ test('list mark and card: hidden without a summary, everything shown without an 
  // R157 (owner, 14 November 2026: "the new summary icon is not obvious enough"; Echo's variant B): a 22px blue circle with
  // the chat icon in white, a heavier stroke; still hidden from readers (the visually hidden text names it).
  expect(await tile(page,'chat-a').locator('.collection-chat-mark').evaluate(node=>{const s=getComputedStyle(node);return {background:s.backgroundColor,color:s.color,radius:s.borderTopLeftRadius,stroke:s.strokeWidth,padding:s.paddingTop}})).toEqual({background:'rgb(232, 113, 10)',color:'rgb(32, 33, 36)',radius:'50%',stroke:'2.5px',padding:'4px'});
- // The mark does not make a tile taller: a short name with the mark is as tall as a short name without it.
- {const [marked,plain]=await Promise.all([tile(page,'chat-d'),tile(page,'chat-b')].map(async locator=>(await locator.boundingBox())!.height));expect(Math.abs(marked-plain)).toBeLessThanOrEqual(1)}
+ // The mark does not make a tile taller: a short name with the mark is as tall as a short name without it. R225 B4: in the
+ // inset grouped list a name may wrap, so each name line and the rest of the tile are compared, not the whole tile.
+ {const [marked,plain]=await Promise.all([tile(page,'chat-d'),tile(page,'chat-b')].map(locator=>locator.evaluate(e=>{const name=e.querySelector('strong')!,box=name.getBoundingClientRect(),line=parseFloat(getComputedStyle(name).lineHeight)||box.height,lines=Math.max(1,Math.round(box.height/line));return {line:box.height/lines,rest:e.getBoundingClientRect().height-box.height}})));expect(Math.abs(marked.line-plain.line)).toBeLessThanOrEqual(1);expect(Math.abs(marked.rest-plain.rest)).toBeLessThanOrEqual(1)}
  // The badge is drawn whole: inside its tile, and no clipping ancestor cuts it.
  {const mark=tile(page,'chat-d').locator('.collection-chat-mark'),box=(await mark.boundingBox())!,row=(await tile(page,'chat-d').boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(row.y);expect(box.y+box.height).toBeLessThanOrEqual(row.y+row.height);

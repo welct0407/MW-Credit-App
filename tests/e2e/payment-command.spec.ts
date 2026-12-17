@@ -1,4 +1,4 @@
-import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences} from './live-controls';
+import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences,paymentPosted,paymentInSheet,leavePayment,paymentQueued} from './live-controls';
 function preparedWire(value:any){const{data,...metadata}=value;return{...metadata,schemaVersion:2,generation:'fixture-'+value.domain,nextCursor:null,patches:Object.entries(data??{}).map(([key,value])=>({key,mode:'replace',value}))}}
 
 import {test,expect,touchSession} from './fixtures/test';
@@ -43,7 +43,7 @@ test('G06 bounded list preserves notes, total, scroll and bilingual review at 32
  /* Registered once, after the catch-all so it wins, and kept across the widths: the language choice persists through GET /api/preferences, a status-first read of the request, a preference.update command and its reconciliation read; a draft body in their place makes the app roll the language back to English or keep the preference pending with the language controls blocked. */await routeSyntheticPreferences(page);
  for(const width of [320,390,1440]){
  await page.setViewportSize({width,height:850});
- await setup(page);await page.locator('.collection-tile-main').first().click();await expect(page.getByRole('button',{name:'Receive selected charges'}),await page.locator('body').innerText()).toBeVisible({timeout:8000});await page.getByRole('button',{name:'Receive selected charges'}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
+ await setup(page);await page.locator('.collection-tile-main').first().click();await expect(page.getByRole('button',{name:'Receive Payment',exact:true}),await page.locator('body').innerText()).toBeVisible({timeout:8000});await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  const region=page.getByRole('region',{name:'Payment allocation',exact:true});await expect(region.getByRole('checkbox')).toHaveCount(100);
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('330');await region.getByRole('checkbox').first().check();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Synthetic preserved notes');
  await region.evaluate(el=>el.scrollTop=el.scrollHeight);const scroll=await region.evaluate(el=>el.scrollTop);
@@ -66,10 +66,10 @@ test('G07 queued unknown outcome keeps immutable request and reconciles before r
  if(path==='/api/payment-commands'&&r.request().method()==='POST'){const body=r.request().postDataJSON();events.push('post:'+body.requestId);posts.push(body);return r.abort('failed')}
  return r.fulfill({json:{ok:true,items:[]}});
  });
- await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges'}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
+ await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Immutable synthetic note');
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:'Confirm payment'}).click();
- await expect(page.getByText('Saved on this device. Will sync when connected.',{exact:true})).toBeVisible();await expect.poll(()=>posts.length).toBe(1);
+ await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
+ await paymentQueued(page);await expect.poll(()=>posts.length).toBe(1);
  const original=posts[0];expect(original).toMatchObject({amountReceived:'110',notes:'Immutable synthetic note'});
  const pending=await page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');return (await ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-owner'}).list('pending'))[0].value.command});expect(pending).toEqual(original);
  await openSavedPayments(page);await page.getByRole('button',{name:'Sync now',exact:true}).click();await expect.poll(()=>posts.length).toBe(2);expect(posts[1]).toEqual(original);
@@ -90,13 +90,13 @@ test('W4 busy command shows the busy state and is retried automatically with the
  if(path==='/api/payment-commands'&&r.request().method()==='POST'){const body=r.request().postDataJSON();posts.push(body);events.push('post');if(posts.length===1)return r.fulfill({status:409,contentType:'application/json',body:JSON.stringify({ok:false,code:'command_busy'})});recorded=true;return r.fulfill({json:{ok:true,kind:'recorded',originalOutcome:{status:'posted',paymentId:'synthetic-payment',code:null,recordedAt:'2026-10-08T05:00:00Z'}}})}
  return r.fulfill({json:{ok:true,items:[]}});
  });
- await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges'}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
+ await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:'Confirm payment'}).click();
+ await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  await expect(page.getByRole('status').filter({hasText:'Busy — not saved yet'})).toBeVisible();await expect(page.getByText('Nothing was applied. Retrying automatically.',{exact:true})).toBeVisible();
  await expect(page.getByText('Outcome unknown')).toHaveCount(0);await expect(page.getByText(/Could not apply/)).toHaveCount(0);await expect(page.getByRole('button',{name:'Retry same command',exact:true})).toBeEnabled();
  await expect.poll(()=>posts.length,{timeout:15000}).toBe(2);expect(posts[1]).toEqual(posts[0]);expect(events.slice(0,3)).toEqual(['status','post','status']);
- await expect(page.locator('.payment-success')).toContainText('Payment received');await expect(page.getByText('Busy — not saved yet')).toHaveCount(0);
+ await paymentPosted(page,'banner');await expect(page.getByText('Busy — not saved yet')).toHaveCount(0);
 });
 
 test('G07 removed delayed upload cannot revive receipt and Posted retains notes despite receipt GET failure',async({page})=>{
@@ -116,7 +116,7 @@ test('G07 removed delayed upload cannot revive receipt and Posted retains notes 
  if(path!=='/api/payment-commands')return r.fulfill({json:{ok:true}});
  posts++;postedBody=r.request().postDataJSON();await r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,kind:'recorded',originalOutcome:{status:'posted',paymentId:'synthetic-payment',code:null,recordedAt:'2026-10-08T05:00:00Z'}})});
  });
- await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges'}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
+ await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Posted synthetic notes');
  const input=page.locator('input[type=file]');const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVhQAAAAASUVORK5CYII=','base64');
  await input.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect.poll(()=>!!releaseUpload).toBe(true);
@@ -126,8 +126,9 @@ test('G07 removed delayed upload cannot revive receipt and Posted retains notes 
  await expect(page.getByText('Uploading receipt…',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeDisabled();
  await page.getByRole('button',{name:'Remove receipt',exact:true}).click();
  await input.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:'Confirm payment'}).click();
- await expect(page.locator('.payment-success')).toContainText('Payment received');await page.getByRole('button',{name:'Payment details',exact:true}).click();await expect(page.getByText('Current receipt could not be verified. Recorded payment is unchanged.')).toBeVisible();
+ await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
+ // R225 B4: Payment details is on the sheet's Payment Saved screen, as on the pane's banner.
+ await paymentPosted(page,'banner',{keepOpen:true});await page.getByRole('button',{name:'Payment details',exact:true}).click();await expect(page.getByText('Current receipt could not be verified. Recorded payment is unchanged.')).toBeVisible();
  await expect(page.getByRole('region',{name:'Payment result details'})).toContainText('Posted synthetic notes');await expect(page.getByRole('region',{name:'Payment result details'})).toContainText('฿110');
  expect(posts).toBe(1);expect(receiptGets).toBe(1);expect(postedBody.receiptId).toMatch(/^[0-9a-f-]{36}$/);expect(postedBody.receiptId).not.toBe(oldReceiptId);
  expect(await page.evaluate(()=>sessionStorage.getItem('mw-credit.pending-command'))).toBeNull();
@@ -148,11 +149,11 @@ test('An online own payment with a matching receipt is shown and stored for the 
   if(path!=='/api/payment-commands')return r.fulfill({json:{ok:true}});
   postedBody=r.request().postDataJSON();return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,kind:'recorded',originalOutcome:{status:'posted',paymentId:'synthetic-payment',code:null,recordedAt:receiptAt}})});
  });
- await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges'}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
+ await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
  await page.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:'Confirm payment'}).click();
- await expect(page.locator('.payment-success')).toContainText('Payment received');
+ await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
+ await paymentPosted(page,'banner');
  const key='blob:https://mw-credit-app-command-dev-test.run.app/api/payment-records/synthetic-payment/receipt?source=manual';
  await expect.poll(()=>page.evaluate(async key=>{const names=await indexedDB.databases();for(const {name} of names){if(!name)continue;const db=await new Promise<IDBDatabase>((resolve,reject)=>{const request=indexedDB.open(name);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});if(!db.objectStoreNames.contains('records')){db.close();continue}const row=await new Promise<any>(resolve=>{const request=db.transaction('records').objectStore('records').get('dataset-media:'+key);request.onsuccess=()=>resolve(request.result);request.onerror=()=>resolve(null)});db.close();if(row)return row.savedAt}return null},key),{timeout:15000}).toBe(Date.parse(receiptAt));
  await page.waitForTimeout(500);expect(receiptGets).toBe(0);
@@ -169,14 +170,14 @@ for(const width of [320,390])test(`G07 receipt picker and large removable previe
   if(path!=='/api/payment-commands')return r.fulfill({json:{ok:true}});
   posted.push(r.request().postDataJSON());return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,kind:'recorded',originalOutcome:{status:'posted',paymentId:'synthetic-payment',code:null,recordedAt:'2026-10-08T05:00:00Z'}})});
  });
- await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
+ await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
  const input=page.locator('input[type=file]');expect(await input.evaluate(node=>(node as HTMLInputElement).multiple)).toBe(false);
  await input.setInputFiles({name:'synthetic-receipt.png',mimeType:'image/png',buffer:receiptImage});await expect.poll(()=>uploadId).toBeTruthy();await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();await expect(input).toHaveCount(0);
  const image=page.getByRole('img',{name:'Selected receipt',exact:true});await expect(image).toBeVisible();await expect.poll(()=>image.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBe(320);expect((await image.boundingBox())!.width).toBeGreaterThan(width*.75);
  const remove=page.getByRole('button',{name:'Remove receipt',exact:true});const imageBox=await image.boundingBox(),removeBox=await remove.boundingBox();expect(removeBox!.x+removeBox!.width).toBeGreaterThan(imageBox!.x+imageBox!.width-55);expect(removeBox!.y).toBeLessThan(imageBox!.y+55);await page.screenshot({path:info.outputPath('selected-receipt-edit.png'),fullPage:true});
  await page.getByRole('button',{name:'Review payment',exact:true}).click();await expect(image).toBeVisible();expect((await image.boundingBox())!.width).toBeGreaterThan(width*.75);await page.screenshot({path:info.outputPath('selected-receipt-review.png'),fullPage:true});expect(posted).toHaveLength(0);
  await page.getByRole('button',{name:'Edit',exact:true}).click();await remove.click();await expect(image).toHaveCount(0);await expect(input).toHaveCount(1);await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
- await page.getByRole('button',{name:'Review payment',exact:true}).click();/* PAY-REVIEW-01: Confirm carries an icon beside its text, like Review. */await expect(page.getByRole('button',{name:'Confirm payment',exact:true}).locator('svg.app-icon[data-icon=confirm]')).toHaveCount(1);await page.getByRole('button',{name:'Confirm payment',exact:true}).click();await expect(page.locator('.payment-success')).toContainText('Payment received');expect(posted).toHaveLength(1);expect(posted[0].receiptId).toBeNull();
+ await page.getByRole('button',{name:'Review payment',exact:true}).click();/* PAY-REVIEW-01: Confirm carries an icon beside its text, like Review. */await expect(page.getByRole('button',{name:/^Confirm payment$/i}).locator('svg.app-icon[data-icon=confirm]')).toHaveCount(1);await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');expect(posted).toHaveLength(1);expect(posted[0].receiptId).toBeNull();
 });
 
 test('G07 pending-reference storage refusal warns; sign-out is blocked while queued and auth loss keeps the queued payment',async({page})=>{
@@ -192,14 +193,14 @@ test('G07 pending-reference storage refusal warns; sign-out is blocked while que
   const fixture=window as any;if(!fixture.__g07PendingReferenceTokenGate)fixture.__g07PendingReferenceTokenGate=new Promise<void>(resolve=>fixture.__g07ReleasePendingReferenceToken=resolve);
   throw new DOMException('blocked','SecurityError');
  }return original.call(this,key,value)}});
- await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges'}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:'Confirm payment'}).click();
+ await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
+ await page.getByRole('button',{name:'Review payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  await expect(page.getByText('This browser cannot retain the reference. Copy it before leaving.')).toBeVisible();
  expect(posts).toBe(0);expect(await page.evaluate(()=>sessionStorage.getItem('mw-credit.pending-command'))).toBeNull();
  const reference=await page.locator('.selected-payment code').innerText();expect(reference).toMatch(/^[a-f0-9-]{36}$/);
  await page.evaluate(()=>(window as any).__g07ReleasePendingReferenceToken());
  await expect.poll(()=>posts).toBe(1);expect(postedBody.requestId).toBe(reference);
- await expect(page.getByText('Saved on this device. Will sync when connected.',{exact:true})).toBeVisible();
+ await paymentQueued(page);
  // APP-OFFLINE-02: the queued payment blocks sign-out; APP-OFFLINE-01: an involuntary 401 expires the session but keeps pending:* rows.
  const viewport=page.viewportSize()!;if(viewport.width<=1050)await page.setViewportSize({...viewport,width:1440});
  const signOut=page.getByRole('button',{name:'Sign out',exact:true}).filter({visible:true});await expect(signOut).toBeDisabled();await expect(signOut).toHaveAccessibleDescription('1 saved change not synced yet. Sync before signing out.');
@@ -217,7 +218,7 @@ test('G07 offline before confirmation retains review without dispatching an unco
  if(r.request().method()==='POST'){posts++;return r.abort('failed')}
  await r.fulfill({json:{ok:true,kind:'unresolved',safeToUseNewRequestId:false}});
  });
- await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges'}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
+ await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
  await page.getByRole('button',{name:'Review payment'}).click();await context.setOffline(true);
  await expect(page.locator('.selected-payment')).toBeVisible();await expect(page.getByRole('button',{name:'Save for sync',exact:true})).toBeEnabled();await expect(page.locator('.selected-payment')).toContainText('฿110');
  expect(posts).toBe(0);await context.setOffline(false);expect(posts).toBe(0);
@@ -226,10 +227,15 @@ test('G07 offline before confirmation retains review without dispatching an unco
 test('Foreground reconnect recovers full authenticated composition after missed online and preserves ready form',async({page,context})=>{
  const events:string[]=[],posted:any[]=[];let authorizationReads=0;
  // Fixture-borrower mode renews through its authenticated borrower read; owner mode may use preferences.
- page.on('request',request=>{const url=new URL(request.url());if(request.method()==='GET'&&request.headers().authorization==='Bearer synthetic-bearer'&&((url.origin==='https://mw-credit-app-read-dev-test.run.app'&&url.pathname==='/api/borrowers')||(url.origin==='https://mw-credit-app-command-dev-test.run.app'&&url.pathname==='/api/preferences')))authorizationReads++});await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{const path=new URL(r.request().url()).pathname;if(path==='/api/preferences'){return r.fulfill({json:{item:{language:'English'}}})}if(path.includes('payment-drafts'))return replyDraft(r);events.push(r.request().method()+' '+path);if(r.request().method()==='POST'){posted.push(r.request().postDataJSON());return r.fulfill({json:{kind:'recorded',originalOutcome:{status:'applied'}}})}return r.fulfill({json:{kind:'unresolved'}})});await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges'}).click();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Preserved during background reconnect');
+ page.on('request',request=>{const url=new URL(request.url());if(request.method()==='GET'&&request.headers().authorization==='Bearer synthetic-bearer'&&((url.origin==='https://mw-credit-app-read-dev-test.run.app'&&url.pathname==='/api/borrowers')||(url.origin==='https://mw-credit-app-command-dev-test.run.app'&&url.pathname==='/api/preferences')))authorizationReads++});await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{const path=new URL(r.request().url()).pathname;if(path==='/api/preferences'){return r.fulfill({json:{item:{language:'English'}}})}if(path.includes('payment-drafts'))return replyDraft(r);events.push(r.request().method()+' '+path);if(r.request().method()==='POST'){posted.push(r.request().postDataJSON());return r.fulfill({json:{kind:'recorded',originalOutcome:{status:'applied'}}})}return r.fulfill({json:{kind:'unresolved'}})});await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Preserved during background reconnect');
  await page.evaluate(async()=>{const module=await import('/apps/pwa/src/owner-offline.ts');(window as any).__foregroundRepo=module.ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-owner'},'dev');await(window as any).__foregroundRepo.authorize()});
  for(const foreground of ['pageshow','visibilitychange','focus']){const initialAuthorizationReads=authorizationReads;await context.setOffline(true);await page.evaluate(async()=>{const fixture=window as any;fixture.__missOnline=(event:Event)=>event.stopImmediatePropagation();window.addEventListener('online',fixture.__missOnline,true);const requestId=crypto.randomUUID();fixture.__foregroundRequest=requestId;await fixture.__foregroundRepo.savePending(requestId,{domain:'borrower',command:{requestId,operation:'borrower.update',targetId:'synthetic',inputs:{note:'Queue from '+requestId},expectedVersion:'a'.repeat(64),receiptId:null}});await new Promise<void>((resolve,reject)=>{const request=indexedDB.open(fixture.__foregroundRepo.scopeName,1);request.onsuccess=()=>{const db=request.result,tx=db.transaction('records','readwrite');tx.objectStore('records').put({key:'lease:owner',kind:'lease',savedAt:Date.now(),value:{verifiedAt:Date.now()-25*60*60*1000}});tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(Error('Fixture lease expiration failed'))}})});await context.setOffline(false);await page.evaluate(foreground=>{const fixture=window as any;window.removeEventListener('online',fixture.__missOnline,true);if(foreground==='visibilitychange'){Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'))}else window.dispatchEvent(new Event(foreground))},foreground);await expect.poll(()=>authorizationReads).toBeGreaterThan(initialAuthorizationReads);await expect.poll(()=>page.evaluate(()=>(window as any).__foregroundRepo.syncAuthorized())).toBe(true);await expect.poll(()=>page.evaluate(async()=>(await(window as any).__foregroundRepo.list('pending')).length),{timeout:8000}).toBe(0);await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('Preserved during background reconnect');}
- await page.locator('.collection-update').click();await expect(page.locator('.refresh-feedback')).toContainText('Your edits are kept');await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('Preserved during background reconnect');expect(posted).toHaveLength(3);for(const command of posted){const get=events.indexOf('GET /api/operations/'+command.requestId),post=events.indexOf('POST /api/operations',get);expect(get).toBeGreaterThanOrEqual(0);expect(post).toBeGreaterThan(get)}
+ // R225 B4: the sheet is modal, so the header refresh is out of reach while it is open. On a phone or tablet the sheet is
+ // closed first (its draft is kept), the header refresh runs, and Receive Payment brings the same edits back.
+ const notes=page.getByRole('textbox',{name:'Notes',exact:true});await expect(notes).toHaveValue('Preserved during background reconnect');
+ if(paymentInSheet(page)){await leavePayment(page);await expect(page.locator('dialog.payment-sheet')).toHaveCount(0);await page.locator('.collection-update').click();await expect(page.locator('.refresh-feedback',{hasText:'Your edits are kept'})).toHaveCount(0);await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(page.locator('dialog.payment-sheet')).toBeVisible()}
+ else{await page.locator('.collection-update').click();await expect(page.locator('.refresh-feedback')).toContainText('Your edits are kept')}
+ await expect(notes).toHaveValue('Preserved during background reconnect');expect(posted).toHaveLength(3);for(const command of posted){const get=events.indexOf('GET /api/operations/'+command.requestId),post=events.indexOf('POST /api/operations',get);expect(get).toBeGreaterThanOrEqual(0);expect(post).toBeGreaterThan(get)}
 });
 
 test('Root Collection shows exact saved page before deferred fresh response with loading header and preserves cache on failed refresh',async({page})=>{
@@ -300,7 +306,7 @@ test('G07 receipt downscale shows a preparing state and keeps review disabled un
   if(path.includes('/receipts/')&&r.request().method()==='POST'){const body=r.request().postDataBuffer()??Buffer.from(await page.evaluate(async()=>Array.from(new Uint8Array(await (window as any).__receiptBodies.at(-1).arrayBuffer()))));uploads.push({type:r.request().headers()['content-type'],width:(await sharp(body).metadata()).width});return r.fulfill({json:{ok:true,receipt:{receiptId:path.split('/').at(-1)}}})}
   await r.fulfill({json:{ok:true,kind:'unresolved',safeToUseNewRequestId:false}});
  });
- await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
+ await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
  const review=page.getByRole('button',{name:'Review payment',exact:true});await expect(review).toBeEnabled();
  const noise=randomBytes(1700*1275*3);
  const photo=await sharp(noise,{raw:{width:1700,height:1275,channels:3}}).png().toBuffer();

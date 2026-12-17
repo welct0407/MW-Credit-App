@@ -23,7 +23,7 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | B1 Accessibility floor and type | Text follows the iPhone text size and an in-app Text Size; system font; one type scale; contrast and naming fixes; lists do not claim empty while loading | A11Y-01, 02, 04; COLOR-03; TYPE-01, 02; FEEDBACK-01, 03 | M | `tokens.css` (new), `text-size.ts` (new), the three stylesheets, `About.tsx`, `CollectionRecords.tsx`, `ReadFailure.tsx` | `5129a168`, corrections `c6e478f5`, `5c2bb419`; verified; CI fix `9c8709bd`; `Development checks` run 49899871402 green |
 | B2 Colour tokens and dark | Every colour is a role token; dark follows the system; tint passes in light and dark; Dashboard figures use label colour plus signal roles | COLOR-01, 02, 04, 05; A11Y-03; THEME-UX-18 to 21 (Appearance preview) | L | `tokens.css`, the three stylesheets, `theme-colour.ts`, `About.tsx`, `Dashboard.tsx`, `ManagementAnalytics.tsx`, `offline.html` (dark rule only) | `b4eb1bdc`, CI fix `f6883449`; verified by Chase and Echo; on DEV |
 | B3 Navigation and bars | Neutral translucent bars; four tabs with More; no drawer; large titles that collapse; push and back motion; DEV tag; safe areas | NAV-01, 02, 03, 05; MOTION-01; LAYOUT-01 | L | `LiveHeader.tsx`, `MoreView.tsx` (new), `live-main.tsx`, `menu-drawer.ts` (deleted), `workspace-gestures.ts`, `live-style.css`, root `index.html`, `theme-colour.ts` | Pushed with this batch (hash at the next push or closure); verified by Chase and Echo; fixes re-run |
-| B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | To fill |
+| B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | Pushed with this batch (hash at the next push or closure); verified by Chase and Echo; fixes re-run |
 | B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | To fill |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
@@ -149,6 +149,60 @@ B3 re-run after the fixes (Byte):
 
 The B3 commit hash goes in at the next push or at closure.
 
+B4 summary (Byte):
+
+- Codes: LIST-01, LIST-02, LAYOUT-02, FORM-01 to 04, FEEDBACK-02, and the payment-flow COPY (decision 14 verbs, in English and Thai). New files: `Sheet.tsx` and `collection-progress.ts`.
+- Dashboard: Remaining to Collect leads; the figure is computed client-side from `/api/collection` and follows `nextCursor`; there is no "of ฿X" line.
+- Folded-in deferrals: B2-07 (status colour on the label), B2-09, B2-10 (overdue light #e5605a), B3-03 (More rows), B3-06 (Management screen), B1-07 (segmented Text Size), B1-11 (title3 headings).
+- `read-cache.ts`: the new "quiet" read is no-save, so the Dashboard figure cannot overwrite the Collection board's cache entry.
+- Deviations: "Payment details" opens the posted details; no chevrons on chat-column rows; the page behind the sheet is inert, so a waiting notification is delayed; browser Back is not intercepted; widening to 1051 px or more turns the sheet into the pane; Done sits in the body; Sync now and Review saved stay in the Sign Out group; other deletes are not moved; the KPIs heading stays until B5.
+- Tests: new `collection-progress.test.mjs`, `payment-sheet-independent.spec.ts` and `live-controls.ts` helpers; 18 specs updated; Confirm Payment locators are now case-insensitive.
+
+B4 checks (Byte, working tree):
+
+| Command | Result |
+| --- | --- |
+| lint, typecheck | Pass |
+| `npm test` | 1622 pass, 0 fail |
+| Focused specs, three projects, after fixes | Pass |
+| Failures also present at baseline | `payment-command:317` (locally, WebKit) and `list-return:300` (desktop) |
+| Three intermittent failures | Passed on re-run |
+
+Chase's B4 verdict: pass with notes; no money or command defect.
+
+- `SelectedCharges`, `CollectionRecords` and `LateChargeStepper` change presentation only; `confirm`, `confirmOnce`, `requestId`, allocation, auto-assign, plan, review, draft restore and the queue are untouched. The five logic specs have no diff.
+- `payment-offline-sdk` lost one phone assertion (the header refresh with "Your edits are kept"); it is being restored or explained.
+- `payment-sheet-independent`: 12 passed, 6 skipped on three WebKit projects; 7 passed, 5 skipped on two Chromium projects. Adversarial cases each sent one command: double click, Escape during the in-flight request, reopen after Done, and a resize across 1051 px mid-Review.
+- The `PaymentResult` crash is fixture-only; real `result.mjs` shapes render. There is a latent lack of shape checks and an error boundary that also existed before B4; it is being guarded.
+- `read-cache` quiet read: checked in code (every change is gated; keys and owner and environment scope unchanged); not confirmed at run time because the fixture writes no cache.
+- 8 money and cache specs on mobile-webkit: 119 passed, 2 skipped; 4 unit files: 29 passed.
+- `collection-progress` uses exact BigInt sums, follows cursors and shows Unavailable for null. Dashboard Remaining equals the board total in the fixture (฿2,070). Note: "collected today" (฿600) sums every group, while the board's headings show only Fully Paid collected (฿400).
+- Status colour sits on the label only; the five names are unchanged.
+- Finding: a post that completes after Done lost the banner; being fixed.
+- Not verified: device Back, installed-iPhone sheet safe areas, dark mode on the new Dashboard lead and sheet.
+
+Echo's B4 verdict: matches the canvas, no blockers; deviations accepted (the Sign Out group with a new order). Fixing in B4: B4-01 (focus and `role=status` at Review and Saved), -02 (the ··· menu under the tab bar), -03 (queued titled "Saved on This Device"), -04 (Done last), -05 (Sign Out last), -06 (Management large title), -07 (Receive Payment on one line), -08 (sync count as a trailing value). Deferred to B5: B4-09 (sheet bar buttons capped at Largest), -10 (Review drops Edit; Confirm full width), -11 (44 px language buttons in More), -12 (loan form flags all fields in its own wording; New Loan bar title), -13 (initial focus not on Cancel). Not reviewed: chat-column rows, Expenses and Referrers lists, the receipt picker, the posted state in dark and Thai, device-only feel.
+
+B4 fixes as built:
+
+- Echo B4-01: focus moves to the heading at each step and the saved block has `role=status`. B4-02: the ··· menu opens above the button when there is no room. B4-03: the queued state is titled "Saved on This Device" (Thai: บันทึกไว้ในอุปกรณ์แล้ว) and "Will sync when connected" (จะซิงค์เมื่อเชื่อมต่อ) sits above Done. B4-04: Done comes last and the timestamp is labelled "Recorded:" (บันทึกเมื่อ). B4-05: More reads Sync now, Review saved changes, Sign Out (sidebar and status card unchanged). B4-06: Management is the large title. B4-07: the Receive Payment pill stays on one line. B4-08: the sync count is a trailing value.
+- Chase 9: `PaymentResult` shape-checks its data; a malformed 200 shows "Current details could not be loaded"; the sheet fixture has a full-shape `/result` route; new tests cover both cases.
+- Chase 10: a queued payment that posts after Done shows the banner again, through a listener on its sync outcome; posting, queue and reconcile code are unchanged.
+- Chase 11: the `payment-offline-sdk` reconnect coverage is restored on phones and tablets (close the sheet, refresh, reopen, notes kept).
+- Tests: new `paymentQueued` helper; `more-tab` checks the Management title and that Sign Out is last; `receipt-recognition-timing` now expects 3 focus calls.
+
+B4 re-run after the fixes (Byte):
+
+| Command | Result |
+| --- | --- |
+| lint | Pass, two existing warnings |
+| typecheck | Pass |
+| `npm test` | 1622 pass, 0 fail |
+| WebKit, both projects | All pass except `payment-command:321`, which also fails at the branch tip on local WebKit and is green in CI |
+| desktop-chromium | 47 passed, 5 skipped |
+
+Chase's quick check of findings 9 and 10 on mobile-webkit: pass. One banner when a held POST completes after Done, none for a rejected result; posting, queue and reconciliation code unchanged; PaymentResult renders the real present, changed and missing shapes and shows "Current details could not be loaded" for a malformed body. Chase noted the post-Done listener survived sign-out; it is now owner-bound (`posted-announcements.ts`): armed per owner's offline repository and dropped on a final outcome, sign-out or owner change. A new `payment-sheet-independent` case (queue, Done, different owner signs in, first request posts: no banner) fails with the drop disabled. Rerun: lint pass (two existing warnings), typecheck pass, `npm test` 1622/0, `payment-sheet-independent` on mobile-webkit 8 passed, 1 skipped. The B4 commit hash goes in at the next push or at closure.
+
 B2 fixes as built:
 
 - B2-01: field and select borders use `--control-edge`.
@@ -173,7 +227,7 @@ B2 re-run after the fixes (Byte):
 B2 CI: the first run, 49917506864 on `b4eb1bdc`, failed twice over: three shards on one stale expectation (the wide-layout BCG label colour at `collection-read.spec.ts:312`, fixed in `f6883449`), and iPad landscape shard l2 hit the 30-minute timeout while its tests were still passing (looks like runner variance). The re-run on `f6883449`, run 49923520932, is green.
 
 ## Not run
-Wide browser suite (the pull request's `Development checks` is the broad run, pending). B3: offline state in isolation, `payment-command:315` on WebKit, Echo's unreviewed Chat-plus-Review, Increase Contrast, reduced-motion and install and update rows. Real installed iPhone (also safe areas, status bar, title collapse): `-apple-system-body`, Thai on iOS fonts, VoiceOver, dark mode and status bar. B2: WebKit with the CI fonts, and dark screens with real row data. Known: the R182 flake was a test race with the existing scroll-to-top (test fixed); a Thai desktop sticky collapse button overlap at Largest is likely pre-existing (low).
+Wide browser suite (the pull request's `Development checks` is the broad run, pending). B3: offline state in isolation, `payment-command:315` on WebKit, Echo's unreviewed Chat-plus-Review, Increase Contrast, reduced-motion and install and update rows. B4: device Back, installed-iPhone sheet safe areas, dark mode on the new Dashboard lead and sheet, the read-cache quiet read at run time, and Echo's unreviewed chat-column, Expenses, Referrers, receipt picker and dark or Thai posted state. Real installed iPhone (also safe areas, status bar, title collapse): `-apple-system-body`, Thai on iOS fonts, VoiceOver, dark mode and status bar. B2: WebKit with the CI fonts, and dark screens with real row data. Known: the R182 flake was a test race with the existing scroll-to-top (test fixed); a Thai desktop sticky collapse button overlap at Largest is likely pre-existing (low).
 
 ## Recovery
 Git baseline `main` `be2c10c3` (R224 closure); revert the batch commits. DEV only; PROD is untouched until a separate owner promotion.

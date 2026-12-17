@@ -142,18 +142,19 @@ function TintPreview({thai,colour}:{thai:boolean;colour:string}){
  </div>;
 }
 
-/** R225 (UX-APPLE-A11Y-01): Text Size for this device, one radio group like the theme colour (check mark and bold text, 44px
- * targets). A choice applies at once and is remembered on this device only; nothing is sent. */
+/** R225 (UX-APPLE-A11Y-01): Text Size for this device, one radio group drawn as a segmented control (44px targets). A choice applies at once and is remembered on this device only; nothing is sent. */
 function TextSizePicker({thai}:{thai:boolean}){
  const t=(en:string,th:string)=>thai?th:en;
  const [size,setSize]=useState<TextSize>(()=>readTextSize());
  const choose=(next:TextSize)=>{setSize(next);applyTextSize(next);writeTextSize(next)};
  return <fieldset className="theme-options text-size-options">
   <legend>{t('Text size','ขนาดตัวอักษร')}</legend>
-  {TEXT_SIZES.map(option=><label key={option.id} className={'theme-option'+(size===option.id?' selected':'')}>
+  {/* UX-R225-B1-07: the choices are one segmented control (the radios stay, visually hidden, so the group, names and keys
+   are unchanged). */}
+  <div className="segmented-control">{TEXT_SIZES.map(option=><label key={option.id} className={'segmented-option'+(size===option.id?' selected':'')}>
    <input type="radio" name="about-text-size" checked={size===option.id} onChange={()=>choose(option.id)}/>
-   <span className="theme-option-label">{thai?option.th:option.en}</span>{size===option.id&&<span className="theme-check" aria-hidden="true">✓</span>}
-  </label>)}
+   <span>{thai?option.th:option.en}</span>
+  </label>)}</div>
   {/* UX-R225-B1-05: shown only where the root follows the iPhone text size (live-style.css, the tokens.css condition). */}
   <p className="theme-custom-hint text-size-system-hint">{t('Text also follows the text size set on the iPhone.','ขนาดตัวอักษรเป็นไปตามการตั้งค่าบน iPhone ด้วย')}</p>
  </fieldset>;

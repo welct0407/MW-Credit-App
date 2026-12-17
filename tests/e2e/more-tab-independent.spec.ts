@@ -53,16 +53,25 @@ test('four tabs and More, one current at a time; every More row opens its page a
  const rows=await page.locator('.live-more-nav > button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
  expect(rows).toEqual(['Payments','Referrers','Expenses','Upcoming charges','Cash','Management']);
  for(const name of [/^(?:Waiting to sync|Saved changes)/,'About','EN','ไทย','Sign out'])await expect(more(page).getByRole('button',{name,exact:typeof name==='string'})).toBeVisible();
+ // UX-R225-B4-05: Sign Out is the last row of its group.
+ await expect(more(page).locator('.live-account-signout-group > button').last()).toHaveClass(/live-account-signout(?:\s|$)/);
  // Each destination row: its page, More still current, and Back to More.
  for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming charges','upcoming'],['Cash','cash']] as const){
   await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();
   await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();await expect(more(page)).toHaveCount(0);await oneCurrent(page,'More');
 await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
  }
- // Management opens its sections in place; a section opens with Back to More too.
- await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await expect(page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true})).toHaveAttribute('aria-expanded','true');
- await page.locator('.live-more-nav .management-nav-item').first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await oneCurrent(page,'More');
- await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
+ // UX-R225-B3-06: Management pushes its own screen, a list of its sections (no disclosure); a section opens from it, Back
+ // returns to that list and Back again to More.
+ await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();
+ const managementList=page.locator('nav.more-management-list');await expect(managementList).toBeVisible();await expect(more(page).getByRole('heading',{name:'Management',exact:true})).toHaveCount(1);/* UX-R225-B4-06: Management is the large title. */await expect(page.locator('.large-title-text')).toHaveText('Management');
+ await expect(page.locator('.live-more-nav [aria-expanded]')).toHaveCount(0);await oneCurrent(page,'More');
+ await managementList.locator('.management-nav-item').first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await oneCurrent(page,'More');
+ await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(managementList).toBeVisible();
+ await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(managementList).toHaveCount(0);await expect(page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true})).toBeVisible();
+ // The More tab itself also returns to the root of More.
+ await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await expect(managementList).toBeVisible();
+ await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(managementList).toHaveCount(0);await expect(more(page)).toBeVisible();
  // About and Saved changes from More come back to More too.
  await more(page).getByRole('button',{name:'About',exact:true}).click();await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible();await oneCurrent(page,'More');
  await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
@@ -78,10 +87,10 @@ test('a page opened from a scrolled More starts at the top; Back to More returns
  await open(page,{height:560});await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
  const chevron=page.locator('.live-more-nav .more-row-chevron').first();
  expect(await chevron.evaluate(svg=>{const probe=document.createElement('span');probe.style.color='var(--label-secondary)';document.body.append(probe);const expected=getComputedStyle(probe).color;probe.remove();return getComputedStyle(svg).color===expected&&svg.querySelector('path')?.getAttribute('d')})).toBe('m9 5 7 7-7 7');
- await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();
  // Scrolled so the row is in view, then tapped where it is (Playwright's own click could scroll it first).
- const scrolled=await page.locator('.live-more-nav .management-nav-item').first().evaluate(row=>{row.scrollIntoView({block:'center'});return window.scrollY});expect(scrolled).toBeGreaterThan(50);
- await page.locator('.live-more-nav .management-nav-item').first().evaluate(row=>(row as HTMLElement).click());await expect(page.locator('main[data-workspace="management"]')).toBeVisible();
+ const cash=page.locator('.live-more-nav').getByRole('button',{name:'Cash',exact:true});
+ const scrolled=await cash.evaluate(row=>{row.scrollIntoView({block:'center'});return window.scrollY});expect(scrolled).toBeGreaterThan(50);
+ await cash.evaluate(row=>(row as HTMLElement).click());await expect(page.locator('main[data-workspace="cash"]')).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
  await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(scrolled);

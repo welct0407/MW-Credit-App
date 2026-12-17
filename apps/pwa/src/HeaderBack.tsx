@@ -12,6 +12,8 @@ function publish(){
  if(snapshot?.token===chosen?.token&&snapshot?.navigationKey===chosen?.navigationKey&&snapshot?.label===label&&snapshot?.disabled===disabled&&snapshot?.barTitle===barTitle||!snapshot&&!chosen)return;
  snapshot=chosen?{token:chosen.token,navigationKey:chosen.navigationKey,label,disabled,barTitle,run:event=>{const current=entries.get(chosen.token);if(current&&!current.props.disabled)current.props.onClick?.(event)}}:null;listeners.forEach(fn=>{fn()});
 }
+/** R225 B4: a Back entry that becomes visible without a render of its own (a modal sheet opening around it) is published again. */
+export function republishHeaderBack(){publish()}
 export function useHeaderBack(){useEffect(()=>{window.addEventListener('resize',publish);return()=>window.removeEventListener('resize',publish)},[]);return useSyncExternalStore(fn=>{listeners.add(fn);return()=>{listeners.delete(fn)}},()=>snapshot,()=>null)}
 /** Keep existing page-specific leave/disabled guards; only relocate their control. */
 export function HeaderBack({priority,navigationKey,barTitle,...props}:React.ButtonHTMLAttributes<HTMLButtonElement>&{priority?:number;navigationKey:string;barTitle?:string}){

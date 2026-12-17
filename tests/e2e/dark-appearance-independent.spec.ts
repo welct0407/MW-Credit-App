@@ -32,8 +32,8 @@ async function setup(page:Page,openTile=true,holdChildren=false){
  });
  await routeSyntheticPreferences(page);await page.route('https://mw-credit-app-command-dev-test.run.app/api/dashboard',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]})}));await page.goto(base);await expect(page.getByRole('button',{name:/Google/})).toBeVisible();await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');await page.getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('.collection-tile-main').first()).toBeVisible();if(openTile)await openTileOf(page);return state;
 }
-async function openTileOf(page:Page){await page.locator('.collection-tile-main').first().click();await expect(page.getByRole('button',{name:'Receive selected charges',exact:true})).toBeVisible()}
-async function openReceiving(page:Page){await page.getByRole('button',{name:'Receive selected charges',exact:true}).click();await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();const account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});if(!await account.inputValue())await account.selectOption('ux-A')}
+async function openTileOf(page:Page){await page.locator('.collection-tile-main').first().click();await expect(page.getByRole('button',{name:'Receive Payment',exact:true})).toBeVisible()}
+async function openReceiving(page:Page){await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();const account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});if(!await account.inputValue())await account.selectOption('ux-A')}
 test.use({colorScheme:'dark'});
 /** Contrast of an element's text on the first opaque background behind it (WCAG 2 ratio, computed in the page). */
 const contrast=(page:Page,selector:string)=>page.evaluate(async selector=>{
@@ -55,7 +55,7 @@ test('Collection and payment entry: dark ground and cells, readable text and a r
  expect(await background(page,'.collection-compact-tile')).toBe('rgb(28, 28, 30)');
  await readable(page,'.collection-tile-main strong');await readable(page,'.collection-tile-right strong');
  await openTileOf(page);
- await page.getByRole('button',{name:'Receive selected charges',exact:true}).evaluate(e=>e.setAttribute('data-dark-probe','receive'));await readable(page,'[data-dark-probe=receive]');
+ await page.getByRole('button',{name:'Receive Payment',exact:true}).evaluate(e=>e.setAttribute('data-dark-probe','receive'));await readable(page,'[data-dark-probe=receive]');
  await openReceiving(page);
  const amount=page.getByRole('textbox',{name:/^Amount received(?: \*)?$/});await amount.fill('10');
  expect(await amount.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(28, 28, 30)');

@@ -1,4 +1,4 @@
-import {expect,type BrowserContext,type Page} from './fixtures/test';
+import {expect,type BrowserContext,type Locator,type Page} from './fixtures/test';
 /** R225 B3 (NAV-02): phones and portrait tablets have no menu drawer. A destination is a bottom-bar tab, or a row or
  * control on the More tab; signed out (or blocked) it sits on the card; from 1051 px it is in the sidebar. Opens `name` the
  * way a person would at the current width and returns where it was found. */
@@ -94,4 +94,52 @@ export async function routeSyntheticPreferences(target:Page|BrowserContext,origi
  * keep it. */
 export async function openPayments(page:Page) {
  await openDestination(page,'Payments');
+}
+/** R225 B4 (decision 11): a Collection charge row's late-charge steps sit behind its ··· button (a menu). Returns the step
+ * to act on or check: the stepper's own button where one shows (charge details, the charge form), else the menu item, opening
+ * the menu first; while the row saves (its ··· disabled) it returns the disabled ··· itself, which is what the row offers then. */
+export async function lateChargeStep(scope:Locator|Page,direction:'increase'|'decrease'):Promise<Locator>{
+ const name=direction==='increase'?/^Increase late charge by 50/:/^Decrease late charge by 50/;
+ const stepper=scope.getByRole('button',{name});if(await stepper.count())return stepper;
+ const item=scope.getByRole('menuitem',{name});if(await item.count())return item;
+ const more=scope.getByRole('button',{name:/^More actions for /});await expect(more).toHaveCount(1);
+ if(await more.isDisabled())return more;
+ await more.click();const menu=scope.getByRole('menu');await expect(menu).toBeVisible();
+ // UX-R225-B4-02: the open menu is never under the phone's tab bar (it opens above the button when there is no room below).
+ expect(await menu.evaluate(e=>{const bar=document.querySelector('.live-bottom-nav')?.getBoundingClientRect(),box=e.getBoundingClientRect();return !bar||bar.height===0||box.bottom<=bar.top+0.5||box.top>=bar.bottom})).toBe(true);
+ return item;
+}
+/** R225 B4 (decision 8): under 1051 px Receive Payment opens as a sheet (a modal dialog); from 1051 px it is the pane. */
+export const paymentInSheet=(page:Page)=>page.viewportSize()!.width<1051;
+/** Leaves Receive Payment the way a person would: the sheet's Cancel, or the pane's header Back. Both run the same onBack. */
+export async function leavePayment(page:Page){
+ if(paymentInSheet(page))await page.locator('dialog.payment-sheet').getByRole('button',{name:'Cancel',exact:true}).click();
+ else await page.getByRole('button',{name:'Back to Collection',exact:true}).click();
+}
+/** R225 B4 (decision 9): a posted payment. In the sheet the Payment Saved moment is the one confirmation and Done closes it
+ * (unless `keepOpen`, to read the result's details first), back on the borrower; the pane returns to Collection, with the
+ * "Payment received" banner (`banner`) or the board heading. */
+export async function paymentPosted(page:Page,pane:'board'|'banner'='board',{keepOpen=false}:{keepOpen?:boolean}={}){
+ if(paymentInSheet(page)){const sheet=page.locator('dialog.payment-sheet');await expect(sheet.locator('.payment-saved.is-posted')).toContainText('Payment Saved');await expect(page.locator('.payment-success')).toHaveCount(0);
+  if(!keepOpen)await paymentDone(page);return;}
+ if(pane==='banner')await expect(page.locator('.payment-success')).toContainText('Payment received');
+ else await expect(page.getByRole('heading',{name:'Collection borrowers',exact:true})).toBeVisible();
+}
+/** Where Receive Payment's own content is: the sheet under 1051 px (the borrower stays mounted, inert, behind it), else the page. */
+export const paymentScope=(page:Page):Page|Locator=>paymentInSheet(page)?page.locator('dialog.payment-sheet'):page;
+/** A finished payment (posted or saved on this device): the sheet's Done closes it; the pane has no Done and needs nothing. */
+export async function paymentDone(page:Page){
+ if(!paymentInSheet(page))return;
+ const sheet=page.locator('dialog.payment-sheet');await sheet.getByRole('button',{name:'Done',exact:true}).click();await expect(sheet).toHaveCount(0);
+}
+/** Under 1051 px the sheet rises in (420 ms): wait until its animation ends before measuring what is in it. */
+export async function sheetSettled(page:Page){
+ if(!paymentInSheet(page))return;
+ await page.locator('dialog.payment-sheet').evaluate(dialog=>Promise.all(dialog.getAnimations().map(animation=>animation.finished)));
+}
+/** A payment saved on this device: the sheet's result (UX-R225-B4-03: its own title, "Will sync when connected" above Done)
+ * under 1051 px, else the pane's status line. */
+export async function paymentQueued(page:Page){
+ if(paymentInSheet(page)){const sheet=page.locator('dialog.payment-sheet');await expect(sheet.getByRole('heading',{name:'Saved on This Device',exact:true})).toBeVisible();await expect(sheet.locator('.payment-saved-sync')).toHaveText('Will sync when connected');return}
+ await expect(page.getByText('Saved on this device. Will sync when connected.',{exact:true})).toBeVisible();
 }

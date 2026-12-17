@@ -100,7 +100,7 @@
 .payment-light .app-icon { width: 14px; height: 14px; }
 .payment-light-on-time { background: var(--payment-light-on-time); color: var(--on-fill); }
 .payment-light-late { background: var(--payment-light-late); color: var(--on-fill-dark); }
-.payment-light-overdue { background: var(--payment-light-overdue); color: var(--on-fill); }
+.payment-light-overdue { background: var(--payment-light-overdue); color: var(--on-fill-dark); }
 .payment-light-date { display: flex; flex-direction: column; align-items: center; font-size: var(--type-caption1); color: var(--label-secondary); line-height: 1.2; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .payment-lights-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: var(--type-caption1); color: var(--label-secondary); }
 .payment-lights-legend > span { display: inline-flex; align-items: center; gap: 4px; }
@@ -1448,7 +1448,172 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .live-more-nav .more-row-chevron { flex: 0 0 18px; width: 18px; height: 18px; color: var(--label-secondary); }
 .live-more-nav .management-nav-item { padding-left: 52px; }
 .more-view .live-account-controls { margin: 0; padding: 16px; border: 0; border-radius: 10px; background: var(--bg-cell); }
+/* UX-R225-B3-03: in More the account controls are two inset groups of rows: the app (Saved Changes with its value, About,
+   Language with EN/ไทย trailing, install and update), then Sign Out on its own. */
+.more-view .live-account-controls:has(> .more-group) { gap: 24px; padding: 0; background: transparent; border-radius: 0; }
+.more-view .more-group, .more-view .live-account-signout-group { display: flex; flex-direction: column; gap: 0; border-radius: 10px; overflow: hidden; background: var(--bg-cell); }
+.more-view .more-group > :is(button, p, .language, .live-account-row), .more-view .more-group .live-pwa-controls > :is(button, details, p), .more-view .live-account-signout-group > :is(button, p) { box-sizing: border-box; width: 100%; min-height: 44px; margin: 0; padding: 10px 16px; border: 0; border-bottom: 0.5px solid var(--separator); border-radius: 0; background: transparent; font-size: var(--type-body); }
+.more-view .more-group > :last-child, .more-view .more-group .live-pwa-controls > :last-child, .more-view .live-account-signout-group > :last-child { border-bottom: 0; }
+.more-view .more-group .live-pwa-controls { display: flex; flex-direction: column; border-top: 0.5px solid var(--separator); }
+.more-view .more-group :is(button, summary) { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--label); text-align: left; box-shadow: none; }
+.more-view .more-group button:active:not(:disabled), .more-view .live-account-signout-group button:active:not(:disabled) { background: var(--fill-pressed); }
+.more-view .more-group [data-about-trigger]::after { content: ""; flex: 0 0 18px; width: 18px; height: 18px; background: var(--label-tertiary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; }
+.more-view .more-group > .language { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.more-view .more-group > .language::before { content: attr(aria-label); flex: 1; color: var(--label); }
+.more-view .more-group > .language > button { min-height: 32px; min-width: 52px; padding: 4px 12px; }
+.more-view .live-account-signout-group > .live-account-signout { justify-content: center; color: var(--negative); text-align: center; }
+.more-view .live-account-signout-group > button:not(.live-account-signout) { color: var(--tint); }
+.more-view .live-account-signout-group > p { color: var(--label-secondary); font-size: var(--type-footnote); }
+/* UX-R225-B4-08: in More the saved-changes count is the row's trailing value (not a badge at the corner, which the grouped
+   card clips); the data-check mark sits before it, in the row. */
+.more-view .more-group .waiting-sync-badge { position: static; display: inline; min-width: 0; height: auto; margin-left: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--label-secondary); font-size: var(--type-body); font-weight: 400; font-variant-numeric: tabular-nums; }
+.more-view .more-group .data-check-dot { position: static; flex: 0 0 auto; margin-left: auto; border: 0; }
+/* UX-R225-B3-06: Management is its own screen in More, a list of its sections (its name is the large title). */
+.live-more-nav.more-management-list .management-nav-item { padding-left: 16px; }
 /* The drawer's controls on a status card (signed out, install, update, denied, offline, startup); the sidebar has them from
    1051 px. */
 .card-account-controls .live-account-controls { margin-top: 16px; padding: 16px 0 0; border-top: 1px solid var(--separator); }
 @media (min-width: 1051px) { .card-account-controls { display: none; } }
+
+/* R225 B4 — lists, Dashboard, forms and the payment sheet (UX-APPLE-LIST-01/02, LAYOUT-02, FORM-01..04, FEEDBACK-02). */
+/* Dashboard (decision 10): Remaining to Collect Today leads, with the collected amount, a line and the status counts. */
+.dashboard-lead { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 14px; background: var(--bg-cell); min-width: 0; }
+.live-shell .dashboard-record > .dashboard-lead { grid-column: 1 / -1; }
+.live-shell .dashboard-lead h2 { margin: 0; font-size: var(--type-subhead); font-weight: 600; color: var(--label-secondary); }
+.dashboard-lead-figure { margin: 0; font-size: var(--type-large-title); font-weight: 700; line-height: 1.15; color: var(--label); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dashboard-progress { height: 6px; margin: 4px 0 0; border-radius: 3px; overflow: hidden; background: var(--fill-muted); }
+.dashboard-progress > span { display: block; height: 100%; border-radius: 3px; background: var(--tint); }
+.dashboard-lead-collected { margin: 0; font-size: var(--type-subhead); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
+.live-shell .dashboard-lead .dashboard-status-counts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0 0; padding-top: 10px; border-top: 0.5px solid var(--separator); }
+.live-shell .dashboard-status-counts > div { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: baseline; gap: 6px; min-width: 0; }
+.live-shell .dashboard-status-counts dt { display: inline-flex; align-items: center; gap: 6px; font-size: var(--type-subhead); color: var(--label-secondary); }
+.live-shell .dashboard-status-counts dd { margin: 0; font-size: var(--type-title3); font-weight: 600; color: var(--label); font-variant-numeric: tabular-nums; }
+.status-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
+/* UX-R225-B1-11: the Dashboard's subsection headings are Title 3. */
+.live-shell .dashboard-section h3, .live-shell .dashboard-section .dashboard-secondary > h3 { font-size: var(--type-title3); font-weight: 600; }
+/* Receive Payment sheet (decision 8): a modal <dialog>. Under 768 px a bottom sheet (32 px top radius, full height less the
+   top inset); 768 px and wider a centred 560 px form sheet. It rises in 0.42 s; with reduced motion it fades in 0.2 s. The page
+   behind is inert; the sheet's own scroll does not chain to it (overscroll-behavior), and the page keeps its overflow-x clip. */
+dialog.sheet { box-sizing: border-box; margin: 0; padding: 0; border: 0; color: var(--label); background: var(--bg-grouped); overscroll-behavior: contain; }
+dialog.sheet::backdrop { background: rgba(0, 0, 0, .4); }
+@media (max-width: 767px) {
+ dialog.sheet { position: fixed; inset: auto 0 0 0; width: 100%; max-width: none; height: calc(100dvh - max(12px, env(safe-area-inset-top))); max-height: none; border-radius: 32px 32px 0 0; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
+ dialog.sheet[open] { animation: sheet-rise 420ms cubic-bezier(.2, .8, .2, 1) both; }
+}
+@media (min-width: 768px) {
+ dialog.sheet { position: fixed; inset: 0; width: min(560px, calc(100vw - 48px)); max-width: none; height: min(860px, calc(100dvh - 48px)); max-height: none; margin: auto; border-radius: 14px; overflow-y: auto; }
+ dialog.sheet[open] { animation: sheet-rise 420ms cubic-bezier(.2, .8, .2, 1) both; }
+}
+@keyframes sheet-rise { from { transform: translateY(100%); } }
+@keyframes sheet-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { dialog.sheet[open] { animation: sheet-fade 200ms ease-out both; } }
+dialog.sheet .selected-payment.in-sheet { padding: 0 16px 24px; }
+/* The allocation summary sticks under the sheet's bar, not the page header. */
+dialog.sheet .selected-payment .allocation-summary { top: 56px; }
+/* Widened to 1051 px with the sheet open (Sheet.tsx): the dialog is no longer modal and takes the pane's place in the page. */
+@media (min-width: 1051px) {
+ dialog.sheet:not(:modal) { position: static; inset: auto; width: auto; height: auto; margin: 0; border-radius: 0; overflow: visible; background: transparent; animation: none; }
+ dialog.sheet:not(:modal) .sheet-bar { position: static; }
+ dialog.sheet:not(:modal) .selected-payment .allocation-summary { top: 0; }
+ .collection-workspace:has(~ dialog.payment-sheet:not(:modal)) { display: none; }
+}
+/* The sheet's bar: Cancel or Back leading, the title, Review trailing; it stays at the top as the sheet scrolls. */
+.sheet-bar { box-sizing: border-box; position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 56px; margin: 0 -16px 8px; padding: 6px 16px; background: var(--bar-bg); border-bottom: 0.5px solid var(--bar-separator); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+@media (prefers-contrast: more) { .sheet-bar { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* One bar height at the default text size, so the allocation summary sticks flush under it (top: 56px); larger text sizes let
+   it grow (the summary is not sticky there). */
+.sheet-bar { height: 56px; }
+:root[data-text-size=larger] .sheet-bar, :root[data-text-size=largest] .sheet-bar { height: auto; }
+.sheet-bar-leading { justify-self: start; }
+.sheet-bar-trailing { justify-self: end; }
+.live-shell .sheet-bar-title, .sheet-bar-title { margin: 0; font-size: var(--type-bar-title); font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet-bar-button { box-sizing: border-box; min-height: 44px; min-width: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--tint); font-size: var(--type-body); }
+.sheet-bar-button:disabled { color: var(--label-secondary); }
+.sheet-bar .payment-review-button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--tint-edge); border-radius: 22px; background: var(--tint-button); color: var(--tint-on-button); font-weight: 600; }
+.sheet-bar .payment-review-button:disabled { background: var(--fill-quiet); border-color: var(--separator); color: var(--label-secondary); }
+/* One success moment (UX-APPLE-FEEDBACK-02): the symbol, Payment Saved, the amount in Title 1, the borrower, then Done. */
+.payment-saved { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 0 16px; text-align: center; }
+.payment-saved-symbol { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 50%; color: var(--positive); background: var(--positive-soft); }
+.payment-saved.is-queued .payment-saved-symbol { color: var(--label-secondary); background: var(--fill-muted); }
+.payment-saved-symbol svg { width: 36px; height: 36px; }
+.live-shell .payment-saved-title { margin: 6px 0 0; font-size: var(--type-title3); font-weight: 600; }
+.payment-saved-amount { margin: 0; font-size: var(--type-title1); font-weight: 700; font-variant-numeric: tabular-nums; }
+.payment-saved-borrower { margin: 0; font-size: var(--type-headline); }
+.payment-saved-meta { margin: 0; font-size: var(--type-subhead); color: var(--label-secondary); }
+.payment-saved-done { width: 100%; max-width: 420px; min-height: 50px; margin-top: 12px; border: 1px solid var(--tint-edge); border-radius: 14px; background: var(--tint-button); color: var(--tint-on-button); font-size: var(--type-headline); font-weight: 600; }
+.payment-saved-end { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0 16px; text-align: center; }
+.payment-saved-sync { margin: 0; font-size: var(--type-subhead); color: var(--label-secondary); }
+.payment-saved-title:focus, .sheet-bar-title:focus { outline: none; }
+.payment-saved-title:focus-visible, .sheet-bar-title:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; border-radius: 4px; }
+/* The borrower's Receive Payment: a filled pill in the tint, beside Today's charges, on one line (UX-R225-B4-07). */
+.collection-charges-heading .collection-receive-button { width: auto; margin: 0; flex: 0 0 auto; border-radius: 22px; }
+.live-shell .collection-charges-heading > .collection-receive-button.record-action:not(#_), .collection-receive-button .record-action-label:not(#_):not(#_) { white-space: nowrap; max-width: none; }
+.collection-charges-heading .collection-receive-button .record-action-icon svg { width: 20px; height: 20px; }
+.collection-receive-button.record-action:not(#_):not(#_) { width: auto; flex: 0 0 auto; padding: 8px 16px; border-color: var(--tint-edge); background: var(--tint-button); color: var(--tint-on-button); font-weight: 600; }
+.collection-receive-button.record-action:not(#_):not(#_):active:not(:disabled) { filter: brightness(.92); }
+.collection-receive-button .record-action-label:not(#_):not(#_) { display: inline; font-size: var(--type-body); }
+/* Late charge behind ··· (decision 11): a 44 px button; the menu opens under it, aligned to its trailing edge. */
+.late-charge-menu { position: relative; display: inline-flex; }
+.late-charge-more { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: var(--fill-quiet); color: var(--tint); }
+.late-charge-more svg { width: 22px; height: 22px; stroke-width: 3; }
+.late-charge-more:active { background: var(--fill-pressed); }
+.late-charge-menu.saving .late-charge-more { opacity: .45; cursor: progress; }
+.late-charge-menu-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 14px; background: var(--bg-cell); box-shadow: 0 8px 28px rgba(0, 0, 0, .2), 0 0 0 0.5px var(--separator); }
+.late-charge-menu-list.above { top: auto; bottom: calc(100% + 4px); }
+.late-charge-menu-list > button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 16px; border: 0; background: transparent; color: var(--label); font-size: var(--type-body); text-align: left; white-space: nowrap; }
+.late-charge-menu-list > button + button { border-top: 0.5px solid var(--separator); }
+.late-charge-menu-list > button:active { background: var(--fill-pressed); }
+.late-charge-menu-list > button:disabled { color: var(--label-secondary); }
+.late-charge-menu-list > button svg { width: 20px; height: 20px; color: var(--tint); }
+.late-charge-menu-list > button:disabled svg { color: var(--label-secondary); }
+/* UX-APPLE-LIST-01: pressed feedback on rows and tiles that act on a tap (the desktop split view keeps its selected
+   highlight), and a trailing chevron in the tertiary label colour on rows that open a record. Rows that carry their own
+   trailing buttons (chat, New loan, Receive) keep those instead of a chevron. */
+.live-shell :is(button.borrower-card, .collection-tile-main, .borrower-tile-main, .ph-row, .review-row, .upcoming-date-row, .live-more-nav button):active:not(:disabled) { background: var(--fill-pressed); }
+.live-shell :is(button.borrower-card:not(.management-reference-option, .loan-related-row), .collection-compact-tile:not(:has(.collection-tile-actions), .collection-list-chat *), .borrower-tile:not(:has(.borrower-tile-actions), .borrower-list-chat *)) { position: relative; padding-right: 22px; }
+.live-shell :is(button.borrower-card:not(.management-reference-option, .loan-related-row), .collection-compact-tile:not(:has(.collection-tile-actions), .collection-list-chat *), .borrower-tile:not(:has(.borrower-tile-actions), .borrower-list-chat *))::after { content: ""; position: absolute; right: 10px; top: 50%; width: 8px; height: 13px; margin-top: -6.5px; background: var(--label-tertiary); pointer-events: none; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* UX-APPLE-LAYOUT-02: under 1051 px the Collection board and the borrower list are inset grouped lists: cells on the grouped
+   background, inset 16 px, 10 px corners at each group's ends, hairline separators; the group heading sits above as text. */
+@media (max-width: 1050px) {
+ .live-shell :is(.collection-compact-tile, .borrower-tile) { margin-inline: 16px; background: var(--bg-cell); border-bottom: 0.5px solid var(--separator); }
+ .live-shell .borrower-tile.inactive { background: var(--fill-muted); }
+ .live-shell :is(.record-group-heading, .list-meaning-legend, .list-count) + :is(.collection-compact-tile, .borrower-tile),
+ .live-shell :is(.collection-compact-tile, .borrower-tile):first-child { border-top-left-radius: 10px; border-top-right-radius: 10px; }
+ .live-shell :is(.collection-compact-tile, .borrower-tile):not(:has(+ :is(.collection-compact-tile, .borrower-tile))) { border-bottom-color: transparent; border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; margin-bottom: 8px; }
+ .live-shell .record-group-heading:not(.ai-settings-heading) { margin: 16px 16px 6px; padding: 0 4px; background: transparent; }
+}
+/* UX-R225-B2-07: in list rows the status colour sits on the status label, not on the whole name and amount. On the detail
+   page the borrower link uses the tint. */
+.collection-compact-tile[class*="collection-status-"], .collection-compact-tile .collection-tile-right, .collection-compact-tile .collection-tile-right .positive-paid { color: var(--label); }
+.collection-compact-tile.collection-status-not_paid .collection-tile-status { color: var(--status-not-paid); }
+.collection-compact-tile.collection-status-partially_paid .collection-tile-status { color: var(--status-partial); }
+.collection-compact-tile.collection-status-overdue .collection-tile-status { color: var(--status-overdue); }
+.collection-compact-tile.collection-status-long_overdue .collection-tile-status { color: var(--status-long-overdue); }
+.collection-compact-tile.collection-status-fully_paid .collection-tile-status { color: var(--positive); }
+.live-shell .collection-name-link[class*="collection-status-"] { color: var(--tint); }
+/* UX-R225-B2-09: radio and checkbox edges stay visible in dark. */
+@media (prefers-color-scheme: dark) { .live-shell input:is([type=checkbox], [type=radio]):not(:checked) { outline: 1px solid var(--control-edge); outline-offset: -1px; } .live-shell input[type=radio]:not(:checked) { border-radius: 50%; } }
+/* After a result the sheet shows only its saved moment and the result lines below it, not the form's borrower row. */
+.selected-payment.in-sheet .payment-saved ~ .payment-context { display: none; }
+/* UX-APPLE-LIST-02: the record's destructive action is a full-width row after its content, away from the everyday actions. */
+.live-shell .record-destructive-row { margin: 24px 0 8px; }
+.live-shell .record-destructive-row > .record-action:not(#_) { display: flex; width: 100%; flex: none; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border: 0; border-radius: 10px; background: var(--bg-cell); }
+.live-shell .record-destructive-row .record-action-label:not(#_) { display: inline; font-size: var(--type-body); }
+.live-shell .record-destructive-row > .record-action:not(#_):active:not(:disabled) { background: var(--fill-pressed); }
+/* UX-APPLE-FORM-03: under 1051 px an on/off setting in a form is a row with its label leading and a switch trailing (the
+   native checkbox drawn as the app's switch, so its role, name and change handling are unchanged). Multi-select checkboxes
+   (allocations, rebates) keep the checkbox. */
+@media (max-width: 1050px) {
+ .live-shell .borrower-record form label:has(> input[type=checkbox]), .live-shell .expense-negative { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+ .live-shell .expense-negative > input[type=checkbox] { order: 2; }
+ .live-shell :is(.borrower-record form label, .expense-negative) > input[type=checkbox] { -webkit-appearance: none; appearance: none; flex: 0 0 51px; width: 51px; height: 31px; min-height: 0; margin: 0; border: 0; border-radius: 16px; outline: 0; cursor: pointer; background: radial-gradient(circle at 15.5px 50%, var(--on-fill) 12.5px, rgba(0, 0, 0, .12) 13px, transparent 14px) var(--control-edge); }
+ .live-shell :is(.borrower-record form label, .expense-negative) > input[type=checkbox]:checked { background: radial-gradient(circle at 35.5px 50%, var(--on-fill) 12.5px, rgba(0, 0, 0, .12) 13px, transparent 14px) var(--tint); }
+ .live-shell :is(.borrower-record form label, .expense-negative) > input[type=checkbox]:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+ .live-shell :is(.borrower-record form label, .expense-negative) > input[type=checkbox]:disabled { opacity: .45; cursor: not-allowed; }
+}
+/* UX-R225-B1-07: a segmented control (About › Appearance › Text size): one rounded track, the chosen segment raised. */
+.live-shell .segmented-control { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: 9px; background: var(--fill-quiet); }
+.live-shell .segmented-option { position: relative; display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 4px 8px; border-radius: 7px; text-align: center; font-size: var(--type-subhead); cursor: pointer; }
+.live-shell .segmented-option.selected { background: var(--bg-elevated); box-shadow: 0 1px 3px var(--shadow); font-weight: 600; }
+.live-shell .segmented-option > input[type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.live-shell .segmented-option:has(> input:focus-visible) { outline: 2px solid var(--tint); outline-offset: 1px; }

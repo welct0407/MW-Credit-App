@@ -155,7 +155,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   const {install,charge}=serve();charge.loanDisplayKey='ผู้กู้ตัวอย่างชื่อยาว - Long synthetic borrower English name with a second long synthetic family name-฿12,000-07/10-2%';await install(page);
   if(info.project.name.startsWith('desktop'))await page.setViewportSize({width:1440,height:900});
   await page.goto(ownerBase);await page.getByRole('button',{name:'Continue with Google'}).click();await page.getByRole('button',{name:'Collection',exact:true}).filter({visible:true}).first().click();await page.locator('.collection-tile-main').first().click();
-  const tile=page.locator('.collection-charge-row').first(),late=tile.locator('.charge-late-line').getByRole('button',{name:/^Increase late charge by 50/});await expect(late).toBeVisible();
+  const tile=page.locator('.collection-charge-row').first(),late=tile.locator('.charge-late-line').getByRole('button',{name:/^More actions for /});await expect(late).toBeVisible();
   // Points of the tile once it stops moving (the reads around it may still shift the list).
   const points=async()=>{await tile.scrollIntoViewIfNeeded();await expect.poll(async()=>{const a=await tile.boundingBox();await page.waitForTimeout(150);const b=await tile.boundingBox();return !!a&&!!b&&a.x===b.x&&a.y===b.y&&a.height===b.height}).toBe(true);return tile.evaluate(el=>{const at=(r:DOMRect,x:number,y:number)=>({x:Math.round(x-r.left),y:Math.round(y-r.top)}),box=el.getBoundingClientRect(),q=(s:string)=>el.querySelector(s)!.getBoundingClientRect();
    const range=document.createRange();range.selectNodeContents(el.querySelector('.charge-loan-text')!);const lines=[...range.getClientRects()].filter(r=>r.width>0),link=q('.charge-loan-link'),left=q('.charge-row-left'),button=q('.charge-late-line button'),dateBox=q('.charge-row-left>strong'),right=q('.charge-row-right');
@@ -166,8 +166,8 @@ test.describe('R163 Collection receipts and the business date',()=>{
    await tile.click({position:p[name]});await expect(page.getByRole('button',{name:'Back to charges'}),name).toBeVisible();
    await page.getByRole('button',{name:'Back to charges'}).click();await expect(tile).toBeVisible();p=await points();
   }
-  // The late-charge button is what the point at its centre hits (no tap sent: it would apply a late charge).
-  expect(await tile.evaluate((el,pt)=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.left+pt.x,r.top+pt.y)?.closest('button')?.getAttribute('aria-label')},p.late)).toMatch(/^Increase late charge by 50/);
+  // The late-charge ··· button is what the point at its centre hits (R225 B4: +50 Late Charge sits in its menu).
+  expect(await tile.evaluate((el,pt)=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.left+pt.x,r.top+pt.y)?.closest('button')?.getAttribute('aria-label')},p.late)).toMatch(/^More actions for /);
   // The loan link keeps its name, its keyboard stop and a tap target at least 44px tall; a tap on the name opens the loan.
   const link=tile.getByRole('button',{name:charge.loanDisplayKey,exact:true});expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);await link.focus();await expect(link).toBeFocused();
   await tile.click({position:p.name});await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
@@ -257,7 +257,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   await expect(items.locator('.payment-light')).toHaveClass([/payment-light-on-time/,/payment-light-late/,/payment-light-overdue/]);
   await expect(items.locator('.payment-light-date')).toHaveText(['02 Oct','03 Oct','06 Oct']);
   await expect(items.nth(1)).toHaveAttribute('title','03 Oct, paid late');await expect(items.nth(2).locator('.visually-hidden')).toHaveText(', overdue');
-  expect(await items.locator('.payment-light').evaluateAll(nodes=>nodes.map(node=>{const s=getComputedStyle(node);return [s.width,s.height,s.backgroundColor]}))).toEqual([['24px','24px','rgb(46, 157, 103)'],['24px','24px','rgb(230, 162, 60)'],['24px','24px','rgb(217, 83, 79)']]);
+  expect(await items.locator('.payment-light').evaluateAll(nodes=>nodes.map(node=>{const s=getComputedStyle(node);return [s.width,s.height,s.backgroundColor]}))).toEqual([['24px','24px','rgb(46, 157, 103)'],['24px','24px','rgb(230, 162, 60)'],['24px','24px','rgb(229, 96, 90)']]);
   await expect(region.locator('.payment-lights-legend')).toHaveText(/On time.*Late.*Overdue/);
   const amountsBox=(await page.locator('.collection-amounts').boundingBox())!,lightsBox=(await region.boundingBox())!,charges=(await page.locator('.collection-charges-heading').boundingBox())!;
   expect(lightsBox.y).toBeGreaterThanOrEqual(amountsBox.y+amountsBox.height-1);expect(charges.y).toBeGreaterThanOrEqual(lightsBox.y+lightsBox.height-1);
@@ -276,7 +276,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   await expect(numbers(page)).toHaveCount(6);await expect(numbers(page).nth(3).locator('dd')).toHaveText('Unavailable');await expect(numbers(page).nth(4).locator('dd')).toHaveText('Unavailable');await expect(numbers(page).nth(5).locator('dd')).toHaveText('Unavailable');await expect(numbers(page).nth(0).locator('dd')).toHaveText('฿20');
   const region=lightsRegion(page);await expect(region).toContainText('Unavailable');await expect(region.locator('ol.payment-lights')).toHaveCount(0);
   await expect(page.locator('.collection-charge')).toHaveCount(1);
-  await page.getByRole('button',{name:'Receive selected charges',exact:true}).click();
+  await page.getByRole('button',{name:'Receive Payment',exact:true}).click();
   await expect(page.getByRole('region',{name:'Selected charges payment',exact:true})).toBeVisible();
  });
  test('R199 a borrower record without lights (no eligible due date yet, or a service without the field)',async({page},info)=>{

@@ -250,7 +250,7 @@
       \ only transitions. Offline reads do not record a refresh failure. Distinct ! badge/tooltip/live status indicates current-page\
       \ refresh failure even without cache; scope epoch blocks late prior-page failures. Successful retry clears failure;\
       \ cached fallback indication is separate. R195: a request cut off by the app going to the background is queued again\
-      \ quietly and does not mark a section failed or show a warning (at most 3 in a row per section)."
+      \ quietly and does not mark a section failed or show a warning (at most 3 in a row per section). R225 batch B4 (DEV): the Dashboard collection progress (remaining and collected, from /api/collection, following nextCursor) uses a quiet no-save read that does not overwrite the Collection board's cache entry."
     "isolation": "Owner issuer/uid and environment namespace; full URL/query and relevant Asia/Bangkok business date keys;\
       \ account/session authorization lease and read-revision guards; no cross-owner/environment/search/date leakage."
     "bounds":

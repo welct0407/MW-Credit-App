@@ -102,7 +102,7 @@
      their labels, and the receipt viewer's ground and backdrop (a photo viewer stays dark). */
   --payment-light-on-time: #2e9d67;
   --payment-light-late: #e6a23c;
-  --payment-light-overdue: #d9534f;
+  --payment-light-overdue: #e5605a; /* UX-R225-B2-10: #202124 on it is 4.7:1 */
   --on-fill-dark: #202124;
   --media-ground: #111111;
   --media-backdrop: #000000;

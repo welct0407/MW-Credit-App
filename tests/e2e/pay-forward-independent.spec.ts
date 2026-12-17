@@ -1,5 +1,5 @@
 import {test,expect,type Page} from './fixtures/test';
-import {chooseLanguagePreservingForm,routeSyntheticPreferences} from './live-controls';
+import {chooseLanguagePreservingForm,routeSyntheticPreferences,paymentScope} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 let server:ChildProcess,base:string;
 test.beforeAll(async({},info)=>{const port=7800+info.workerIndex;base=`http://127.0.0.1:${port}`;server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/payforward-independent-${port}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-key',VITE_FIREBASE_APP_ID:'synthetic-app',VITE_API_ORIGIN:'https://mw-credit-app-read-dev-test.run.app',VITE_COMMAND_API_ORIGIN:'https://mw-credit-app-command-dev-test.run.app',VITE_COMMAND_MODE:'dev-owner-testing'},stdio:'pipe'});await expect.poll(async()=>{try{return(await fetch(base)).status}catch{return 0}},{timeout:20000}).toBe(200)});
@@ -51,7 +51,7 @@ async function setup(page:Page){
   return json({ok:true,kind:'unresolved',safeToUseNewRequestId:false});
  });
  await routeSyntheticPreferences(page);await page.route('https://mw-credit-app-command-dev-test.run.app/api/dashboard',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]})}));
- await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguagePreservingForm(page,'EN');await page.getByRole('button',{name:'Collection',exact:true}).click();await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges',exact:true}).click();
+ await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguagePreservingForm(page,'EN');await page.getByRole('button',{name:'Collection',exact:true}).click();await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();
  await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();const account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});if(!await account.inputValue())await account.selectOption('pf-A');return state;
 }
 const amount=(page:Page)=>page.getByRole('textbox',{name:/^Amount received(?: \*)?$/});
@@ -88,7 +88,7 @@ test('Pay forward: one collapsed row with a count, Paid through, Change; v11 (R1
  await expect(review(page)).toBeEnabled();await review(page).click();
  const sent=s.reviews.at(-1);expect(sent.materialize.map((e:any)=>e.chargeDate)).toEqual([1,2,3,4,5].map(n=>addDays('2026-10-08',n)));expect(sent.principal).toEqual([]);
  await expect(page.locator('.remainder-summary')).toHaveText(/Paid through 13 Oct/);
- await page.getByRole('button',{name:'Confirm payment',exact:true}).click();await expect.poll(()=>s.posts.length).toBe(1);
+ await page.getByRole('button',{name:/^Confirm payment$/i}).click();await expect.poll(()=>s.posts.length).toBe(1);
  const posted=s.posts[0];expect(posted.schemaVersion).toBe(11);expect(posted.amountReceived).toBe('60');expect(posted.materialize).toHaveLength(5);expect(posted.allocations).toHaveLength(6);expect(posted.principal).toEqual([]);
 });
 
@@ -111,7 +111,7 @@ test('Repay principal previews the new outstanding and daily interest and posts 
  await expect(page.locator('.remainder-summary')).toContainText('Next charge 9 Oct · ฿9 · Outstanding 1,000 → 900');
  await expect(review(page)).toBeEnabled();await review(page).click();
  expect(s.reviews.at(-1).principal).toEqual([expect.objectContaining({loanId:'pf-LA',kind:'raise',amount:'100',principalDue:'100'})]);expect(s.reviews.at(-1).materialize).toEqual([]);
- await page.getByRole('button',{name:'Confirm payment',exact:true}).click();await expect.poll(()=>s.posts.length).toBe(1);
+ await page.getByRole('button',{name:/^Confirm payment$/i}).click();await expect.poll(()=>s.posts.length).toBe(1);
  expect(s.posts[0].schemaVersion).toBe(11);expect(s.posts[0].principal).toHaveLength(1);expect(s.posts[0].principal[0]).toMatchObject({loanId:'pf-LA',kind:'raise',chargeId:'pf-due',amount:'100'});
 });
 
@@ -127,7 +127,7 @@ test('the settlement guard blocks Review, and a remainder beyond 93 days shows w
 
 test('plan_changed on review reloads the plan; offline the remainder paths are replaced by a due-only payment',async({page,context})=>{
  const s=await setup(page);await amount(page).fill('60');await auto(page).click();await choice(page,/^Pay forward/).check();await expect(review(page)).toBeEnabled();
- s.drift=true;await review(page).click();await expect(page.getByRole('alert')).toContainText('The allocation plan changed');
+ s.drift=true;await review(page).click();await expect(paymentScope(page).getByRole('alert')).toContainText('The allocation plan changed');
  s.drift=false;await page.getByRole('button',{name:'Use current balances',exact:true}).click();await expect.poll(()=>s.plans.length).toBe(2);await expect(amount(page)).toHaveValue('60');await expect(review(page)).toBeEnabled();
  await context.setOffline(true);
  await expect(page.getByText('Paying forward or repaying principal needs a connection. You can still receive the due amount now.')).toBeVisible();
@@ -185,7 +185,7 @@ test('Ying: Repay principal on a 3,220 slip closes both loans, shows the Closes 
  await expect(page.locator('#remainder-help')).toHaveCount(0);   // nothing blocks Review (the hint slot exists only while a hint is shown)
  await expect(review(page)).toBeEnabled();await review(page).click();
  expect(reviews.at(-1).principal.map((e:any)=>[e.loanId,e.kind,e.amount])).toEqual([['y-LA','settle','1000'],['y-LB','settle','2000']]);
- await page.getByRole('button',{name:'Confirm payment',exact:true}).click();await expect.poll(()=>posts.length).toBe(1);
+ await page.getByRole('button',{name:/^Confirm payment$/i}).click();await expect.poll(()=>posts.length).toBe(1);
  const posted=posts[0];expect(posted.schemaVersion).toBe(11);expect(posted.amountReceived).toBe('3220');expect(posted.materialize).toEqual([]);
  expect(posted.principal).toEqual([{loanId:'y-LA',kind:'settle',chargeId:'y-dueA',chargeDate:'2026-10-08',amount:'1000',accruedInterest:'0',principalDue:'1000'},
   {loanId:'y-LB',kind:'settle',chargeId:'y-dueB',chargeDate:'2026-10-08',amount:'2000',accruedInterest:'0',principalDue:'2000'}]);

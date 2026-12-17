@@ -7,7 +7,11 @@ import type {OwnerOfflineRepository,CachedResponse} from './owner-offline';
 
 type Access={origin:string;offline?:OwnerOfflineRepository;offlineOnly?:boolean;awaitStartup?:()=>Promise<void>;token:()=>Promise<string>;authFailure:(status:number)=>void};
 /** wakeMs: the X-MW-Wake-Deadline offset (15 s by default; the chat service expects 250 s, design R090 §3.4). */
-type Options<T>={origin?:string;signal?:AbortSignal;onCached?:(data:T)=>void;policy?:'cache-first'|'network-only';wakeMs?:number};
+type Options<T>={origin?:string;signal?:AbortSignal;onCached?:(data:T)=>void;policy?:'cache-first'|'network-only';wakeMs?:number;
+ /** R225 B4: a secondary read (the Dashboard's collection figure) that shows its own Unavailable state: it reads saved data but
+  * never saves over the page's own entry (the board keeps what it read), and has no header activity and
+  * no refresh-failure mark. */
+ quiet?:boolean};
 /** Subscribe only mounted read-only views. The caller owns edit/generation guards;
  * this reads the committed bundle without a network request or loading state. */
 /** hold (UX-REFRESH-06): a list's update waits while that list is touched or scrolled (interaction-hold.ts).
@@ -95,7 +99,7 @@ async function read<T>(access:Access,path:string,options:Options<T>,format:'json
  failureEpochs.set(failureScope,failureEpoch);
  // HDR-SYNC-05: a read that could not run because the device is offline (or offline-only) is not a refresh failure
  // (no failed icon: the offline banner explains); the saved-data notice still follows the served fallback.
- const reportFailure=(failed:boolean,cachedFailure=false)=>{if(gated||failureEpoch!==(failureEpochs.get(failureScope)??0))return;refreshFailure(scopeKey,failed&&navigator.onLine&&!access.offlineOnly);failure(scopeKey,failed&&cachedFailure)};
+ const reportFailure=(failed:boolean,cachedFailure=false)=>{if(options.quiet||gated||failureEpoch!==(failureEpochs.get(failureScope)??0))return;refreshFailure(scopeKey,failed&&navigator.onLine&&!access.offlineOnly);failure(scopeKey,failed&&cachedFailure)};
  const controller=new AbortController(),abort=()=>controller.abort();options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)controller.abort();
  let settled=false,denied=false,gated=false,cached:CachedResponse|null=null;
  let httpFailure:{response:Response;data:T;revision:number|null|undefined;cacheRevision:number|null|undefined;scoped:boolean}|null=null;
@@ -128,7 +132,7 @@ async function read<T>(access:Access,path:string,options:Options<T>,format:'json
   // wait. Its activity and deadline start after it. A failed check falls back to saved data silently and records
   // no read failure (gated): the startup banner is the only explanation.
   if(access.awaitStartup){const gate=access.awaitStartup;requireCurrent();await new Promise<void>((resolve,reject)=>{controller.signal.addEventListener('abort',()=>reject(new DOMException('Read cancelled','AbortError')),{once:true});gate().then(resolve,error=>{gated=true;reject(error)})});requireCurrent()}
-  if(!localCursor)done=beginRequest();
+  if(!localCursor&&!options.quiet)done=beginRequest();
   deadline=Date.now()+(localCursor?65000:15000);timer=setTimeout(()=>controller.abort(),deadline-Date.now());
   if(localCursor){
    // SYNC-UX-05: a later page is served from the complete local bundle at once;
@@ -160,7 +164,7 @@ async function read<T>(access:Access,path:string,options:Options<T>,format:'json
     if(current!==undefined&&current!==revision||cacheCurrent!==cacheRevision){revision=current;cacheRevision=cacheCurrent;cached=null;continue}
    }
    if(response.status>=500||response.status===429){httpFailure={response,data,revision,cacheRevision,scoped:cacheAllowed};throw Error('Read temporarily unavailable');}
-   if(response.ok&&cacheAllowed&&revision!=null&&cacheable(data)){
+   if(response.ok&&cacheAllowed&&!options.quiet&&revision!=null&&cacheable(data)){
     try{
      if(!await repository!.syncAuthorized())await repository!.authorize();
      await repository!.saveCachedResponse(key,{data,format,contentType:response.headers.get('Content-Type')??(format==='json'?'application/json':'application/octet-stream')},revision,cacheRevision);
