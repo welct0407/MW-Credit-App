@@ -113,13 +113,26 @@ test('a read-only user sees no business tab or More row; More keeps About, langu
  for(const name of ['About','EN','ไทย','Sign Out'])await expect(more(page).getByRole('button',{name,exact:true})).toBeVisible();
 });
 
-test('a reviewer with Chat finds Review first in More and its count on the More tab',async({page})=>{
+// R225 B5 (owner, Will; reverses B3 decision 5 for reviewers): a reviewer with Chat has the Review tab with its count, and Chat
+// is the first More row (opened from More it has Back to More); a user who is not a reviewer keeps the Chat tab.
+test('a reviewer with Chat has the Review tab with its count and finds Chat first in More',async({page})=>{
  await open(page,{reviewer:true});
- const tab=bar(page).getByRole('button',{name:'More, 1 to do',exact:true});await expect(tab).toBeVisible();await expect(tab.locator('.live-nav-count')).toHaveText('1');
- expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Chat','More, 1 to do']);
- await tab.click();const first=page.locator('.live-more-nav > button').first();await expect(first).toHaveAttribute('aria-label','Review, 1 to do');await expect(first.locator('.live-nav-count')).toHaveText('1');
- await first.click();await expect(page.locator('.review-row').first()).toBeVisible();await oneCurrent(page,'More, 1 to do');
+ const tab=bar(page).getByRole('button',{name:'Review, 1 to do',exact:true});await expect(tab).toBeVisible();await expect(tab.locator('.live-nav-count')).toHaveText('1');
+ expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Review, 1 to do','More']);
+ await expect(bar(page).getByRole('button',{name:'More',exact:true}).locator('.live-nav-count')).toHaveCount(0);
+ await tab.click();await expect(page.locator('.review-row').first()).toBeVisible();await oneCurrent(page,'Review, 1 to do');
+ await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
+ await bar(page).getByRole('button',{name:'More',exact:true}).click();const first=page.locator('.live-more-nav > button').first();await expect(first).toHaveAttribute('aria-label','Chat');
+ await first.click();await expect(page.locator('main[data-workspace="chat"]')).toBeVisible();await oneCurrent(page,'More');
  await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
+});
+test('a user with Chat who is not a reviewer keeps the Chat tab, and More does not list Chat',async({page})=>{
+ await open(page);
+ expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Chat','More']);
+ await bar(page).getByRole('button',{name:'Chat',exact:true}).click();await expect(page.locator('main[data-workspace="chat"]')).toBeVisible();await oneCurrent(page,'Chat');
+ await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
+ await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
+ await expect(page.locator('.live-more-nav').getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);await expect(page.locator('.live-more-nav').getByRole('button',{name:/^Review/})).toHaveCount(0);
 });
 
 test('large titles: the DEV tag beside the Dashboard title, and the bar title appears once a top-level list scrolls',async({page})=>{
@@ -158,8 +171,9 @@ test('iPad portrait: a centred 700 px column, More near 560 px with 44 px langua
 test('from 1051 px the sidebar keeps every destination and there is no More',async({page})=>{
  await open(page,{width:1280,height:900,reviewer:true});
  const sidebar=page.locator('#live-desktop-navigation');await expect(sidebar).toBeVisible();await expect(bar(page)).toBeHidden();
- const entries=await sidebar.locator('nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
- expect(entries).toEqual(['Dashboard','Collection','Payments','Borrowers','Referrers','Expenses','Upcoming Charges','Cash','Management','Chat','Review, 1 to do']);
+ // Review joins once the reviewer check answers, and its count after that: poll the whole list until both have arrived.
+ const entries=()=>sidebar.locator('nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+ await expect.poll(entries,{timeout:10000}).toEqual(['Dashboard','Collection','Payments','Borrowers','Referrers','Expenses','Upcoming Charges','Cash','Management','Chat','Review, 1 to do']);
  await expect(page.getByRole('button',{name:/^More/}).filter({visible:true})).toHaveCount(0);await expect(more(page)).toHaveCount(0);
  for(const name of ['About','Sign Out'])await expect(sidebar.getByRole('button',{name,exact:true})).toBeVisible();
  // A phone left on More that widens past 1051 px lands on a sidebar destination.

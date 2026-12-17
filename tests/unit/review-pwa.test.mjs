@@ -13,13 +13,16 @@ const item=(over={})=>({id:'a'.repeat(64),kind:'approve',state:'open',createdAt:
  approvalAction:{en:'record this payment',th:'บันทึกการชำระนี้'},choices:[],notes:{en:[],th:[]},flags:{unidentified:false,namedByReviewer:false,updated:false},...over});
 const waiting=(over={})=>({state:'waiting',code:'yes',outcome:null,requestedAt:'2026-12-03T07:00:00Z',completedAt:null,by:{partnerId:'P-1',name:'Mint'},mine:true,...over});
 
-test('R202/R225 B3 visibleRoutes: at most five phone tabs ending with More; Review is a tab unless Chat is, then the first More row',()=>{
+test('R202/R225 B3/B5 visibleRoutes: at most five phone tabs ending with More; a reviewer\'s Review is the tab and Chat the first More row',()=>{
  const ids=(location,flags)=>header.visibleRoutes(location,{businessWorkspace:true,chat:true,reviewer:false,...flags}).map(route=>route.id);
- // R225 B3 (decision 5): Dashboard, Collection, Borrowers, then Chat or Review, then More; never more than five.
- assert.deepEqual(ids('mobile-bottom',{reviewer:true}),['dashboard','collection','borrowers','chat','more']);
+ // R225 B3 (decision 5): Dashboard, Collection, Borrowers, then Chat or Review, then More; never more than five. B5 (owner, Will):
+ // a reviewer with Chat has the Review tab and Chat leads More; a user who is not a reviewer keeps the Chat tab.
+ assert.deepEqual(ids('mobile-bottom',{reviewer:true}),['dashboard','collection','borrowers','review','more']);
  assert.deepEqual(ids('mobile-bottom',{}),['dashboard','collection','borrowers','chat','more']);
  assert.deepEqual(ids('mobile-bottom',{chat:false,reviewer:true}),['dashboard','collection','borrowers','review','more']);
- assert.deepEqual(ids('more',{reviewer:true}),['review','payments','referrers','expenses','upcoming','cash','management']);
+ assert.deepEqual(ids('more',{reviewer:true}),['chat','payments','referrers','expenses','upcoming','cash','management']);
+ assert.equal(header.moreDestination('chat',{businessWorkspace:true,chat:true,reviewer:true}),true);assert.equal(header.moreDestination('chat',{businessWorkspace:true,chat:true,reviewer:false}),false);
+ assert.equal(header.moreDestination('review',{businessWorkspace:true,chat:true,reviewer:true}),false);
  assert.deepEqual(ids('more',{}),['payments','referrers','expenses','upcoming','cash','management']);
  assert.equal(ids('more',{chat:false,reviewer:true}).includes('review'),false);
  assert.equal(ids('desktop',{reviewer:true}).at(-1),'review');assert.equal(ids('desktop',{}).includes('review'),false);
@@ -33,13 +36,13 @@ test('R202/R225 B3 visibleRoutes: at most five phone tabs ending with More; Revi
  assert.equal(header.liveTitle('more','cash-accounts',(en)=>en),'More');assert.equal(header.liveTitle('more','cash-accounts',(_,th)=>th),'เพิ่มเติม');
 });
 
-test('R225 B3 visibleRoutes: every location across businessWorkspace x chat x reviewer; tabs and More rows partition the sidebar',()=>{
+test('R225 B3/B5 visibleRoutes: every location across businessWorkspace x chat x reviewer; tabs and More rows partition the sidebar',()=>{
  for(const businessWorkspace of [false,true])for(const chat of [false,true])for(const reviewer of [false,true]){
   const flags={businessWorkspace,chat,reviewer},ids=location=>header.visibleRoutes(location,flags).map(route=>route.id),tabs=ids('mobile-bottom'),more=ids('more'),desktop=ids('desktop'),label=JSON.stringify(flags);
   assert.ok(tabs.length<=5,label+' at most five tabs');assert.equal(tabs.at(-1),'more',label+' More is last');
   assert.deepEqual([...tabs.filter(id=>id!=='more'),...more].sort(),[...desktop].sort(),label+' every sidebar route is a tab or a More row, once');
   assert.equal(tabs.includes('review')&&tabs.includes('chat'),false,label+' Chat and Review are never both tabs');
-  if(chat&&reviewer)assert.equal(more[0],'review',label+' Review leads More');
+  if(chat&&reviewer)assert.equal(more[0],'chat',label+' Chat leads More');if(reviewer)assert.ok(tabs.includes('review'),label+' a reviewer has the Review tab');if(chat&&!reviewer)assert.ok(tabs.includes('chat'),label+' Chat tab');
   for(const id of ['dashboard','payments','referrers','expenses','upcoming','cash','management'])assert.equal(desktop.includes(id),businessWorkspace,label+' '+id);
   assert.equal(header.moreDestination('about',flags),true);assert.equal(header.moreDestination('notifications',flags),true);assert.equal(header.moreDestination('collection',flags),false);
  }

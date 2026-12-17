@@ -5,6 +5,11 @@ type Frame={key:string;node:HTMLElement;scrolls:[number,number][];top:number;lef
 type Gesture={id:number;x:number;y:number;dx:number;lastX:number;lastTime:number;velocity:number;button:HTMLButtonElement;token:symbol;locked:boolean;edge:boolean};
 type Layers={host:HTMLDivElement;front:HTMLDivElement;back:HTMLDivElement;width:number};
 const modalOpen=()=>!!document.querySelector('dialog[open],[aria-modal="true"]');
+// R225 B5: true only while a committed swipe clicks the Back button. The swipe has already slid the page, so changeView runs
+// no view transition then (a second slide; and the swipe's cloned layers repeat the shell's view-transition-names, so the
+// browser would abort it with an unhandled InvalidStateError).
+let swipeCommit=false;
+export const swipeBackCommitting=()=>swipeCommit;
 /** A successful create can replace its temporary chooser/form branch with the saved record. */
 export function replaceBackTransition(parentKey:string){document.dispatchEvent(new CustomEvent('mw-back-replace',{detail:parentKey}))}
 const usable=(button:HTMLButtonElement|null):button is HTMLButtonElement=>!!button&&!button.disabled&&button.isConnected&&button.getClientRects().length>0&&getComputedStyle(button).visibility==='visible';
@@ -131,7 +136,7 @@ export function useSwipeBack(workspaceRef:RefObject<HTMLElement|null>,buttonRef:
    const commit=event.touches.length===0&&point?.identifier===current.id&&active?.token===current.token&&!active.disabled&&latest.current.buttonRef.current===current.button&&usable(current.button)&&!modalOpen()&&(current.dx>=(layers?.width??window.innerWidth)*.35||current.dx>=60&&velocity>.5);
    if(!commit){finish(false);return}
    const oldKey=key();gesture=null;settling=true;committing=true;
-   try{current.button.click()}finally{committing=false}
+   swipeCommit=true;try{current.button.click()}finally{committing=false;swipeCommit=false}
    requestAnimationFrame(()=>{update();finish(key()!==oldKey)});
   };
   const cancel=()=>finish(false);

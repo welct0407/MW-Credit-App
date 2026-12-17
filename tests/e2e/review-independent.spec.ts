@@ -85,12 +85,11 @@ async function open(page:Page,over:Partial<Mock>={},width=360){
 // The bottom bar on a phone, the side navigation on a desktop (1440 px): getByRole sees only the one that is shown.
 const navigation=(page:Page)=>page.locator('.live-bottom-nav,.live-vertical-nav');
 const bar=(page:Page)=>page.locator('.live-bottom-nav button');
-// R225 B3 (decision 5): with Chat a tab too, a phone's Review is the first More row and the More tab carries its count; the
-// sidebar keeps its Review button. reviewTab is the tab that shows Review as current and carries the count at this width.
-const phone=async(page:Page)=>page.locator('.live-bottom-nav').isVisible();
-const reviewTab=(page:Page)=>page.locator('.live-bottom-nav').getByRole('button',{name:/^More/}).or(page.locator('.live-vertical-nav').getByRole('button',{name:/^Review/}));
-const countName=async(page:Page,count:number)=>(await phone(page)?'More, ':'Review, ')+count+' to do';
-const openReview=async(page:Page,thai=false)=>{const name=thai?/^ตรวจสลิป/:/^Review/;if(await phone(page)){await openMore(page);await page.locator('.live-more-nav').getByRole('button',{name}).click()}else await navigation(page).getByRole('button',{name}).click();await expect(page.locator('.review-row').first()).toBeVisible()};
+// R225 B5 (owner, Will; reverses B3 decision 5 for reviewers): a reviewer's phone has the Review tab with its count and Chat
+// moves to More; the sidebar keeps its Review button. reviewTab is the button that shows Review as current and its count.
+const reviewTab=(page:Page)=>navigation(page).getByRole('button',{name:/^Review/});
+const countName=async(_page:Page,count:number)=>'Review, '+count+' to do';
+const openReview=async(page:Page,thai=false)=>{const name=thai?/^ตรวจสลิป/:/^Review/;await navigation(page).getByRole('button',{name}).click();await expect(page.locator('.review-row').first()).toBeVisible()};
 // The app's own back swipe, as a synthetic touch (tests/e2e/header-back-independent.spec.ts): never history.back().
 async function swipeBack(page:Page){
  const touch=(type:string,x:number,y:number)=>page.locator('#main').evaluate((target,{type,x,y})=>{const make=()=>{const data={identifier:1,target,clientX:x,clientY:y};try{return new Touch(data)}catch{return data as unknown as Touch}};const point=make(),touches=type==='touchend'?[]:[point];let event:Event;
@@ -100,12 +99,12 @@ async function swipeBack(page:Page){
 }
 const link=(page:Page)=>page.locator('.review-collection-link'),backToReview=(page:Page)=>page.getByRole('button',{name:'Back to Review'});
 
-test('reviewer at 360 px: five buttons with the count on More, the slip, approve through the confirm step, the wait and the result',async({page})=>{
+test('reviewer at 360 px: five buttons with the count on the Review tab, the slip, approve through the confirm step, the wait and the result',async({page})=>{
  const mock=await open(page);
- // The fifth button (More, R225 B3: Chat is a tab, so Review is the first More row), its count and its accessible name; no label is cut or wraps at 360 px.
- await expect(bar(page)).toHaveCount(5);const button=page.locator('.live-bottom-nav').getByRole('button',{name:'More, 5 to do'});await expect(button).toBeVisible();
+ // The fourth button (Review, R225 B5: a reviewer's Chat is in More), its count and its accessible name; no label is cut or wraps at 360 px.
+ await expect(bar(page)).toHaveCount(5);const button=page.locator('.live-bottom-nav').getByRole('button',{name:'Review, 5 to do'});await expect(button).toBeVisible();
  await expect(button.locator('.live-nav-count')).toHaveText('5');
- await expect(bar(page).locator('.live-nav-label')).toHaveText(['Dashboard','Collection','Borrowers','Chat','More']);
+ await expect(bar(page).locator('.live-nav-label')).toHaveText(['Dashboard','Collection','Borrowers','Review','More']);
  expect(await bar(page).evaluateAll(nodes=>nodes.map(node=>{const label=node.querySelector('.live-nav-label') as HTMLElement,box=node.getBoundingClientRect();return {fits:label.scrollWidth<=label.clientWidth,inside:box.left>=0&&box.right<=innerWidth+0.5,tall:box.height>=44}}))).toEqual(Array(5).fill({fits:true,inside:true,tall:true}));
  await openReview(page);
  // To do: requests by time left (the urgent one first), then the held slip; the count on the tab.
@@ -143,7 +142,7 @@ test('reviewer at 360 px: five buttons with the count on More, the slip, approve
  await expect(page.locator('.review-result')).toContainText('Recorded',{timeout:20000});await expect(page.locator('.review-mine-line')).toHaveText('You answered: approved · 14:00');await expect(page.locator('.review-result')).not.toContainText('You (in the app)');await expect(page.locator('.review-result')).toContainText('Payment recorded: ฿1,100 as Lump Sum.');
  await expect(page.locator('.review-waiting')).toHaveCount(0);expect(mock.posts).toHaveLength(1);
  await page.getByRole('button',{name:'Back to List'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
- await expect(page.locator('.live-bottom-nav').getByRole('button',{name:'More, 4 to do'})).toBeVisible();
+ await expect(page.locator('.live-bottom-nav').getByRole('button',{name:'Review, 4 to do'})).toBeVisible();
  await page.getByRole('tab',{name:'Done'}).click();
  await expect(page.locator('.review-done-row').first()).toContainText('Somchai K. · Recorded');await expect(page.getByRole('heading',{name:'Today, 3 Dec'})).toBeVisible();await expect(page.getByRole('heading',{name:'Yesterday, 2 Dec'})).toBeVisible();
  await expect(page.locator('.review-done-row[data-review-id="receipt-held:30"]')).toContainText('Kai (in the app) cleared · 08:30');
@@ -165,7 +164,7 @@ test('a late tap gets the "already answered" banner; options start with nothing 
  await page.getByRole('button',{name:'Back to List'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
  // The reviewer flag removed: the next list read answers 403 and the page and its button are gone.
  mock.listStatus=403;await page.locator('.live-bottom-nav').getByRole('button',{name:'Collection'}).click();
- await expect(bar(page)).toHaveCount(5);await expect(page.locator('.live-bottom-nav').getByRole('button',{name:/to do|Review/})).toHaveCount(0);await openMore(page);await expect(page.locator('.live-more-nav').getByRole('button',{name:/^Review/})).toHaveCount(0);
+ await expect(bar(page)).toHaveCount(5);await expect(page.locator('.live-bottom-nav').getByRole('button',{name:/to do|Review/})).toHaveCount(0);await expect(page.locator('.live-bottom-nav .live-nav-label')).toHaveText(['Dashboard','Collection','Borrowers','Chat','More']);await openMore(page);await expect(page.locator('.live-more-nav').getByRole('button',{name:/^Review/})).toHaveCount(0);
 });
 
 test('a list read answered 403 gives the four tabs and More without Review',async({page})=>{

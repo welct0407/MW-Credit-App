@@ -21,7 +21,7 @@ import {PaymentRecord as NotificationPaymentRecord} from './PaymentRecord';
 import {liveOfflineEnabled,applicationEnvironment,commandOriginAllowed,chatOriginAllowed,liveConfiguration,firebaseIssuer} from './environment';
 import {RecordAction} from './RecordAction';
 import {HeaderBack,useHeaderBack} from './HeaderBack';
-import {useSwipeBack,replaceBackTransition} from './swipe-back';
+import {useSwipeBack,replaceBackTransition,swipeBackCommitting} from './swipe-back';
 import type {ManagementSection} from './ManagementWorkspace';
 import {managementViews,workspaceViews,visibleRoutes,liveTitle,LiveBrand,type NavigationRoute} from './live/LiveHeader';
 import {MoreView,EnvironmentTag} from './live/MoreView';
@@ -429,7 +429,8 @@ function App() {
     // UX-R225-B3-01: where More was when this page was opened from it, read at the tap (before any later scroll event).
     if(view==='more'&&!savedPayments)moreScroll.current=window.scrollY;
     const change=()=>{flushSync(()=>{clear();if(visit)setReviewVisit({...visit,nonce:Date.now()});setView(next)});if(next==='borrowers'&&user)void load(user)};const transition=(document as Document&{startViewTransition?:(callback:()=>void)=>{finished:Promise<unknown>}}).startViewTransition;
-    if(visit||motion==='none'||!transition){change();return;}
+    // R225 B5: a back swipe has already moved the page, so its Back runs without the transition (swipe-back.ts).
+    if(visit||motion==='none'||!transition||swipeBackCommitting()){change();return;}
     const root=document.documentElement;root.dataset.navMotion=motion;transition.call(document,change).finished.finally(()=>{if(root.dataset.navMotion===motion)delete root.dataset.navMotion});
     }
   }
@@ -582,19 +583,19 @@ function App() {
   useEffect(()=>{if(status!=='ready')return;recordStartupMark('workspaceFirstRender');if(awaitingSession)recordStartupMark('provisionalShown')},[status,awaitingSession]);
   useEffect(()=>{if(offlinePreparation.lastChecked!==null)recordStartupMark('firstSyncDone')},[offlinePreparation.lastChecked]);
   const refreshPull=useWorkspaceGestures(workspace,{refreshing:headerState==='loading',scope:(user?.uid??'')+':'+view+':'+(activeBack?.navigationKey??'root')+':'+searchOpen+':'+status,refreshButtonRef:refreshButton,refreshIdentity:activeRefresh});
-  // R225 B3 (decision 5): Review joins More when Chat is also a tab; the More tab then repeats its count.
-  const reviewInMore=visibleRoutes('more',routeOptions).some(route=>route.id==='review');
+  // R225 B5 (owner, Will; reverses B3 decision 5 for reviewers): Review stays a tab and carries its own count; for a reviewer
+  // Chat is the first More row (visibleRoutes), and the More tab carries no count. Chat has no unread mark to move with it.
   const navigation = (location: 'desktop' | 'mobile-bottom' | 'more') => {
     if (status !== 'ready') return null;
     const routes:NavigationRoute[] = visibleRoutes(location,routeOptions);
     // RV-NAV-03: the Review button carries the count (up to 9, then 9+) and names it.
-    const routeName=(route:NavigationRoute)=>route.id==='review'?navLabel(review.count,thai):route.id==='more'&&reviewInMore&&review.count>0?t('More, '+countBadge(review.count)+' to do','เพิ่มเติม รอ '+countBadge(review.count)+' รายการ'):t(route.en,route.th);
+    const routeName=(route:NavigationRoute)=>route.id==='review'?navLabel(review.count,thai):t(route.en,route.th);
     // Exactly one tab is current: its own view, or More for a view that is not a tab (a More row and what it opened).
     const current=(route:NavigationRoute)=>location==='mobile-bottom'?(route.id==='more'?view==='more'||!tabIds.includes(view):view===route.id):view===route.id&&route.id!=='management';
     // UX-R225-B3-06: in More, Management pushes its own screen with its sections as a list (moreManagement); the More tab
     // itself returns to the root of More.
     const open=(route:NavigationRoute)=>{if(location==='mobile-bottom'&&route.id==='more')setMoreManagement(false);if(location==='more'&&route.id==='management'){void loadManagement().catch(()=>{});setMoreManagement(true);return}if(route.id==='management'){if(!managementExpanded)void loadManagement().catch(()=>{});setManagementExpanded(value=>!value);if(!managementExpanded&&location==='desktop')changeView('management')}else {collapseTabletNavigation();changeView(route.id,undefined,location==='more'?'push':'none')}};
-    const count=(route:NavigationRoute)=>(route.id==='review'||route.id==='more'&&reviewInMore)&&review.count>0;
+    const count=(route:NavigationRoute)=>route.id==='review'&&review.count>0;
     if (!routes.length) return null;
     return <nav className={location === 'mobile-bottom' ? 'live-bottom-nav' : location==='more' ? 'live-more-nav' : 'live-vertical-nav'} aria-label={location==='more'?t('More destinations','รายการเพิ่มเติม'):t('Workspace navigation', 'เมนูพื้นที่ทำงาน')}>{routes.map(route => <React.Fragment key={route.id}><button type="button" aria-label={routeName(route)} title={routeName(route)} aria-expanded={route.id==='management'&&location!=='more'?managementExpanded:undefined} aria-current={current(route) ? 'page' : undefined} onClick={() => open(route)}><span className="live-nav-icon" aria-hidden="true"><Icon name={route.icon}/>{count(route)&&<span className="live-nav-count">{countBadge(review.count)}</span>}</span><span className="live-nav-label">{t(route.en, route.th)}{route.id==='management'&&location!=='more'&&<Icon className="nav-disclosure-icon" name={managementExpanded?'up':'down'}/>}</span>{location==='more'&&<Icon className="more-row-chevron" name="next"/>}</button>{route.id==='management'&&location!=='more'&&managementExpanded&&managementViews.map(item=><button type="button" className="management-nav-item" key={item.id} aria-label={t(item.en,item.th)} title={t(item.en,item.th)} aria-current={view==='management'&&managementSection===item.id?'page':undefined} onClick={()=>{collapseTabletNavigation();setManagementSection(item.id);changeView('management',undefined,'none')}}><span className="live-nav-icon" aria-hidden="true"><Icon name={item.icon}/></span><span className="live-nav-label">{t(item.en,item.th)}</span></button>)}</React.Fragment>)}</nav>;
   };

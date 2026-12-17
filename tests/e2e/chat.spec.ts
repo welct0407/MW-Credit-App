@@ -1,4 +1,4 @@
-import {test,expect,chromium,devices,type BrowserContext,type Page} from './fixtures/test';
+import {test,expect,chromium,devices,touchSession,type BrowserContext,type Page} from './fixtures/test';
 import {spawnSync} from 'node:child_process';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {startCanonicalFixture,fixtureLaunchArgs,assertServed} from './fixtures/canonical-server';
 import {chooseLanguage as chooseLiveLanguage,openMore} from './live-controls';
@@ -202,6 +202,39 @@ test('Chat is the fourth bottom item, before More (R188, R225 B3), and last in t
   }
   await chooseLanguage(page,'EN');
   await openMore(page);await expect(page.locator('.live-more-nav').getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
+ }finally{await context.close()}
+});
+
+// R225 B5 (owner, Will): a reviewer with Chat has the Review tab and Chat is the first More row. Chat opened from More shows
+// "Back to More"; a record opened from a card returns to Chat and Chat returns to More, with the back button and with the
+// app's back swipe from the Safari edge (one More stack, so the swipe-back frames are kept; live-main.tsx moreStack).
+test('R225 B5: a reviewer opens Chat from More; a record in it returns to Chat, then More, with Back and with the swipe',async()=>{
+ test.skip(!mobile,'The tab bar and More are the phone layout');
+ const {context,page,s}=await launch({seed:true,proposal:true,configure:async context=>{await context.route(url=>url.hostname===commandHost&&url.pathname==='/api/review-items',route=>route.fulfill({json:{ok:true,reviewer:true,items:[]}}))}});
+ try{
+  const nav=page.locator('.live-bottom-nav'),more=page.locator('section.more-view'),backToMore=page.getByRole('button',{name:'Back to More',exact:true}),backToChat=page.getByRole('button',{name:'Back to Chat',exact:true});
+  await expect.poll(()=>nav.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(['Dashboard','Collection','Borrowers','Review','More']);
+  const fromMore=async()=>{await openMore(page);const first=more.locator('.live-more-nav button').first();await expect(first).toHaveAttribute('aria-label','Chat');await first.click();
+   await expect(page.locator('main[data-workspace="chat"] .chat-workspace')).toBeVisible();await expect(backToMore).toBeVisible();await expect(nav.getByRole('button',{name:'More',exact:true})).toHaveAttribute('aria-current','page')};
+  const openRecord=async()=>{const open=page.locator('.chat-proposal').getByRole('button',{name:'Open record',exact:true});await open.scrollIntoViewIfNeeded();await open.click();
+   await expect(page.locator('.chat-workspace')).toBeHidden();await expect(page.locator('.chat-record-view').locator('h1,h2').first()).toBeFocused();await expect(backToChat.first()).toBeVisible();await expect(backToMore).toHaveCount(0)};
+  const swipe=async()=>{const main=(await page.locator('main[data-workspace]').boundingBox())!,{width:w,height:h}=page.viewportSize()!,session=await touchSession(page);
+   // Mid-height of the visible part of the page (Back to Chat restores the scrolled thread, so main can start above the screen).
+   const y=Math.round((Math.max(main.y,80)+Math.min(main.y+main.height,h-100))/2);
+   await expect(page.locator('html')).not.toHaveAttribute('data-nav-motion',/./);await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+   await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:12,y}]});
+   for(let i=1;i<=6;i++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:12+w*.6*i/6,y}]});
+   await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await expect(page.locator('[data-back-transition]')).toHaveCount(0);await session.detach()};
+  await fromMore();
+  s.confirmAnswer={state:'done',settledAt:new Date().toISOString(),outcome:{code:null},record:{type:'payment',id:'PM1',paymentId:'PM1'}};
+  await page.locator('.chat-proposal').getByRole('button',{name:'Record ฿700',exact:true}).click();await expect(page.locator('.chat-proposal')).toHaveAttribute('data-state','done');
+  // The back buttons: record, then Chat, then More.
+  await openRecord();await backToChat.first().click();await expect(page.locator('.chat-workspace')).toBeVisible();await expect(backToMore).toBeVisible();
+  await backToMore.click();await expect(more).toBeVisible();await expect(backToMore).toHaveCount(0);
+  // The same path with the back swipe.
+  await fromMore();await openRecord();await page.waitForTimeout(300);
+  await swipe();await expect(page.locator('.chat-workspace')).toBeVisible();await expect(backToMore).toBeVisible();await page.waitForTimeout(300);
+  await swipe();await expect(more).toBeVisible();await expect(backToMore).toHaveCount(0);
  }finally{await context.close()}
 });
 

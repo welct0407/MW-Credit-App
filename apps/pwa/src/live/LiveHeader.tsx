@@ -5,8 +5,9 @@ import type {ManagementSection} from '../ManagementWorkspace';
 // R188 (owner, 27 November 2026): "I hardly use the payment page in the bottom buttons. Let's move it to menu, leave only 4 at
 // the bottom": Payments is not frequent, so the phone bar keeps four and the drawer lists it first (it stays in the sidebar).
 // R225 B3 (UX-APPLE-NAV-02, decision 5): the phone tab bar holds at most five tabs: Dashboard, Collection, Borrowers, then Chat or
-// Review when enabled, then More. When both are enabled Chat is the tab and Review is the first More row. More lists the other
-// routes; from 1051 px the sidebar lists every route and there is no More.
+// Review when enabled, then More. More lists the other routes; from 1051 px the sidebar lists every route and there is no More.
+// R225 B5 (owner, Will; reverses decision 5 for reviewers): when both are enabled Review is the tab (with its count) and Chat is
+// the first More row (chatInMore); a user who is not a reviewer keeps the Chat tab.
 export type LiveView='borrowers'|'collection'|'expenses'|'referrers'|'cash'|'dashboard'|'upcoming'|'loans'|'payments'|'management'|'notifications'|'about'|'chat'|'review'|'more';
 type Translate=(en:string,th:string)=>string;
 export const managementViews=[{id:'partners',en:'Partners',th:'หุ้นส่วน',icon:'partners'},{id:'cash-accounts',en:'Cash Accounts',th:'บัญชีเงินสด',icon:'accounts'},{id:'cash-position',en:'Cash Position',th:'สถานะเงินสด',icon:'cash-position'},{id:'contributions',en:'Contributions',th:'เงินลงทุน',icon:'contributions'},{id:'settlements',en:'Settlements',th:'การจัดสรรกำไร',icon:'settlements'},{id:'assessments',en:'Loan Assessments',th:'ประเมินสินเชื่อ',icon:'assessments'},{id:'analytics',en:'Analytics',th:'การวิเคราะห์',icon:'analytics'}] as const;
@@ -14,15 +15,15 @@ export const workspaceViews = [{id:'dashboard',en:'Dashboard',th:'ภาพร�
 export const moreRoute={id:'more',en:'More',th:'เพิ่มเติม',icon:'more',frequent:true} as const;
 export type NavigationRoute=typeof workspaceViews[number]|typeof moreRoute;
 /** R202: the routes one navigation place shows. Business pages need the business workspace, Chat a chat origin, and Review a
- * reviewer. Desktop (sidebar) shows every allowed route. R225 B3: the phone tab bar shows the frequent routes, Review only when
- * Chat is not also a tab, then More; More lists the rest, Review first when it left the tab bar. */
+ * reviewer. Desktop (sidebar) shows every allowed route. R225 B3/B5: the phone tab bar shows the frequent routes, Chat only when
+ * the user is not also a reviewer (Review takes the tab), then More; More lists the rest, Chat first when it left the tab bar. */
 const BUSINESS_ROUTES:readonly string[]=['expenses','referrers','cash','dashboard','upcoming','loans','payments','management'];
 export function visibleRoutes(location:'desktop'|'mobile-bottom'|'more',{businessWorkspace,chat,reviewer}:{businessWorkspace:boolean;chat:boolean;reviewer:boolean}):NavigationRoute[]{
  const allowed=workspaceViews.filter(route=>(!BUSINESS_ROUTES.includes(route.id)||businessWorkspace)&&(route.id!=='chat'||chat)&&(route.id!=='review'||reviewer));
  if(location==='desktop')return allowed;
- const reviewInMore=chat&&reviewer;
- if(location==='mobile-bottom')return [...allowed.filter(route=>route.frequent&&!(reviewInMore&&route.id==='review')),moreRoute];
- return [...allowed.filter(route=>reviewInMore&&route.id==='review'),...allowed.filter(route=>!route.frequent)];
+ const chatInMore=chat&&reviewer;
+ if(location==='mobile-bottom')return [...allowed.filter(route=>route.frequent&&!(chatInMore&&route.id==='chat')),moreRoute];
+ return [...allowed.filter(route=>chatInMore&&route.id==='chat'),...allowed.filter(route=>!route.frequent)];
 }
 /** The routes a More row opens: a destination opened from More keeps the More tab selected. */
 export function moreDestination(view:LiveView,options:{businessWorkspace:boolean;chat:boolean;reviewer:boolean}){return view==='notifications'||view==='about'||visibleRoutes('more',options).some(route=>route.id===view)}

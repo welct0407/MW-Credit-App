@@ -34,7 +34,7 @@ Key decisions:
 - Tint: `deriveTheme` stays pure and returns light and dark sets; text grade 4.5:1, UI grade 3:1; environment defaults precomputed and unit-tested.
 - Text scaling: `-apple-system-body` on iOS only, plus a per-device Text Size setting (Default, Large, Larger, Largest; local storage); the zoom lock stays.
 - Wide layouts: tab bar up to 1050 px, sidebar from 1051 px with no More view; iPad portrait keeps the tab bar.
-- Tabs: at most five (Dashboard, Collection, Borrowers, Chat or Review if enabled, More); Review goes into More when Chat is also a tab.
+- Tabs: at most five (Dashboard, Collection, Borrowers, Chat or Review if enabled, More). Changed by the owner on 17 December 2026 (see below): a reviewer who also has Chat gets Review as the tab and Chat moves into More; this reverses the plan's first rule, that Review goes into More.
 - Payment sheet: a modal dialog around the unchanged `SelectedCharges`; Cancel routes to the existing leave handling; no backdrop or swipe dismissal; no dialog from 1051 px.
 - One success moment: the sheet result replaces the "Payment received" banner, which stays for payments made outside the sheet.
 - Dashboard progress: client-side from `/api/collection`; "of ฿X" is omitted because collected plus remaining is not the amount due.
@@ -245,6 +245,20 @@ Owner additions to B5 (Will, through the other session, 17 December 2026):
 2. Colour regressions found by Echo (R224 compared with B4) are restored: Dashboard profit figures (green above zero, red below, label colour at zero), status count numbers in their status colour, the Collection row name and remaining amount in the status colour as in R224 (฿0 stays in the label colour), and Collected today green. The neutral bars and section strips stay as intended. Every text colour reaches 4.5:1 in light and dark.
 3. Swipe-back from More destinations (a B3 regression: the scope included `view`, so frames reset on More to destination). The scope is now `moreStack?'more-stack':reviewVisit?'review':view`, with a Review visit counted as part of the More stack when Review is not a bottom tab; Byte changed Archie's exact expression because it broke `review-independent:180`. New spec `more-swipe-back-independent.spec.ts`. Wide layouts are unchanged. Chase's earlier More to Cash crashes were fixture-only (his fixture lacked `accounts` and `dashboard`). One unexplained log line, "Multiple elements found with view-transition-name: workspace", appeared with the stub fixture on More to Cash; not investigated and may predate this change.
 4. Swipe down to close the Receive Payment sheet (`Sheet.tsx`): touch, one finger, modal sheet only; it starts on the bar or in the body when scrolled to the top, and leaves fields, selects, sliders and sideways scrollers alone. At 35% of the sheet height, or fast after 60 px, it clicks Cancel so Cancel's guards run; otherwise it springs back (no animation with reduced motion). A grabber shows under 768 px and takes no height. On the Review step the swipe goes back to entry, as Escape does. The edge swipe stays blocked on the modal. Test limits: the sending state could not be held in a test (Cancel is disabled directly), and Cancel has no draft confirm today, so the guard test injects its own.
+
+Owner change (Will, 17 December 2026, through the other session), reversing the plan's tab decision for reviewers: a reviewer who also has Chat gets Review as the fourth bottom tab with the Review count on that tab, Chat becomes the first row in More and shows "Back to More", and a record opened from a chat card shows "Back to Chat"; non-reviewers keep the Chat tab; the desktop sidebar is unchanged. Unchanged: B3's other tab rules.
+
+Product fix in `swipe-back.ts`: a completed back swipe now navigates without a second view-transition. The second transition aborted with an uncaught error because of duplicate transition names, which affected every back swipe to More added in B5.
+
+CI on `edc6bf1b` (run 50056942824) had failing jobs, handled as follows: `collection-chat-summary:467` at 390 px had only 4 px spare, fixed in the product (the name's max-width at 480 px or less is now 100% minus 124 px); `unified-receiving:39` was a test race during the 420 ms sheet rise (it predates B5, 1 in 18 failures on `872c1d74`), and the test now waits for two consecutive equal reads; `more-tab:158` was flaky, and the test now waits for the full list; `back-consumers:347` was flaky and not caused by B5, and `openReceiptCase` now waits for the harness.
+
+Byte's checks for these changes: `npm test` 1634 tests, 1633 passed, 0 failed; typecheck pass; lint unchanged; review, chat, more-tab and more-swipe-back on mobile-webkit and mobile-chromium 67 passed, 37 skipped; the new reviewer Chat-from-More test 3 of 3 on chromium; header-back 20 passed, 2 skipped. Repeat runs: chat-summary :467 5 of 5, unified-receiving 30 of 30 on each chromium project, more-tab:158 10 of 10, typography 12 of 12.
+
+Chase's targeted check of the swipe and navigation change: pass, no defects. Runs on mobile-webkit and mobile-chromium, on the uncommitted tree on edc6bf1b:
+- More-tab, back-consumers, more-swipe-back, header-back and review specs: 160 passed, 6 skipped. Collection-chat-summary and borrower-chat-button: 36 passed, 2 skipped.
+- Chase's probe, Safari edge and standalone: all 8 More destinations swipe back to More. A completed swipe starts no view transition, and tapping Back still starts one. A cancelled swipe springs back. No page error, console error or unhandled rejection.
+- The Review tab rule and the unchanged sidebar order are confirmed.
+- Not verified: the original InvalidStateError was not reproduced on the old build, only shown absent now; real iOS gestures; wide layouts; Notifications reached from More.
 
 B5 re-run after the fixes and additions (Byte, 2 workers, CI fonts):
 
