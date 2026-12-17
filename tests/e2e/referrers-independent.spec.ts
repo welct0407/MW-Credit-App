@@ -1,5 +1,5 @@
 import {test,expect,type Page} from './fixtures/test';
-import {chooseLanguage} from './live-controls';
+import {chooseLanguage,openDestination} from './live-controls';
 import {referrerMaiDetail,referrerRoute,settlementS1} from './fixtures/referrers-fixture';
 import {spawn,type ChildProcess} from 'node:child_process';
 // R129 (V137) Referrers page: list and search, a referrer's tiles and sections, Pay rebates with a subset unticked through
@@ -33,8 +33,7 @@ async function setup(page:Page,outcome:(body:any)=>Record<string,unknown>=()=>({
  return s;
 }
 async function openReferrers(page:Page){
- if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
- await page.getByRole('button',{name:'Referrers',exact:true}).filter({visible:true}).click();
+ await openDestination(page,'Referrers');
  // The page's own h2, not the header h1 that shows the view title once signed in (both read "Referrers").
  await expect(page.getByRole('heading',{name:'Referrers',exact:true,level:2})).toBeVisible();
 }

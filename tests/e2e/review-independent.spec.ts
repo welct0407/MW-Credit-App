@@ -1,6 +1,7 @@
 import {test,expect,type Page} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {mkdir} from 'node:fs/promises';
+import {openMore} from './live-controls';
 import sharp from 'sharp';
 // R202 Review page on a mocked command API (invented borrowers and slips only): a reviewer has the fifth bottom button with
 // its count at 360 px, opens a request, sees the slip, approves it through the confirm step, waits for the agent and sees the
@@ -84,7 +85,12 @@ async function open(page:Page,over:Partial<Mock>={},width=360){
 // The bottom bar on a phone, the side navigation on a desktop (1440 px): getByRole sees only the one that is shown.
 const navigation=(page:Page)=>page.locator('.live-bottom-nav,.live-vertical-nav');
 const bar=(page:Page)=>page.locator('.live-bottom-nav button');
-const openReview=async(page:Page,thai=false)=>{await navigation(page).getByRole('button',{name:thai?/^ตรวจสลิป/:/^Review/}).click();await expect(page.locator('.review-row').first()).toBeVisible()};
+// R225 B3 (decision 5): with Chat a tab too, a phone's Review is the first More row and the More tab carries its count; the
+// sidebar keeps its Review button. reviewTab is the tab that shows Review as current and carries the count at this width.
+const phone=async(page:Page)=>page.locator('.live-bottom-nav').isVisible();
+const reviewTab=(page:Page)=>page.locator('.live-bottom-nav').getByRole('button',{name:/^More/}).or(page.locator('.live-vertical-nav').getByRole('button',{name:/^Review/}));
+const countName=async(page:Page,count:number)=>(await phone(page)?'More, ':'Review, ')+count+' to do';
+const openReview=async(page:Page,thai=false)=>{const name=thai?/^ตรวจสลิป/:/^Review/;if(await phone(page)){await openMore(page);await page.locator('.live-more-nav').getByRole('button',{name}).click()}else await navigation(page).getByRole('button',{name}).click();await expect(page.locator('.review-row').first()).toBeVisible()};
 // The app's own back swipe, as a synthetic touch (tests/e2e/header-back-independent.spec.ts): never history.back().
 async function swipeBack(page:Page){
  const touch=(type:string,x:number,y:number)=>page.locator('#main').evaluate((target,{type,x,y})=>{const make=()=>{const data={identifier:1,target,clientX:x,clientY:y};try{return new Touch(data)}catch{return data as unknown as Touch}};const point=make(),touches=type==='touchend'?[]:[point];let event:Event;
@@ -94,12 +100,12 @@ async function swipeBack(page:Page){
 }
 const link=(page:Page)=>page.locator('.review-collection-link'),backToReview=(page:Page)=>page.getByRole('button',{name:'Back to review'});
 
-test('reviewer at 360 px: five buttons with the count, the slip, approve through the confirm step, the wait and the result',async({page})=>{
+test('reviewer at 360 px: five buttons with the count on More, the slip, approve through the confirm step, the wait and the result',async({page})=>{
  const mock=await open(page);
- // The fifth button, its count and its accessible name; no label is cut or wraps at 360 px.
- await expect(bar(page)).toHaveCount(5);const button=page.locator('.live-bottom-nav').getByRole('button',{name:'Review, 5 to do'});await expect(button).toBeVisible();
+ // The fifth button (More, R225 B3: Chat is a tab, so Review is the first More row), its count and its accessible name; no label is cut or wraps at 360 px.
+ await expect(bar(page)).toHaveCount(5);const button=page.locator('.live-bottom-nav').getByRole('button',{name:'More, 5 to do'});await expect(button).toBeVisible();
  await expect(button.locator('.live-nav-count')).toHaveText('5');
- await expect(bar(page).locator('.live-nav-label')).toHaveText(['Dashboard','Collection','Borrowers','Chat','Review']);
+ await expect(bar(page).locator('.live-nav-label')).toHaveText(['Dashboard','Collection','Borrowers','Chat','More']);
  expect(await bar(page).evaluateAll(nodes=>nodes.map(node=>{const label=node.querySelector('.live-nav-label') as HTMLElement,box=node.getBoundingClientRect();return {fits:label.scrollWidth<=label.clientWidth,inside:box.left>=0&&box.right<=innerWidth+0.5,tall:box.height>=44}}))).toEqual(Array(5).fill({fits:true,inside:true,tall:true}));
  await openReview(page);
  // To do: requests by time left (the urgent one first), then the held slip; the count on the tab.
@@ -137,13 +143,13 @@ test('reviewer at 360 px: five buttons with the count, the slip, approve through
  await expect(page.locator('.review-result')).toContainText('Recorded',{timeout:20000});await expect(page.locator('.review-mine-line')).toHaveText('You answered: approved · 14:00');await expect(page.locator('.review-result')).not.toContainText('You (in the app)');await expect(page.locator('.review-result')).toContainText('Payment recorded: ฿1,100 as Lump Sum.');
  await expect(page.locator('.review-waiting')).toHaveCount(0);expect(mock.posts).toHaveLength(1);
  await page.getByRole('button',{name:'Back to list'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
- await expect(page.locator('.live-bottom-nav').getByRole('button',{name:'Review, 4 to do'})).toBeVisible();
+ await expect(page.locator('.live-bottom-nav').getByRole('button',{name:'More, 4 to do'})).toBeVisible();
  await page.getByRole('tab',{name:'Done'}).click();
  await expect(page.locator('.review-done-row').first()).toContainText('Somchai K. · Recorded');await expect(page.getByRole('heading',{name:'Today, 3 Dec'})).toBeVisible();await expect(page.getByRole('heading',{name:'Yesterday, 2 Dec'})).toBeVisible();
  await expect(page.locator('.review-done-row[data-review-id="receipt-held:30"]')).toContainText('Kai (in the app) cleared · 08:30');
 });
 
-test('a late tap gets the "already answered" banner; options start with nothing chosen; a non-reviewer keeps four buttons',async({page})=>{
+test('a late tap gets the "already answered" banner; options start with nothing chosen; a non-reviewer has no Review row or count',async({page})=>{
  const mock=await open(page,{decide:(id,_body,state)=>{const row=state.items.find(entry=>entry.id===id)!;Object.assign(row,{state:'closed',closedAt:'2026-12-03T07:10:00Z',codes:[],answerable:false,decided:{...KAI,channel:'instagram'},result:{status:'APPROVED',en:'Approved. Recording now.',th:'อนุมัติแล้ว กำลังบันทึกรายการ'}});return {status:409,body:{ok:false,code:'already_decided',decidedBy:KAI,channel:'instagram',item:row}}}});
  await openReview(page);
  // Options: nothing preselected, Confirm disabled until a card is chosen.
@@ -159,16 +165,16 @@ test('a late tap gets the "already answered" banner; options start with nothing 
  await page.getByRole('button',{name:'Back to list'}).last().click();await expect(page.locator('.review-tab-count')).toHaveText('4');
  // The reviewer flag removed: the next list read answers 403 and the page and its button are gone.
  mock.listStatus=403;await page.locator('.live-bottom-nav').getByRole('button',{name:'Collection'}).click();
- await expect(bar(page)).toHaveCount(4);await expect(page.locator('.live-bottom-nav').getByRole('button',{name:/Review/})).toHaveCount(0);
+ await expect(bar(page)).toHaveCount(5);await expect(page.locator('.live-bottom-nav').getByRole('button',{name:/to do|Review/})).toHaveCount(0);await openMore(page);await expect(page.locator('.live-more-nav').getByRole('button',{name:/^Review/})).toHaveCount(0);
 });
 
-test('a list read answered 403 gives the four buttons',async({page})=>{
+test('a list read answered 403 gives the four tabs and More without Review',async({page})=>{
  const mock=await open(page,{listStatus:403});
  await expect.poll(()=>mock.listReads).toBeGreaterThan(0);
- await expect(page.locator('.live-bottom-nav .live-nav-label')).toHaveText(['Dashboard','Collection','Borrowers','Chat']);
- // Moving between pages asks again and still shows four.
+ await expect(page.locator('.live-bottom-nav .live-nav-label')).toHaveText(['Dashboard','Collection','Borrowers','Chat','More']);
+ // Moving between pages asks again and still shows four tabs and More.
  await page.locator('.live-bottom-nav').getByRole('button',{name:'Borrowers'}).click();await expect.poll(()=>mock.listReads).toBeGreaterThan(1);
- await expect(bar(page)).toHaveCount(4);await expect(page.locator('.live-bottom-nav').getByRole('button',{name:/Review/})).toHaveCount(0);
+ await expect(bar(page)).toHaveCount(5);await expect(page.locator('.live-bottom-nav').getByRole('button',{name:/to do|Review/})).toHaveCount(0);
 });
 
 test('R215 link: a review item opens its borrower in Collection; Back and the swipe return to the same item',async({page})=>{
@@ -185,14 +191,14 @@ test('R215 link: a review item opens its borrower in Collection; Back and the sw
  // (The position is read at the tap itself: Playwright may scroll the link clear of the sticky bars before it clicks.)
  await page.setViewportSize({width:440,height:420});await page.evaluate(()=>{window.scrollTo(0,160);document.addEventListener('click',()=>{(window as any).leftAt=scrollY},{capture:true,once:true})});
  await link(page).click();const left=await page.evaluate(()=>(window as any).leftAt as number);expect(left).toBeGreaterThan(0);
- await expect(navigation(page).getByRole('button',{name:'Collection'})).toHaveAttribute('aria-current','page');await expect(navigation(page).getByRole('button',{name:/^Review/})).not.toHaveAttribute('aria-current','page');
+ await expect(navigation(page).getByRole('button',{name:'Collection'})).toHaveAttribute('aria-current','page');await expect(reviewTab(page)).not.toHaveAttribute('aria-current','page');
  await expect(page.locator('.collection-name-link')).toHaveText('Nok S.');await expect(page.locator('.collection-charge-row')).toHaveCount(1);await expect(page.locator('.collection-charge-row')).toContainText('Nok S.-฿20,000-01/11-10%');
  await expect(page.locator('header').getByRole('button',{name:'Back to review'})).toBeVisible();await expect(page.getByRole('button',{name:'Back to Collection'})).toHaveCount(0);
  expect(mock.collectionReads).toContain('/api/collection/B-2/charges');await expect(page.locator('.collection-compact-tile')).toHaveCount(2);await expect(page.getByText('No borrowers in Collection today.')).toHaveCount(0);
  // Back: the same item, the same scroll position, focus on the link, the chosen option still chosen, and no list read.
  const lists=mock.listReads,reads=mock.itemReads;await backToReview(page).click();
  await expect(page.getByRole('heading',{name:'Slip ฿5,000 from Nok S.: choose how to use ฿4,400'})).toBeVisible();await expect(page.getByRole('radio',{name:/^pay forward/})).toBeChecked();
- await expect(navigation(page).getByRole('button',{name:/^Review/})).toHaveAttribute('aria-current','page');
+ await expect(reviewTab(page)).toHaveAttribute('aria-current','page');
  await expect(link(page)).toBeFocused();await expect.poll(()=>page.evaluate(()=>scrollY)).toBe(left);
  expect(mock.listReads).toBe(lists);expect(mock.itemReads).toBe(reads);await page.setViewportSize({width:440,height:780});
  // The swipe (the app's own gesture) does the same; a second swipe goes to the list, not out of Review.
@@ -221,10 +227,10 @@ test('R215 mine: my answer is green and leaves the count while it is applied, th
  await page.locator(`.review-row[data-review-id="${APPROVE}"]`).click();await page.locator('.review-actions').getByRole('button',{name:'Approve ฿1,100'}).click();// (IMPL-04: the bottom-bar count drops with the answer itself; the list read that follows fails here and changes nothing.)
  mock.listStatus=503;await page.locator('.review-confirm').getByRole('button',{name:'Approve ฿1,100'}).click();
  await expect(page.locator('.review-waiting')).toHaveClass(/review-banner-mine/);await expect(page.locator('.review-status-line .review-pill-mine')).toHaveText('You approved');
- await expect(navigation(page).getByRole('button',{name:'Review, 4 to do'})).toBeVisible();await expect(page.locator('.review-status-line')).not.toContainText('min left');await expect(page.locator('.review-status-line')).toContainText('also on Instagram');
+ await expect(reviewTab(page)).toHaveAccessibleName(await countName(page,4));await expect(page.locator('.review-status-line')).not.toContainText('min left');await expect(page.locator('.review-status-line')).toContainText('also on Instagram');
  mock.listStatus=200;
  await page.getByRole('button',{name:'Back to list'}).first().click();
- await expect(page.getByRole('heading',{name:'Answered by you · being applied'})).toBeVisible();await expect(page.locator('.review-tab-count')).toHaveText('4');await expect(navigation(page).getByRole('button',{name:'Review, 4 to do'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Answered by you · being applied'})).toBeVisible();await expect(page.locator('.review-tab-count')).toHaveText('4');await expect(reviewTab(page)).toHaveAccessibleName(await countName(page,4));
  const mine=page.locator(`.review-row[data-review-id="${APPROVE}"]`);await expect(mine.locator('.review-pill-mine')).toHaveText('You approved');await expect(mine.locator('.review-row-wait')).toHaveText('Answered 14:00');await expect(mine).not.toContainText('min left');await expect(other).toContainText('min left');
  expect(await page.locator('.review-row').last().getAttribute('data-review-id')).toBe(APPROVE);
  expect(await mine.locator('.review-pill-mine').evaluate(node=>{const style=getComputedStyle(node);return [style.backgroundColor,style.color,!!node.querySelector('svg')]})).toEqual(['rgb(20, 108, 46)','rgb(255, 255, 255)',true]);
@@ -248,7 +254,7 @@ test('R215 mine: my answer is green and leaves the count while it is applied, th
 test('review screens for the UX review',async({page},info)=>{
  test.skip(!process.env.REVIEW_SCREENS,'set REVIEW_SCREENS=<directory> to save the screens');test.setTimeout(120000);
  const width=Number(process.env.REVIEW_WIDTH)||360,directory=`${process.env.REVIEW_SCREENS}/${info.project.name}${width===360?'':'-'+width}`;await mkdir(directory,{recursive:true});
- const toList=async(thai:boolean)=>{await navigation(page).getByRole('button',{name:thai?/^ตรวจสลิป/:/^Review/}).click();await expect(page.locator('.review-row').first()).toBeVisible()};
+ const toList=(thai:boolean)=>openReview(page,thai);
  for(const thai of [false,true]){
   const tag=thai?'th':'en',shot=(name:string)=>page.screenshot({path:`${directory}/${name}-${tag}.png`,fullPage:true});
   // The phone's own view scrolled to the end (RV-IMPL-01: the sticky bar covers nothing).

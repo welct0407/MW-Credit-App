@@ -1,0 +1,170 @@
+import {test,expect,chromium,runsOnce,type Page} from './fixtures/test';
+import {startCanonicalFixture,fixtureLaunchArgs,assertServed} from './fixtures/canonical-server';
+import {spawn,type ChildProcess} from 'node:child_process';
+// R225 B3 (NAV-02, NAV-03, NAV-05): the phone's menu drawer became the More tab. Four tabs (Dashboard, Collection, Borrowers,
+// then Chat or Review) and More, never more than five, always exactly one current; every More row opens its page with a Back
+// that returns to More; a read-only user sees no business rows; a reviewer with Chat finds Review in More with the count on the
+// More tab; signed out (and while an update waits) the account controls sit on the status card; from 1051 px the sidebar is
+// unchanged and there is no More. Large titles collapse into the bar on scroll; the DEV tag sits beside the title. Invented
+// borrowers and review rows only, on mocked read, command and chat APIs.
+const READ='https://mw-credit-app-read-dev-test.run.app',COMMAND='https://mw-credit-app-command-dev-test.run.app',CHAT='https://mw-credit-app-chat-dev-test.run.app';
+const servers:ChildProcess[]=[];let business:string,readOnly:string;
+function serve(port:number,env:Record<string,string>){
+ const server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/playwright-more-tab-${port}-${Date.now()}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-test-key',VITE_FIREBASE_APP_ID:'synthetic-app-id',VITE_API_ORIGIN:READ,VITE_COMMAND_API_ORIGIN:COMMAND,...env},stdio:'ignore'});
+ servers.push(server);return `http://127.0.0.1:${port}`;
+}
+test.beforeAll(async({},info)=>{
+ business=serve(9500+info.workerIndex,{VITE_COMMAND_MODE:'dev-owner-testing',VITE_CHAT_API_ORIGIN:CHAT});
+ readOnly=serve(9700+info.workerIndex,{});
+ for(const base of [business,readOnly])await expect.poll(async()=>{try{return(await fetch(base)).status}catch{return 0}},{timeout:30000}).toBe(200);
+});
+test.afterAll(()=>{for(const server of servers)server.kill()});
+test.setTimeout(150000);
+const authMock=`let listener;export const browserLocalPersistence='local';export const inMemoryPersistence='memory';export const browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){}export function onAuthStateChanged(a,fn){listener=fn;fn(null);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener({uid:'synthetic-more',getIdToken:async()=>'synthetic-bearer'})};export async function signOut(){listener(null)};`;
+const borrowers=Array.from({length:40},(_,i)=>({id:'more-b-'+i,name:'ชื่อ '+i,borrowerDisplayName:'ชื่อ '+i+' - English '+i,totalProfitEarned:'10',createdDate:'2026-10-07',hasActiveLoan:true,outstandingPrincipal:'9000',note:null}));
+const reviewItem={id:'a'.repeat(64),kind:'approve',state:'open',createdAt:'2026-12-03T02:02:00Z',expiresAt:'2099-12-03T11:20:00Z',closedAt:null,updatedAt:'2026-12-03T02:02:00Z',hasImage:false,decision:{state:'none',code:null,outcome:null,requestedAt:null,completedAt:null,by:null,mine:false},answerable:true,codes:['yes','reject'],designationOpen:false,notice:{en:'Slip ฿100 from Synthetic A.: approval needed',th:'สลิป ฿100 จาก Synthetic A.: รออนุมัติ'},decided:null,result:null,facts:{borrowerId:'more-b-1',borrowerName:{en:'Synthetic A.',th:'Synthetic A.'},amount:'100',transferAt:'2026-12-03 09:02',account:'Bank ••0000',bankReference:'000',lines:{en:[],th:[]},warnLines:{en:[],th:[]}},approvalAction:{en:'record ฿100',th:'บันทึก ฿100'},choices:[],notes:{en:[],th:[]},flags:{unidentified:false,namedByReviewer:false,updated:false}};
+// Phone and portrait-tablet projects keep their own size; a wider project runs the phone checks at 390 px.
+async function open(page:Page,{base=business,width,height,reviewer=false,signIn=true}:{base?:string;width?:number;height?:number;reviewer?:boolean;signIn?:boolean}={}){
+ const project=page.viewportSize()!,stacked=project.width<=1050;await page.setViewportSize({width:width??(stacked?project.width:390),height:height??(stacked?project.height:844)});page.on('pageerror',error=>console.log('pageerror: '+error.message));
+ await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:authMock}));
+ const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'},envelope={ok:true,source:'dev',businessDate:'2026-12-03',timezone:'Asia/Bangkok',asOf:new Date().toISOString(),horizonEnd:'2027-03-03',reviewRequired:false,nextCursor:null};
+ await page.route(READ+'/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify(path==='/api/borrowers'?{...envelope,items:borrowers}:{...envelope,items:[]})}).catch(()=>{})});
+ await page.route(CHAT+'/**',r=>r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,threads:[],models:[],items:[]})}).catch(()=>{}));
+ await page.route(COMMAND+'/**',r=>{const request=r.request(),path=new URL(request.url()).pathname,json=(body:unknown,status=200)=>r.fulfill({status,contentType:'application/json',headers:cors,body:JSON.stringify(body)}).catch(()=>{});
+  if(request.method()==='OPTIONS')return r.fulfill({status:204,headers:cors}).catch(()=>{});
+  if(path==='/api/review-items')return reviewer?json({ok:true,reviewer:true,items:[reviewItem]}):json({ok:false,code:'access_denied'},403);
+  if(path==='/api/preferences')return json({ok:true,item:{language:'English',statementAccountId:null,statementDate:null},accounts:[],dates:[]});
+  if(path==='/api/cash-overview')return json({dashboard:{},accounts:[]});
+  if(path==='/api/dashboard')return json({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]});
+  return json({...envelope,ok:true,item:null,items:[],accounts:[],dates:[],months:[]})});
+ await page.goto(base);
+ if(signIn){await page.getByRole('button',{name:'Continue with Google',exact:true}).click();await expect(page.locator('.live-bottom-nav,#live-desktop-navigation').filter({visible:true}).first()).toBeVisible();}
+}
+const bar=(page:Page)=>page.locator('nav.live-bottom-nav'),more=(page:Page)=>page.locator('section.more-view');
+const labels=(page:Page)=>bar(page).locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+async function oneCurrent(page:Page,name:string|RegExp){await expect(bar(page).locator('button[aria-current="page"]')).toHaveCount(1);await expect(bar(page).getByRole('button',{name,exact:typeof name==='string'})).toHaveAttribute('aria-current','page')}
+
+test('four tabs and More, one current at a time; every More row opens its page and Back returns to More',async({page})=>{
+ await open(page);
+ expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Chat','More']);
+ for(const tab of ['Dashboard','Collection','Borrowers','More']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await oneCurrent(page,tab)}
+ // More: the drawer's destinations first, then its account controls (no tab repeated, no menu button anywhere).
+ await expect(more(page)).toBeVisible();await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toHaveCount(0);await expect(page.locator('.live-menu-dialog')).toHaveCount(0);
+ const rows=await page.locator('.live-more-nav > button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+ expect(rows).toEqual(['Payments','Referrers','Expenses','Upcoming charges','Cash','Management']);
+ for(const name of [/^(?:Waiting to sync|Saved changes)/,'About','EN','ไทย','Sign out'])await expect(more(page).getByRole('button',{name,exact:typeof name==='string'})).toBeVisible();
+ // Each destination row: its page, More still current, and Back to More.
+ for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming charges','upcoming'],['Cash','cash']] as const){
+  await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();
+  await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();await expect(more(page)).toHaveCount(0);await oneCurrent(page,'More');
+await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
+ }
+ // Management opens its sections in place; a section opens with Back to More too.
+ await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await expect(page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true})).toHaveAttribute('aria-expanded','true');
+ await page.locator('.live-more-nav .management-nav-item').first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await oneCurrent(page,'More');
+ await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
+ // About and Saved changes from More come back to More too.
+ await more(page).getByRole('button',{name:'About',exact:true}).click();await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible();await oneCurrent(page,'More');
+ await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
+ await more(page).getByRole('button',{name:/^(?:Waiting to sync|Saved changes)/}).click();await expect(more(page)).toHaveCount(0);await oneCurrent(page,'More');await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
+ // The language choice in More changes the language where it is.
+ await more(page).getByRole('button',{name:'ไทย',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('lang','th');await expect(more(page)).toBeVisible();await oneCurrent(page,'เพิ่มเติม');
+ await more(page).getByRole('button',{name:'EN',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('lang','en');
+});
+
+// UX-R225-B3-01 and B3-05: a page pushed from a scrolled More opens at the top and Back to More returns to the same place;
+// More rows end in a chevron in the secondary label colour.
+test('a page opened from a scrolled More starts at the top; Back to More returns to where More was',async({page})=>{
+ await open(page,{height:560});await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
+ const chevron=page.locator('.live-more-nav .more-row-chevron').first();
+ expect(await chevron.evaluate(svg=>{const probe=document.createElement('span');probe.style.color='var(--label-secondary)';document.body.append(probe);const expected=getComputedStyle(probe).color;probe.remove();return getComputedStyle(svg).color===expected&&svg.querySelector('path')?.getAttribute('d')})).toBe('m9 5 7 7-7 7');
+ await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();
+ // Scrolled so the row is in view, then tapped where it is (Playwright's own click could scroll it first).
+ const scrolled=await page.locator('.live-more-nav .management-nav-item').first().evaluate(row=>{row.scrollIntoView({block:'center'});return window.scrollY});expect(scrolled).toBeGreaterThan(50);
+ await page.locator('.live-more-nav .management-nav-item').first().evaluate(row=>(row as HTMLElement).click());await expect(page.locator('main[data-workspace="management"]')).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+ await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(scrolled);
+ const about=more(page).getByRole('button',{name:'About',exact:true}),aboutScrolled=await about.evaluate(row=>{row.scrollIntoView({block:'center'});return window.scrollY});expect(aboutScrolled).toBeGreaterThan(50);
+ await about.evaluate(row=>(row as HTMLElement).click());await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+ await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(aboutScrolled);
+ // UX-R225-B3-02: a tapped tab keeps no hover fill (the selected label keeps its contrast).
+ await bar(page).getByRole('button',{name:'Borrowers',exact:true}).hover();
+ expect(await bar(page).getByRole('button',{name:'Borrowers',exact:true}).evaluate(e=>getComputedStyle(e).backgroundColor)).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
+});
+
+test('a read-only user sees no business tab or More row; More keeps About, language and Sign out',async({page})=>{
+ await open(page,{base:readOnly});
+ expect(await labels(page)).toEqual(['Collection','Borrowers','More']);
+ await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
+ await expect(page.locator('.live-more-nav')).toHaveCount(0);
+ for(const name of ['Payments','Referrers','Expenses','Cash','Management','Dashboard'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
+ for(const name of ['About','EN','ไทย','Sign out'])await expect(more(page).getByRole('button',{name,exact:true})).toBeVisible();
+});
+
+test('a reviewer with Chat finds Review first in More and its count on the More tab',async({page})=>{
+ await open(page,{reviewer:true});
+ const tab=bar(page).getByRole('button',{name:'More, 1 to do',exact:true});await expect(tab).toBeVisible();await expect(tab.locator('.live-nav-count')).toHaveText('1');
+ expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Chat','More, 1 to do']);
+ await tab.click();const first=page.locator('.live-more-nav > button').first();await expect(first).toHaveAttribute('aria-label','Review, 1 to do');await expect(first.locator('.live-nav-count')).toHaveText('1');
+ await first.click();await expect(page.locator('.review-row').first()).toBeVisible();await oneCurrent(page,'More, 1 to do');
+ await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
+});
+
+test('large titles: the DEV tag beside the Dashboard title, and the bar title appears once a top-level list scrolls',async({page})=>{
+ await open(page,{height:700});
+ const shell=page.locator('.live-shell'),large=page.locator('.large-title'),barTitle=page.locator('.topbar .live-bar-title');
+ await bar(page).getByRole('button',{name:'Dashboard',exact:true}).click();await expect(large).toContainText('Dashboard');await expect(large.locator('.env-tag')).toHaveText('DEV');
+ await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
+ await bar(page).getByRole('button',{name:'Borrowers',exact:true}).click();await expect(page.locator('.borrower-tile-main')).toHaveCount(40);
+ await expect(large).toContainText('Borrowers');await expect(page.locator('.large-title-block').getByRole('button',{name:'Search borrowers',exact:true})).toBeVisible();
+ await page.evaluate(()=>window.scrollTo(0,0));await expect(shell).not.toHaveAttribute('data-title-collapsed',/.*/);await expect.poll(()=>barTitle.evaluate(e=>getComputedStyle(e).opacity)).toBe('0');
+ await page.evaluate(()=>window.scrollTo(0,600));await expect(shell).toHaveAttribute('data-title-collapsed','');await expect.poll(()=>barTitle.evaluate(e=>getComputedStyle(e).opacity)).toBe('1');
+ await expect(barTitle).toContainText('Borrowers');await expect(barTitle.locator('.env-tag')).toHaveText('DEV');
+ // UX-R225-B3-04: at the largest Text Size the bar title stays one line at 17 px and the bar keeps its height.
+ const header=page.locator('.topbar'),before=(await header.boundingBox())!.height;
+ await bar(page).getByRole('button',{name:'More',exact:true}).click();await more(page).getByRole('button',{name:'Upcoming charges',exact:true}).click();await expect(page.locator('main[data-workspace="upcoming"]')).toBeVisible();
+ const title=page.locator('.topbar .live-bar-title h1'),size=await title.evaluate(h=>getComputedStyle(h).fontSize);
+ await page.evaluate(()=>{document.documentElement.style.setProperty('--text-scale','1.5');window.scrollTo(0,400)});
+ expect(await title.evaluate(h=>({size:getComputedStyle(h).fontSize,wrap:getComputedStyle(h).whiteSpace,overflow:getComputedStyle(h).textOverflow,oneLine:h.getBoundingClientRect().height<1.6*parseFloat(getComputedStyle(h).fontSize)}))).toEqual({size,wrap:'nowrap',overflow:'ellipsis',oneLine:true});
+ expect(Math.abs((await header.boundingBox())!.height-before)).toBeLessThanOrEqual(1);
+ await page.evaluate(()=>document.documentElement.style.removeProperty('--text-scale'));
+});
+
+test('from 1051 px the sidebar keeps every destination and there is no More',async({page})=>{
+ await open(page,{width:1280,height:900,reviewer:true});
+ const sidebar=page.locator('#live-desktop-navigation');await expect(sidebar).toBeVisible();await expect(bar(page)).toBeHidden();
+ const entries=await sidebar.locator('nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+ expect(entries).toEqual(['Dashboard','Collection','Payments','Borrowers','Referrers','Expenses','Upcoming charges','Cash','Management','Chat','Review, 1 to do']);
+ await expect(page.getByRole('button',{name:/^More/}).filter({visible:true})).toHaveCount(0);await expect(more(page)).toHaveCount(0);
+ for(const name of ['About','Sign out'])await expect(sidebar.getByRole('button',{name,exact:true})).toBeVisible();
+ // A phone left on More that widens past 1051 px lands on a sidebar destination.
+ await page.setViewportSize({width:390,height:844});await bar(page).getByRole('button',{name:/^More/}).click();await expect(more(page)).toBeVisible();
+ await page.setViewportSize({width:1280,height:900});await expect(more(page)).toHaveCount(0);await expect(page.locator('main[data-workspace="dashboard"]')).toBeVisible();
+});
+
+test('signed out on a phone: no menu button; the card keeps About and the language choice',async({page})=>{
+ await open(page,{signIn:false});
+ await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();
+ await expect(bar(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toHaveCount(0);
+ const card=page.locator('.access-blocked');await expect(card.getByRole('button',{name:'About',exact:true})).toBeVisible();await expect(card.getByRole('button',{name:'ไทย',exact:true})).toBeVisible();
+ // The card's own About and language are not repeated by the account controls below it.
+ await expect(page.getByRole('button',{name:'About',exact:true}).filter({visible:true})).toHaveCount(1);await expect(page.getByRole('button',{name:'ไทย',exact:true}).filter({visible:true})).toHaveCount(1);
+});
+
+test('installed app on a phone: Install app and Update and reload sit on the signed-out card',async({},info)=>{
+ test.skip(!runsOnce(info),'The built canonical app with its service worker runs once');
+ const fixture=await startCanonicalFixture(),browser=await chromium.launch({args:fixtureLaunchArgs(fixture.port)});
+ try{
+  const context=await browser.newContext({viewport:{width:390,height:844}});await context.route('**/*',r=>new URL(r.request().url()).hostname==='dev-lm.mw-credit.com'?r.continue():r.abort());
+  const page=await context.newPage();await page.goto('https://dev-lm.mw-credit.com');assertServed(fixture);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+  const card=page.locator('.card-account-controls').filter({visible:true});
+  await page.evaluate(()=>{const event=new Event('beforeinstallprompt',{cancelable:true});Object.assign(event,{prompt:async()=>{},userChoice:Promise.resolve({outcome:'dismissed'})});window.dispatchEvent(event)});
+  await expect(card.getByRole('button',{name:'Install app',exact:true})).toBeVisible();
+  fixture.setVersion('more-tab-next');await page.evaluate(async()=>{await(await navigator.serviceWorker.getRegistration())!.update()});
+  await expect(card.getByRole('button',{name:'Update and reload',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toHaveCount(0);
+ }finally{await browser.close();await fixture.close()}
+});

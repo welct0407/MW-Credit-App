@@ -1,8 +1,5 @@
 @import "./chat/chat.css";
-.live-shell { --section-heading-fill: var(--theme-section-fill, var(--fill-muted)); --group-heading-fill: var(--theme-group-fill, var(--fill-quiet)); }
-/* R225 B2: in dark the R224 heading fills (theme colour mixed into white) give way to the dark soft tint, or the muted fill
-   without a theme colour, until the bars become neutral in B3. */
-@media (prefers-color-scheme: dark) { .live-shell { --section-heading-fill: var(--tint-soft-d, var(--fill-muted)); --group-heading-fill: var(--fill-quiet); } }
+.live-shell { --section-heading-fill: var(--fill-muted); --group-heading-fill: var(--fill-quiet); }
 /* Field summaries inherit this hierarchy; specialized detail views keep their own sizes. */
 :where(.live-shell) dt{font-size:var(--type-subhead);font-weight:400;color:var(--label-secondary);line-height:1.5}
 :where(.live-shell) dd{font-size:var(--type-body);font-weight:600;color:var(--label);line-height:1.5;margin:4px 0 14px;overflow-wrap:anywhere}
@@ -11,10 +8,6 @@
 :where(.live-shell) .field-summary{font-size:var(--type-subhead);color:var(--label-secondary);overflow-wrap:anywhere}
 :where(.live-shell) .field-summary-value{font-size:var(--type-body);font-weight:600;color:var(--label)}
 .live-shell .topbar { border: 0; gap: 16px; padding: 6px 16px; flex: 0 0 auto; min-height: 60px; }
-/* V169: with a theme colour the filled header keeps the environment visible as a 4px top strip, an inset shadow that takes no
-   layout height, so the header is the same height with or without a theme (the default stays borderless). On a light fill (dark
-   header text) a 1px separator in the text colour under the strip keeps it visible (Echo THEME-UX-12). */
-:root[data-theme-colour] .live-shell .topbar { box-shadow: inset 0 4px 0 var(--brand-primary), inset 0 5px 0 var(--theme-strip-separator, transparent); }
 .live-brand { display: flex; align-items: center; gap: 10px; min-width: 0; margin-right: auto; }
 .live-shell .live-brand h1 { font-size: var(--type-title2); font-weight: 600; line-height: 1.4; letter-spacing: normal; margin: 0; }
 .live-shell main { max-width: none; min-width: 0; margin: 0; width: 100%; align-self: stretch; justify-self: stretch; padding: 16px; }
@@ -148,8 +141,6 @@
 .live-vertical-nav button[aria-current="page"] { box-shadow: inset 3px 0 var(--label-secondary); font-weight: 600; }
 .live-desktop-nav { display: flex; flex-direction: column; border-right: 1px solid var(--control-edge); background: var(--bg-cell); overflow-y: auto; }
 .live-menu-toggle { display: none; }
-.live-menu-dialog { width: min(300px, 85vw); max-height: 100dvh; height: 100dvh; margin: 0; padding: 16px; border: 0; background: var(--bg-cell); }
-.live-menu-dialog::backdrop { background: rgb(0 0 0 / 40%); }
 @media (min-width: 1051px) {
   .live-shell { height: 100dvh; min-height: 0; overflow: hidden; }
   .live-shell .workspace { height: 100%; display: flex; flex-direction: column; }
@@ -182,6 +173,9 @@
 
 @media (max-width: 1050px) {
   .live-shell .list-panel, .live-shell .detail-panel, .live-shell .related-loans, .live-shell .upcoming-charges { scroll-margin-top: calc(var(--live-header-height, 132px) + 8px); }
+  /* R225 B3 (LRP-BOR-2): a panel that opens at the top of main lines up with main's 12px top padding, so bringing it to the
+     top leaves the window at 0 rather than 4px down. */
+  .live-shell .list-panel, .live-shell .detail-panel { scroll-margin-top: calc(var(--live-header-height, 132px) + 12px); }
 }
 
 .live-status-text, .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -196,13 +190,13 @@
   .nav-collapsed .live-account-signout, .nav-collapsed .live-account-icon { width: 48px; padding: 8px; }
 }
 @media (max-width: 1050px) {
-  .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(64px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--theme-fill, var(--brand-primary)); color: var(--theme-on-fill, var(--header-foreground)); border-top: 1px solid currentColor; }
-  .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 6px; border: 0; background: transparent; color: var(--theme-on-fill, var(--header-foreground)); font-size: var(--type-tab-label); }
-  .live-bottom-nav button[aria-current="page"] { box-shadow: inset 0 -3px currentColor; font-weight: 700; }
+  /* R225 B3 (UX-APPLE-NAV-01): a neutral translucent tab bar; the selected tab takes the tint, the others the secondary label. */
+  .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(64px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--bar-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); color: var(--label-secondary); border-top: 0.5px solid var(--bar-separator); }
+  .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 6px; border: 0; background: transparent; color: var(--label-secondary); font-size: var(--type-tab-label); }
+  .live-bottom-nav button[aria-current="page"] { color: var(--tint); font-weight: 600; }
   .live-shell:has(.live-bottom-nav) main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
   html:has(.live-shell .live-bottom-nav) { scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .live-shell:has(.live-bottom-nav) .list-panel, .live-shell:has(.live-bottom-nav) .detail-panel { scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom)); }
-  .live-menu-dialog .live-account-controls { margin-top: 16px; }
 }
 
 .live-brand .brand-logo { width: 36px; height: 36px; }
@@ -210,7 +204,7 @@
 .live-brand > div { min-width: 0; }
 .live-header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .live-header-refresh { width: 44px; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; font-size: var(--type-title1); }
-@media (hover: hover) { .live-header-refresh:hover { background: rgb(255 255 255 / 20%); } }
+@media (hover: hover) { .live-header-refresh:hover { background: var(--fill-pressed); } }
 @media (max-width: 1050px) { .live-brand .brand-logo { width: 32px; height: 32px; } }
 
 .live-pwa-controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -219,15 +213,15 @@
 .live-pwa-controls p { font-size: var(--type-subhead); overflow-wrap: anywhere; }
 .live-pwa-controls summary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 @media (min-width: 1051px) { .nav-collapsed .live-pwa-controls { width: 48px; } }
+/* R225 B3 (UX-R225-B3-02): no hover fill on the tab bar; it stuck after a touch tap and dimmed the selected label in dark. */
 @media (max-width: 1050px) {
-  .live-bottom-nav button:hover { background: rgb(255 255 255 / 12%); }
-  .live-bottom-nav button:focus-visible { outline: 3px solid currentColor; outline-offset: -5px; }
+  .live-bottom-nav button:focus-visible { outline: 3px solid var(--tint); outline-offset: -5px; }
 }
 
 .live-search { margin: 0; display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; grid-column: 1 / -1; }
-.live-search button { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--theme-on-fill, var(--header-foreground)); font-size: var(--type-title2); }
+.live-search button { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--tint); font-size: var(--type-title2); }
 .live-search input { flex: 1; width: 0; min-width: 0; height: 44px; padding: 6px 10px; border: 1px solid var(--label-secondary); border-radius: 4px; font-size: var(--type-body); background: var(--bg-cell); color: var(--label); }
-.live-search button:hover { background: rgb(255 255 255 / 12%); }
+.live-search button:hover { background: var(--fill-pressed); }
 
 .live-search input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 
@@ -286,9 +280,32 @@
 ::view-transition-group(live-header),::view-transition-group(live-footer),::view-transition-group(live-sidebar){z-index:2;animation:none}
 ::view-transition-old(live-header),::view-transition-old(live-footer),::view-transition-old(live-sidebar){animation:none;opacity:0}
 ::view-transition-new(live-header),::view-transition-new(live-footer),::view-transition-new(live-sidebar){animation:none;opacity:1;mix-blend-mode:normal}
-/* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
-/* biome-ignore lint/complexity/noImportantStyles: reduced motion must switch off every view-transition animation, whatever the workspace transition rules set */
-@media(prefers-reduced-motion:no-preference){::view-transition-old(workspace){animation:workspace-out 150ms ease both}::view-transition-new(workspace){animation:workspace-in 150ms ease both}@keyframes workspace-out{to{transform:translateX(-24px);opacity:0}}@keyframes workspace-in{from{transform:translateX(24px);opacity:0}}}.live-shell main{view-transition-name:workspace}@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
+/* R225 B3 (UX-APPLE-MOTION-01, decision 12): changeView marks the root with data-nav-motion only for a push (a More row) or a
+   back (Back to More); a tab switch runs no transition, so nothing moves. Push and back slide the full width in 0.42 s;
+   reduced motion fades in 0.2 s instead. */
+.live-shell main{view-transition-name:workspace}
+@media(prefers-reduced-motion:no-preference){
+ /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
+ :root[data-nav-motion=push]::view-transition-old(workspace){animation:nav-push-out 420ms cubic-bezier(.2,.8,.2,1) both}
+ /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
+ :root[data-nav-motion=push]::view-transition-new(workspace){animation:nav-push-in 420ms cubic-bezier(.2,.8,.2,1) both}
+ /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
+ :root[data-nav-motion=back]::view-transition-old(workspace){animation:nav-back-out 420ms cubic-bezier(.2,.8,.2,1) both}
+ /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
+ :root[data-nav-motion=back]::view-transition-new(workspace){animation:nav-back-in 420ms cubic-bezier(.2,.8,.2,1) both}
+ @keyframes nav-push-out{to{transform:translateX(-30%);opacity:.6}}
+ @keyframes nav-push-in{from{transform:translateX(100%)}}
+ @keyframes nav-back-out{to{transform:translateX(100%)}}
+ @keyframes nav-back-in{from{transform:translateX(-30%);opacity:.6}}
+}
+@media(prefers-reduced-motion:reduce){
+ /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
+ :root[data-nav-motion]::view-transition-old(workspace){animation:nav-fade-out 200ms ease both}
+ /* biome-ignore lint/correctness/noUnknownTypeSelector: workspace is a view-transition-name, not a type selector */
+ :root[data-nav-motion]::view-transition-new(workspace){animation:nav-fade-in 200ms ease both}
+ @keyframes nav-fade-out{to{opacity:0}}
+ @keyframes nav-fade-in{from{opacity:0}}
+}
 
 .live-shell .borrower-card.payment-compact-row{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:12px;min-height:44px;padding:6px 12px}.payment-compact-row>span{white-space:nowrap}.payment-compact-row>strong{min-width:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 
@@ -494,7 +511,6 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:1050px){
  .live-shell main[data-workspace=management]{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
  .live-shell .topbar{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
- .live-menu-dialog{box-sizing:border-box;overflow-y:auto;padding-top:max(16px,env(safe-area-inset-top));padding-left:max(16px,env(safe-area-inset-left));padding-bottom:max(16px,env(safe-area-inset-bottom))}
  .live-bottom-nav{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);box-sizing:border-box}
 }
 
@@ -591,7 +607,6 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
  .live-shell .cash-accounts-layout{grid-template-columns:minmax(240px,1fr) minmax(0,2fr)}
  .live-shell .cash-accounts-layout:has(form){grid-template-columns:minmax(0,1fr)}
  .live-shell .cash-selected-holder-heading{scroll-margin-top:calc(var(--live-header-height,60px) + 12px)}
- .live-menu-dialog{width:min(360px,85vw);max-height:100dvh;overflow-y:auto;overscroll-behavior:contain}
  .live-shell .allocation-summary{top:var(--live-header-height,60px)}
 }
 @media(min-width:768px) and (max-width:1050px){
@@ -705,7 +720,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* HDR-SYNC-03: the cell always holds the hidden sync live region; without a visible status it takes no space. */
 .header-sync-cell:not(:has(.live-sync-status)) { display: contents; }
 /* HDR-SYNC-02: text never exceeds two lines; Thai keeps the section name whole (.sync-section). */
-.live-sync-status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 88px; padding: 2px 4px; font-size: var(--type-footnote); line-height: 1.15; text-align: right; font-variant-numeric: tabular-nums; }
+.live-sync-status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 88px; padding: 2px 4px; font-size: var(--type-bar-status); line-height: 1.15; text-align: right; font-variant-numeric: tabular-nums; }
 .live-sync-status.failed { font-weight: 700; padding: 2px 0; }
 /* R133 SYNC-ACT-UX-1: the activity beside a spinning refresh icon reads in the normal colour and weight (never stale or failed). */
 .live-sync-status.activity { color: inherit; font-weight: 400; }
@@ -757,14 +772,6 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .offline-preparation-status{background:var(--fill-quiet);color:var(--label)}
 .offline-preparation-status>button{min-height:44px;padding:8px 14px;border:1px solid var(--control-edge);border-radius:5px;background:var(--bg-cell);font-size:var(--type-subhead)}
 
-/* Only the modal drawer moves; the workspace and fixed navigation stay put. */
-.live-menu-dialog { transform: translateX(var(--drawer-offset, 0px)); }
-.live-menu-dialog::backdrop { opacity: var(--drawer-opacity, 1); }
-.live-menu-dialog[data-drawer-motion=settling] { transition: transform 180ms ease-out; }
-.live-menu-dialog[data-drawer-motion=settling]::backdrop { transition: opacity 180ms ease-out; }
-.live-menu-dialog[data-drawer-motion=dragging] { transition: none; }
-.live-menu-dialog[data-drawer-motion=dragging]::backdrop { transition: none; }
-@media(prefers-reduced-motion:reduce){.live-menu-dialog[data-drawer-motion=settling],.live-menu-dialog[data-drawer-motion=settling]::backdrop{transition:none}}
 
 .receipt-preview-placeholder{padding:20px 60px 20px 12px;margin:0;background:var(--fill-quiet);border:1px solid var(--separator);border-radius:8px}
 
@@ -1398,3 +1405,50 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .borrower-ai-settings .ai-settings-col{width:76px}.borrower-ai-settings .ai-settings-col-last{width:92px}
 .borrower-ai-settings .ai-settings-notice{color:var(--warning)}
 .borrower-ai-settings .ai-settings-check:not(#_){min-height:44px;padding:4px 10px;margin-left:4px}
+
+/* R225 B3 — navigation and bars (UX-APPLE-NAV-01, NAV-02, NAV-03, NAV-05, LAYOUT-01). */
+/* The bar: Back and the refresh and sync actions take the tint; the header is neutral (style.css .topbar). */
+.live-shell .topbar .live-menu-toggle.has-back { border: 0; background: transparent; color: var(--tint); }
+.live-shell .topbar .live-header-refresh { color: var(--tint); }
+@media (max-width: 1050px) {
+ /* viewport-fit=cover: the bar clears the status bar and the rounded corners; the tab bar already clears the home indicator. */
+ .live-shell .topbar { padding-top: max(6px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+ .live-shell main { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+}
+@media (prefers-contrast: more) { .live-bottom-nav { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* Bar title: the h1 (today's names), or the record's name on a child screen, then the DEV tag on top-level screens. Under
+   1051 px it fades in only once the large title has scrolled under the bar (data-title-collapsed on the shell). */
+.live-bar-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.live-record-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-bar-title); font-weight: 600; }
+/* UX-R225-B3-04: one line at a capped size, as the tab labels are; the full name stays in the h1's title and the large title.
+   This replaces UXR-NAV-01's two-line phone title. */
+@media (max-width: 1050px) { .live-shell .topbar .live-bar-title h1 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; font-size: var(--type-bar-title); line-height: 1.3; -webkit-line-clamp: none; line-clamp: none; } }
+@media (max-width: 1050px) {
+ .live-shell .live-bar-title { transition: opacity 200ms ease; }
+ .live-shell:not([data-title-collapsed]) .topbar .live-bar-title { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .live-shell .live-bar-title { transition: none; } }
+/* DEV tag: the environment colour and its computed label (tokens.css), never the partner's tint. */
+/* Large title (presentational) and the search field under it. From 1051 px the sidebar layout keeps the bar title only. */
+.large-title-block { display: flex; flex-direction: column; gap: 10px; margin: 0 0 12px; }
+.large-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.large-title-text { min-width: 0; color: var(--label); font-size: var(--type-large-title); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+@media (min-width: 1051px) { .large-title { display: none; } .large-title-block:not(:has(.live-search,.live-search-field)) { display: none; } }
+.live-search-field { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 10px; background: var(--fill-pressed); color: var(--label-secondary); font-size: var(--type-body); text-align: left; }
+.live-search-field span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-search-field:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
+/* More: grouped rows (destinations, then the account controls the drawer held). */
+.more-view { display: flex; flex-direction: column; gap: 24px; max-width: 700px; }
+.live-more-nav { display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; background: var(--bg-cell); }
+.live-more-nav button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 10px 16px; border: 0; border-bottom: 0.5px solid var(--separator); background: transparent; color: var(--label); font-size: var(--type-body); text-align: left; }
+.live-more-nav button:last-child { border-bottom: 0; }
+.live-more-nav button:active { background: var(--fill-pressed); }
+.live-more-nav .live-nav-icon { position: relative; color: var(--tint); }
+.live-more-nav .live-nav-label { display: flex; flex: 1; align-items: center; justify-content: space-between; min-width: 0; }
+.live-more-nav .more-row-chevron { flex: 0 0 18px; width: 18px; height: 18px; color: var(--label-secondary); }
+.live-more-nav .management-nav-item { padding-left: 52px; }
+.more-view .live-account-controls { margin: 0; padding: 16px; border: 0; border-radius: 10px; background: var(--bg-cell); }
+/* The drawer's controls on a status card (signed out, install, update, denied, offline, startup); the sidebar has them from
+   1051 px. */
+.card-account-controls .live-account-controls { margin-top: 16px; padding: 16px 0 0; border-top: 1px solid var(--separator); }
+@media (min-width: 1051px) { .card-account-controls { display: none; } }

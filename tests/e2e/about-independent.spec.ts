@@ -1,4 +1,4 @@
-import {chooseLanguage} from './live-controls';
+import {chooseLanguage,openDestination} from './live-controls';
 import {test,expect,grantClipboard,type Page} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {generateKeyPairSync} from 'node:crypto';
@@ -46,8 +46,7 @@ async function downloadTroubleshooting(page:Page,about:ReturnType<Page['getByRol
  return {text,payload:decryptTroubleshooting(envelope,testKey.privateKey)};
 }
 async function openFromMenu(page:Page,name:RegExp){
- if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click();
- await page.getByRole('button',{name}).filter({visible:true}).click();
+ await openDestination(page,name);
 }
 test('About is a signed-in view with release, environment and commit in English and Thai',async({page},info)=>{
  await grantClipboard(page.context());

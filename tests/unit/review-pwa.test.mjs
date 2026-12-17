@@ -13,17 +13,36 @@ const item=(over={})=>({id:'a'.repeat(64),kind:'approve',state:'open',createdAt:
  approvalAction:{en:'record this payment',th:'บันทึกการชำระนี้'},choices:[],notes:{en:[],th:[]},flags:{unidentified:false,namedByReviewer:false,updated:false},...over});
 const waiting=(over={})=>({state:'waiting',code:'yes',outcome:null,requestedAt:'2026-12-03T07:00:00Z',completedAt:null,by:{partnerId:'P-1',name:'Mint'},mine:true,...over});
 
-test('R202 visibleRoutes: five phone buttons for a reviewer, four otherwise; Review is last and never in the drawer',()=>{
+test('R202/R225 B3 visibleRoutes: at most five phone tabs ending with More; Review is a tab unless Chat is, then the first More row',()=>{
  const ids=(location,flags)=>header.visibleRoutes(location,{businessWorkspace:true,chat:true,reviewer:false,...flags}).map(route=>route.id);
- assert.deepEqual(ids('mobile-bottom',{reviewer:true}),['dashboard','collection','borrowers','chat','review']);
- assert.deepEqual(ids('mobile-bottom',{}),['dashboard','collection','borrowers','chat']);
- assert.equal(ids('drawer',{reviewer:true}).includes('review'),false);assert.deepEqual(ids('drawer',{reviewer:true}),ids('drawer',{}));
+ // R225 B3 (decision 5): Dashboard, Collection, Borrowers, then Chat or Review, then More; never more than five.
+ assert.deepEqual(ids('mobile-bottom',{reviewer:true}),['dashboard','collection','borrowers','chat','more']);
+ assert.deepEqual(ids('mobile-bottom',{}),['dashboard','collection','borrowers','chat','more']);
+ assert.deepEqual(ids('mobile-bottom',{chat:false,reviewer:true}),['dashboard','collection','borrowers','review','more']);
+ assert.deepEqual(ids('more',{reviewer:true}),['review','payments','referrers','expenses','upcoming','cash','management']);
+ assert.deepEqual(ids('more',{}),['payments','referrers','expenses','upcoming','cash','management']);
+ assert.equal(ids('more',{chat:false,reviewer:true}).includes('review'),false);
  assert.equal(ids('desktop',{reviewer:true}).at(-1),'review');assert.equal(ids('desktop',{}).includes('review'),false);
+ assert.equal(ids('desktop',{reviewer:true}).includes('more'),false,'no More from 1051 px');
  // The filter the shell held inline is unchanged: business pages need the business workspace, Chat a chat origin.
- assert.deepEqual(ids('mobile-bottom',{businessWorkspace:false,chat:false}),['collection','borrowers']);
+ assert.deepEqual(ids('mobile-bottom',{businessWorkspace:false,chat:false}),['collection','borrowers','more']);
+ assert.deepEqual(ids('more',{businessWorkspace:false,chat:false}),[]);
  assert.deepEqual(ids('desktop',{businessWorkspace:false,chat:false,reviewer:true}),['collection','borrowers','review']);
  const route=header.workspaceViews.at(-1);assert.deepEqual(route,{id:'review',en:'Review',th:'ตรวจสลิป',icon:'review',frequent:true});
  assert.equal(header.liveTitle('review','cash-accounts',(en)=>en),'Review');assert.equal(header.liveTitle('review','cash-accounts',(_,th)=>th),'ตรวจสลิป');
+ assert.equal(header.liveTitle('more','cash-accounts',(en)=>en),'More');assert.equal(header.liveTitle('more','cash-accounts',(_,th)=>th),'เพิ่มเติม');
+});
+
+test('R225 B3 visibleRoutes: every location across businessWorkspace x chat x reviewer; tabs and More rows partition the sidebar',()=>{
+ for(const businessWorkspace of [false,true])for(const chat of [false,true])for(const reviewer of [false,true]){
+  const flags={businessWorkspace,chat,reviewer},ids=location=>header.visibleRoutes(location,flags).map(route=>route.id),tabs=ids('mobile-bottom'),more=ids('more'),desktop=ids('desktop'),label=JSON.stringify(flags);
+  assert.ok(tabs.length<=5,label+' at most five tabs');assert.equal(tabs.at(-1),'more',label+' More is last');
+  assert.deepEqual([...tabs.filter(id=>id!=='more'),...more].sort(),[...desktop].sort(),label+' every sidebar route is a tab or a More row, once');
+  assert.equal(tabs.includes('review')&&tabs.includes('chat'),false,label+' Chat and Review are never both tabs');
+  if(chat&&reviewer)assert.equal(more[0],'review',label+' Review leads More');
+  for(const id of ['dashboard','payments','referrers','expenses','upcoming','cash','management'])assert.equal(desktop.includes(id),businessWorkspace,label+' '+id);
+  assert.equal(header.moreDestination('about',flags),true);assert.equal(header.moreDestination('notifications',flags),true);assert.equal(header.moreDestination('collection',flags),false);
+ }
 });
 
 test('R202 reviewer check: only the marked list answer opens the page; 403 and 404 remove it; no answer decides nothing',()=>{

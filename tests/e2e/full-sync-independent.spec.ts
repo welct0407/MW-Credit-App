@@ -1,5 +1,6 @@
 import {test,expect,type Page,emitSyntheticUser} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
+import {openMore} from './live-controls';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 const dashboard={collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]};
 // UX-FULL-01..06 (owner, 19 October 2026; moved the same day): "Full sync" is the last section of the Saved changes page
@@ -12,7 +13,7 @@ test.afterAll(()=>server?.kill());test.setTimeout(40000);
 const auth=`let listener;export const browserLocalPersistence='local',inMemoryPersistence='memory',browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){};const user={uid:'synthetic',getIdToken:async()=>'synthetic'};export function onAuthStateChanged(a,fn){listener=fn;window.emitUser=()=>fn(user);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener(user)};export async function signOut(){listener(null)};`;
 const identity={issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic'},id='55555555-5555-4555-8555-555555555555';
 const seedPending=(page:Page)=>page.evaluate(async({identity,id}:{identity:{issuer:string;uid:string};id:string})=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository(identity);await repo.authorize();await repo.savePending(id,{domain:'borrower',command:{requestId:id,operation:'borrower.update',targetId:'synthetic-target',expectedVersion:'a'.repeat(64),predecessorRequestId:null,receiptId:null,inputs:{note:'unsynced'}}})},{identity,id});
-async function account(page:Page){if(page.viewportSize()!.width<=1050&&await page.locator('dialog[open]').count()===0)await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click()}
+async function account(page:Page){await openMore(page)}
 test('Full sync on the Saved changes page confirms, sends saved changes first, then walks every domain without a source version; offline it is disabled',async({page,context})=>{
  const log:string[]=[];let applied=false,hold=false,release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);
  await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:auth}));

@@ -12,9 +12,10 @@ const declared=new Map([...tokens.matchAll(/(--type-[a-z0-9-]+)\s*:\s*([^;]+);/g
 
 test('the tokens: Apple iOS sizes in rem of a 17px root (px / 17), each multiplied by the text scale',()=>{
  const sizes={'large-title':34,title1:28,title2:22,title3:20,headline:17,body:17,callout:16,subhead:15,footnote:13,caption1:12,caption2:11};
- const bars={'--type-tab-label':'calc(12rem / 17)','--type-tab-label-narrow':'calc(11rem / 17)','--type-sidebar-label':'calc(17rem / 17 * min(var(--text-scale, 1), 1.3))'};
+ const bars={'--type-tab-label':'calc(12rem / 17)','--type-tab-label-narrow':'calc(11rem / 17)','--type-sidebar-label':'calc(17rem / 17 * min(var(--text-scale, 1), 1.3))','--type-bar-title':'calc(17rem / 17)','--type-bar-status':'calc(13rem / 17)'};
  assert.deepEqual([...declared.keys()].sort(),[...Object.keys(sizes).map(name=>'--type-'+name),...Object.keys(bars)].sort());
- // UX-R225-B1-01/03: the tab bar label ignores the in-app Text Size; sidebar labels stop at 1.3x.
+ // UX-R225-B1-01/03: the tab bar label ignores the in-app Text Size; sidebar labels stop at 1.3x. UX-R225-B3-04: so do the bar
+ // title and the header's "Updated" line.
  for(const [name,value] of Object.entries(bars))assert.equal(declared.get(name),value,name);
  for(const [name,px] of Object.entries(sizes)){
   const value=declared.get('--type-'+name);

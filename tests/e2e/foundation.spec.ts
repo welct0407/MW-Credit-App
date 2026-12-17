@@ -81,9 +81,11 @@ test('AppSheet colors are presentation only with neutral surfaces and themed hea
   await expect(page.locator('.app-shell')).toHaveAttribute('data-preview-theme',theme);
   await expect(logo).toHaveAttribute('src',theme==='dev'?/loan-manager-logo-dev-orange/:/loan-manager-logo-prod-pink/);
   await expect.poll(()=>logo.evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth>0)).toBe(true);
-  await expect(page.locator('.topbar')).toHaveCSS('border-top-color',color);
+  // R225 B3 (NAV-01, NAV-05): the bar is neutral and translucent in every environment; the environment colour is the tag.
+  await expect(page.locator('.topbar')).toHaveCSS('border-top-width','0px');
   await expect(page.getByText('Colors only · no environment change',{exact:true})).toBeVisible();
-  await expect(page.locator('.topbar')).toHaveCSS('background-color',color);
+  await expect(page.locator('.topbar')).toHaveCSS('background-color','rgba(249, 249, 249, 0.94)');
+  await expect(page.locator('.topbar .env-tag')).toHaveText(theme.toUpperCase());await expect(page.locator('.topbar .env-tag')).toHaveCSS('background-color',color);
   for(const metric of await page.locator('.metric,.list-panel,.detail-panel').all())await expect(metric).toHaveCSS('background-color',tint);
   for(const label of await page.locator('.metric > span,.metric > strong,.metric small,.status').all())await expect(label).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
   await noOverflow(page);

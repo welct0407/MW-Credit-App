@@ -1021,9 +1021,14 @@ p {
 .sidebar { border-right: 1px solid var(--separator); background: var(--bg-cell); color: var(--label); }
 .brand-logo { width: 48px; height: 48px; object-fit: contain; flex-shrink: 0; }
 .brand { gap: 10px; padding-left: 6px; }
-/* V169: a chosen theme colour fills the header; the border stays the environment colour. */
-.topbar { border-top: 4px solid var(--brand-primary); background: var(--theme-fill, var(--brand-primary)); }
-.topbar, .topbar .breadcrumb, .topbar .breadcrumb strong, .topbar .live-brand { color: var(--theme-on-fill, var(--header-foreground)); }
+/* R225 B3 (UX-APPLE-NAV-01): the header is a neutral translucent bar in both appearances (opaque with Increase Contrast);
+   the environment shows in the status bar (theme-color) and the DEV tag, not as a header fill. */
+.topbar { border-top: 0; border-bottom: 0.5px solid var(--bar-separator); background: var(--bar-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+.topbar, .topbar .breadcrumb, .topbar .breadcrumb strong, .topbar .live-brand { color: var(--label); }
+/* R225 B3 (NAV-05): with neutral bars, the environment shows as a small tag beside the title (the live header and the static
+   preview); theme-color and the manifest keep the environment colour. */
+.env-tag { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 1px 6px; border-radius: 5px; background: var(--env-fill); color: var(--env-on-fill); font-size: var(--type-caption1); font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
+@media (prefers-contrast: more) { .topbar { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .nav-item { color: var(--label-secondary); border-left: 3px solid transparent; }
 .nav-item.active { border-left-color: var(--label-secondary); background: var(--bg-cell); color: var(--label); }
 .nav-item:hover { background: var(--fill-quiet); }
@@ -1213,9 +1218,8 @@ button, .filters select { min-height: 44px; }
   .access-blocked { padding: 22px; }
 }
 
-.section-heading { background: var(--theme-section-fill, var(--fill-muted)); }
-.group-label { background: var(--theme-group-fill, var(--fill-quiet)); }
-@media (prefers-color-scheme: dark) { .section-heading { background: var(--tint-soft-d, var(--fill-muted)); } .group-label { background: var(--fill-quiet); } }
+.section-heading { background: var(--fill-muted); }
+.group-label { background: var(--fill-quiet); }
 
 /* Selected-charge command flow: form values remain mounted while selection changes. */
 .selected-payment { min-width:0; overflow-y:auto; padding:16px; background:var(--bg-cell); }

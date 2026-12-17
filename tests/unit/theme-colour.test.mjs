@@ -19,7 +19,7 @@ const steps=(hex,target)=>Array.from({length:11},(_,k)=>'#'+[1,3,5].map(i=>{cons
 /** The rules every derivation must keep, for any colour. */
 function holds(hex){
  const v=deriveTheme(hex);
- assert.equal(v['--tint-fill'],hex,hex+' fill');assert.equal(v['--theme-fill'],hex,hex+' header fill');assert.equal(v['--tint-on-fill'],v['--theme-on-fill'],hex);
+ assert.equal(v['--tint-fill'],hex,hex+' fill');
  assert.ok(contrastRatio(v['--tint-on-fill'],hex)>=4.5,hex+' label on the fill');
  for(const surface of ['#ffffff',LIGHT_HARD])assert.ok(contrastRatio(v['--tint-l'],surface)>=4.5,hex+' light tint on '+surface+' '+contrastRatio(v['--tint-l'],surface).toFixed(2));
  for(const surface of ['#1c1c1e',DARK_HARD])assert.ok(contrastRatio(v['--tint-d'],surface)>=4.5,hex+' dark tint on '+surface+' '+contrastRatio(v['--tint-d'],surface).toFixed(2));
@@ -37,21 +37,21 @@ function holds(hex){
  return v;
 }
 
-test('every preset: header text and both tints reach 4.5:1; dark presets keep themselves as the light tint',()=>{
+test('every preset: button text and both tints reach 4.5:1; dark presets keep themselves as the light tint',()=>{
  for(const {en,hex} of THEME_PRESETS){
   const v=holds(hex);
-  assert.equal(v['--theme-on-fill'],'#ffffff',en+' is dark enough for white text');assert.equal(v['--tint-l'],hex,en+' needs no light adjustment');
+  assert.equal(v['--tint-on-fill'],'#ffffff',en+' is dark enough for white text');assert.equal(v['--tint-l'],hex,en+' needs no light adjustment');
  }
 });
 
 test('a dark colour (#5b3cc4): exact values for both appearances',()=>{
- assert.deepEqual(deriveTheme('#5b3cc4'),{'--tint-l':'#5b3cc4','--tint-d':'#9d8adc','--tint-fill':'#5b3cc4','--tint-on-fill':'#ffffff','--tint-soft-l':'#efecf9','--tint-soft-d':'#221f2f','--tint-edge-l':'transparent','--tint-edge-d':'#9d8adc','--theme-fill':'#5b3cc4','--theme-on-fill':'#ffffff','--theme-section-fill':'#e5e0f6','--theme-group-fill':'#f2effa','--theme-strip-separator':'transparent'});
+ assert.deepEqual(deriveTheme('#5b3cc4'),{'--tint-l':'#5b3cc4','--tint-d':'#9d8adc','--tint-fill':'#5b3cc4','--tint-on-fill':'#ffffff','--tint-soft-l':'#efecf9','--tint-soft-d':'#221f2f','--tint-edge-l':'transparent','--tint-edge-d':'#9d8adc'});
  assert.deepEqual(Object.keys(deriveTheme('#5b3cc4')).sort(),[...THEME_VARIABLES].sort());
 });
 
-test('a light colour (#ffd54f): dark header text, the light tint darkened in steps, the colour itself in dark, an edge in light only',()=>{
+test('a light colour (#ffd54f): dark button text, the light tint darkened in steps, the colour itself in dark, an edge in light only',()=>{
  const v=holds('#ffd54f');
- assert.equal(v['--theme-on-fill'],'#202124');assert.equal(v['--theme-strip-separator'],'#202124');
+ assert.equal(v['--tint-on-fill'],'#202124');
  assert.notEqual(v['--tint-l'],'#ffd54f');assert.equal(v['--tint-d'],'#ffd54f');assert.equal(v['--tint-edge-l'],v['--tint-l']);assert.equal(v['--tint-edge-d'],'transparent');
 });
 
@@ -64,7 +64,7 @@ test('a mid green (#2e7d32): the light tint is darkened one step so it reads on 
 test('very light and very dark customs: white, black and near-greys still give readable tints in both appearances',()=>{
  for(const hex of ['#ffffff','#fefefe','#f2f2f7','#fffde7','#000000','#010101','#1c1c1e','#2c2c2e','#303030','#0a0a40','#808080'])holds(hex);
  const white=deriveTheme('#ffffff'),black=deriveTheme('#000000');
- assert.equal(white['--tint-d'],'#ffffff');assert.equal(white['--tint-on-fill'],'#202124');assert.equal(white['--tint-soft-l'],'#ffffff');assert.equal(white['--theme-section-fill'],'#ffffff');
+ assert.equal(white['--tint-d'],'#ffffff');assert.equal(white['--tint-on-fill'],'#202124');assert.equal(white['--tint-soft-l'],'#ffffff');
  assert.equal(black['--tint-l'],'#000000');assert.equal(black['--tint-on-fill'],'#ffffff');assert.notEqual(black['--tint-d'],'#000000');assert.equal(black['--tint-edge-d'],black['--tint-d']);
 });
 
@@ -117,7 +117,7 @@ test('mirror: storage that throws or is missing is safe',()=>{
 test('a mid colour where white and #202124 both fall short (#3c78c3): black text, at least 4.5:1',()=>{
  const v=deriveTheme('#3c78c3');
  assert.ok(contrastRatio('#ffffff','#3c78c3')<4.5&&contrastRatio('#202124','#3c78c3')<4.5,'the case the rule exists for');
- assert.equal(v['--theme-on-fill'],'#000000');assert.equal(v['--theme-strip-separator'],'#000000');assert.ok(contrastRatio(v['--theme-on-fill'],'#3c78c3')>=4.5);
+ assert.equal(v['--tint-on-fill'],'#000000');assert.ok(contrastRatio(v['--tint-on-fill'],'#3c78c3')>=4.5);
 });
 
 test('every colour of a coarse RGB grid (step 15) keeps every rule in both appearances',()=>{

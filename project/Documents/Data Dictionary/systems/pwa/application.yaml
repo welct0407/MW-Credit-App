@@ -84,13 +84,13 @@
       \ browserworkflow steps skipped. Canonical mode/marker/JS/CSS/sw exactbytes200/no-store verified; no signed-in live\
       \ deletion or physicaldevice claim. R060APIs/SQL/workers unchanged; integration carried in OpenR062,nextR063. Currentpins/recovery\
       \ in inventory and existingdevelopmentrecord."
-    "workspace_gestures": "Eligible root rightward left-edge drag opens the menu interactively; existing leftward root gesture\
+    "workspace_gestures": "From R225 batch B3 (DEV) the edge-open gesture and the drawer are removed (navigation is the tab bar with a More tab); pull-to-refresh stays. Before R225: eligible root rightward left-edge drag opens the menu interactively; existing leftward root gesture\
       \ remains compatible. Drawer left drag closes interactively. Reference-choice context refresh preserves entered fields;\
       \ static/unsafe edits show preserve-entries feedback, and queue pull uses safe sync. Input/dialog/selection/horizontal-scroll\
       \ guards remain."
     "workspace_source": "https://github.com/welct0407/MW-Credit-App/blob/a5c3f9f7141ece8b522fbdb76024d132a24cae11/apps/pwa/src/workspace-gestures.ts"
     "menu_drawer":
-      "motion": "Drawer follows the finger during eligible opening/closing drag while underlying page/header/footer remain\
+      "motion": "Removed from R225 batch B3 (DEV); kept for the Released app. Drawer follows the finger during eligible opening/closing drag while underlying page/header/footer remain\
         \ fixed. Short/canceled drag restores starting state; committed drag settles."
       "commit": "35% drawer width or at least60px with forward velocity above0.5px/ms; settle180ms, zero duration for reduced\
         \ motion."

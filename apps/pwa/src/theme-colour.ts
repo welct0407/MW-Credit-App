@@ -18,12 +18,12 @@ export const THEME_PRESETS:readonly ThemePreset[]=Object.freeze([
 ].map(preset=>Object.freeze(preset)));
 /** The stored and sent form: lowercase #rrggbb (the V169 column CHECK and the preference contract). */
 export const THEME_PATTERN=/^#[0-9a-f]{6}$/;
-/** R225 B2: the tint family for both appearances (tokens.css picks the light or dark member with prefers-color-scheme), then
- * the R224 header and heading fills, which stay until the bars become neutral (B3). --accent, --accent-soft and --accent-strong
- * are no longer set here: tokens.css keeps them as aliases of the selected tint through B2. */
-export const THEME_VARIABLES=['--tint-l','--tint-d','--tint-fill','--tint-on-fill','--tint-soft-l','--tint-soft-d','--tint-edge-l','--tint-edge-d','--theme-fill','--theme-on-fill','--theme-section-fill','--theme-group-fill','--theme-strip-separator'] as const;
+/** R225 B2: the tint family for both appearances (tokens.css picks the light or dark member with prefers-color-scheme). R225 B3
+ * (UX-APPLE-NAV-01): the bars are neutral, so the R224 header and heading fills (--theme-fill, --theme-on-fill,
+ * --theme-section-fill, --theme-group-fill, --theme-strip-separator) and the --accent aliases are retired. */
+export const THEME_VARIABLES=['--tint-l','--tint-d','--tint-fill','--tint-on-fill','--tint-soft-l','--tint-soft-d','--tint-edge-l','--tint-edge-d'] as const;
 export type ThemeVariables=Record<typeof THEME_VARIABLES[number],string>;
-/** Set on <html> while a colour is applied; the stylesheet shows the environment border on the filled header with it. */
+/** Set on <html> while a colour is applied (the pre-render mirror and the tests read it). */
 export const THEME_ATTRIBUTE='data-theme-colour';
 const DARK_TEXT='#202124',BLACK='#000000',LIGHT_TEXT='#ffffff',MINIMUM=4.5,UI_MINIMUM=3;
 /** The surfaces of each appearance (tokens.css): grouped ground and cell; dark adds the elevated surface. The text grade must
@@ -59,8 +59,7 @@ export function contrastRatio(a:string,b:string){const x=luminance(a),y=luminanc
  * - Soft: 10% X in white (light), 10% X over the dark cell #1c1c1e (dark; was 16% before UX-R225-B2-05).
  * - Edge: the tint of that appearance when the fill is under 3:1 against any of its surfaces (a 1px border keeps a light
  *   fill visible on white, a dark fill on black), else transparent.
- * - R224 header and headings (until B3): the header fill is X with the on-fill text; the section and group heading fills are
- *   16% and 8% X in white; with dark header text a 1px separator in that colour sets the environment strip off the fill. */
+*/
 const onFill=(hex:string)=>{const white=contrastRatio(LIGHT_TEXT,hex);if(white>=MINIMUM)return LIGHT_TEXT;if(contrastRatio(DARK_TEXT,hex)>=MINIMUM)return DARK_TEXT;return contrastRatio(BLACK,hex)>white?BLACK:LIGHT_TEXT};
 const toward=(hex:string,target:string,surfaces:readonly string[])=>{const short=(tint:string)=>surfaces.some(surface=>contrastRatio(tint,surface)<MINIMUM);let tint=hex;for(let step=1;step<=10&&short(tint);step++)tint=mix(hex,target,1-step/10);return tint};
 const edge=(hex:string,tint:string,surfaces:readonly string[])=>surfaces.some(surface=>contrastRatio(hex,surface)<UI_MINIMUM)?tint:'transparent';
@@ -77,11 +76,6 @@ export function deriveTheme(hex:string):ThemeVariables{
   '--tint-soft-d':softDark,
   '--tint-edge-l':edge(hex,light,LIGHT_SURFACES),
   '--tint-edge-d':edge(hex,dark,DARK_SURFACES),
-  '--theme-fill':hex,
-  '--theme-on-fill':text,
-  '--theme-section-fill':mix(hex,'#ffffff',0.16),
-  '--theme-group-fill':mix(hex,'#ffffff',0.08),
-  '--theme-strip-separator':text===LIGHT_TEXT?'transparent':text,
  };
 }
 

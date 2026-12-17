@@ -21,8 +21,8 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | Batch | Outcome | Codes | Size | Main files | Commit or run |
 | --- | --- | --- | --- | --- | --- |
 | B1 Accessibility floor and type | Text follows the iPhone text size and an in-app Text Size; system font; one type scale; contrast and naming fixes; lists do not claim empty while loading | A11Y-01, 02, 04; COLOR-03; TYPE-01, 02; FEEDBACK-01, 03 | M | `tokens.css` (new), `text-size.ts` (new), the three stylesheets, `About.tsx`, `CollectionRecords.tsx`, `ReadFailure.tsx` | `5129a168`, corrections `c6e478f5`, `5c2bb419`; verified; CI fix `9c8709bd`; `Development checks` run 49899871402 green |
-| B2 Colour tokens and dark | Every colour is a role token; dark follows the system; tint passes in light and dark; Dashboard figures use label colour plus signal roles | COLOR-01, 02, 04, 05; A11Y-03; THEME-UX-18 to 21 (Appearance preview) | L | `tokens.css`, the three stylesheets, `theme-colour.ts`, `About.tsx`, `Dashboard.tsx`, `ManagementAnalytics.tsx`, `offline.html` (dark rule only) | Pushed with this batch (hash at the next push or closure); verified by Chase and Echo; fixes re-run |
-| B3 Navigation and bars | Neutral translucent bars; four tabs with More; no drawer; large titles that collapse; push and back motion; DEV tag; safe areas | NAV-01, 02, 03, 05; MOTION-01; LAYOUT-01 | L | `LiveHeader.tsx`, `MoreView.tsx` (new), `live-main.tsx`, `menu-drawer.ts` (deleted), `workspace-gestures.ts`, `live-style.css`, root `index.html`, `theme-colour.ts` | To fill |
+| B2 Colour tokens and dark | Every colour is a role token; dark follows the system; tint passes in light and dark; Dashboard figures use label colour plus signal roles | COLOR-01, 02, 04, 05; A11Y-03; THEME-UX-18 to 21 (Appearance preview) | L | `tokens.css`, the three stylesheets, `theme-colour.ts`, `About.tsx`, `Dashboard.tsx`, `ManagementAnalytics.tsx`, `offline.html` (dark rule only) | `b4eb1bdc`, CI fix `f6883449`; verified by Chase and Echo; on DEV |
+| B3 Navigation and bars | Neutral translucent bars; four tabs with More; no drawer; large titles that collapse; push and back motion; DEV tag; safe areas | NAV-01, 02, 03, 05; MOTION-01; LAYOUT-01 | L | `LiveHeader.tsx`, `MoreView.tsx` (new), `live-main.tsx`, `menu-drawer.ts` (deleted), `workspace-gestures.ts`, `live-style.css`, root `index.html`, `theme-colour.ts` | Pushed with this batch (hash at the next push or closure); verified by Chase and Echo; fixes re-run |
 | B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | To fill |
 | B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | To fill |
 
@@ -94,6 +94,61 @@ Echo's B2 verdict: no accessibility blockers; deviations (a) to (f) accepted. Fi
 
 Deferred: B2-07 to B4 (status colour moves to the label or a dot, not the whole name and amount, because the tint is close to the status colours); B2-08 to B3 (PROD tab highlight); B2-09 to B4 (dark radio and checkbox edges); B2-10 to B4 (overdue light at 4.06); B2-11 to B5 (disabled Recalculate label in dark); THEME-UX-19 to 21 to B5, which needs an owner decision on touching `preference-save.ts`.
 
+B3 summary (Byte): 
+
+- NAV-01: neutral translucent bars, opaque under `prefers-contrast`; the tint marks only the selected tab, buttons, links and icons. Retired variables: `--theme-section-fill`, `--theme-group-fill`, `--theme-strip-separator`, `--theme-fill`, `--theme-on-fill`, the header fill and the `--accent` aliases. `theme-color`, the manifest and `usePwa.ts` are unchanged. UX-R225-B2-08 is resolved.
+- NAV-02: tabs are Dashboard, Collection, Borrowers and More, plus Chat or Review, at most five. `MoreView.tsx` is new. The drawer (`menu-drawer.ts`) and its edge-open gesture are removed; pull-to-refresh stays. Drawer controls moved to More and to a new `.card-account-controls` block on the signed-out, blocked, denied, offline, startup, update-waiting and Connecting cards.
+- NAV-03: large titles collapse into the bar (an IntersectionObserver); record names go in the bar for Borrower, Collection borrower, Loan and Referrer; search sits under the large title.
+- NAV-05 and LAYOUT-01: DEV tag; `viewport-fit=cover` and safe areas.
+- MOTION-01: a 0.42 s slide when opening or leaving a More page; a 0.2 s fade with reduced motion; tab switches do not animate. About hint text, with Thai.
+- Deviations: the drill-down slide is not animated; the root left-swipe that expanded the collapsed sidebar is gone (the Expand button remains); the `chooseLanguage` test helper does a 1440 px round trip; the Connecting card gains account controls.
+- Tests: new `more-tab-independent.spec.ts` and an `openDestination` helper in `live-controls.ts`; 26 specs rerouted; the topbar-fill assertions rewritten to the new contract; `review-pwa` and `theme-colour` unit tests updated.
+
+B3 checks (Byte, working tree):
+
+| Command | Result |
+| --- | --- |
+| tsc, lint | Pass; lint clean for B3 |
+| `npm test` | 1616 pass, 0 fail, 1 skipped |
+| WebKit focused, 2 workers | 382 passed, 3 failed: `payment-command:315` also fails locally at B2 although CI was green; `back-consumers:225` passed 3 of 3 alone; LRP-BOR-2 flaky |
+| desktop-chromium | 31 passed |
+
+Chase's B3 verdict: pass with notes.
+
+- State inventory, old drawer against new More, on mobile-webkit for ready, error, signed out, access denied and expired: no control was lost. Connecting, startup, install and update were checked by reading the code and through `more-tab-independent`.
+- `visibleRoutes` gives at most five tabs with exactly one `aria-current` (code and unit tests).
+- Back and sign-out specs: mobile-webkit 18 passed, 5 skipped; mobile-chromium 17 passed, 1 skipped.
+- Must-not-change diff empty; the search handlers are identical.
+- `more-tab-independent` on the three WebKit projects at 4 workers with CI fonts: 18 passed, 3 skipped; Chromium 13 passed, 1 skipped.
+- Language real taps work through More; a second toggle is blocked by the fixture's unsent preference save, and the old build behaves the same way.
+- LRP-BOR-2 on tablet portrait: 2 of 44 on B3 against 0 of 56 on base (scrollY 4); Byte is fixing it.
+- Not run: offline state in isolation, `payment-command:315` on WebKit, anything on an installed iPhone (safe areas, status bar, collapse).
+
+Echo's B3 verdict: the bars, tabs, More, large titles, DEV tag and Thai fit all pass. Fixed in B3: UX-R225-B3-01 (scroll resets when a page is pushed from More), -02 (sticky tab hover fill), -04 (bar title capped and kept to one line at Largest), -05 (chevrons on More rows). Deferred: B3-03 to B4 (the More controls card becomes list rows); B3-06 to B4 (Management becomes its own screen); B3-07 to B5 (logo on top-level screens only); B3-08 to B5 (More tab glyph); B3-09 to B5 (selected sidebar item uses the tint); B3-10 to B5 (More capped at about 560 px on iPad portrait); B3-11 to B5 (records get the push slide). Echo did not review the Chat-plus-Review "More, N to do" case, Increase Contrast, reduced motion, or the install and update rows.
+
+B3 fixes as built:
+
+- B3-01: a page opened from a scrolled More starts at the top, and Back returns More to its scroll position, recorded at the tap.
+- B3-02: the tab-bar hover fill is removed entirely, so mouse users do not lose contrast in dark either.
+- B3-04: two new capped tokens, `--type-bar-title` (17 px) and `--type-bar-status` (13 px); up to 1050 px the bar title stays on one line with an ellipsis, replacing the old two-line phone title.
+- B3-05: More rows end in a chevron in secondary label colour.
+- LRP-BOR-2: the cause was in the app. On phones and tablets the list and detail panels' scroll-margin was header + 8 px while the main top padding is 12 px, which left the window 4 px down; both are now header + 12 px.
+
+Tests: `more-tab-independent` gains scroll reset and restore, the chevron, no hover fill, and the bar title at scale 1.5; the `type-tokens` unit test is updated.
+
+B3 re-run after the fixes (Byte):
+
+| Command | Result |
+| --- | --- |
+| lint | Same two findings in untouched files |
+| tsc | Pass |
+| `npm test` | 1616 pass, 0 fail, 1 skipped |
+| `more-tab`, `header-back`, `list-return`, mobile-webkit and tablet-webkit-portrait, CI fonts | 100 passed, 14 skipped |
+| LRP-BOR-2, tablet portrait | 20 of 20 |
+| desktop-chromium sidebar (`more-tab`, `w5-ux`, `responsive-gaps`, `foundation`, `header-back`) | 32 passed, 3 skipped |
+
+The B3 commit hash goes in at the next push or at closure.
+
 B2 fixes as built:
 
 - B2-01: field and select borders use `--control-edge`.
@@ -115,10 +170,10 @@ B2 re-run after the fixes (Byte):
 | 19 focused specs, mobile-chromium | 276 passed, 7 skipped, 0 failed |
 | `dark-appearance-independent`, mobile-webkit | 4 passed |
 
-The B2 commit hash goes in at the next push or at closure.
+B2 CI: the first run, 49917506864 on `b4eb1bdc`, failed twice over: three shards on one stale expectation (the wide-layout BCG label colour at `collection-read.spec.ts:312`, fixed in `f6883449`), and iPad landscape shard l2 hit the 30-minute timeout while its tests were still passing (looks like runner variance). The re-run on `f6883449`, run 49923520932, is green.
 
 ## Not run
-Wide browser suite (the pull request's `Development checks` is the broad run, pending). Real installed iPhone: `-apple-system-body`, Thai on iOS fonts, VoiceOver, dark mode and status bar. B2: WebKit with the CI fonts, and dark screens with real row data. Known: the R182 flake was a test race with the existing scroll-to-top (test fixed); a Thai desktop sticky collapse button overlap at Largest is likely pre-existing (low).
+Wide browser suite (the pull request's `Development checks` is the broad run, pending). B3: offline state in isolation, `payment-command:315` on WebKit, Echo's unreviewed Chat-plus-Review, Increase Contrast, reduced-motion and install and update rows. Real installed iPhone (also safe areas, status bar, title collapse): `-apple-system-body`, Thai on iOS fonts, VoiceOver, dark mode and status bar. B2: WebKit with the CI fonts, and dark screens with real row data. Known: the R182 flake was a test race with the existing scroll-to-top (test fixed); a Thai desktop sticky collapse button overlap at Largest is likely pre-existing (low).
 
 ## Recovery
 Git baseline `main` `be2c10c3` (R224 closure); revert the batch commits. DEV only; PROD is untouched until a separate owner promotion.
@@ -129,5 +184,10 @@ None now. The owner reviews DEV and sends feedback for a further round.
 ## Remaining work
 All batches; DEV deployment and the owner's DEV review. Wording of Thai labels and any unaccepted detail wait for that feedback.
 
-## DEV deployment record (Forge, to fill)
-To fill after each DEV deploy; pins go only in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+## DEV deployment record (Forge, 16 December 2026 UTC)
+B2 (package `f6883449`, which includes `b4eb1bdc`). Owner authority: the R225 instruction above (DEV only). CI: `Development checks` run 49923520932 on `f6883449`, green. Hosting only: services stay on R224 `63e36986`; no SQL or infrastructure change.
+- Hosting `8a2bb9b5de2b87bb` to `1b93ed37739149ea` (release `1797462119583000`), deployed 23:01:51Z to 23:02:00Z on 16 December. Public version `4c56b0621ac9cecb577eeee3`, labelled R225.
+- Readback on dev-lm, web.app and firebaseapp.com: R225, commit `f688344`, the dark media query present, `sw.js` no-store.
+- Rollback target: Hosting `8a2bb9b5de2b87bb`. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Disclosure: a masking slip in one read-only command made Forge's tool output show the DEV Firebase web API key once. It is public client configuration served to every dev-lm visitor, was written to no file or repository, and needs no action.
+- Documentation check (Dewey): the live DEV bundle carries eight settings, not nine; `VITE_NOTIFICATIONS` is unset, so the Notifications screen is hidden on DEV (the served bundle has no notifications view code). `docs/Development.md` said nine and is corrected; the R224 record's "all nine settings" is left as written.

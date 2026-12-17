@@ -252,7 +252,7 @@ test('Current refresh clears errors from multiple offline pages and keeps a new 
 
 
 
-test('Native root left swipe reveals navigation at phone tablet and collapsed desktop widths',async({page})=>{
+test('Native root left swipe opens nothing at phone tablet and collapsed desktop widths (R225 B3 removed the menu gesture)',async({page})=>{
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',r=>r.fulfill({json:{item:{language:'English'}}}));await setup(page);
  const session=await touchSession(page);await session.send('Emulation.setTouchEmulationEnabled',{enabled:true});
  for(const width of [390,900,1440]){
@@ -260,8 +260,8 @@ test('Native root left swipe reveals navigation at phone tablet and collapsed de
   if(width===1440&&await page.getByRole('button',{name:'Collapse navigation',exact:true}).count())await page.getByRole('button',{name:'Collapse navigation',exact:true}).click();
   const main=await page.locator('main[data-workspace]').boundingBox();const x=Math.min(width-40,main!.x+Math.min(main!.width-30,250)),y=main!.y+150;
   await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(let i=1;i<=6;i++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-130*i/6,y}]});await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  if(width<=1050){await expect(page.getByRole('dialog',{name:'Navigation menu'})).toBeVisible();await page.waitForTimeout(450);await page.getByRole('button',{name:'Close menu',exact:true}).click()}
-  else {await expect(page.getByRole('button',{name:'Collapse navigation',exact:true})).toHaveAttribute('aria-expanded','true');await expect(page.locator('#live-desktop-navigation')).toBeVisible()}
+  await page.waitForTimeout(450);await expect(page.locator('dialog[open]')).toHaveCount(0);await expect(page.locator('section.more-view')).toHaveCount(0);
+  if(width>1050){await expect(page.locator('.live-body')).toHaveClass(/nav-collapsed/);await expect(page.locator('#live-desktop-navigation')).toBeVisible()}
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }
  await session.detach();

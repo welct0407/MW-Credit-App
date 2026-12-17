@@ -20,6 +20,7 @@ Echo's implementation review (RV-IMPL-01 to 11) is done and its fixes are in the
 | --- | --- |
 | Reviewer | A Partner with `AI Reviewer` on, the same set that receives the Instagram requests. |
 | Phone bottom bar | Reviewer: Dashboard, Collection, Borrowers, Chat, **Review**. Everyone else: the four buttons, unchanged. |
+| R225 note | From R225 batch B3 (DEV) the phone tab bar is Dashboard, Collection, Borrowers and More plus Chat or Review (at most five); with both Chat and Review enabled, Review is the first row of More and its count also shows on the More tab. |
 | Label | **Review / ตรวจสลิป** (RV-NAV-01). No existing label needs shortening (RV-NAV-02). |
 | Count | A number on the corner of the Review icon: requests waiting plus held slips. Shows up to 9, then "9+". Hidden at zero. The button's accessible name is "Review, 4 to do / ตรวจสลิป 4 รายการรอ" (RV-NAV-03). |
 | Tablet and desktop | The page appears in the side navigation for the reviewer. Not drawn; follow the existing list and detail layout. |

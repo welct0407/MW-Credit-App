@@ -26,6 +26,10 @@
      labels stop at 1.3x like the large title, so a fixed bar never clips and a 220px sidebar keeps whole words. */
   --type-tab-label: calc(12rem / 17);
   --type-tab-label-narrow: calc(11rem / 17);
+  /* R225 B3 (UX-R225-B3-04): the bar title and the header's "Updated" line are capped the same way, so a larger Text Size
+     never wraps the title or makes the bar taller; the large title under the bar carries the size. */
+  --type-bar-title: calc(17rem / 17);
+  --type-bar-status: calc(13rem / 17);
   --type-sidebar-label: calc(17rem / 17 * min(var(--text-scale, 1), 1.3));
 }
 @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
@@ -57,6 +61,9 @@
   --separator: rgba(60, 60, 67, .29);
   --control-edge: #8a8a8e;
   --shadow: rgba(0, 0, 0, .2);
+  /* R225 B3 (UX-APPLE-NAV-01): neutral translucent bars (header and tab bar); Increase Contrast makes them opaque. */
+  --bar-bg: rgba(249, 249, 249, 0.94);
+  --bar-separator: rgba(60, 60, 67, 0.29);
   /* Signals: text grade (4.5:1 on cell and ground), a soft background, an edge and a fill that carries white text. */
   --positive: #146c2e;
   --positive-soft: #e6f4ea;
@@ -140,17 +147,14 @@
   --env-tint-edge-d: #e876a0;
 }
 /* The tint in use: text and icons (--tint, 4.5:1), the soft background, the primary button fill with its label, and the
-   button edge (the tint when the fill is under 3:1 on the surface, else transparent). --accent, --accent-soft and
-   --accent-strong are the R224 names, kept as aliases through B2. */
+   button edge (the tint when the fill is under 3:1 on the surface, else transparent). R225 B3 removed the R224 --accent
+   aliases with the filled header. */
 :root, [data-preview-theme] {
   --tint: var(--tint-l, var(--env-tint-l));
   --tint-soft: var(--tint-soft-l, var(--env-tint-soft-l));
   --tint-edge: var(--tint-edge-l, var(--env-tint-edge-l));
   --tint-button: var(--tint-fill, var(--env-tint-fill));
   --tint-on-button: var(--tint-on-fill, var(--env-tint-on-fill));
-  --accent: var(--tint);
-  --accent-soft: var(--tint-soft);
-  --accent-strong: var(--tint);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -167,6 +171,8 @@
     --separator: rgba(84, 84, 88, .6);
     --control-edge: #8e8e93;
     --shadow: rgba(0, 0, 0, .6);
+    --bar-bg: rgba(29, 29, 31, 0.94);
+    --bar-separator: rgba(84, 84, 88, 0.6);
     --positive: #30d158;
     --positive-soft: #1f3927;
     --positive-edge: #256d38;
@@ -215,8 +221,10 @@
     --label-secondary: var(--label);
     --label-tertiary: var(--label);
     --separator: #8a8a8e;
+    --bar-bg: #f9f9f9;
+    --bar-separator: #8a8a8e;
   }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root { --separator: #8e8e93; }
+  :root { --separator: #8e8e93; --bar-bg: #1d1d1f; --bar-separator: #8e8e93; }
 }

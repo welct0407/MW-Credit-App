@@ -1,5 +1,5 @@
 import {test,expect,type Page} from './fixtures/test';
-import {chooseLanguage} from './live-controls';
+import {chooseLanguage,openMore} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 // R136 Part A (design 3, 5.1): choosing Daily instalment on a new loan fills the documentation fee (10%), the daily payment (5%)
 // and the due date (+24 days); a typed value is never overwritten; the helper lines and the summary above Save; the saved command.
@@ -85,9 +85,9 @@ test('V139 the Saved changes list names the cash pool for a blocked new loan, as
   window.dispatchEvent(new Event('mw-offline-saved'))});
  // The saved-changes button appears once the app has re-read the pending list after the event: wait for it (desktop) or for
  // the navigation button (phone) before deciding, instead of counting at once (that raced and failed about 1 run in 4).
- const waiting=page.getByRole('button',{name:/^Waiting to sync,/}).filter({visible:true}),navigation=page.getByRole('button',{name:'Open navigation',exact:true}).filter({visible:true});
- await expect(waiting.or(navigation).first()).toBeVisible();
- if(!await waiting.count())await navigation.click();
+ const waiting=page.getByRole('button',{name:/^Waiting to sync,/}).filter({visible:true}),more=page.locator('nav.live-bottom-nav').getByRole('button',{name:/^More(,|$)/}).filter({visible:true});
+ await expect(waiting.or(more).first()).toBeVisible();
+ if(!await waiting.count())await openMore(page);
  await waiting.first().click();
  await expect(page.getByText('Could not apply: Not enough cash in the cash pool. Lower the amount or add contributed capital. (insufficient_funds)',{exact:true})).toBeVisible();
 });

@@ -118,6 +118,8 @@ function ThemeColourPicker({thai,appearance}:{thai:boolean;appearance:Appearance
     </div>
    </form>}
   </fieldset>
+  {/* R225 B3 (UX-APPLE-NAV-01): the colour no longer fills the bars. */}
+  <p className="theme-custom-hint theme-bars-hint">{t('Bars stay neutral. The colour marks the selected tab, buttons, links and icons.','แถบด้านบนและด้านล่างคงเป็นสีกลาง สีที่เลือกใช้กับแท็บที่เลือก ปุ่ม ลิงก์ และไอคอน')}</p>
   <TintPreview thai={thai} colour={value??(applicationEnvironment==='prod'?'#d81b60':'#e8710a')}/>
   {message&&<p className="theme-status" role="status">{message}</p>}
  </>;

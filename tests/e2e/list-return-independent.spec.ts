@@ -158,7 +158,7 @@ test.describe('list-return safety',()=>{
 });
 
 // ---- Real pages: synthetic auth and HTTP seams, the real DOM. ----
-import {chooseLanguage} from './live-controls';
+import {chooseLanguage,openDestination} from './live-controls';
 import {referrerRoute,referrerMai,rebateExpenses,refereeBorrowers,accruingLoans} from './fixtures/referrers-fixture';
 import {spawn,type ChildProcess} from 'node:child_process';
 const BD='2026-11-05',ASOF='2026-11-05T05:00:00Z';
@@ -184,9 +184,8 @@ async function signIn(page:Page,base:string,read:Handler,command:Handler){
  await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');
 }
 async function menu(page:Page,name:string){
- // Collection and Borrowers are in the phone tab bar; the other workspaces sit in the navigation drawer there.
- if(page.viewportSize()!.width<=1050&&!['Collection','Borrowers'].includes(name))await page.getByRole('button',{name:'Open navigation',exact:true}).click();
- await page.getByRole('button',{name,exact:true}).filter({visible:true}).first().click();
+ // Collection and Borrowers are phone tabs; the other workspaces are rows on the More tab there (R225 B3).
+ await openDestination(page,name);
 }
 /** Scroll whatever scrolls the target (its nearest overflowing ancestor, else the window) so the target is ~mid-view. */
 async function scrollTo(page:Page,selector:string){
@@ -438,7 +437,6 @@ test.describe('list return on the real pages',()=>{
   await signIn(page,base,()=>undefined,assessmentCommand);
   await menu(page,'Management');
   const section=page.getByRole('button',{name:'Loan assessments',exact:true}).filter({visible:true});
-  if(await section.count()===0&&page.viewportSize()!.width<=1050)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   await section.first().click();
   await expect(page.locator('[data-record-id="as-30"]')).toBeVisible();
  }

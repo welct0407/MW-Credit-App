@@ -1,5 +1,6 @@
 import {test,expect,type Page,emitSyntheticUser} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
+import {openMore} from './live-controls';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 const dashboard={collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]};
 // UX-RECON-01..07 (owner, 19 October 2026): a reconciliation mismatch that persists after its single heal shows a
@@ -13,7 +14,7 @@ const identity={issuer:'https://securetoken.google.com/clever-oasis-508610-n7',u
 // The last pass was long ago: the first idle moment after the first complete download reconciles.
 const seedDue=(page:Page)=>page.evaluate(async(identity:{issuer:string;uid:string})=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository(identity);await repo.authorize();await repo.saveReconciledAt(1)},identity);
 const flags=(page:Page)=>page.evaluate(async(identity:{issuer:string;uid:string})=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository(identity);await repo.authorize();return (await repo.readReconcileFlags()).map(flag=>flag.domain)},identity);
-async function account(page:Page){if(page.viewportSize()!.width<=1050&&await page.locator('dialog[open]').count()===0)await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click()}
+async function account(page:Page){await openMore(page)}
 /** cash differs from the server while `differs()` holds; every other domain matches. */
 async function routes(page:Page,differs:()=>boolean){
  const calls:string[]=[];

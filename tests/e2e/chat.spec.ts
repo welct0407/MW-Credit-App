@@ -1,7 +1,7 @@
 import {test,expect,chromium,devices,type BrowserContext,type Page} from './fixtures/test';
 import {spawnSync} from 'node:child_process';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {startCanonicalFixture,fixtureLaunchArgs,assertServed} from './fixtures/canonical-server';
-import {chooseLanguage as chooseLiveLanguage} from './live-controls';
+import {chooseLanguage as chooseLiveLanguage,openMore} from './live-controls';
 // These specs launch Chromium themselves (the live-dev fixture needs --host-resolver-rules), so the WebKit project would only repeat a Chromium run.
 test.skip(({browserName})=>browserName==='webkit','Launches Chromium directly; covered by the Chromium projects');
 
@@ -180,14 +180,14 @@ const composer=(page:Page)=>page.getByRole('textbox',{name:/^(Message|ข้อ�
 async function openThreads(page:Page){if(page.viewportSize()!.width<=1050){await page.getByRole('button',{name:/^(Threads|รายการแชท): /}).click();await expect(page.locator('.chat-pane')).toBeVisible()}}
 async function closeThreads(page:Page){if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:/^(Close threads|ปิดรายการแชท)$/}).click()}
 
-test('Chat is the fourth and last bottom item (R188: Payments moved to the menu), and last in the desktop sidebar',async()=>{
+test('Chat is the fourth bottom item, before More (R188, R225 B3), and last in the desktop sidebar',async()=>{
  const {context,page}=await launch();
  try{
   if(!mobile){const labels=await page.locator('#live-desktop-navigation nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));expect(labels.at(-1)).toBe('Chat');expect(labels.slice(0,4)).toEqual(['Dashboard','Collection','Payments','Borrowers']);await page.setViewportSize({width:320,height:800})}
   const nav=page.locator('.live-bottom-nav');
   for(const language of ['EN','ไทย'] as const){
    await chooseLanguage(page,language);
-   expect(await nav.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(language==='EN'?['Dashboard','Collection','Borrowers','Chat']:['ภาพรวม','งานติดตาม','ผู้กู้','แชท']);
+   expect(await nav.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(language==='EN'?['Dashboard','Collection','Borrowers','Chat','More']:['ภาพรวม','งานติดตาม','ผู้กู้','แชท','เพิ่มเติม']);
    expect(await nav.locator('svg.app-icon').nth(3).getAttribute('data-icon')).toBe('chat');
    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
    for(const width of [320,375,412]){
@@ -201,7 +201,7 @@ test('Chat is the fourth and last bottom item (R188: Payments moved to the menu)
    await page.setViewportSize({width:320,height:800});
   }
   await chooseLanguage(page,'EN');
-  await page.getByRole('button',{name:'Open navigation',exact:true}).click();await expect(page.getByRole('dialog',{name:'Navigation menu',exact:true}).getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
+  await openMore(page);await expect(page.locator('.live-more-nav').getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
  }finally{await context.close()}
 });
 
@@ -212,7 +212,7 @@ test('Chat is hidden when the build has no VITE_CHAT_API_ORIGIN',async()=>{
   try{
    if(!mobile)await expect(page.locator('#live-desktop-navigation').getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
    await page.setViewportSize({width:320,height:800});
-   expect(await page.locator('.live-bottom-nav button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(['Dashboard','Collection','Borrowers']);/* R188: Payments is in the menu drawer */
+   expect(await page.locator('.live-bottom-nav button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(['Dashboard','Collection','Borrowers','More']);/* R188: Payments left the tabs; R225 B3: it is a More row */
    await expect(page.getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
   }finally{await context.close()}
  }finally{fixture.setBuildRoot(join(root,'chat'))}

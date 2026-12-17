@@ -1,5 +1,5 @@
 import {test,expect,type Page,type TestInfo,emitSyntheticUser,deviceClass,layout,narrow,touchDevice} from './fixtures/test';
-import {chooseLanguage} from './live-controls';
+import {chooseLanguage,openDestination} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 // R161 (owner, 15 November 2026): "if they're AI collection enabled, and if there's no group url filled in ... create the
@@ -72,16 +72,12 @@ async function boot(page:Page,base:string,{links=true,dataset}:{links?:boolean;d
  await page.goto(base);await emitSyntheticUser(page);
  return reads;
 }
-// The workspace button: in the open navigation menu when there is one, else the visible one (opening the menu if needed).
+// The workspace button, opened the way a person would at this width (a phone tab, a More row or the sidebar; R225 B3).
 async function go(page:Page,name:string,tiles:string){
  await expect(async()=>{
-  const menu=page.locator('dialog.live-menu-dialog[open]');
-  if(await menu.count())await menu.getByRole('button',{name,exact:true}).first().click({timeout:1000});
-  else{const nav=page.getByRole('button',{name,exact:true}).filter({visible:true});if(await nav.count())await nav.first().click({timeout:1000});else await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click({timeout:1000})}
+  await openDestination(page,name);
   await expect(page.locator(tiles)).toHaveCount(people.length,{timeout:2000});
  }).toPass({timeout:20000});
- // A menu still open (the current workspace chosen again) is closed, so it covers nothing.
- await expect(async()=>{if(await page.locator('dialog.live-menu-dialog[open]').count())await page.keyboard.press('Escape');await expect(page.locator('dialog.live-menu-dialog[open]')).toHaveCount(0,{timeout:1000})}).toPass({timeout:10000});
 }
 const borrowers=(page:Page)=>go(page,'Borrowers','article.borrower-tile');
 async function expectLook(link:import('@playwright/test').Locator,color:string){
