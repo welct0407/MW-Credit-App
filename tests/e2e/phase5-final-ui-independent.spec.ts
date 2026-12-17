@@ -541,13 +541,15 @@ test('V169 theme colour tints the selected tab and primary buttons while the bar
 // R225 B6 (UX-R225-B6-21): on a phone the cash row's "Payment details" button is drawn as text, but its hit area is the whole
 // row (UX-R225-B5-07): a tap anywhere on the row, its chevron end included, reaches the button, at least 44 px tall.
 test('R225 B6: a phone cash row opens Payment details from anywhere on the row',async()=>{
+ test.skip(!mobile,'Phone rows (a computer\'s classic scroll bar covers the row\'s right edge)');
  const{context,page}=await launch();
  try{
   await seed(page,'preference','own',{preferences:preferenceA,account:'C-account',date:'2026-10-09',language:'English'});await saved(page,'Synthetic preference');
   await page.setViewportSize({width:440,height:956});
   const button=page.locator('.cash-transactions td.cash-row-transaction .text-action').first();await expect(button).toBeVisible();
-  const hits=await button.evaluate(node=>{const row=node.closest('tr')!.getBoundingClientRect(),y=row.top+row.height/2;
-   return {height:row.height,points:[row.left+4,row.left+row.width/2,row.right-6].map(x=>document.elementFromPoint(x,y)?.closest('button')===node)}});
-  expect(hits.height).toBeGreaterThanOrEqual(44);expect(hits.points).toEqual([true,true,true]);
+  // The table settles after its reads; measure until it has (CI, B6b+B6c run: one early read missed the right edge).
+  const hits=()=>button.evaluate(node=>{const row=node.closest('tr')!.getBoundingClientRect(),y=row.top+row.height/2;
+   return {tall:row.height>=44,points:[row.left+4,row.left+row.width/2,row.right-6].map(x=>document.elementFromPoint(x,y)?.closest('button')===node)}});
+  await expect.poll(hits).toEqual({tall:true,points:[true,true,true]});
  }finally{await context.close()}
 });

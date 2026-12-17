@@ -473,4 +473,14 @@ B6b and B6c are one batch (owner: "i'll validate after all are done"), built on 
   - `more-tab:249`: its mock now answers the borrower detail read.
   - `list-return:524` (LRP-BOR-1): now waits for the loans read and the end of the motion. It passed 30 of 30.
 - Byte's final checks: typecheck passed; lint shows only the two old findings; `npm test` passed 1635 of 1636 tests, with 0 failing and 1 skipped. The focused run of payment-sheet, phase5-borrower, more-tab, header-back, loan-rollover and list-return on the three projects gave 517 passed, 26 skipped and 0 failed.
-- DEV deployment: pending a green CI run on this push. B6a, B6b and B6c deploy together; B6a was not deployed alone, because the owner validates after all of B6.
+- CI on `e6cef033` (run 50158213477) failed. Nearly all failures were tests, not the product:
+  - **Measured mid-slide:** most tests measured the page while the new 420 ms push slide was still running. The new helper `navSettled` in `live-controls.ts` makes them wait for the motion to end; once the motion ends, the layout has no overflow. The affected tests: R161 chat link, R158 long-name header link, R109 loan actions, back-consumers Typography, and the phase5-borrower open helpers.
+  - **Harness races:** back-consumers 8, 15, 50 and 226.
+  - **Image not loaded yet:** review:102 read the slip image's width before it loaded.
+  - **New cash-row test:** now phone-only, because on desktop the scroll bar covers the row's edge.
+  - **Out-of-date expectation:** receiving-ux UX1 still expected the charges heading as a grid; it is flex now.
+
+  One product change: a Receive Payment button that wraps under the "Today's Charges" heading stays right-aligned.
+
+  Known flakes that predate B6b and were left as they are: phase5-final-ui:119 (F12) and receiving-ux:75 (UX7).
+- DEV deployment: pending a green CI run on the next push. B6a, B6b and B6c deploy together; B6a was not deployed alone, because the owner validates after all of B6.

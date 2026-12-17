@@ -130,6 +130,12 @@ export async function sheetSettled(page:Page){
  if(!paymentInSheet(page))return;
  await page.locator('dialog.payment-sheet').evaluate(dialog=>Promise.all(dialog.getAnimations().map(animation=>animation.finished)));
 }
+/** R225 B6: a page or record opened from a row pushes in (420 ms; the live page slides from the right). Wait until the motion
+ * has ended, and one more frame, before measuring where things are on the page. */
+export async function navSettled(page:Page){
+ await expect(page.locator('[data-nav-layer]')).toHaveCount(0);await expect(page.locator('html')).not.toHaveAttribute('data-nav-motion',/./);
+ await page.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+}
 /** A payment saved on this device: the sheet's result (UX-R225-B4-03: its own title, "Will sync when connected" above Done)
  * under 1051 px, else the pane's status line. */
 export async function paymentQueued(page:Page){

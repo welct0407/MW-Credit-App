@@ -1,4 +1,4 @@
-import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences} from './live-controls';
+import {chooseLanguage,chooseLanguagePreservingForm,navSettled,routeSyntheticPreferences} from './live-controls';
 import {test,expect,narrow,settleReads,stacked,trackReads,type Page} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 // R146 group chat summary: the collection detail card and the list mark, on a mocked read API. Invented text only.
@@ -273,7 +273,7 @@ for(const width of [320,390])test(`R158 the header link at ${width}px with a lon
  test.skip(info.project.name.startsWith('desktop'),'phone widths');
  await open(page,{desktop:false,width,links:{'chat-f':{chatUrl:web,chatInviteUrl:invite}}});
  await tile(page,'chat-f').click();const link=header(page).getByRole('link',{name:purpose.en,exact:true});await expect(link).toBeVisible();
- await expect(link.locator('span')).toBeHidden();
+ await expect(link.locator('span')).toBeHidden();await navSettled(page);/* R225 B6: the borrower pushes in; measure once it is in place */
  const box=(await link.boundingBox())!;expect(box.width).toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44);expect(box.x+box.width).toBeLessThanOrEqual(width);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
  const name=(await header(page).locator('strong').boundingBox())!;expect(name.x+name.width).toBeLessThanOrEqual(width);

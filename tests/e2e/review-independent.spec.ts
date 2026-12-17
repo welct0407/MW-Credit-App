@@ -117,7 +117,7 @@ test('reviewer at 360 px: five buttons with the count on the Review tab, the sli
  // The request: the slip image, what was read from it, what approval records.
  await page.locator(`.review-row[data-review-id="${APPROVE}"]`).click();
  await expect(page.getByRole('heading',{name:'Slip ฿1,100 from Somchai K.: approval needed'})).toBeVisible();
- const slip=page.getByRole('button',{name:'Open Receipt Full Screen'});await expect(slip.locator('img')).toBeVisible();expect(await slip.locator('img').evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBe(300);
+ const slip=page.getByRole('button',{name:'Open Receipt Full Screen'});await expect(slip.locator('img')).toBeVisible();await expect.poll(()=>slip.locator('img').evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBe(300);
  await expect(page.locator('.review-amount')).toHaveText('฿1,100');await expect(page.locator('.review-approval')).toHaveText('If you approve: record the full ฿1,100 as Lump Sum');
  await expect(page.locator('.review-actions-note')).toHaveText('Nothing is recorded yet');await expect(page.locator('.review-line-warn')).toHaveText('฿500 more than what is due today (฿600)');await expect(page.locator('.review-lines svg')).toHaveCount(1);
  // RV-IMPL-01: scrolled to the end, the sticky bar covers nothing: the approval line ends above it.

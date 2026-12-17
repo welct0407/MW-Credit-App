@@ -1,5 +1,5 @@
 import {test,expect,type Page,type TestInfo,emitSyntheticUser,deviceClass,layout,narrow,touchDevice} from './fixtures/test';
-import {chooseLanguage,openDestination} from './live-controls';
+import {chooseLanguage,navSettled,openDestination} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 // R161 (owner, 15 November 2026): "if they're AI collection enabled, and if there's no group url filled in ... create the
@@ -117,7 +117,7 @@ test('R161 read-only Borrowers list and details: the DM button (pink), the group
  await expect(chatIn(page,'b-group')).toHaveAttribute('title',purpose.group.th);await expect(chatIn(page,'b-group')).toHaveAttribute('aria-label',purpose.group.th+', '+nameOf('b-group'));
  await chooseLanguage(page,'EN');
  // The read-only details (UX-R161-RO-01): the button on the name's line, right; the name takes the rest.
- await tileOf(page,'b-dm').locator('.borrower-tile-main').click();
+ await tileOf(page,'b-dm').locator('.borrower-tile-main').click();await navSettled(page);/* R225 B6: the record pushes in */
  const detail=page.locator('.detail-panel').getByRole('link',{name:purpose.dm.en,exact:true});await expect(detail).toHaveAttribute('href','https://ig.me/m/invented.dm');await expectLook(detail,DM);
  await expect(page.locator('.detail-panel .borrower-direct-actions')).toHaveCount(0);
  for(const size of sizes(page,info,[320,390])){

@@ -1602,7 +1602,7 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
    left edge. The row wraps instead: the heading keeps its longest word whole, and the button drops under it when both do not fit. */
 .live-shell .related-loans-heading.collection-charges-heading:not(#_) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .live-shell .collection-charges-heading:not(#_) > h3 { flex: 1 1 0; min-width: min-content; }
-.live-shell .collection-charges-heading > .collection-receive-button.record-action:not(#_):not(#_) { max-width: 100%; }
+.live-shell .collection-charges-heading > .collection-receive-button.record-action:not(#_):not(#_) { max-width: 100%; margin-left: auto; }
 .collection-receive-button.record-action:not(#_):not(#_) { width: auto; flex: 0 0 auto; min-height: 44px; padding: 0 14px; border-color: var(--tint-edge); background: var(--tint-button); color: var(--tint-on-button); font-weight: 600; }
 .collection-receive-button.record-action:not(#_):not(#_):active:not(:disabled) { filter: brightness(.92); }
 .collection-receive-button .record-action-label:not(#_):not(#_) { display: inline; font-size: var(--type-subhead); line-height: 1.3; }
