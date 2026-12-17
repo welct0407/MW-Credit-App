@@ -25,7 +25,9 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | B3 Navigation and bars | Neutral translucent bars; four tabs with More; no drawer; large titles that collapse; push and back motion; DEV tag; safe areas | NAV-01, 02, 03, 05; MOTION-01; LAYOUT-01 | L | `LiveHeader.tsx`, `MoreView.tsx` (new), `live-main.tsx`, `menu-drawer.ts` (deleted), `workspace-gestures.ts`, `live-style.css`, root `index.html`, `theme-colour.ts` | `9a076982`; on DEV |
 | B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | `c99acb3c`, CI fix `872c1d74`; on DEV |
 | B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | Pushed; `Development checks` run 50068346291 on `aa4b9d6d` green; verified by Chase and Echo; fixes re-run |
-| B6 Owner review of B5 | Will's six items and Echo's full UX check fixes (see below) | UX-R225-B6-01 to 13, 15, 20, 21 | M | To fill | To fill |
+| B6a Owner review of B5, Will's six items | Navigation motion, bar height, Management back, inline stepper, Receive Payment fix, DEV tag removed, reviewer tab remembered | UX-R225-B6-01, 02, 06, 09, 10, 13 | M | `nav-motion.ts` (new), `live-main.tsx`, `live-style.css`, `swipe-back.ts`, `CollectionRecords.tsx`, `LateChargeStepper.tsx`, `About.tsx`, `live/LiveHeader.tsx`, `live/MoreView.tsx`, `chat/chat.css` | `738a2f53` (local, not yet pushed); Chase's check pending |
+| B6b Echo's remaining UX items | Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows | UX-R225-B6-03, 04, 05, 07, 08, 11 | M | To fill | In progress |
+| B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | To fill | Not started |
 | B7 Liquid Glass | Glass tab bar, bars, sheet and buttons (see below); approved, after B6 | Echo's B7 spec | L | To fill | Not started |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
@@ -359,7 +361,42 @@ B6, from Will's review of B5 (relayed through the other session). Will's six ite
 
 Byte is implementing B6.
 
-- B6 Byte's results: to fill. Chase's verdict: pending. DEV deployment: to fill.
+B6 is split into B6a (done, below), B6b (Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows; in progress) and B6c (Echo items 12, 15, 20 and 21).
+
+B6a as built (Byte; base `e10dbde8`, committed locally as `738a2f53`, not yet pushed):
+
+- Motion (B6-01): `nav-motion.ts` replaces View Transitions. The old snapshots were transparent: Chromium showed the old page under the new one and WebKit blended them. Now a still, inert copy of the leaving page sits in a fixed layer and the new page renders at once, opaque, and slides over it (Back reverses this); the large title cross-fades; reduced motion is a 0.2 s fade. Two defects found and fixed: a tab switch during a running slide now ends it at once, and the full-height page is applied only during the motion.
+- Bar height (B6-06): the tab bar is the iOS height (`--tab-bar-height`, about 50 px of items plus the safe-area inset) instead of 64 px plus the inset; offsets that followed the old height, including Chat, follow the new one; the fill runs 120 px past its bottom edge. Unproven: a gap outside the webview on an installed iPhone, which needs Will's screenshot. `index.html` has no `<!DOCTYPE>`, so the page renders in quirks mode; this is noted and not changed.
+- Management back (B6-02): a section opened from Management has its own back key `more-management`, and its Back reads "Back to Management" (the list and a section had shared the key `more`, so the swipe showed the More root behind).
+- Inline stepper (B6-13): the per-charge inline -50 and +50 stepper (R224) is back in place of the B4 menu, reversing B4 decision 11; a "+50 Late Charge" button shows when nothing is due. Command, guards and idempotency are the pre-B4 path; the R225 styling stays (44 pt buttons, tint, 8 px gap). Receive Payment fix: the old rule fixed the heading's second column at 44 px so the pill spilled over "Today's Charges"; the column is now `auto` and the button is 44 px tall with 15 px regular label text.
+- DEV tag (B6-10): removed beside the bar title, beside the large title and in the About header; the About Environment row, the manifest name and the theme colour stay.
+- Reviewer tab (B6-09): the tab bar is decided from the first frame by the reviewer remembered on this device for this user, and changes only on the service's own 403 or 404 (a failed read or a session restart leaves it as it was). The cause of the missing tab in DEV: the DEV command service has `review_app_enabled` unset, so the review routes answer 404 and nobody counts as a reviewer. Enabling it would be a DEV service activation that needs the owner's say, and Will also needs the Partners "AI Reviewer" flag; B6 did not do this. A second fault, Chat showing for a known reviewer until the read answered, is fixed.
+- Tests: new reviewer-tab test `review-independent.spec.ts:179` (fails before the fix); bar-height test `more-tab-independent.spec.ts:163`; the `more-swipe-back` spec checks the layer behind Management; the B4-07 test checks the pill height; the phase5 motion test is rewritten; the About spec asserts no DEV tag.
+
+B6a checks (Byte, base `e10dbde8`, CI fonts, 2 workers):
+
+| Command | Result |
+| --- | --- |
+| typecheck | Pass |
+| lint | One warning and one info in two files B6 does not touch |
+| `npm test` | 1635 tests, 1634 passed, 0 failed |
+| Focused specs on mobile-webkit, mobile-chromium and tablet-webkit-portrait | 319 passed, 3 failed (all phase5 on mobile-chromium: two real defects fixed, one test counting View Transition calls now counts motion runs), 161 skipped |
+| After the fixes: phase5, more-swipe-back, more-tab, header-back and review on the same three projects | 127 passed, 92 skipped |
+| Gesture and motion specs, `--repeat-each=3`, mobile-webkit and mobile-chromium | 191 passed, 1 intermittent (the late-charge long-list test, now waits for the list to settle; 35 passes since), 12 skipped |
+
+Unproven until Will's iPhone: the feel of the slide, the bar gap in the installed app (About, Source commit would confirm he is on `aa4b9d6d`). Chase's B6a verdict: pass on five of six areas.
+- One medium finding: at Largest text in English, the Receive Payment button covers "Today's Charges" at 320 and 360 px, and is clipped at 320 px. Default text and Thai are fine. B6b fixes it.
+- nav-motion, checked at 50% on WebKit and Chromium:
+  - no old text over the new page;
+  - the still layer is inert, aria-hidden, in a closed shadow root, and removed afterwards;
+  - rapid push and Back, a tab switch mid-slide and a swipe mid-slide leave no layer;
+  - reduced motion is a 200 ms fade;
+  - no errors.
+- Reviewer hint: no cross-owner leak (user B never sees Review after reviewer A). A 404 downgrades, a 503 keeps. The hint holds one user per device.
+- Bar: 50 px plus the inset; the fill runs 120 px below.
+- Late-charge stepper: the command path is unchanged, the spec passes, and the targets are 44 pt.
+- DEV tag: gone; the Environment row stays.
+- For B6b: focus lands on body after a push or Back (a VoiceOver concern), and the single-slot reviewer hint.
 
 B7, Liquid Glass. Will approved Echo's plan ("it looks good. go ahead as per the plan - right after B6"), with these decisions: no tab bar minimise on scroll; a solid sheet is acceptable if the glass stutters or text reads through; glass buttons apply to every button in the app. Echo's mock-up is a private artifact and the spec and class mapping are Echo's design input; neither is a repository document. The B7 build starts after B6 is on DEV.
 
