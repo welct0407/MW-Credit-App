@@ -1,5 +1,5 @@
 import {test,expect,layout,type Page} from './fixtures/test';
-import {chooseLanguage,chooseLanguagePreservingForm,navSettled,openDestination} from './live-controls';
+import {chooseLanguage,chooseLanguagePreservingForm,chooseLoanAction,closeLoanMenu,loanMenuButton,loanMenuRow,navSettled,openDestination} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {mkdirSync} from 'node:fs';
 let server:ChildProcess,base:string;
@@ -99,7 +99,10 @@ test('R210 borrower record without the AI Messages key (before V161) shows no AI
 });
 test('R210 Borrowers > AI settings: the owner button left of Add borrower opens the page; Back returns to the directory',async({page})=>{
  const s=await setup(page);const ai=page.getByRole('button',{name:'AI Settings',exact:true}),add=page.getByRole('button',{name:'Add Borrower',exact:true});
- await expect(ai).toBeVisible();expect(await ai.evaluate((e,other)=>!!(e.compareDocumentPosition(other as Node)&Node.DOCUMENT_POSITION_FOLLOWING),await add.elementHandle())).toBe(true);
+ await expect(ai).toBeVisible();
+ // R225 B8: under 1051 px Add Borrower is the bar's "+" (the AI Settings icon stays in the heading); from 1051 px it follows AI Settings there.
+ if(page.viewportSize()!.width<1051)await expect(page.locator('.topbar').getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();
+ else expect(await ai.evaluate((e,other)=>!!(e.compareDocumentPosition(other as Node)&Node.DOCUMENT_POSITION_FOLLOWING),await add.elementHandle())).toBe(true);
  await ai.click();await expect(page.getByRole('heading',{level:2,name:'AI Settings',exact:true})).toBeVisible();await expect(page.getByRole('searchbox',{name:'Search borrowers',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Back to Borrowers',exact:true}).click();await expect(page.getByRole('heading',{level:2,name:'Borrower Directory',exact:true})).toBeVisible();await expect(ai).toBeVisible();expect(s.writes).toHaveLength(0);
 });
@@ -262,7 +265,7 @@ test('R161 borrower details: the DM button left of New loan, hidden while editin
 test('R161 borrower details: a group link wins over the DM',async({page})=>{
  const s=await setup(page);s.borrowerItem={...record,instagramUsername:'invented.handle',igGroupUrl:igLink};await full(page);
  const region=page.getByRole('region',{name:'Borrower Record',exact:true}),group=region.locator('a.borrower-detail-chat');
- await expect(group).toHaveAttribute('href',igLink);await expect(group).toHaveAttribute('title','Open Group Chat in Instagram');expect(await group.evaluate(e=>getComputedStyle(e).color)).toBe('rgb(162, 79, 7)');
+ await expect(group).toHaveAttribute('href',igLink);await expect(group).toHaveAttribute('title','Open Group Chat in Instagram');expect(await group.evaluate(e=>getComputedStyle(e).color)).toBe('rgb(11, 87, 208)');
 });
 test('R161 borrower details: AI collection off shows no chat button',async({page})=>{
  const s=await setup(page);s.borrowerItem={...record,instagramUsername:'invented.handle',aiCollectionEnabled:false};await full(page);
@@ -327,14 +330,14 @@ test('F2 loan account default uses exact holder/active metadata and multiline te
 
 
 const loanFullC={id:'C-loan',version:'b'.repeat(64),borrowerId:record.id,borrowerDisplayName:'Synthetic loan borrower',loanDate:'2026-10-06',principal:'100',transferFee:'2',disbursingAccountId:'C-account',disbursingAccountLabel:'Synthetic Lisa account',type:'ดอกเบี้ยรายวัน',dueDate:null,dailyPayment:null,fixedInterest:null,currentDailyInterest:'5',originalRate:5,paymentInterval:1,scheduleAnchor:'2026-10-06',arrangement:'source terms\nไทย',autoChargeEnabled:true,status:'ยังไม่ปิดยอด',defaulted:false,closeDate:null,defaultLoss:null,outstandingPrincipal:'100',principalReceived:'0',interestReceived:'7',amountReceived:'7',defaultLossDate:null,lastDefaultLoss:null,unpaidChargeCount:1,unpaidChargeAmount:'5.00'};
-async function fullLoan(page:Page,s:State){s.loanRows=[{id:'C-loan',borrowerId:record.id,borrowerDisplayName:'Synthetic loan borrower',originalDailyInterestRate:'5',loanDate:'2026-10-06',dueDate:null,closeDate:null,loanType:'ดอกเบี้ยรายวัน',status:'ยังไม่ปิดยอด',principalAmount:'100',outstandingPrincipal:'100',totalPrincipalReceived:'0',totalInterestReceived:'7',totalAmountReceived:'7',defaulted:false,autoChargeEnabled:true}];await page.locator('.borrower-tile-main').click();await page.locator('.loan-record').click();await expect(page.getByRole('button',{name:'Edit Loan',exact:true})).toBeVisible();/* R225 B6: the loan pushes in; tests measure it in place */await navSettled(page)}
+async function fullLoan(page:Page,s:State){s.loanRows=[{id:'C-loan',borrowerId:record.id,borrowerDisplayName:'Synthetic loan borrower',originalDailyInterestRate:'5',loanDate:'2026-10-06',dueDate:null,closeDate:null,loanType:'ดอกเบี้ยรายวัน',status:'ยังไม่ปิดยอด',principalAmount:'100',outstandingPrincipal:'100',totalPrincipalReceived:'0',totalInterestReceived:'7',totalAmountReceived:'7',defaulted:false,autoChargeEnabled:true}];await page.locator('.borrower-tile-main').click();await page.locator('.loan-record').click();await expect(loanMenuButton(page)).toBeVisible();/* R225 B6: the loan pushes in; tests measure it in place */await navSettled(page)}
 
-test('F6 action held-options double click cannot change confirmation label or payload; only header announces activity',async({page})=>{const s=await setup(page);await fullLoan(page,s);s.holdOptions=true;await page.getByRole('button',{name:'Generate Charges',exact:true}).click();await expect.poll(()=>!!s.releaseOptions).toBe(true);await expect(page.getByRole('button',{name:'Default Loan',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Edit Loan',exact:true})).toBeDisabled();await expect(page.locator('.topbar .collection-update')).toContainText('Loading');await expect(page.locator('main')).not.toContainText(/Loading|Checking|Saving/);expect(s.commandReads.filter(p=>p==='/api/loan-options')).toHaveLength(1);s.releaseOptions!();await expect(page.getByRole('heading',{name:'Generate Charges',exact:true})).toBeVisible();await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect.poll(()=>s.writes.length).toBe(1);expect(s.writes[0].body).toMatchObject({operation:'loan.generate-charge',targetId:loanFullC.id,expectedVersion:loanFullC.version,inputs:{businessDate:'2026-10-09'}});expect(s.pendingBeforePosts[0][0].value).toMatchObject({domain:'loan',recoveryKind:'action',command:s.writes[0].body})});
+test('F6 action held-options double click cannot change confirmation label or payload; only header announces activity',async({page})=>{const s=await setup(page);await fullLoan(page,s);s.holdOptions=true;await chooseLoanAction(page,'Generate Charges');await expect.poll(()=>!!s.releaseOptions).toBe(true);await expect(await loanMenuRow(page,'Default Loan')).toBeDisabled();await expect(await loanMenuRow(page,'Edit Loan')).toBeDisabled();await closeLoanMenu(page);await expect(page.locator('.topbar .collection-update')).toContainText('Loading');await expect(page.locator('main')).not.toContainText(/Loading|Checking|Saving/);expect(s.commandReads.filter(p=>p==='/api/loan-options')).toHaveLength(1);s.releaseOptions!();await expect(page.getByRole('heading',{name:'Generate Charges',exact:true})).toBeVisible();await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect.poll(()=>s.writes.length).toBe(1);expect(s.writes[0].body).toMatchObject({operation:'loan.generate-charge',targetId:loanFullC.id,expectedVersion:loanFullC.version,inputs:{businessDate:'2026-10-09'}});expect(s.pendingBeforePosts[0][0].value).toMatchObject({domain:'loan',recoveryKind:'action',command:s.writes[0].body})});
 // R109: Default Loan opens its sheet (Echo R109-UX-S01..S06): the amount prefilled with the outstanding principal, the
 // switch on with an unpaid charge, forced on for a partial amount, the live summary; the confirm page is titled with
 // the outcome and the command carries {businessDate, amount, keepCharges}.
 test('R109 Default Loan sheet: prefill, forced switch, summary, outcome-titled confirm and the loss command',async({page})=>{const s=await setup(page);await fullLoan(page,s);
- await page.getByRole('button',{name:'Default Loan',exact:true}).click();await expect(page.getByRole('heading',{name:'Default Loan · Synthetic loan borrower',exact:true})).toBeVisible();
+ await chooseLoanAction(page,'Default Loan');await expect(page.getByRole('heading',{name:'Default Loan · Synthetic loan borrower',exact:true})).toBeVisible();
  const amount=page.getByRole('textbox',{name:'Principal loss amount'}),keep=page.getByRole('checkbox',{name:'Keep unpaid charges for collection'});
  await expect(amount).toHaveValue('100');await expect(amount).toHaveAttribute('inputmode','numeric');await expect(keep).toBeChecked();await expect(keep).toBeEnabled();
  await expect(page.locator('.loan-default')).toContainText('Unpaid charges1 · ฿5');
@@ -354,22 +357,22 @@ test('R109 an open loan with a loss: badge, Loss Date row, Undo Default with the
  s.loanItem={...loanFullC,defaultLoss:'40.00',defaultLossDate:'2026-10-08',lastDefaultLoss:'40.00',outstandingPrincipal:'60.00',currentDailyInterest:'3',originalRate:null};await fullLoan(page,s);
  await expect(page.locator('.loan-loss-badge')).toHaveText('Principal loss ฿40 · 08-Oct');await expect(page.locator('dt',{hasText:'Loss Date'})).toBeVisible();
  // R209: a loan with a principal loss is not closable (V159 rule D): no Close loan.
- await expect(page.getByRole('button',{name:'Undo Default Loan',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Close Loan',exact:true})).toHaveCount(0);
+ await expect(await loanMenuRow(page,'Undo Default Loan')).toBeVisible();await closeLoanMenu(page);await expect(page.getByRole('button',{name:'Close Loan',exact:true})).toHaveCount(0);
  // R109-UX-V01: the action row wraps inside the card and leaves the title its width.
  const box=await page.getByRole('region',{name:'Full Loan Details'}).boundingBox();
  for(const button of await page.locator('.loan-direct-actions button').all()){const b=(await button.boundingBox())!;expect(b.x).toBeGreaterThanOrEqual(box!.x-1);expect(b.x+b.width).toBeLessThanOrEqual(box!.x+box!.width+1)}
  expect((await page.locator('.related-loans-heading h2').first().boundingBox())!.width).toBeGreaterThan(100);
- await page.getByRole('button',{name:'Default Loan',exact:true}).click();
+ await chooseLoanAction(page,'Default Loan');
  await expect(page.getByRole('alert').filter({hasText:'Original Daily Interest Rate is missing. Set it in Edit Loan before recording this loss.'})).toBeVisible();await expect(page.getByRole('alert').getByRole('button',{name:'Edit Loan',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Review Default',exact:true})).toBeDisabled();
  await page.getByRole('button',{name:'Back to Loan Details',exact:true}).click();
- await page.getByRole('button',{name:'Undo Default Loan',exact:true}).click();await expect(page.getByText('Reverses the principal loss of ฿40 recorded on 08-Oct. Earlier losses stay; run Undo again to reverse them.',{exact:true})).toBeVisible();
+ await chooseLoanAction(page,'Undo Default Loan');await expect(page.getByText('Reverses the principal loss of ฿40 recorded on 08-Oct. Earlier losses stay; run Undo again to reverse them.',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect.poll(()=>s.writes.length).toBe(1);expect(s.writes[0].body).toMatchObject({operation:'loan.undo-default',targetId:loanFullC.id,inputs:{}});
 });
 
 for(const [name,change,shown] of [['instalment',{type:'ผ่อนชำระรายวัน',dueDate:'2026-11-06',dailyPayment:'10',currentDailyInterest:null},true],['auto charges off',{autoChargeEnabled:false},true],
  ['defaulted',{defaulted:true},false],['a loss posted',{defaultLoss:'40.00',defaultLossDate:'2026-10-08',outstandingPrincipal:'60.00'},false],['no principal left',{outstandingPrincipal:'0'},false],['closed',{status:'ปิดยอดแล้ว',closeDate:'2026-10-08'},false]] as const)
 test(`R209 Close loan on every open loan but a defaulted one or one with a loss: ${name}`,async({page})=>{const s=await setup(page);s.loanItem={...loanFullC,...change};await fullLoan(page,s);
- await expect(page.getByRole('button',{name:'Edit Loan',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Close Loan',exact:true})).toHaveCount(shown?1:0);
+ await expect(loanMenuButton(page)).toBeVisible();await expect(page.getByRole('button',{name:'Close Loan',exact:true})).toHaveCount(shown?1:0);
 });
 for(const [reason,en,th] of [['terms','The loan terms are incomplete. Check the principal, due date and daily payment.','เงื่อนไขสินเชื่อไม่ครบ ตรวจสอบเงินต้น วันครบกำหนด และยอดผ่อนรายวัน'],['defaulted','A defaulted loan or a loan with a principal loss cannot be closed.','สินเชื่อที่ผิดนัดหรือมีหนี้สูญเงินต้นปิดไม่ได้'],['nothing','Nothing is left to pay on this loan.','สินเชื่อนี้ไม่มียอดคงเหลือ'],['reconcile','This loan cannot be reviewed for closing. Check the current terms and charge balances.','ไม่สามารถตรวจสอบยอดปิด ตรวจสอบเงื่อนไขและยอดเรียกเก็บปัจจุบัน']] as const)
 test(`R209 a refused close preview says why (${reason}), in English and Thai`,async({page})=>{const s=await setup(page);
@@ -396,7 +399,7 @@ test(`R209 no basis line for ${name}; no late charges row at ฿0`,async({page})
  await expect(summary.locator('dt')).toHaveText(['Principal','Interest','Total']);await expect(summary.locator('.close-basis')).toHaveCount(0);
 });
 
-test('F12 loan action Unknown survives reload and explicit retry keeps identical UUID after status read',async({page})=>{const s=await setup(page);await fullLoan(page,s);await page.getByRole('button',{name:'Generate Charges',exact:true}).click();await expect(page.getByRole('heading',{name:'Generate Charges',exact:true})).toBeVisible();s.lost=true;await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByText('Saved on this device. Will sync when connected.',{exact:true})).toBeVisible();await expect.poll(()=>s.writes.length).toBe(1);await expect.poll(()=>s.pendingBeforePosts.length).toBe(1);const cmd=s.writes[0].body;expect(s.pendingBeforePosts[0][0].value).toMatchObject({domain:'loan',recoveryKind:'action',command:cmd});await expect(page.getByRole('button',{name:'Retry same request',exact:true})).toHaveCount(0);await page.reload();await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();await openSaved(page);await expect.poll(()=>s.statusReads.length).toBeGreaterThan(1);expect(s.statusReads.every(id=>id===cmd.requestId)).toBe(true);expect(s.writes).toHaveLength(1);expect((await pending(page))[0].value.command).toEqual(cmd);s.lost=false;s.statusOutcome='unresolved';// Automatic sync may reconcile first; either path must reuse the exact request after a status read.
+test('F12 loan action Unknown survives reload and explicit retry keeps identical UUID after status read',async({page})=>{const s=await setup(page);await fullLoan(page,s);await chooseLoanAction(page,'Generate Charges');await expect(page.getByRole('heading',{name:'Generate Charges',exact:true})).toBeVisible();s.lost=true;await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByText('Saved on this device. Will sync when connected.',{exact:true})).toBeVisible();await expect.poll(()=>s.writes.length).toBe(1);await expect.poll(()=>s.pendingBeforePosts.length).toBe(1);const cmd=s.writes[0].body;expect(s.pendingBeforePosts[0][0].value).toMatchObject({domain:'loan',recoveryKind:'action',command:cmd});await expect(page.getByRole('button',{name:'Retry same request',exact:true})).toHaveCount(0);await page.reload();await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();await openSaved(page);await expect.poll(()=>s.statusReads.length).toBeGreaterThan(1);expect(s.statusReads.every(id=>id===cmd.requestId)).toBe(true);expect(s.writes).toHaveLength(1);expect((await pending(page))[0].value.command).toEqual(cmd);s.lost=false;s.statusOutcome='unresolved';// Automatic sync may reconcile first; either path must reuse the exact request after a status read.
 await page.getByRole('button',{name:'Sync Now',exact:true}).click({timeout:2000}).catch(()=>{});await expect.poll(()=>s.writes.length).toBe(2);expect(s.writes[1].body).toEqual(cmd);expect(s.statusReads.every(id=>id===cmd.requestId)).toBe(true);await expect.poll(async()=>(await pending(page)).length).toBe(0)});
 
 
@@ -653,7 +656,7 @@ test('R069 a referrer list past the safety cap searches the server and keeps the
 });
 test('R109 a full loss with nothing unpaid can only write off and close (Chase D1); a partial loss still keeps the loan open',async({page})=>{const s=await setup(page);
  s.loanItem={...loanFullC,unpaidChargeCount:0,unpaidChargeAmount:'0'};await fullLoan(page,s);
- await page.getByRole('button',{name:'Default Loan',exact:true}).click();
+ await chooseLoanAction(page,'Default Loan');
  const keep=page.getByRole('checkbox',{name:'Keep unpaid charges for collection'});await expect(keep).not.toBeChecked();await expect(keep).toBeDisabled();
  await expect(page.getByText('Nothing unpaid to keep: a full loss writes off and closes the loan.',{exact:true})).toBeVisible();
  await expect(page.locator('.loan-default')).toContainText('Unpaid chargesNone');
@@ -666,7 +669,8 @@ for(const [button,title] of [['New Charge','New Charge'],['Close Loan','Close Lo
 test(`R225 B6: the bar title on ${title} is the action's name, and it pushes with the motion`,async({page})=>{const s=await setup(page);s.loanItem={...loanFullC};await fullLoan(page,s);
  // UX-R225-B6-03b: on a phone the form pushes as a record does (it appeared without motion while Back from it slid).
  await page.evaluate(()=>{const w=window as any;w.__motions=[];new MutationObserver(()=>{const m=document.documentElement.dataset.navMotion;if(m)w.__motions.push(m)}).observe(document.documentElement,{attributes:true,attributeFilter:['data-nav-motion']})});
- await page.getByRole('button',{name:button,exact:true}).click();await expect(page.getByRole('button',{name:'Back to Loan Details',exact:true}).filter({visible:true}).first()).toBeVisible();
+ // R225 B8: Default Loan is a row of the loan's "···" menu; New Charge, Close Loan and Rollover stay on the record.
+ if(button==='Default Loan')await chooseLoanAction(page,button);else await page.getByRole('button',{name:button,exact:true}).click();await expect(page.getByRole('button',{name:'Back to Loan Details',exact:true}).filter({visible:true}).first()).toBeVisible();
  await expect(page.locator('.topbar .live-record-title')).toHaveText(title);
  expect(await page.evaluate(()=>(window as any).__motions)).toEqual(page.viewportSize()!.width<=1050?['push']:[]);
 });
@@ -690,9 +694,27 @@ test('R225 B6: borrower and loan records push and go Back with the motion; the l
  await expect(page.locator('.topbar .live-record-title')).toHaveText('Synthetic loan borrower-฿100-06/10-5%');await expect(page.locator('.record-placeholder')).toBeVisible();
  expect(await layers()).toEqual(['push','push']);
  await expect.poll(()=>page.evaluate(()=>{const e=document.activeElement as HTMLElement;return e.tagName+':'+e.hasAttribute('data-quiet-focus')})).toBe('H2:true');
- release();await expect(page.getByRole('button',{name:'Edit Loan',exact:true})).toBeVisible();await expect(page.locator('.record-placeholder')).toHaveCount(0);
+ release();await expect(loanMenuButton(page)).toBeVisible();await expect(page.locator('.record-placeholder')).toHaveCount(0);
  await expect(page.locator('[data-nav-layer]')).toHaveCount(0);
  await page.getByRole('button',{name:'Back to Loans',exact:true}).filter({visible:true}).first().click();await expect(page.locator('.loan-record')).toBeVisible();
  expect(await layers()).toEqual(['push','push','back']);
  await expect.poll(()=>page.evaluate(()=>document.activeElement?.getAttribute('data-record-id'))).toBe('C-loan');
+});
+// R225 B8 (Echo's review, real app styles): from 1051 px the loan's "···" is an icon-only 44 px round button at the end of the
+// action row, on the same line (UX-R225-B8-03); on a phone the three captioned tiles share one height, the Thai "New Charge"
+// that wraps included (UX-R225-B8-05). Each project measures at its own size (the tiles are the under-768 px layout).
+for(const language of ['EN','ไทย'] as const)test(`R225 B8: the loan action row in ${language}: the wide "···" is a round icon at the row end, phone tiles share one height`,async({page})=>{
+ const width=page.viewportSize()!.width;test.skip(width>=768&&width<1051,'The bar carries "···" and the actions are not tiles between 768 and 1050 px');
+ const s=await setup(page);
+ if(language==='ไทย'){s.preferenceItem={id:'C-partner',version:'b'.repeat(64),language:null,statementAccountId:null,statementDate:null};await chooseLanguage(page,'ไทย')}
+ await fullLoan(page,s);const row=page.locator('main .loan-direct-actions'),name=language==='EN'?'More Loan Actions':'การดำเนินการเพิ่มเติมของสินเชื่อ';
+ if(width>=1051){
+  const more=row.locator('.loan-more-actions');await expect(more).toHaveAccessibleName(name);await expect(more).toHaveAttribute('title',name);await expect(more).toHaveText('');
+  const look=await row.evaluate((node:Element)=>{const buttons=[...node.querySelectorAll(':scope > button')].filter(b=>(b as HTMLElement).offsetParent),more=node.querySelector('.loan-more-actions')!,box=more.getBoundingClientRect(),mid=box.top+box.height/2;return {last:buttons.at(-1)===more,width:box.width,height:box.height,radius:getComputedStyle(more).borderTopLeftRadius,sameRow:buttons.every(b=>{const r=b.getBoundingClientRect();return Math.abs(r.top+r.height/2-mid)<=1})}});
+  expect(look).toEqual({last:true,width:44,height:44,radius:'50%',sameRow:true});
+ }else{
+  await expect(page.locator('.topbar .live-header-action[data-header-action="more"]')).toHaveAccessibleName(name);
+  const heights=await row.locator(':scope > button').evaluateAll((nodes:Element[])=>nodes.map(node=>node.getBoundingClientRect().height));
+  expect(heights.length).toBe(3);expect(Math.max(...heights)-Math.min(...heights),`tile heights ${heights}`).toBeLessThanOrEqual(0.5);
+ }
 });

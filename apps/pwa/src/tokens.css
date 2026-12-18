@@ -8,6 +8,9 @@
    rule. */
 :root {
   font-size: 106.25%;
+  /* R225 B8: the inset of a card's content, its header row included: titles, trailing buttons and row text start this far
+     from the card's edge (the inset grouped list's 16 px). */
+  --card-inset: 16px;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   /* Large title: clamped at 1.3x so the largest in-app size does not push a screen's content away. */
@@ -135,6 +138,10 @@
   --chat-role-referrer: #a3336f;
   --chat-mark: #c71585;
   --chat-mark-edge: #f0b3d6;
+  /* R225 B8 (UX-R225-B8-01, Will: "blue for groups"): the Instagram group chat button's own colour, as up to R224, on a 10%
+     fill of itself (16% in dark); fixed like the DM pink, not the tint. Its small chat mark stays in the tint. */
+  --chat-group: #0b57d0;
+  --chat-group-fill: rgba(11, 87, 208, 0.10);
   /* Fills that keep their own colours in both appearances: the collection payment lights (on time, late, overdue) with
      their labels, and the receipt viewer's ground and backdrop (a photo viewer stays dark). */
   --payment-light-on-time: #2e9d67;
@@ -251,6 +258,8 @@
     --chat-role-referrer: #ff8cc6;
     --chat-mark: #ff7ac8;
     --chat-mark-edge: #7a2f5c;
+    --chat-group: #6cb0ff; /* not #0a84ff: 3.85:1 on its fill */
+    --chat-group-fill: rgba(108, 176, 255, 0.16);
     --chart-1: #5fb3dc;
     --chart-2: #4cc983;
     --chart-3: #e3a93a;

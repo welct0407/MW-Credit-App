@@ -87,13 +87,13 @@ test('Collection board pager: next and previous 100-borrower pages keep the sear
  await expect.poll(async()=>Math.abs(await row.evaluate(e=>e.getBoundingClientRect().top)-before)).toBeLessThanOrEqual(3);
  await previous.scrollIntoViewIfNeeded();await previous.click();await expect(page.locator(tile)).toHaveCount(100);await expect(count).toHaveText('Borrowers 1–100');expect(requests.at(-1)!.has('cursor')).toBe(false);await expect.poll(top).toBeLessThan(200);
  // A search keeps its query on the next page; a new search starts again at page 1; one page has no pager and the plain count.
- await page.getByRole('button',{name:'Search Borrowers',exact:true}).click();const input=page.getByRole('searchbox',{name:'Search Thai or English name',exact:true});await input.fill('Board');await page.getByRole('button',{name:'Submit Search',exact:true}).click();
- await expect(page.locator(tile)).toHaveCount(100);await page.getByRole('button',{name:'Back from Search',exact:true}).click();await next.scrollIntoViewIfNeeded();await next.click();await expect(page.locator(tile)).toHaveCount(50);
+ await page.getByRole('button',{name:'Search Borrowers',exact:true}).click();const input=page.getByRole('searchbox',{name:'Search Thai or English name',exact:true});await input.fill('Board');await page.getByRole('searchbox').press('Enter');
+ await expect(page.locator(tile)).toHaveCount(100);await page.getByRole('button',{name:'Cancel Search',exact:true}).click();await next.scrollIntoViewIfNeeded();await next.click();await expect(page.locator(tile)).toHaveCount(50);
  expect(requests.at(-1)!.get('q')).toBe('Board');expect(requests.at(-1)!.get('cursor')).toBe('board-2');
- await page.getByRole('button',{name:'Search Borrowers',exact:true}).click();await input.fill('Board 14');await page.getByRole('button',{name:'Submit Search',exact:true}).click();
- await expect(page.locator(tile)).toHaveCount(11);expect(requests.at(-1)!.has('cursor')).toBe(false);await page.getByRole('button',{name:'Back from Search',exact:true}).click();await expect(previous).toHaveCount(0);await expect(next).toHaveCount(0);await expect(count).toHaveText('11 borrowers');
+ await page.getByRole('button',{name:'Search Borrowers',exact:true}).click();await input.fill('Board 14');await page.getByRole('searchbox').press('Enter');
+ await expect(page.locator(tile)).toHaveCount(11);expect(requests.at(-1)!.has('cursor')).toBe(false);await page.getByRole('button',{name:'Cancel Search',exact:true}).click();await expect(previous).toHaveCount(0);await expect(next).toHaveCount(0);await expect(count).toHaveText('11 borrowers');
  // A refresh returns to page 1.
- await page.getByRole('button',{name:'Search Borrowers',exact:true}).click();await page.getByRole('button',{name:'Clear Search',exact:true}).click();await page.getByRole('button',{name:'Back from Search',exact:true}).click();
+ await page.getByRole('button',{name:'Search Borrowers',exact:true}).click();await page.getByRole('button',{name:'Clear Search',exact:true}).click();await page.getByRole('button',{name:'Cancel Search',exact:true}).click();
  await expect(page.locator(tile)).toHaveCount(100);await next.scrollIntoViewIfNeeded();await next.click();await expect(count).toHaveText('Borrowers 101–150');
  await page.getByRole('button',{name:'Refresh Collection — return to first page'}).click();await expect(count).toHaveText('Borrowers 1–100');expect(requests.at(-1)!.has('cursor')).toBe(false);
 });
@@ -479,8 +479,8 @@ test('R182 tapping the active Collection tab goes to the top: page 1 again from 
  const scrollDown=async()=>{await page.evaluate(()=>{const panel=document.querySelector('.collection-workspace .list-panel')!;panel.scrollTop=panel.scrollHeight;scrollTo(0,document.documentElement.scrollHeight)});expect((await position()).some(value=>value>200)).toBe(true)};
  await expect(page.locator(tile)).toHaveCount(100);
  // A search, then page 2, scrolled down.
- await page.getByRole('button',{name:'Search Borrowers',exact:true}).click();await page.getByRole('searchbox',{name:'Search Thai or English name',exact:true}).fill('Board');await page.getByRole('button',{name:'Submit Search',exact:true}).click();
- await expect.poll(()=>requests.at(-1)!.get('q')).toBe('Board');await page.getByRole('button',{name:'Back from Search',exact:true}).click();
+ await page.getByRole('button',{name:'Search Borrowers',exact:true}).click();await page.getByRole('searchbox',{name:'Search Thai or English name',exact:true}).fill('Board');await page.getByRole('searchbox').press('Enter');
+ await expect.poll(()=>requests.at(-1)!.get('q')).toBe('Board');await page.getByRole('button',{name:'Cancel Search',exact:true}).click();
  const next=page.getByRole('button',{name:'Next Borrowers Page',exact:true});await next.scrollIntoViewIfNeeded();await next.click();await expect(count).toHaveText('Borrowers 101–130');
  await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
  // The tab on a later page: page 1 again, search kept, at the top; focus stays on the tab.

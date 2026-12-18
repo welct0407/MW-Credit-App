@@ -1,4 +1,4 @@
-import {chooseLanguage,chooseLanguagePreservingForm,navSettled,routeSyntheticPreferences} from './live-controls';
+import {chooseLanguage,chooseLanguagePreservingForm,expectChatGlass,navSettled,routeSyntheticPreferences} from './live-controls';
 import {test,expect,narrow,settleReads,stacked,trackReads,type Page} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 // R146 group chat summary: the collection detail card and the list mark, on a mocked read API. Invented text only.
@@ -251,8 +251,9 @@ test('R158 Open chat sits after the name with no summary, picks the link per dev
  // UX-HDR-CHAT-03: no aria-label beside the visible text; UX-HDR-CHAT-02: the phone's icon button, framed like Payment history.
  if(!narrow(page))expect(await link.getAttribute('aria-label')).toBeNull();else await expect(link).toHaveAttribute('aria-label',purpose.en);
  await expect(link.locator('svg')).toHaveAttribute('data-icon','chat');await expect(link.locator('svg')).toHaveAttribute('aria-hidden','true');
- expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.textDecorationLine]})).toEqual(['rgb(162, 79, 7)',narrow(page)?'none':'underline']);
- if(narrow(page))expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.borderTopWidth,s.borderTopStyle,s.borderTopColor,s.borderRadius,s.backgroundColor]})).toEqual(['1px','solid','rgba(60, 60, 67, 0.29)','5px','rgb(255, 255, 255)']);
+ expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.textDecorationLine]})).toEqual(['rgb(11, 87, 208)',narrow(page)?'none':'underline']);
+ // R225 B8: the glass icon capsule at 480 px and below, the labelled capsule (still underlined) wider.
+ await expectChatGlass(link,'group',narrow(page)?'icon':'label');
  await expectAfterName(page,`read-only ${page.viewportSize()!.width}px`);
  // After the name, before anything else in the row.
  expect(await header(page).evaluate(row=>[...row.children].slice(1).map(child=>child.tagName.toLowerCase()+(child.classList.contains('collection-header-chat')?'.chat':'')))).toEqual(['strong','a.chat']);
@@ -300,8 +301,8 @@ test('R160 list tile chat link: device link and fallbacks, none without a valid 
  await expect(link).toHaveAttribute('href',phone?invite:web);await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noopener noreferrer');await expect(link).toHaveAttribute('title',purpose.en);
  await expect(link).toHaveClass('collection-tile-chat');await expect(link).toHaveText('');
  await expect(link.locator('svg')).toHaveAttribute('data-icon','chat');await expect(link.locator('svg')).toHaveAttribute('aria-hidden','true');
- expect(await link.evaluate(node=>{const s=getComputedStyle(node),icon=getComputedStyle(node.querySelector('svg')!);return [s.color,s.textDecorationLine,s.borderTopWidth,s.borderTopStyle,s.borderTopColor,s.borderRadius,s.backgroundColor,icon.width,icon.height]}))
-  .toEqual(['rgb(162, 79, 7)','none','1px','solid','rgba(60, 60, 67, 0.29)','5px','rgb(255, 255, 255)','24px','24px']);
+ expect(await link.evaluate(node=>{const s=getComputedStyle(node),icon=getComputedStyle(node.querySelector('svg')!);return [s.color,s.textDecorationLine,icon.width,icon.height]}))
+  .toEqual(['rgb(11, 87, 208)','none','24px','24px']);await expectChatGlass(link,'group','icon');
  {const box=(await link.boundingBox())!;expect(box.width).toBeCloseTo(44,0);expect(box.height).toBeCloseTo(44,0)}
  // Fallbacks, and no element without a valid link (a script URL, a non-invite ig.me link) or without any link.
  await expect(tileChat(page,'chat-b')).toHaveAttribute('href',invite);await expect(tileChat(page,'chat-d')).toHaveAttribute('href',web);
@@ -380,11 +381,11 @@ test('R161 Collection list and header: the DM button (pink) without a group link
  const dm=page.getByRole('link',{name:dmPurpose.en+', '+nameOf('chat-c'),exact:true});
  await expect(dm).toHaveAttribute('href','https://ig.me/m/invented.c');await expect(dm).toHaveAttribute('title',dmPurpose.en);await expect(dm).toHaveAttribute('target','_blank');await expect(dm).toHaveAttribute('rel','noopener noreferrer');
  await expect(dm).toHaveClass('collection-tile-chat chat-link-dm');await expect(dm.locator('svg')).toHaveAttribute('data-icon','chat');
- expect(await dm.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.borderTopColor,s.backgroundColor]})).toEqual(['rgb(199, 21, 133)','rgb(240, 179, 214)','rgb(255, 255, 255)']);
+ expect(await dm.evaluate(node=>getComputedStyle(node).color)).toBe('rgb(199, 21, 133)');await expectChatGlass(dm,'dm','icon');
  {const box=(await dm.boundingBox())!;expect(box.width).toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44)}
  // A group link wins (blue, the group name); an invalid DM link: no button.
  await expect(tileChat(page,'chat-b')).toHaveAttribute('href',invite);await expect(tileChat(page,'chat-b')).toHaveAttribute('title',purpose.en);
- expect(await tileChat(page,'chat-b').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(162, 79, 7)');
+ expect(await tileChat(page,'chat-b').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(11, 87, 208)');
  await expect(tileChat(page,'chat-d')).toHaveCount(0);await expect(tileChat(page,'chat-f')).toHaveAttribute('href','https://ig.me/m/invented_f');
  // The header: the DM colour; at 480px and below the icon named by aria-label, wider the visible "Open Chat"; the title says DM.
  await tile(page,'chat-c').click();await expect(page.locator('.collection-charge')).toHaveCount(1);
@@ -393,7 +394,7 @@ test('R161 Collection list and header: the DM button (pink) without a group link
  await expect(link).toHaveAttribute('href','https://ig.me/m/invented.c');await expect(link).toHaveAttribute('title',dmPurpose.en);await expect(link).toHaveClass(/chat-link-dm/);
  expect(await link.evaluate(node=>getComputedStyle(node).color)).toBe('rgb(199, 21, 133)');
  // The pink on every form: the "Open DM" label wider than 480px, the icon box with its pink border at 480px and below.
- if(!narrow(page))expect(await link.locator('span').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(199, 21, 133)');else expect(await link.evaluate(node=>getComputedStyle(node).borderTopColor)).toBe('rgb(240, 179, 214)');
+ if(!narrow(page))expect(await link.locator('span').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(199, 21, 133)');await expectChatGlass(link,'dm',narrow(page)?'icon':'label');
  await backIfStacked(page);
  // Thai.
  await chooseLanguage(page,'ไทย');

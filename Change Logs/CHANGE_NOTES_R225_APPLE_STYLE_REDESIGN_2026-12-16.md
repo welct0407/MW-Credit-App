@@ -28,7 +28,8 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | B6a Owner review of B5, Will's six items | Navigation motion, bar height, Management back, inline stepper, Receive Payment fix, DEV tag removed, reviewer tab remembered | UX-R225-B6-01, 02, 06, 09, 10, 13 | M | `nav-motion.ts` (new), `live-main.tsx`, `live-style.css`, `swipe-back.ts`, `CollectionRecords.tsx`, `LateChargeStepper.tsx`, `About.tsx`, `live/LiveHeader.tsx`, `live/MoreView.tsx`, `chat/chat.css` | `738a2f53`; on DEV (17 December) |
 | B6b Echo's remaining UX items | Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows | UX-R225-B6-03, 04, 05, 07, 08, 11 | M | `ActionSheet.tsx`, `quiet-focus.ts`, `sheet-exit.ts` (new), `Sheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css` | On DEV (17 December) |
 | B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | `About.tsx`, `LoanClose.tsx`, `PaymentCorrectionForm.tsx`, `live-main.tsx`, `ActionSheet.tsx` | On DEV (17 December) |
-| B7 Liquid Glass | Glass tokens and buttons, floating tab bar, transparent top bar, glass sheets, glass sidebar and rail on wide layouts | Echo's B7 spec, owner scope of 17 December | L | `tokens.css`, `glass.css` (see below), `live-style.css`, `live-main.tsx`, `Sheet.tsx`, `ActionSheet.tsx`, `About.tsx` | Built and verified; pushed for CI |
+| B7 Liquid Glass | Glass tokens and buttons, floating tab bar, transparent top bar, glass sheets, glass sidebar and rail on wide layouts | Echo's B7 spec, owner scope of 17 December | L | `tokens.css`, `glass.css` (see below), `live-style.css`, `live-main.tsx`, `Sheet.tsx`, `ActionSheet.tsx`, `About.tsx` | On DEV (18 December) |
+| B8 Held ideas 1 to 4 and glass follow-ups | "+" add buttons in the top bar on 11 pages, Payments as plain rows, the loan "···" menu with Delete Loan as a red row, Collection search in place with Cancel; IG chat buttons in glass style; desktop header inset sweep; Thai ghost-title fix | UX-R225-B6-16, 17, 18, 19; UX-R225-B8-01 to 06 | M | `HeaderAction.tsx` (new), `ActionSheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css`, `glass.css` | Built, pushing |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
 
@@ -519,10 +520,40 @@ B7 checks (Byte):
 
 Chase's B7 verdict: all eight areas pass after the fixes. Performance proxy on WebKit (300 rows): two shadow layers add about 35 ms per frame and one layer recovers about half (the ratio matters, not the absolute numbers). Echo's B7 verdict: no blockers.
 
-Unproven without Will's iPhone: the real blur; whether the sheet stutters; the capsule 12 px above the home indicator; scroll smoothness; whether iOS exposes `prefers-reduced-transparency`; and whether he likes the 7% bar tint, which reads as warm beige with DEV orange. DEV deployment of B7: to fill after the CI run.
+Unproven without Will's iPhone: the real blur; whether the sheet stutters; the capsule 12 px above the home indicator; scroll smoothness; whether iOS exposes `prefers-reduced-transparency`; and whether he likes the 7% bar tint, which reads as warm beige with DEV orange. DEV deployment of B7: see the record below.
 
 B7 CI on `0b783826` (run 50210871709) failed on one product defect and test expectations.
 - Product: the Collection header chat link also carries `link-button`, so the glass plain-text rule took its DM pink, its narrow icon box and its wide-screen underline. It is now excluded from that rule and matches the other three R161 places again (pink DM, tinted group link). The R161 offline test now checks pink in dark and light at all four places.
 - Tests: `foundation:73` checks the bar against `--bar-bg` and its translucency instead of the old literal colour. F12 (`phase5-final:166`) waits for the push motion, and `list-return:300` waits for the panels to stop moving before its baseline; both also failed now and then at `b83d7343`, as does `back-consumers:235`, which is left as it is.
 
 Owner decision (Will, 18 December 2026), for the batch after B7 (B8), starting once B7 is on DEV: go ahead with Echo's ideas 1 to 4 (held items 16 to 19): "+" add buttons in the top bar, Payments as plain rows, a "···" menu on the loan with Delete Loan as a red row, and Collection search in place with Cancel. The payment Review step (held item 14) stays as it is.
+
+## DEV deployment record, B7 (Forge, 18 December 2026 UTC)
+Package `d71bbe5a63e4500a468dc191b8ab1c577c84388d` (`d71bbe5a`, B7); CI: `Development checks` run 50219184047, green. Owner authority: the R225 instruction above (DEV only). Hosting only.
+- Hosting `ba74a9c042ae283a` to `73963e8235a365ff` (release `1797566442627000`), deployed 04:00:34Z to 04:00:43Z on 18 December. Public version `fb3bd69cb1da4b447fe48a97`; entry `/assets/index-DIuZSKxI.js`.
+- Readback on dev-lm, web.app and firebaseapp.com: release R225; the served JS carries `d71bbe5`; status-bar-style "default"; the CSS carries `--tab-bar-clearance`; the manifest still reads "MW Credit DEV" with `theme_color` #e8710a; the manifest and icons are byte-identical to B6 (sha256 match); `sw.js` no-store.
+- Services unchanged: read `00130-9wf`, command `00148-rkk`, chat `00099-ln7`, notify `00038-6vq` and jobs `00038-sv9`.
+- Rollback: redeploy Hosting `ba74a9c042ae283a` (B6). The next rollback target is `73963e8235a365ff`. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Awaiting Will's DEV review of B7 on his iPhone (see the unproven list above).
+
+## B8 as built (Byte), verified (Chase, Echo)
+Built and uncommitted on `d71bbe5a`; pushed with these records.
+- Scope, as Will decided (18 December 2026): Echo's ideas 1 to 4 (a "+" in the top bar on 11 pages, Payments as plain rows, the loan "···" menu with Delete Loan as a red row, and Collection search in place with Cancel); the payment Review step (held item 14) is unchanged. Also: IG chat buttons in the glass style with DM pink and group blue; the desktop header inset as an app-wide sweep; the Thai ghost-title fix; sidebar icons, the toggle and the Review badge stay put on expand and collapse.
+- New file: `apps/pwa/src/HeaderAction.tsx`.
+- Tokens: `--card-inset: 16px`; `--chat-group` and `--chat-group-fill` (light #0b57d0 on 10%, dark #6cb0ff on 16%), which replace `--chat-tint-fill`. Groups were blue up to R224 through `var(--accent, #0b57d0)` and turned to the tint in B7; B8 restores blue as a fixed chat colour. `TITLE_INK_MARGIN` now comes from `nav-motion.ts`.
+- ActionSheet fix: a note's id was built from the label, so `aria-describedby` never resolved; the note is now the row's description. Reason strings reuse the app's wording ("Processing", "Needs the network", with the Thai equivalents).
+- Echo's review: no blockers. Fixed in B8: UX-R225-B8-01 to 06 (group blue, native search clear icon hidden, icon-only "···" from 1051 px, Management sub-item inset in the rail, equal-height action tiles, reasons on disabled menu rows). Deferred: B8-07 to 11 (bar title cut short at 390 to 393 px, search focus outline, Thai "+" wrap in the narrow list pane, sidebar preference message overflow, Delete Loan's native confirm).
+- Chase's check: all eight areas pass, no high or medium defects. Fixed: L2 (Increase Contrast now overrides the DM and group fills) and L3 (the inset extended to Payments, Loans, Expenses, Referrers and Upcoming). L1 (a double tap on Cancel can land on the tab bar) is the B6 design and was left. Cash Position and Management stay uninset on purpose, since they are table layouts whose buttons align with the first column; Upcoming was changed by analogy, with no data test.
+
+B8 checks (Byte):
+
+| Command | Result |
+| --- | --- |
+| tsc | Pass |
+| lint | The two known findings |
+| `npm test` | 1639 passed, 0 failed, 1 skipped |
+| `colour-tokens` | 13 of 13 |
+| Focused Playwright, 4 projects | 1003 passed; 9 failed: 8 from a first-draft assertion (corrected, re-run 12 of 12) and 1 `back-consumers` offline-badge flake (re-run 3 of 3) |
+| Earlier full B8 focused run | 1313 passed, 3 failed, all passing on re-run |
+
+Housekeeping: the stale scratch worktree at `base` (detached at `b83d7343`) was removed with `git worktree remove` and pruned; no other worktree is registered. DEV deployment of B8: to fill after the CI run.

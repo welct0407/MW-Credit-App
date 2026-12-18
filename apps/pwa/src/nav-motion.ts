@@ -59,6 +59,8 @@ export function navMotionSupported(){
 }
 /** Ends a running push or Back at once (its copy removed, the live page where it belongs): a tab switch, a swipe or a
  * review visit during the motion must not leave the next page sliding. */
+/** R225 B8: Thai marks above the large title's line box reach this far above it (px); the title collapses that much early. */
+export const TITLE_INK_MARGIN=4;
 export function finishNavMotion(){current?.finish()}
 /** Runs change() (which must render the new page synchronously) inside the push or Back motion. */
 // R225 B6 (Chase, B6a check): the tapped row leaves the page with the push, so focus fell to <body>. After a push the new page's
@@ -73,7 +75,7 @@ function placeFocus(motion:NavMotion,origin:Origin|null){
   if(!lost())return;
   const main=document.querySelector<HTMLElement>('.live-shell main');if(!main)return;
   if(motion==='back'&&origin){
-   const found=Array.from(main.querySelectorAll<HTMLElement>(origin.record?'[data-record-id]':'button,a[href],[role="button"]')).find(node=>origin.record?node.getAttribute('data-record-id')===origin.record:(node.getAttribute('aria-label')??node.textContent??'').trim()===origin.label&&(!origin.kind||node.classList.contains(origin.kind)));
+   const found=[...Array.from(main.querySelectorAll<HTMLElement>(origin.record?'[data-record-id]':'button,a[href],[role="button"]')),/* R225 B8: a page control the bar holds ("+", "···") */...(origin.record?[]:Array.from(document.querySelectorAll<HTMLElement>('.topbar .live-header-action')))].find(node=>origin.record?node.getAttribute('data-record-id')===origin.record:(node.getAttribute('aria-label')??node.textContent??'').trim()===origin.label&&(!origin.kind||node.classList.contains(origin.kind)));
    const target=found&&!found.matches('button,a[href],[tabindex]')?found.querySelector<HTMLElement>('button,a[href]')??found:found;
    if(target){focusQuietly(target);return}
   }
@@ -109,6 +111,7 @@ export function runNavMotion(motion:NavMotion,change:()=>void,changed?:()=>boole
  for(const bar of Array.from(copy.querySelectorAll<HTMLElement>('.topbar,.live-bottom-nav,.live-desktop-nav')))bar.style.visibility='hidden';
  root.append(copy);document.body.append(host);
  copies.forEach((node,index)=>{const [left,top]=scrolls[index];if(left||top){node.scrollLeft=left;node.scrollTop=top}});
+ const leavingCollapsed=shell.hasAttribute('data-title-collapsed');
  const html=document.documentElement;html.dataset.navMotion=motion;
  try{run()}catch(error){host.remove();delete html.dataset.navMotion;throw error}
  if(changed&&!changed()){host.remove();delete html.dataset.navMotion;if(motion==='back'&&origin)origins.push(origin);return}
@@ -124,12 +127,16 @@ export function runNavMotion(motion:NavMotion,change:()=>void,changed?:()=>boole
   animations.push(copy.animate([{transform:'none'},{transform:'translateX('+width+'px)'}],timing));
   animations.push(live.animate([{transform:'translateX('+(-0.3*width)+'px)',opacity:.6},{transform:'none',opacity:1}],timing));
  }
- // The large title stays in place and cross-fades: each one cancels its page's movement and fades.
+ // The large title stays in place and cross-fades: each one cancels its page's movement and fades. R225 B8 (Thai ghost
+ // title): a title that has reached the transparent bar is collapsed and hidden (live-main.tsx, glass.css), and stays hidden
+ // through the motion: the leaving one is not faded back in, the arriving one is held at 0 until its collapse is known.
+ const barBottom=shell.querySelector<HTMLElement>('.topbar')?.getBoundingClientRect().bottom??0;
+ const oldShown=!!oldTitle&&!leavingCollapsed,newShown=!!newTitle&&newTitle.getBoundingClientRect().top>=barBottom+TITLE_INK_MARGIN;
  if(!reduced){
   const pageOffset=(page:'live'|'copy',at:'start'|'end')=>motion==='push'?(page==='live'?(at==='start'?width:0):(at==='start'?0:-0.3*width)):(page==='copy'?(at==='start'?0:width):(at==='start'?-0.3*width:0));
   // Same timing as the pages, so the counter-movement cancels theirs at every frame (the middle keyframes set opacity only).
-  if(oldTitle)animations.push(oldTitle.animate([{transform:'translateX('+(-pageOffset('copy','start'))+'px)',opacity:1},{opacity:0,offset:.35},{transform:'translateX('+(-pageOffset('copy','end'))+'px)',opacity:0}],timing));
-  if(newTitle)animations.push(newTitle.animate([{transform:'translateX('+(-pageOffset('live','start'))+'px)',opacity:0},{opacity:0,offset:.3},{transform:'translateX('+(-pageOffset('live','end'))+'px)',opacity:1}],timing));
+  if(oldTitle&&oldShown)animations.push(oldTitle.animate([{transform:'translateX('+(-pageOffset('copy','start'))+'px)',opacity:1},{opacity:0,offset:.35},{transform:'translateX('+(-pageOffset('copy','end'))+'px)',opacity:0}],timing));
+  if(newTitle)animations.push(newTitle.animate([{transform:'translateX('+(-pageOffset('live','start'))+'px)',opacity:0},{opacity:0,offset:.3},{transform:'translateX('+(-pageOffset('live','end'))+'px)',opacity:newShown?1:0}],timing));
  }
  let done=false;
  const finish=()=>{if(done)return;done=true;if(current?.finish===finish)current=null;for(const animation of animations)animation.cancel();host.remove();if(html.dataset.navMotion===motion)delete html.dataset.navMotion};

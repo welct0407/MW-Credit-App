@@ -1,5 +1,5 @@
 import {test,expect,type Page,type Locator,type TestInfo,emitSyntheticUser,deviceClass,layout,narrow,touchDevice} from './fixtures/test';
-import {chooseLanguage,navSettled,openDestination} from './live-controls';
+import {chooseLanguage,expectChatGlass,navSettled,openDestination} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 // R161 (owner, 15 November 2026): "if they're AI collection enabled, and if there's no group url filled in ... create the
@@ -19,8 +19,8 @@ test.beforeAll(async({},info)=>{
 test.afterAll(()=>{reader?.kill();command?.kill()});test.setTimeout(60000);
 const auth=`let listener;export const browserLocalPersistence='local',inMemoryPersistence='memory',browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){};const user={uid:'synthetic-chat-member',getIdToken:async()=>'synthetic'};export function onAuthStateChanged(a,fn){listener=fn;window.emitUser=()=>fn(user);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener(user)};export async function signOut(){listener(null)};`;
 const web='https://www.instagram.com/direct/t/100000000000001/',invite='https://ig.me/j/AbCdEfGh12345678/';
-/* R225 B2: the group link uses the DEV tint (--tint) and the hairline --separator. */
-const DM='rgb(199, 21, 133)',DM_DARK='rgb(255, 122, 200)',GROUP='rgb(162, 79, 7)',BORDER={[DM]:'rgb(240, 179, 214)',[GROUP]:'rgba(60, 60, 67, 0.29)'};
+/* R225 B2: the group link used the DEV tint; R225 B8 (UX-R225-B8-01) makes it its own blue again (--chat-group), with the hairline --separator. */
+const DM='rgb(199, 21, 133)',DM_DARK='rgb(255, 122, 200)',GROUP='rgb(11, 87, 208)';
 // R225 B7 (Echo): the R161 DM pink holds in light and dark at every place (the glass link styling must not take it).
 const pinkInBothSchemes=async(page:Page,link:Locator)=>{for(const [scheme,colour] of [['dark',DM_DARK],['light',DM]] as const){await page.emulateMedia({colorScheme:scheme});await expect.poll(()=>link.evaluate(node=>getComputedStyle(node).color),scheme).toBe(colour)}};
 const purpose={dm:{en:'Open Instagram Direct Message',th:'เปิดแชทส่วนตัวใน Instagram'},group:{en:'Open Group Chat in Instagram',th:'เปิดแชทกลุ่มใน Instagram'}};
@@ -84,7 +84,9 @@ async function go(page:Page,name:string,tiles:string){
 const borrowers=(page:Page)=>go(page,'Borrowers','article.borrower-tile');
 async function expectLook(link:import('@playwright/test').Locator,color:string){
  await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noopener noreferrer');await expect(link.locator('svg')).toHaveAttribute('data-icon','chat');await expect(link.locator('svg')).toHaveAttribute('aria-hidden','true');
- expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.borderTopColor,s.borderRadius,s.backgroundColor,s.textDecorationLine]})).toEqual([color,BORDER[color],'5px','rgb(255, 255, 255)','none']);
+ expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.textDecorationLine]})).toEqual([color,'none']);
+ // R225 B8: the glass capsule in its own colour, light and dark (round as an icon, a capsule with its caption).
+ await expectChatGlass(link,color===GROUP?'group':'dm',await link.locator('.record-action-label').count()?'label':'icon');
  const box=(await link.boundingBox())!;expect(box.width).toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44);
 }
 

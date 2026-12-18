@@ -158,7 +158,7 @@ test.describe('list-return safety',()=>{
 });
 
 // ---- Real pages: synthetic auth and HTTP seams, the real DOM. ----
-import {chooseLanguage,openDestination} from './live-controls';
+import {chooseLanguage,navSettled,openDestination} from './live-controls';
 import {referrerRoute,referrerMai,rebateExpenses,refereeBorrowers,accruingLoans} from './fixtures/referrers-fixture';
 import {spawn,type ChildProcess} from 'node:child_process';
 const BD='2026-11-05',ASOF='2026-11-05T05:00:00Z';
@@ -503,6 +503,54 @@ test.describe('list return on the real pages',()=>{
   expect(shape.panes[0].scrolls,'the holders pane scrolls on its own').toBe(true);expect(shape.winScrolls).toBe(false);expect(shape.cashScrolls,'the panel itself does not scroll while panes do').toBe(false);
   await page.locator('.cash-accounts-layout>section').first().evaluate(node=>{node.scrollTop=400});
   expect(await page.evaluate(()=>(document.querySelector('main>.management-cash header') as HTMLElement).getBoundingClientRect().top),'the heading stays put when a pane scrolls').toBe(shape.headingTop);
+ });
+
+ // R225 B8 (owner, Will on Windows: "AI Settings" and "Add Borrower" too close to the card's right edge, "Borrower Directory"
+ // too close to the left): at 1280 px every card header's title text and trailing buttons sit at least the card inset
+ // (--card-inset) inside the card's edges, on Borrowers, Collection (both panes) and the Dashboard.
+ test('R225 B8: at 1280 px card titles, header controls and row text sit the card inset inside the card edges (Payments, Expenses and Referrers too)',async({page},info)=>{
+  test.skip(info.project.name!=='desktop-chromium','one desktop width');
+  await page.setViewportSize({width:1280,height:800});
+  const borrowers=Array.from({length:12},(_,i)=>({id:'BI'+i,name:'ผู้กู้ '+i,borrowerDisplayName:'ผู้กู้ '+i+' Synthetic',totalProfitEarned:'10',createdDate:'2026-10-07',hasActiveLoan:true,outstandingPrincipal:'100',note:null}));
+  // Chase L3: the panes that are not a .list-panel (Payments, Expenses, Referrers) with rows to measure against.
+  const expense=(id:string,expenseDate:string,over:Record<string,any>={})=>({id,version:'d'.repeat(64),expenseDate,category:'Office supplies',amount:'10.00',payeeName:'Synthetic payee '+id,payeeBorrowerId:null,payeeBorrowerLabel:null,relatedBorrowerId:null,relatedBorrowerLabel:null,relatedLoanId:null,relatedLoanLabel:null,notes:null,paidByAccountId:null,paidByAccountLabel:null,paidByHolderId:null,paidByHolderLabel:null,sourceType:'Manual',sourceKey:null,grossProfitBasis:null,allocationBasis:'Expense Date Contribution Ratio',partnerAShare:'0.6',partnerBShare:'0.4',partnerAExpense:'6.00',partnerBExpense:'4.00',ruleVersion:null,createdAt:expenseDate+' 12:00:00',createdBy:'synthetic@example.invalid',canEdit:true,canDelete:true,reimbursements:[],paymentState:'pending',pendingAmount:'10.00',paidDate:null,storedPaidDate:null,...over});
+  const expenses=[expense('E-1','2026-10-10'),expense('E-2','2026-10-11')];
+  const paymentRow=(id:string)=>({id,borrowerId:'C-borrower',borrowerDisplayName:'SYNTHETIC root borrower',status:'Posted',paymentDate:'2026-10-09',createdAt:null,amountReceived:'1',postedAmount:'1',month:'2026-10',groupAmountReceived:'2',manualReceiptPresent:false,agentReceiptPresent:false});
+  const panes=(path:string,url:URL,method:string)=>{if(method!=='GET')return undefined;
+   if(path==='/api/borrowers')return {ok:true,source:'dev',asOf:ASOF,businessDate:BD,items:borrowers,nextCursor:null};
+   if(path==='/api/payment-records'){const borrower=url.searchParams.get('borrowerId'),month=url.searchParams.get('month');return month?{ok:true,level:'payments',items:[paymentRow('P-'+borrower)],nextCursor:null}:borrower?{ok:true,level:'months',items:[{month:'2026-10',amountReceived:'1',count:1}],nextCursor:null}:{ok:true,level:'borrowers',items:[0,1].map(i=>({borrowerId:'C-b'+i,borrowerDisplayName:'SYNTHETIC b'+i,lastPaymentDate:'2026-10-09',latestMonth:'2026-10',latestMonthAmount:'1'})),nextCursor:null}}
+   if(path==='/api/expense-records')return {ok:true,items:expenses,nextCursor:null};
+   const r=referrerRoute(path,url.search);return r?{...r.body,...(r.status!==200?{__status:r.status}:{})}:undefined};
+  await signIn(page,base,(path,url,method)=>collectionRead(path,url,method)??panes(path,url,method),panes);
+  const insets=(cards:string,rows:string)=>page.evaluate(([cards,rows])=>{
+   const inset=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-inset'));const out:{where:string;left:number;right:number|null}[]=[];
+   const textLeft=(el:Element)=>{const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.textContent!.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT});const node=walk.nextNode();if(!node)return el.getBoundingClientRect().left;const range=document.createRange();range.selectNodeContents(node);return range.getBoundingClientRect().left};
+   for(const card of Array.from(document.querySelectorAll(cards))){const box=card.getBoundingClientRect();if(!box.width)continue;
+    for(const row of Array.from(card.querySelectorAll(rows))){if(!row.getClientRects().length||row.closest('.repeats-title'))continue;
+     const title=row.matches('h2,h3,h4')?row:row.querySelector('h2,h3,h4')??row,buttons=Array.from(row.querySelectorAll('button')).filter(b=>b.getClientRects().length);
+     out.push({where:(card.className+' › '+(row.textContent??'').trim().slice(0,30)),left:Math.round((textLeft(title)-box.left)*10)/10,right:buttons.length?Math.round((box.right-Math.max(...buttons.map(b=>b.getBoundingClientRect().right)))*10)/10:null})}}
+   return {inset,out};
+  },[cards,rows] as const);
+  const check=async(where:string,cards:string,rows:string,count:number)=>{await navSettled(page);const {inset,out}=await insets(cards,rows);expect(inset).toBe(16);expect(out.length,where+' header rows').toBeGreaterThanOrEqual(count);
+   for(const row of out){expect(row.left,where+' title: '+row.where).toBeGreaterThanOrEqual(inset);if(row.right!==null)expect(row.right,where+' trailing button: '+row.where).toBeGreaterThanOrEqual(inset)}};
+  await menu(page,'Borrowers');await expect(page.locator('.borrower-tile-main')).toHaveCount(12);
+  await check('Borrowers','main .list-panel',':scope > :is(.root-record-heading,.record-group-heading)',2);
+  await expect(page.getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();
+  await menu(page,'Collection');await expect(page.locator('.collection-tile-main')).toHaveCount(40);await page.locator('.collection-tile-main').first().click();await expect(page.locator('.collection-charges-heading')).toBeVisible();
+  await check('Collection','main :is(.list-panel,.detail-panel)',':scope > :is(.record-group-heading,.related-loans-heading), :scope > section > .related-loans-heading',5);
+  await menu(page,'Dashboard');await expect(page.locator('.dashboard-section').first()).toBeVisible();
+  await check('Dashboard','main :is(.dashboard-section,.dashboard-lead)',':scope > :is(h2,h3,header,.related-loans-heading)',2);
+  // Chase L3: the header row's control, a row's text and a count line start the card inset in from the list's edge.
+  const from=(edge:string,target:string,box=false)=>page.evaluate(([edge,target,box])=>{const e=document.querySelector(edge)!.getBoundingClientRect(),t=Array.from(document.querySelectorAll(target)).find(x=>x.getClientRects().length)!;const walk=document.createTreeWalker(t,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.textContent!.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT}),node=walk.nextNode(),r=document.createRange();if(node)r.selectNodeContents(node);return Math.round(((node&&!box?r.getBoundingClientRect():t.getBoundingClientRect()).left-e.left)*10)/10},[edge,target,box] as const);
+  await menu(page,'Payments');await expect(page.locator('.payment-borrower-group')).toHaveCount(2);await navSettled(page);
+  expect(await from('main .payment-borrower-group','main .standalone-records > .root-record-heading button',true),'Receive Payment from the group cards\' edge').toBeGreaterThanOrEqual(16);
+  expect(await from('main .payment-borrower-group','main .payment-borrower-group > summary'),'a Payments group title').toBeGreaterThanOrEqual(16);
+  await menu(page,'Expenses');await expect(page.locator('.expense-tile')).toHaveCount(2);await navSettled(page);
+  expect(await from('main .expense-tile','main .expense-directory > .root-record-heading button',true),'Add Expense from the list\'s edge').toBeGreaterThanOrEqual(16);
+  expect(await from('main .expense-tile','main .expense-tile'),'an expense row\'s text').toBeGreaterThanOrEqual(16);
+  await menu(page,'Referrers');await expect(page.locator('.referrer-row')).toHaveCount(2);await navSettled(page);
+  expect(await from('main .referrer-row','main .referrer-records > .field-help[role=status]'),'the referrers count').toBeGreaterThanOrEqual(16);
+  expect(await from('main .referrer-row','main .referrer-row'),'a referrer row\'s text').toBeGreaterThanOrEqual(16);
  });
 
 });

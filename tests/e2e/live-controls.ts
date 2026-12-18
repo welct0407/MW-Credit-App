@@ -159,3 +159,46 @@ export async function labelContrast(target:Locator):Promise<number>{
   const a=luminance(text),b=luminance(ground);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
  });
 }
+/** R225 B8 (Echo's spec 3): Edit Loan, Generate Charges, Default Loan (or Undo Default Loan) and Delete Loan are rows of the
+ * loan's "···" menu: in the bar under 1051 px, in the loan heading from 1051 px. */
+const loanMenuName=/^(More Loan Actions|การดำเนินการเพิ่มเติมของสินเชื่อ)$/;
+export const loanMenuButton=(page:Page)=>page.getByRole('button',{name:loanMenuName}).filter({visible:true});
+export const loanMenu=(page:Page)=>page.getByRole('dialog',{name:loanMenuName});
+/** Opens the loan menu (unless it is open) and returns its row `name`. */
+export async function loanMenuRow(page:Page,name:string|RegExp){
+ if(!await loanMenu(page).isVisible())await loanMenuButton(page).click();
+ await expect(loanMenu(page)).toBeVisible();return loanMenu(page).getByRole('button',{name,exact:typeof name==='string'});
+}
+/** Chooses a loan menu row (the sheet closes first, then the action runs). */
+export async function chooseLoanAction(page:Page,name:string|RegExp){await (await loanMenuRow(page,name)).click()}
+/** Closes the loan menu with Cancel when it is open. */
+export async function closeLoanMenu(page:Page){
+ if(!await loanMenu(page).isVisible())return;
+ await loanMenu(page).getByRole('button',{name:/^(Cancel|ยกเลิก)$/}).click();await expect(loanMenu(page)).toBeHidden();
+}
+/** R225 B8 (owner): an Instagram chat button (R158, R161) in glass, in dark and then light: the DM pink or the group blue (UX-R225-B8-01) as
+ * before; its own colour as a low-alpha fill; no border, the glass edge (and the DM's pink ring in light); round as an icon
+ * or a 22 px capsule with its label; 44 px or more; the icon or label at 4.5:1 or better on its fill. Ends in light. */
+export async function expectChatGlass(link:Locator,kind:'dm'|'group',form:'icon'|'label'){
+ const page=link.page(),rgb=(value:string)=>{let m=value.match(/^rgba?\(([^)]+)\)$/);if(m){const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number);return [p[0],p[1],p[2],p[3]??1]}m=value.match(/^color\(srgb ([^)]+)\)$/);if(m){const p=m[1].split(/[\s/]+/).filter(Boolean).map(Number);return [p[0]*255,p[1]*255,p[2]*255,p[3]??1]}throw Error('colour '+value)};
+ for(const scheme of ['dark','light'] as const){
+  await page.emulateMedia({colorScheme:scheme});const contrast=await labelContrast(link);
+  const look=await link.evaluate(node=>{const s=getComputedStyle(node),box=node.getBoundingClientRect();return {color:s.color,fill:s.backgroundColor,border:s.borderTopWidth,radius:s.borderTopLeftRadius,shadow:s.boxShadow,width:box.width,height:box.height}});
+  const where=`${kind} ${form} ${scheme}`,colour=rgb(look.color),fill=rgb(look.fill);
+  if(kind==='dm')expect(look.color,where).toBe(scheme==='light'?'rgb(199, 21, 133)':'rgb(255, 122, 200)');
+  /* UX-R225-B8-01: the group link is its own blue again (as up to R224), not the tint. */
+  else expect(look.color,where).toBe(scheme==='light'?'rgb(11, 87, 208)':'rgb(108, 176, 255)');
+  expect(fill[3],where+' fill alpha').toBeGreaterThan(0);expect(fill[3],where+' fill alpha').toBeLessThanOrEqual(.2);
+  for(const channel of [0,1,2])expect(Math.abs(fill[channel]-colour[channel]),where+' fill is the button colour').toBeLessThanOrEqual(1.5);
+  expect(look.border,where).toBe('0px');expect(look.radius,where).toBe(form==='icon'?'50%':'22px');expect(look.shadow,where+' glass edge').toContain('inset');
+  if(kind==='dm'&&scheme==='light')expect(look.shadow,where+' pink ring').toContain('rgb(240, 179, 214)');
+  expect(look.width,where).toBeGreaterThanOrEqual(43.5);expect(look.height,where).toBeGreaterThanOrEqual(43.5);
+  expect(contrast,where+' contrast').toBeGreaterThanOrEqual(4.5);
+ }
+ /* Chase L2: under Increase Contrast the fill is the solid cell for the DM pink and the group blue alike. */
+ await page.emulateMedia({contrast:'more'});
+ try{
+  await expect.poll(()=>link.evaluate(node=>getComputedStyle(node).backgroundColor),{message:`${kind} ${form} Increase Contrast: solid cell fill`}).toBe('rgb(255, 255, 255)');
+  expect(await labelContrast(link),`${kind} ${form} Increase Contrast contrast`).toBeGreaterThanOrEqual(4.5);
+ }finally{await page.emulateMedia({contrast:null})}
+}

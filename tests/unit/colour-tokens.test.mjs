@@ -118,8 +118,9 @@ test('R225 B7: bar and sheet material are tokens: 70% glass bars, 90% glass pane
  const glass=strip(read('glass.css'));
  const rule=selector=>glass.slice(glass.indexOf(selector),glass.indexOf('}',glass.indexOf(selector)));
  assert.match(rule('.live-shell .live-bottom-nav:not(#_)'),/background: var\(--bar-bg\);[^}]*backdrop-filter: var\(--bar-filter\)/);
- // The top-bar buttons sit on the top fade's solid ground: the bar fill without a blur of their own.
- assert.match(rule('.live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh):not(#_)'),/background: var\(--bar-bg\);[^}]*backdrop-filter: none/);
+ // The top-bar buttons sit on the top fade's solid ground: the bar fill without a blur of their own (R225 B8: the page's
+ // "···" and "+" in the bar too).
+ assert.match(rule('.live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh, .live-header-action):not(#_)'),/background: var\(--bar-bg\);[^}]*backdrop-filter: none/);
 });
 // R225 B7 (spec 1): content buttons have no blur, and nothing inside a list row carries a backdrop-filter, filter or mask
 // other than the pressed brightness of a prominent button.
@@ -139,4 +140,25 @@ test('R225 B7: the environment dark tints read 4.5:1 on the dark glass fill; the
  const vite=readFileSync(new URL('../../vite.config.ts',import.meta.url),'utf8');
  assert.match(vite,/theme_color: mode==='live-prod'\?'#d81b60':'#e8710a'/);
  assert.match(read('../pwa/offline.html'),/content="#e8710a"/);
+});
+// R225 B8 (UX-R225-B8-01, Will: "blue for groups"): the Instagram group chat button is its own fixed blue again (as up to R224),
+// like the DM pink: on a 10% fill of itself in light (16% in dark) it reads 4.5:1 on the cells and grouped grounds; only the four
+// chat placements read it (the small chat mark and the rest stay in the tint).
+test('R225 B8: the group chat blue and its fill are tokens, 4.5:1 on its own fill light and dark, read by the chat buttons only',()=>{
+ const lightStart=tokens.indexOf(':root {\n  color-scheme'),darkStart=tokens.indexOf(':root {',tokens.indexOf('@media (prefers-color-scheme: dark)'));
+ const light=roles(lightStart),dark=roles(darkStart);
+ assert.equal(light['--chat-group'],'#0b57d0');assert.equal(dark['--chat-group'],'#6cb0ff');
+ const channels=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+ for(const [start,colour,alpha,surfaces] of [[lightStart,light['--chat-group'],0.10,['#ffffff','#f2f2f7']],[darkStart,dark['--chat-group'],0.16,['#1c1c1e','#2c2c2e']]]){
+  const fill=tokens.slice(start,tokens.indexOf('}',start)).match(/--chat-group-fill:\s*rgba\((\d+), (\d+), (\d+), ([0-9.]+)\);/);
+  assert.ok(fill,colour+' fill declared');assert.deepEqual(fill.slice(1,4).map(Number),channels(colour),'the fill is the button colour');assert.equal(Number(fill[4]),alpha);
+  for(const surface of surfaces){
+   const under=channels(surface),mixed='#'+channels(colour).map((c,i)=>Math.round(under[i]*(1-alpha)+c*alpha).toString(16).padStart(2,'0')).join('');
+   assert.ok(ratio(colour,mixed)>=4.5,colour+' on its fill over '+surface+': '+ratio(colour,mixed).toFixed(2));
+  }
+ }
+ const glass=strip(read('glass.css')),chat='.live-shell :is(.collection-tile-chat, .borrower-tile-chat, .borrower-detail-chat, .payment-context .collection-header-chat):not(#_)';
+ const rule=glass.slice(glass.indexOf(chat),glass.indexOf('}',glass.indexOf(chat)));
+ assert.match(rule,/--chat-fill: var\(--chat-group-fill\);[^}]*color: var\(--chat-group\);/);
+ for(const sheet of sheets)assert.equal((strip(read(sheet)).match(/var\(--chat-group(-fill)?\)/g)??[]).length,sheet==='glass.css'?2:0,sheet+' reads the group chat colour');
 });

@@ -1,6 +1,7 @@
 import {test,expect,chromium,runsOnce,type Page} from './fixtures/test';
 import {startCanonicalFixture,fixtureLaunchArgs,assertServed} from './fixtures/canonical-server';
 import {spawn,type ChildProcess} from 'node:child_process';
+import {chooseLanguage,navSettled} from './live-controls';
 // R225 B3 (NAV-02, NAV-03, NAV-05): the phone's menu drawer became the More tab. Four tabs (Dashboard, Collection, Borrowers,
 // then Chat or Review) and More, never more than five, always exactly one current; every More row opens its page with a Back
 // that returns to More; a read-only user sees no business rows; a reviewer with Chat finds Review in More with the count on the
@@ -153,6 +154,39 @@ test('large titles: no DEV tag beside the Dashboard title (B6), and the bar titl
  expect(await title.evaluate(h=>({size:getComputedStyle(h).fontSize,wrap:getComputedStyle(h).whiteSpace,overflow:getComputedStyle(h).textOverflow,oneLine:h.getBoundingClientRect().height<1.6*parseFloat(getComputedStyle(h).fontSize)}))).toEqual({size,wrap:'nowrap',overflow:'ellipsis',oneLine:true});
  expect(Math.abs((await header.boundingBox())!.height-before)).toBeLessThanOrEqual(1);
  await page.evaluate(()=>document.documentElement.style.removeProperty('--text-scale'));
+});
+
+// R225 B8 (owner, Will's iPhone in Thai): the bar is transparent with a fade at its bottom edge, so a large title that has
+// reached the bar is collapsed and hidden; the fade never shows a second title behind the logo. Checked after tab switches,
+// at each scroll step, after a push, Back and a tab switch during a push; no motion layer is left behind.
+async function noGhostTitle(page:Page,step:string){
+ await navSettled(page);
+ await expect.poll(()=>page.evaluate(()=>{
+  const bar=document.querySelector('.topbar')!.getBoundingClientRect(),title=document.querySelector<HTMLElement>('.large-title');
+  if(document.querySelector('[data-nav-layer]'))return 'motion layer left';
+  if(!title)return 'ok';
+  const box=title.getBoundingClientRect(),opacity=Number(getComputedStyle(title).opacity);
+  return box.top>=bar.bottom||opacity===0?'ok':`large title at ${Math.round(box.top)} under the bar (bottom ${Math.round(bar.bottom)}), opacity ${opacity}`;
+ }),{message:step}).toBe('ok');
+}
+for(const [language,borrowersTab,width] of [['ไทย','ผู้กู้',undefined],['EN','Borrowers',undefined],['ไทย','ผู้กู้',440]] as const)test(`R225 B8: in ${language}${width?` at ${width} px`:''} no large title shows through the transparent bar after tab switches, scrolling, push, Back or a switch during a push`,async({page})=>{
+ await open(page,{width,height:700});
+ // The account's saved language (the mocked preferences answer English, which later reads would restore).
+ await page.route(COMMAND+'/api/preferences',r=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({ok:true,item:{language:language==='EN'?'English':'ไทย',statementAccountId:null,statementDate:null},accounts:[],dates:[]})}).catch(()=>{}));
+ await chooseLanguage(page,language);
+ const tab=(name:string)=>bar(page).getByRole('button',{name,exact:true}),shell=page.locator('.live-shell');
+ await tab(borrowersTab).click();await expect(page.locator('.borrower-tile-main')).toHaveCount(40);await noGhostTitle(page,'Borrowers at the top');
+ // A tab switch opens a list at the page top (its large title and search), not with the list panel pulled up under the bar.
+ expect(await page.evaluate(()=>window.scrollY)).toBe(0);
+ await expect(page.locator('.large-title')).toHaveCSS('opacity','1');await expect(shell).not.toHaveAttribute('data-title-collapsed',/.*/);
+ for(const y of [6,12,20,30,45,60,80,120,600]){await page.evaluate(top=>window.scrollTo(0,top),y);await noGhostTitle(page,'Borrowers scrolled '+y)}
+ await expect(shell).toHaveAttribute('data-title-collapsed','');
+ const tabs=bar(page).locator(':scope > button'),count=await tabs.count();
+ for(const index of [...Array(count).keys(),2]){await tabs.nth(index).click();await noGhostTitle(page,'after tab '+index);await page.evaluate(()=>window.scrollTo(0,40));await noGhostTitle(page,'tab '+index+' scrolled 40')}
+ await page.evaluate(()=>window.scrollTo(0,300));await page.locator('.borrower-tile-main').nth(8).click();await expect(page.locator('.topbar .live-menu-toggle.has-back')).toBeVisible();await noGhostTitle(page,'after a push');
+ await page.locator('.topbar .live-menu-toggle.has-back').click();await expect(page.locator('.borrower-tile-main').first()).toBeVisible();await noGhostTitle(page,'after Back');
+ await page.locator('.borrower-tile-main').nth(8).click();await tabs.first().click();await noGhostTitle(page,'after a tab switch during a push');
+ await tabs.nth(2).click();await noGhostTitle(page,'back on Borrowers');await expect(tabs.nth(2)).toHaveAttribute('aria-current','page');
 });
 
 // R225 B5: iPad portrait keeps the tab bar with one centred column of at most 700 px (NAV-04); More is capped near 560 px
@@ -309,4 +343,32 @@ test('R225 B6c: Sign Out asks in an action sheet; Cancel, Escape and a tap outsi
  // Two presses in one task (a script's double click) sign out once, as a real double tap does.
  await signOut.click();await sheet.locator('.action-sheet-destructive').evaluate(button=>{(button as HTMLElement).click();(button as HTMLElement).click()});await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeVisible();
  await page.waitForTimeout(300);expect(await page.evaluate(()=>(window as any).__signOuts)).toBe(1);
+});
+
+// R225 B8 (owner, Will on Windows): the sidebar's icons, its collapse button and the Review badge stay where they are when
+// the sidebar collapses to the rail or expands; only the labels appear and go (the current pill narrows round the icon).
+const sidebarMarks=(page:Page)=>page.evaluate(()=>{
+ const nav=document.querySelector('#live-desktop-navigation')!,panel=nav.getBoundingClientRect(),centre=(e:Element|null)=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round((r.left+r.right)/2*10)/10,y:Math.round((r.top+r.bottom)/2*10)/10}};
+ return {panel:{left:panel.left,width:panel.width},icons:Array.from(nav.querySelectorAll('.live-vertical-nav > button .live-nav-icon')).map(icon=>({name:icon.closest('button')!.getAttribute('aria-label'),...centre(icon)!})),
+  toggle:centre(nav.querySelector('.live-nav-collapse')),badge:centre(nav.querySelector('.live-nav-count')),
+  account:Array.from(nav.querySelectorAll('.live-account-controls button')).filter(b=>b.getClientRects().length).map(b=>({name:b.getAttribute('aria-label')??b.textContent,...centre(b.querySelector('svg')??b)!}))};
+});
+for(const width of [1280,1120])test(`R225 B8: at ${width} px the sidebar icons, collapse button and Review badge do not move when it collapses or expands`,async({page})=>{
+ await open(page,{width,height:800,reviewer:true});await navSettled(page);
+ const toggle=page.locator('#live-desktop-navigation .live-nav-collapse');
+ const expanded=async()=>{if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();await expect(toggle).toHaveAttribute('aria-expanded','true');await navSettled(page);return sidebarMarks(page)};
+ const collapsed=async()=>{if(await toggle.getAttribute('aria-expanded')!=='false')await toggle.click();await expect(toggle).toHaveAttribute('aria-expanded','false');await navSettled(page);return sidebarMarks(page)};
+ const a=await expanded(),b=await collapsed(),c=await expanded();
+ expect(a.icons.length).toBeGreaterThanOrEqual(8);expect(a.badge).not.toBeNull();
+ const still=(a:Awaited<ReturnType<typeof sidebarMarks>>,b:typeof a,c:typeof a,state:string)=>{for(const [index,icon] of a.icons.entries())for(const other of [b.icons[index],c.icons[index]]){expect(other.name).toBe(icon.name);expect(Math.abs(other.x-icon.x),`${state}: ${icon.name} x ${icon.x} -> ${other.x}`).toBeLessThanOrEqual(1);expect(Math.abs(other.y-icon.y),`${state}: ${icon.name} y`).toBeLessThanOrEqual(1)}};
+ still(a,b,c,'Management closed');
+ for(const other of [b.toggle!,c.toggle!]){expect(Math.abs(other.x-a.toggle!.x),'collapse button x').toBeLessThanOrEqual(1);expect(Math.abs(other.y-a.toggle!.y),'collapse button y').toBeLessThanOrEqual(1)}
+ for(const other of [b.badge!,c.badge!]){expect(Math.abs(other.x-a.badge!.x),'Review badge x').toBeLessThanOrEqual(1);expect(Math.abs(other.y-a.badge!.y),'Review badge y').toBeLessThanOrEqual(1)}
+ // The collapse button lines up with the icons (one column); in the rail every icon sits at the rail's centre.
+ expect(Math.abs(a.toggle!.x-a.icons[0].x)).toBeLessThanOrEqual(1);
+ for(const icon of b.icons)expect(Math.abs(icon.x-(b.panel.left+b.panel.width/2)),icon.name+' rail centre').toBeLessThanOrEqual(1);
+ // UX-R225-B8-04: with Management open its sub-items keep one left inset in both states, so collapsing moves nothing.
+ await page.locator('#live-desktop-navigation .live-vertical-nav > button[aria-label="Management"]').click();await expect(page.locator('#live-desktop-navigation .management-nav-item').first()).toBeVisible();
+ const d=await expanded(),e=await collapsed(),f=await expanded(),subs=d.icons.filter(icon=>!a.icons.some(top=>top.name===icon.name));
+ expect(subs.length,'Management sub-items').toBeGreaterThanOrEqual(5);still(d,e,f,'Management open');
 });
