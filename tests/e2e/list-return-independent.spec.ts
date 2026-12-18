@@ -158,7 +158,7 @@ test.describe('list-return safety',()=>{
 });
 
 // ---- Real pages: synthetic auth and HTTP seams, the real DOM. ----
-import {chooseLanguage} from './live-controls';
+import {chooseLanguage,navSettled,openDestination} from './live-controls';
 import {referrerRoute,referrerMai,rebateExpenses,refereeBorrowers,accruingLoans} from './fixtures/referrers-fixture';
 import {spawn,type ChildProcess} from 'node:child_process';
 const BD='2026-11-05',ASOF='2026-11-05T05:00:00Z';
@@ -184,9 +184,8 @@ async function signIn(page:Page,base:string,read:Handler,command:Handler){
  await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');
 }
 async function menu(page:Page,name:string){
- // Collection and Borrowers are in the phone tab bar; the other workspaces sit in the navigation drawer there.
- if(page.viewportSize()!.width<=1050&&!['Collection','Borrowers'].includes(name))await page.getByRole('button',{name:'Open navigation',exact:true}).click();
- await page.getByRole('button',{name,exact:true}).filter({visible:true}).first().click();
+ // Collection and Borrowers are phone tabs; the other workspaces are rows on the More tab there (R225 B3).
+ await openDestination(page,name);
 }
 /** Scroll whatever scrolls the target (its nearest overflowing ancestor, else the window) so the target is ~mid-view. */
 async function scrollTo(page:Page,selector:string){
@@ -223,7 +222,7 @@ test.describe('list return on the real pages',()=>{
   await scrollTo(page,'[data-record-id="R-X30"]');await page.waitForTimeout(100);
   const before=await track(page,'[data-record-id="R-X30"]');expect(before.scrollY+before.scrollerTops.reduce((a,b)=>a+b,0)).toBeGreaterThan(300);
   await page.locator('[data-record-id="R-X30"]').evaluate(node=>(node as HTMLElement).click());
-  await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
   const top=await page.evaluate(()=>{const scrolled:number[]=[];document.querySelectorAll('main *').forEach(n=>{if(/^(auto|scroll)$/.test(getComputedStyle(n).overflowY)&&n.scrollTop>0)scrolled.push(n.scrollTop)});return {y:scrollY,scrolled}});
   expect(top.y,'the referrer page opens at the top').toBe(0);expect(top.scrolled).toEqual([]);
   // In the detail: go to the bottom, open a history row, come back.
@@ -254,11 +253,11 @@ test.describe('list return on the real pages',()=>{
   const before=await track(page,target);expect(before.scrollY+before.scrollerTops.reduce((a,b)=>a+b,0)).toBeGreaterThan(300);
   await page.locator(target).evaluate(node=>(node as HTMLElement).click());await expect(page.locator('[data-record-id="relatedLoanLabel"]')).toBeVisible();
   await scrollTo(page,'[data-record-id="relatedLoanLabel"]');const inner=await track(page,'[data-record-id="relatedLoanLabel"]');
-  await page.locator('[data-record-id="relatedLoanLabel"]').evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.locator('[data-record-id="relatedLoanLabel"]').evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,'[data-record-id="relatedLoanLabel"]')).focus).toBe('relatedLoanLabel');await settleBack(page);
   near((await track(page,'[data-record-id="relatedLoanLabel"]')).rowTop!,inner.rowTop!,3);
-  await page.getByRole('button',{name:/^Back to expenses/}).first().click();
+  await page.getByRole('button',{name:/^Back to Expenses/}).first().click();
   await expect.poll(async()=>(await track(page,target)).focus).toBe('rr1:L-X30');await settleBack(page);
   const after=await track(page,target);near(after.rowTop!,before.rowTop!,3);near(after.scrollY,before.scrollY,3);
  });
@@ -297,6 +296,9 @@ test.describe('list return on the real pages',()=>{
   return undefined;
  };
  const panelTops=(page:Page)=>page.evaluate(()=>({list:(document.querySelector('.list-panel') as HTMLElement|null)?.scrollTop??null,detail:(document.querySelector('.detail-panel') as HTMLElement|null)?.scrollTop??null,y:scrollY}));
+ // The baseline is read once the panels stop moving: 100 ms after scrollTo the detail panel could still read 40 px short of
+ // where it settles (2412, then 2372), and Back then restored the settled place.
+ const steadyTops=async(page:Page)=>{let last='';await expect.poll(async()=>{const now=JSON.stringify(await panelTops(page)),same=now===last;last=now;return same},{intervals:[150]}).toBe(true)};
 
  test('Collection: the board returns to the opened tile with Back and with a swipe (mobile); both panels return (desktop)',async({page})=>{
   await signIn(page,base,collectionRead,collectionCommand);
@@ -320,7 +322,7 @@ test.describe('list return on the real pages',()=>{
   // Compact (1051-1199px, iPad landscape): the board beside the detail on one page scroll and no section scrollers. A charge
   // detail and Back, then the loan link (a workspace remount) and Back, each return the page and the row where they were.
   if(layout(page)==='compact'){
-   for(const [selector,back,focus] of [['.charge-tile-action[data-record-id="ch-20"]','Back to charges','ch-20'],['.charge-loan-link[data-record-id="ch-20:loan"]','Back to loans','ch-20:loan']]){
+   for(const [selector,back,focus] of [['.charge-tile-action[data-record-id="ch-20"]','Back to Charges','ch-20'],['.charge-loan-link[data-record-id="ch-20:loan"]','Back to Loans','ch-20:loan']]){
     await scrollTo(page,selector);await page.waitForTimeout(100);
     const before=await track(page,selector);expect(before.scrollerTops,'no section scroller').toEqual([]);expect(before.scrollY,'the page scrolled to the row').toBeGreaterThan(100);
     await page.locator(selector).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:back})).toBeVisible();
@@ -333,17 +335,17 @@ test.describe('list return on the real pages',()=>{
   // Desktop: the board stays beside the detail, each in its own section scroller (1200px and wider). Charge detail, then Back.
   test.skip(layout(page)!=='desktop','The section scrollers are the desktop layout (>= 1200px).');
   const lists=await panelTops(page);expect(lists.list).toBeGreaterThan(100);
-  const chargeSel='.charge-tile-action[data-record-id="ch-20"]';await scrollTo(page,chargeSel);await page.waitForTimeout(100);
+  const chargeSel='.charge-tile-action[data-record-id="ch-20"]';await scrollTo(page,chargeSel);await page.waitForTimeout(100);await steadyTops(page);
   const detail0=await panelTops(page),row0=await track(page,chargeSel);expect(detail0.detail).toBeGreaterThan(100);
-  await page.locator(chargeSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to charges'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to charges'}).click();
+  await page.locator(chargeSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Charges'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Charges'}).click();
   await expect.poll(async()=>(await track(page,chargeSel)).focus).toBe('ch-20');await settleBack(page);
   let tops=await panelTops(page);near(tops.list!,lists.list!,2);near(tops.detail!,detail0.detail!,3);near((await track(page,chargeSel)).rowTop!,row0.rowTop!,3);
   // The loan link replaces the whole workspace (grid remount): both panels come back.
-  const loanSel='.charge-loan-link[data-record-id="ch-20:loan"]';await scrollTo(page,loanSel);await page.waitForTimeout(100);
+  const loanSel='.charge-loan-link[data-record-id="ch-20:loan"]';await scrollTo(page,loanSel);await page.waitForTimeout(100);await steadyTops(page);
   const detail1=await panelTops(page),loan0=await track(page,loanSel);
-  await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,loanSel)).focus).toBe('ch-20:loan');await settleBack(page);
   tops=await panelTops(page);near(tops.list!,lists.list!,2);near(tops.detail!,detail1.detail!,3);near((await track(page,loanSel)).rowTop!,loan0.rowTop!,3);
  });
@@ -371,22 +373,22 @@ test.describe('list return on the real pages',()=>{
    return undefined;
   });
   await menu(page,'Borrowers');await page.locator('.borrower-tile-main').first().click();
-  await expect(page.locator('.loan-record')).toHaveCount(25);await page.getByRole('button',{name:'Next loans page',exact:true}).click();
+  await expect(page.locator('.loan-record')).toHaveCount(25);await page.getByRole('button',{name:'Next Loans Page',exact:true}).click();
   const loanSel='.loan-record[data-record-id="pl-27"]';await expect(page.locator(loanSel)).toBeVisible();await expect(page.locator('.loan-record')).toHaveCount(5);
   await scrollTo(page,loanSel);await page.waitForTimeout(100);const loan0=await track(page,loanSel);
-  await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
+  await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
   // Related charges page 2, then a charge.
-  await expect(page.locator('[data-record-id="rc-3"]')).toBeVisible();await page.getByRole('button',{name:'Next related page',exact:true}).click();
+  await expect(page.locator('[data-record-id="rc-3"]')).toBeVisible();await page.getByRole('button',{name:'Next Related Page',exact:true}).click();
   const chargeSel='[data-record-id="rc-27"]';await expect(page.locator(chargeSel)).toBeVisible();await scrollTo(page,chargeSel);await page.waitForTimeout(100);const charge0=await track(page,chargeSel);
   await page.locator(chargeSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByText('Charge date').first()).toBeVisible();
   await page.getByRole('button',{name:/^Back/}).first().click();
-  await expect(page.getByRole('button',{name:'Previous related page',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Previous Related Page',exact:true})).toBeVisible();
   await expect.poll(async()=>(await track(page,chargeSel)).focus).toBe('rc-27');await settleBack(page);
-  near((await track(page,chargeSel)).rowTop!,charge0.rowTop!,3);await expect(page.getByRole('button',{name:'Previous related page',exact:true})).toBeVisible();
+  near((await track(page,chargeSel)).rowTop!,charge0.rowTop!,3);await expect(page.getByRole('button',{name:'Previous Related Page',exact:true})).toBeVisible();
   // Back to the borrower: page 2 of the loans and the opened loan.
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,loanSel)).focus).toBe('pl-27');await settleBack(page);
-  await expect(page.locator('.loan-record')).toHaveCount(5);await expect(page.getByRole('button',{name:'Previous loans page',exact:true})).toBeVisible();
+  await expect(page.locator('.loan-record')).toHaveCount(5);await expect(page.getByRole('button',{name:'Previous Loans Page',exact:true})).toBeVisible();
   near((await track(page,loanSel)).rowTop!,loan0.rowTop!,3);
  });
 
@@ -400,28 +402,28 @@ test.describe('list return on the real pages',()=>{
    const one=/^\/api\/upcoming-charges\/([^/]+)\/(.+)$/.exec(path);if(one)return {ok:true,source:'dev',businessDate:BD,asOf:ASOF,borrowerLabel:'ผู้กู้ Upcoming',items:events,dateTotals:dates,nextCursor:null};
    return undefined;
   });
-  await menu(page,'Upcoming charges');const target='[data-record-id="up-20"]';await expect(page.locator(target)).toBeVisible();
+  await menu(page,'Upcoming Charges');const target='[data-record-id="up-20"]';await expect(page.locator(target)).toBeVisible();
   await scrollTo(page,target);await page.waitForTimeout(100);const before=await track(page,target);expect(before.scrollY+before.scrollerTops.reduce((a,b)=>a+b,0)).toBeGreaterThan(200);
   await page.locator(target).evaluate(node=>(node as HTMLElement).click());await expect(page.locator('[data-record-id="ev-3"]')).toBeVisible();await page.waitForTimeout(300);
   const top=await page.evaluate(()=>{const scrolled:number[]=[];document.querySelectorAll('main *').forEach(n=>{if(/^(auto|scroll)$/.test(getComputedStyle(n).overflowY)&&n.scrollTop>0)scrolled.push(n.scrollTop)});return {y:scrollY,scrolled}});
   expect(top.y,'window scroll when the date opened').toBe(0);expect(top.scrolled).toEqual([]);
   await scrollTo(page,'[data-record-id="ev-15"]');const inner=await track(page,'[data-record-id="ev-15"]');
-  await page.locator('[data-record-id="ev-15"]').evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to upcoming date'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to upcoming date'}).click();
+  await page.locator('[data-record-id="ev-15"]').evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Upcoming Date'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Upcoming Date'}).click();
   await expect.poll(async()=>(await track(page,'[data-record-id="ev-15"]')).focus).toBe('ev-15');await settleBack(page);near((await track(page,'[data-record-id="ev-15"]')).rowTop!,inner.rowTop!,3);
-  await page.getByRole('button',{name:'Back to upcoming charges'}).click();
+  await page.getByRole('button',{name:'Back to Upcoming Charges'}).click();
   await expect.poll(async()=>(await track(page,target)).focus).toBe('up-20');await settleBack(page);
   const after=await track(page,target);near(after.rowTop!,before.rowTop!,3);near(after.scrollY,before.scrollY,3);
  });
 
  test('Referrers: a settlement and the rebate opened from it each return to their own row',async({page})=>{
   await signIn(page,base,()=>undefined,(path,_u,method)=>{if(method!=='GET')return undefined;const r=referrerRoute(path);return r?{...r.body,__status:r.status}:undefined});
-  await menu(page,'Referrers');await page.locator('[data-record-id="R-MAI"]').click();await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+  await menu(page,'Referrers');await page.locator('[data-record-id="R-MAI"]').click();await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
   const settlement='[data-record-id^="settlement:"]';await expect(page.locator(settlement)).toBeVisible();await scrollTo(page,settlement);
   const key=(await page.locator(settlement).getAttribute('data-record-id'))!,sel=`[data-record-id="${key}"]`,inDetail=await track(page,sel);
   await page.locator(sel).evaluate(node=>(node as HTMLElement).click());
   const rebate='[data-record-id="rr1:L-PAID"]';await expect(page.locator(rebate)).toBeVisible();await scrollTo(page,rebate);const inSettlement=await track(page,rebate);
-  await page.locator(rebate).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:/^Back to referrer/}).first()).toBeVisible();
+  await page.locator(rebate).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:/^Back to Referrer/}).first()).toBeVisible();
   await page.getByRole('button',{name:/^Back/}).first().click();
   await expect.poll(async()=>(await track(page,rebate)).focus).toBe('rr1:L-PAID');await settleBack(page);near((await track(page,rebate)).rowTop!,inSettlement.rowTop!,3);
   await page.getByRole('button',{name:/^Back/}).first().click();
@@ -437,8 +439,7 @@ test.describe('list return on the real pages',()=>{
  async function openAssessments(page:Page){
   await signIn(page,base,()=>undefined,assessmentCommand);
   await menu(page,'Management');
-  const section=page.getByRole('button',{name:'Loan assessments',exact:true}).filter({visible:true});
-  if(await section.count()===0&&page.viewportSize()!.width<=1050)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  const section=page.getByRole('button',{name:'Loan Assessments',exact:true}).filter({visible:true});
   await section.first().click();
   await expect(page.locator('[data-record-id="as-30"]')).toBeVisible();
  }
@@ -446,7 +447,7 @@ test.describe('list return on the real pages',()=>{
   await openAssessments(page);const sel='[data-record-id="as-40"]';
   await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);expect(before.scrollY+before.scrollerTops.reduce((a,b)=>a+b,0)).toBeGreaterThan(300);
   await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('heading',{name:'ASSESS-40'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to assessments'}).first().click();
+  await page.getByRole('button',{name:'Back to Assessments'}).first().click();
   await expect.poll(async()=>(await track(page,sel)).focus).toBe('as-40');await settleBack(page);
   const after=await track(page,sel);near(after.rowTop!,before.rowTop!,3);
  });
@@ -458,7 +459,7 @@ test.describe('list return on the real pages',()=>{
   expect(shape.scrollers.length,'exactly one scrolling container around the rows: '+shape.scrollers.join(' > ')).toBe(1);expect(shape.scrollers[0]).toContain('management-workspace');expect(shape.windowScrolls,'the window itself must not scroll').toBe(false);
   await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);expect(before.scrollerTops[0]).toBeGreaterThan(300);
   await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('heading',{name:'ASSESS-40'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to assessments'}).first().click();
+  await page.getByRole('button',{name:'Back to Assessments'}).first().click();
   await expect.poll(async()=>(await track(page,sel)).focus).toBe('as-40');await settleBack(page);
   const after=await track(page,sel);near(after.rowTop!,before.rowTop!,3);near(after.scrollerTops[0],before.scrollerTops[0],3);
  });
@@ -483,8 +484,8 @@ test.describe('list return on the real pages',()=>{
   await menu(page,'Borrowers');await page.locator('.borrower-tile-main').first().click();
   await expect(page.locator('.loan-record')).toHaveCount(25);
   const sel='.loan-record[data-record-id="ol-20"]';await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);
-  await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,sel)).focus,{timeout:4000}).toBe('ol-20');await settleBack(page);
   near((await track(page,sel)).rowTop!,before.rowTop!,3);expect(recordReads,'the borrower record was fetched again after Back').toBeGreaterThan(1);
  });
@@ -494,7 +495,7 @@ test.describe('list return on the real pages',()=>{
   await page.setViewportSize({width:1280,height:720});
   const rows=Array.from({length:40},(_,i)=>({id:'ch-'+i,label:'Holder '+i,name:'Holder '+i,holderId:'ch-0',currentBalance:'10',cashIn:'1',cashOut:'1',active:true,isDefault:false}));
   await signIn(page,base,()=>undefined,(path,_u,method)=>{if(method!=='GET')return undefined;if(path.startsWith('/api/management/'))return {ok:true,source:'dev',asOf:ASOF,businessDate:BD,items:rows,nextCursor:null};return undefined});
-  await menu(page,'Management');await page.getByRole('button',{name:'Cash accounts',exact:true}).filter({visible:true}).first().click();
+  await menu(page,'Management');await page.getByRole('button',{name:'Cash Accounts',exact:true}).filter({visible:true}).first().click();
   await expect(page.locator('.cash-accounts-layout')).toBeVisible();await page.waitForTimeout(500);
   const shape=await page.evaluate(()=>{const layout=document.querySelector('.cash-accounts-layout') as HTMLElement,panes=Array.from(layout.children) as HTMLElement[],cash=document.querySelector('main>.management-cash') as HTMLElement,heading=cash.querySelector('header') as HTMLElement;
    return {panes:panes.map(p=>({overflow:getComputedStyle(p).overflowY,scrolls:p.scrollHeight>p.clientHeight+1,h:p.clientHeight})),winScrolls:document.documentElement.scrollHeight>innerHeight+1,cashScrolls:cash.scrollHeight>cash.clientHeight+1,headingTop:heading.getBoundingClientRect().top,mainTop:(document.querySelector('main') as HTMLElement).getBoundingClientRect().top}});
@@ -504,6 +505,207 @@ test.describe('list return on the real pages',()=>{
   expect(await page.evaluate(()=>(document.querySelector('main>.management-cash header') as HTMLElement).getBoundingClientRect().top),'the heading stays put when a pane scrolls').toBe(shape.headingTop);
  });
 
+ // R225 B8 (owner, Will on Windows: "AI Settings" and "Add Borrower" too close to the card's right edge, "Borrower Directory"
+ // too close to the left): at 1280 px every card header's title text and trailing buttons sit at least the card inset
+ // (--card-inset) inside the card's edges, on Borrowers, Collection (both panes) and the Dashboard.
+ test('R225 B8: at 1280 px card titles, header controls and row text sit the card inset inside the card edges (Payments, Expenses and Referrers too)',async({page},info)=>{
+  test.skip(info.project.name!=='desktop-chromium','one desktop width');
+  await page.setViewportSize({width:1280,height:800});
+  const borrowers=Array.from({length:12},(_,i)=>({id:'BI'+i,name:'ผู้กู้ '+i,borrowerDisplayName:'ผู้กู้ '+i+' Synthetic',totalProfitEarned:'10',createdDate:'2026-10-07',hasActiveLoan:true,outstandingPrincipal:'100',note:null}));
+  // Chase L3: the panes that are not a .list-panel (Payments, Expenses, Referrers) with rows to measure against.
+  const expense=(id:string,expenseDate:string,over:Record<string,any>={})=>({id,version:'d'.repeat(64),expenseDate,category:'Office supplies',amount:'10.00',payeeName:'Synthetic payee '+id,payeeBorrowerId:null,payeeBorrowerLabel:null,relatedBorrowerId:null,relatedBorrowerLabel:null,relatedLoanId:null,relatedLoanLabel:null,notes:null,paidByAccountId:null,paidByAccountLabel:null,paidByHolderId:null,paidByHolderLabel:null,sourceType:'Manual',sourceKey:null,grossProfitBasis:null,allocationBasis:'Expense Date Contribution Ratio',partnerAShare:'0.6',partnerBShare:'0.4',partnerAExpense:'6.00',partnerBExpense:'4.00',ruleVersion:null,createdAt:expenseDate+' 12:00:00',createdBy:'synthetic@example.invalid',canEdit:true,canDelete:true,reimbursements:[],paymentState:'pending',pendingAmount:'10.00',paidDate:null,storedPaidDate:null,...over});
+  const expenses=[expense('E-1','2026-10-10'),expense('E-2','2026-10-11')];
+  const paymentRow=(id:string)=>({id,borrowerId:'C-borrower',borrowerDisplayName:'SYNTHETIC root borrower',status:'Posted',paymentDate:'2026-10-09',createdAt:null,amountReceived:'1',postedAmount:'1',month:'2026-10',groupAmountReceived:'2',manualReceiptPresent:false,agentReceiptPresent:false});
+  const panes=(path:string,url:URL,method:string)=>{if(method!=='GET')return undefined;
+   if(path==='/api/borrowers')return {ok:true,source:'dev',asOf:ASOF,businessDate:BD,items:borrowers,nextCursor:null};
+   if(path==='/api/payment-records'){const borrower=url.searchParams.get('borrowerId'),month=url.searchParams.get('month');return month?{ok:true,level:'payments',items:[paymentRow('P-'+borrower)],nextCursor:null}:borrower?{ok:true,level:'months',items:[{month:'2026-10',amountReceived:'1',count:1}],nextCursor:null}:{ok:true,level:'borrowers',items:[0,1].map(i=>({borrowerId:'C-b'+i,borrowerDisplayName:'SYNTHETIC b'+i,lastPaymentDate:'2026-10-09',latestMonth:'2026-10',latestMonthAmount:'1'})),nextCursor:null}}
+   if(path==='/api/expense-records')return {ok:true,items:expenses,nextCursor:null};
+   const r=referrerRoute(path,url.search);return r?{...r.body,...(r.status!==200?{__status:r.status}:{})}:undefined};
+  await signIn(page,base,(path,url,method)=>collectionRead(path,url,method)??panes(path,url,method),panes);
+  const insets=(cards:string,rows:string)=>page.evaluate(([cards,rows])=>{
+   const inset=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-inset'));const out:{where:string;left:number;right:number|null}[]=[];
+   const textLeft=(el:Element)=>{const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.textContent!.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT});const node=walk.nextNode();if(!node)return el.getBoundingClientRect().left;const range=document.createRange();range.selectNodeContents(node);return range.getBoundingClientRect().left};
+   for(const card of Array.from(document.querySelectorAll(cards))){const box=card.getBoundingClientRect();if(!box.width)continue;
+    for(const row of Array.from(card.querySelectorAll(rows))){if(!row.getClientRects().length||row.closest('.repeats-title'))continue;
+     const title=row.matches('h2,h3,h4')?row:row.querySelector('h2,h3,h4')??row,buttons=Array.from(row.querySelectorAll('button')).filter(b=>b.getClientRects().length);
+     out.push({where:(card.className+' › '+(row.textContent??'').trim().slice(0,30)),left:Math.round((textLeft(title)-box.left)*10)/10,right:buttons.length?Math.round((box.right-Math.max(...buttons.map(b=>b.getBoundingClientRect().right)))*10)/10:null})}}
+   return {inset,out};
+  },[cards,rows] as const);
+  const check=async(where:string,cards:string,rows:string,count:number)=>{await navSettled(page);const {inset,out}=await insets(cards,rows);expect(inset).toBe(16);expect(out.length,where+' header rows').toBeGreaterThanOrEqual(count);
+   for(const row of out){expect(row.left,where+' title: '+row.where).toBeGreaterThanOrEqual(inset);if(row.right!==null)expect(row.right,where+' trailing button: '+row.where).toBeGreaterThanOrEqual(inset)}};
+  await menu(page,'Borrowers');await expect(page.locator('.borrower-tile-main')).toHaveCount(12);
+  await check('Borrowers','main .list-panel',':scope > :is(.root-record-heading,.record-group-heading)',2);
+  await expect(page.getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();
+  await menu(page,'Collection');await expect(page.locator('.collection-tile-main')).toHaveCount(40);await page.locator('.collection-tile-main').first().click();await expect(page.locator('.collection-charges-heading')).toBeVisible();
+  await check('Collection','main :is(.list-panel,.detail-panel)',':scope > :is(.record-group-heading,.related-loans-heading), :scope > section > .related-loans-heading',5);
+  await menu(page,'Dashboard');await expect(page.locator('.dashboard-section').first()).toBeVisible();
+  await check('Dashboard','main :is(.dashboard-section,.dashboard-lead)',':scope > :is(h2,h3,header,.related-loans-heading)',2);
+  // Chase L3: the header row's control, a row's text and a count line start the card inset in from the list's edge.
+  const from=(edge:string,target:string,box=false)=>page.evaluate(([edge,target,box])=>{const e=document.querySelector(edge)!.getBoundingClientRect(),t=Array.from(document.querySelectorAll(target)).find(x=>x.getClientRects().length)!;const walk=document.createTreeWalker(t,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.textContent!.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT}),node=walk.nextNode(),r=document.createRange();if(node)r.selectNodeContents(node);return Math.round(((node&&!box?r.getBoundingClientRect():t.getBoundingClientRect()).left-e.left)*10)/10},[edge,target,box] as const);
+  await menu(page,'Payments');await expect(page.locator('.payment-borrower-group')).toHaveCount(2);await navSettled(page);
+  expect(await from('main .payment-borrower-group','main .standalone-records > .root-record-heading button',true),'Receive Payment from the group cards\' edge').toBeGreaterThanOrEqual(16);
+  expect(await from('main .payment-borrower-group','main .payment-borrower-group > summary'),'a Payments group title').toBeGreaterThanOrEqual(16);
+  await menu(page,'Expenses');await expect(page.locator('.expense-tile')).toHaveCount(2);await navSettled(page);
+  expect(await from('main .expense-tile','main .expense-directory > .root-record-heading button',true),'Add Expense from the list\'s edge').toBeGreaterThanOrEqual(16);
+  expect(await from('main .expense-tile','main .expense-tile'),'an expense row\'s text').toBeGreaterThanOrEqual(16);
+  await menu(page,'Referrers');await expect(page.locator('.referrer-row')).toHaveCount(2);await navSettled(page);
+  expect(await from('main .referrer-row','main .referrer-records > .field-help[role=status]'),'the referrers count').toBeGreaterThanOrEqual(16);
+  expect(await from('main .referrer-row','main .referrer-row'),'a referrer row\'s text').toBeGreaterThanOrEqual(16);
+ });
+
+
+ // R225 B9 swipe pilot (owner, Will: item 6): a Collection row swiped left shows Receive; the swipe posts nothing, the revealed
+ // button opens the same payment sheet as the row's own Receive, which stays. Touch only, leftward only, up to 1050 px, one
+ // open row at a time, closed by a scroll or a tap elsewhere; Reduce Motion drops the slide.
+ const swipeTouch=(page:Page,selector:string,type:string,x:number,y:number)=>page.locator(selector).evaluate((target,{type,x,y})=>{const data={identifier:7,target,clientX:x,clientY:y};let point:Touch;try{point=new Touch(data)}catch{point=data as unknown as Touch}const touches=type==='touchend'?[]:[point];let event:Event;try{event=new TouchEvent(type,{bubbles:true,cancelable:true,touches,changedTouches:[point]})}catch{event=new Event(type,{bubbles:true,cancelable:true});Object.defineProperties(event,{touches:{value:touches},changedTouches:{value:[point]}})}target.dispatchEvent(event);return event.defaultPrevented},{type,x,y});
+ /** A one-finger drag in `steps` even moves; returns whether any move was taken from the page (preventDefault). */
+ const drag=async(page:Page,selector:string,dx:number,dy=0,steps=4)=>{const box=(await page.locator(selector).boundingBox())!,x=box.x+box.width*.6,y=box.y+box.height/2;let taken=false;await swipeTouch(page,selector,'touchstart',x,y);for(let i=1;i<=steps;i++)taken=await swipeTouch(page,selector,'touchmove',x+dx*i/steps,y+dy*i/steps)||taken;await swipeTouch(page,selector,'touchend',x+dx,y+dy);return taken};
+ const tileSel=(id:string)=>`.collection-compact-tile:has(> .collection-tile-main[data-record-id="${id}"])`;
+ test('R225 B9: a left swipe on a Collection row reveals Receive, which opens the payment sheet; nothing is posted',async({page})=>{
+  test.skip(layout(page)!=='phone','The pilot is touch on a phone or iPad portrait; checked on the phone projects');
+  const posts:string[]=[];page.on('request',r=>{if(r.method()!=='GET'&&r.url().includes('/api/'))posts.push(r.method()+' '+r.url())});
+  await signIn(page,base,collectionRead,collectionCommand);await menu(page,'Collection');await expect(page.locator('.collection-tile-main')).toHaveCount(40);await navSettled(page);
+  const first=tileSel('cb-0'),second=tileSel('cb-1');
+  await expect(page.locator(first)).toHaveAttribute('data-swipe-ready','');await expect(page.locator(first+' .collection-swipe-receive')).toBeHidden();
+  // Rightward and vertical moves leave the row closed.
+  await drag(page,first,80);await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  await drag(page,first,-20,60);await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // Chase L1: a diagonal (100 px across, 60 px down, about 31 degrees) is a scroll, however finely it is sampled: the row stays
+  // closed and no move is taken from the page. Only a clearly horizontal start (|dx| > 2|dy|) takes the swipe.
+  for(const steps of [4,10,25])expect(await drag(page,first,-100,60,steps),steps+' steps').toBe(false);
+  await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // A diagonal that turns horizontal after its start is still the scroll's for the rest of the touch.
+  {const box=(await page.locator(first).boundingBox())!,x=box.x+box.width*.6,y=box.y+box.height/2;await swipeTouch(page,first,'touchstart',x,y);await swipeTouch(page,first,'touchmove',x-12,y+8);
+   for(const step of [1,2,3,4])expect(await swipeTouch(page,first,'touchmove',x-12-30*step,y+8),'turned horizontal').toBe(false);await swipeTouch(page,first,'touchend',x-132,y+8)}
+  await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // Leftward: the row opens to the 88 px action, solid tint, hidden from assistive technology (the row's Receive stays).
+  await drag(page,first,-120,20,10);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');
+  const action=page.locator(first+' > .collection-swipe-receive');await expect(action).toBeVisible();
+  expect(await action.evaluate(e=>({width:Math.round(e.getBoundingClientRect().width),hidden:e.getAttribute('aria-hidden'),tab:e.tabIndex,filter:getComputedStyle(e).backdropFilter||'none'}))).toEqual({width:88,hidden:'true',tab:-1,filter:'none'});
+  await expect(page.locator(first).getByRole('button',{name:/^Receive Payment for /})).toBeVisible();
+  // One open row at a time: a touch on another row only closes the open one (as on iOS); the next swipe opens it.
+  await drag(page,second,-120);await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);await expect(page.locator(second)).not.toHaveAttribute('data-swipe',/./);
+  await drag(page,second,-120);await expect(page.locator(second)).toHaveAttribute('data-swipe','open');
+  // A tap on the open row's content only closes it; it does not open the borrower.
+  await page.locator(second+' .collection-tile-main').click();await expect(page.locator(second)).not.toHaveAttribute('data-swipe',/./);await expect(page.locator('.collection-charges-heading')).toHaveCount(0);
+  // A scroll closes the open row.
+  await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');await page.evaluate(()=>scrollBy(0,40));await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // The revealed Receive opens the payment sheet for that borrower, as the row's button does; nothing was posted.
+  await page.evaluate(()=>window.scrollTo(0,0));await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');
+  await page.locator(first+' > .collection-swipe-receive').click();await expect(page.locator('dialog.sheet[open]')).toBeVisible();await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  expect(posts).toEqual([]);
+ });
+ test('R225 B9: the swipe pilot is touch only, phone width only, and Reduce Motion drops the slide',async({page})=>{
+  await signIn(page,base,collectionRead,collectionCommand);await menu(page,'Collection');await expect(page.locator('.collection-tile-main')).toHaveCount(40);await navSettled(page);
+  const first=tileSel('cb-0'),box=(await page.locator(first).boundingBox())!;
+  // A mouse drag never starts it.
+  await page.mouse.move(box.x+box.width*.6,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width*.6-120,box.y+box.height/2,{steps:5});
+  await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // (released off the row, so the press makes no click that would open the borrower)
+  await page.mouse.move(box.x+box.width*.6-120,box.y-200,{steps:2});await page.mouse.up();
+  await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  if(page.viewportSize()!.width>1050){await drag(page,first,-120);await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);return}
+  await page.emulateMedia({reducedMotion:'reduce'});await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');
+  expect(await page.locator(first+' > .collection-tile-main').evaluate(e=>getComputedStyle(e).transitionDuration)).toBe('0s');
+  await page.emulateMedia({reducedMotion:'no-preference'});expect(await page.locator(first+' > .collection-tile-main').evaluate(e=>getComputedStyle(e).transitionDuration)).toBe('0.2s');
+ });
+
+ // R225 B9 (UX-R225-B9-01, -02): every grouped list has the More and Payments side inset (the group's edge is the page's own
+ // 12 px on a phone), and a Collection row with both the chat and the Receive buttons gives the name the text and amount columns
+ // under 480 px: the status (left) and the amounts (right) share the second line. In Thai at 320, 360 and 390 px nothing
+ // scrolls sideways and the reserved button column stays.
+ test('R225 B9: one side inset for every grouped list; Collection names keep their line in Thai at 320, 360 and 390 px',async({page},info)=>{
+  test.skip(deviceClass(info)!=='phone','The phone widths are under test.');
+  const borrowers=Array.from({length:6},(_,i)=>({id:'BI'+i,name:'ผู้กู้ '+i,borrowerDisplayName:'ผู้กู้ '+i+' Synthetic',totalProfitEarned:String(10*i),createdDate:'2026-10-07',hasActiveLoan:i<4,outstandingPrincipal:i<4?'15000':'0',note:null}));
+  const expense=(id:string,expenseDate:string,over:Record<string,any>={})=>({id,version:'d'.repeat(64),expenseDate,category:'Office supplies',amount:'10.00',payeeName:'Synthetic payee '+id,payeeBorrowerId:null,payeeBorrowerLabel:null,relatedBorrowerId:null,relatedBorrowerLabel:null,relatedLoanId:null,relatedLoanLabel:null,notes:null,paidByAccountId:null,paidByAccountLabel:null,paidByHolderId:null,paidByHolderLabel:null,sourceType:'Manual',sourceKey:null,grossProfitBasis:null,allocationBasis:'Expense Date Contribution Ratio',partnerAShare:'0.6',partnerBShare:'0.4',partnerAExpense:'6.00',partnerBExpense:'4.00',ruleVersion:null,createdAt:expenseDate+' 12:00:00',createdBy:'synthetic@example.invalid',canEdit:true,canDelete:true,reimbursements:[],paymentState:'pending',pendingAmount:'10.00',paidDate:null,storedPaidDate:null,...over});
+  const expenses=[expense('E-1','2026-10-10'),expense('E-2','2026-10-11')];
+  const upcoming=Array.from({length:4},(_,i)=>({id:'up-'+i,borrowerId:'UB-'+i,label:'ผู้กู้ Upcoming '+i,dueDate:'2026-11-06',totalCharge:'110'}));
+  const names=['สมชาย - Somchai','Wanida Srisawat-Thongchai - วนิดา ศรีสวัสดิ์ทองชัย','Nok - นก'];
+  const rows=Array.from({length:6},(_,i)=>({id:'zb-'+i,displayName:names[i%3],status:['partially_paid','not_paid','overdue','long_overdue','fully_paid','partially_paid'][i],overdueDays:i===2||i===3?365:null,sinceLastPaymentDays:i===2||i===3?365:null,neverPaid:false,amountDue:'13000',amountCollected:i%2?'3000':'0',amountRemaining:'10000',chatUrl:'https://www.instagram.com/direct/t/10000000000000'+i+'/'}));
+  const read:Handler=(path,_url,method)=>{if(method!=='GET')return undefined;
+   if(path==='/api/collection')return {ok:true,source:'dev',businessDate:BD,timezone:'Asia/Bangkok',asOf:ASOF,items:rows,nextCursor:null};
+   if(path==='/api/borrowers')return {ok:true,source:'dev',asOf:ASOF,businessDate:BD,items:borrowers,nextCursor:null};
+   if(path==='/api/upcoming-charges')return {ok:true,source:'dev',businessDate:BD,asOf:ASOF,items:upcoming,dateTotals:[{date:'2026-11-06',amount:'440'}],nextCursor:null};
+   return undefined};
+  const command:Handler=(path,url,method)=>{if(method!=='GET')return undefined;
+   if(path==='/api/borrowers'||path==='/api/upcoming-charges')return read(path,url,method);
+   if(path==='/api/expense-records')return {ok:true,items:expenses,nextCursor:null};
+   if(path==='/api/payment-records')return {ok:true,level:'borrowers',items:[0,1].map(i=>({borrowerId:'C-b'+i,borrowerDisplayName:'SYNTHETIC b'+i,lastPaymentDate:'2026-10-09',latestMonth:'2026-10',latestMonthAmount:'1'})),nextCursor:null};
+   return undefined};
+  await page.setViewportSize({width:390,height:844});
+  await signIn(page,base,read,command);await chooseLanguage(page,'ไทย');
+  const edge=(selector:string)=>page.locator(selector).first().evaluate(e=>{const r=e.getBoundingClientRect();return [Math.round(r.left),Math.round(innerWidth-r.right)]});
+  for(const [name,selector] of [['ผู้กู้','main .list-row'],['รายการรับชำระ','.payment-borrower-group'],['ค่าใช้จ่าย','main .list-row'],['รายการเรียกเก็บล่วงหน้า','main .list-row'],['งานติดตาม','main .list-row']] as const){
+   await menu(page,name);await navSettled(page);await expect(page.locator(selector).first()).toBeVisible();
+   expect(await edge(selector),name).toEqual([12,12]);
+  }
+  await expect(page.locator('.collection-list-command')).toBeVisible();
+  for(const width of [390,360,320]){
+   await page.setViewportSize({width,height:844});await page.waitForTimeout(200);
+   const tiles=await page.locator('.collection-compact-tile').evaluateAll(es=>es.map(t=>{const name=t.querySelector('.collection-tile-main > strong') as HTMLElement,status=t.querySelector('.collection-tile-status') as HTMLElement,amount=t.querySelector('.collection-tile-remaining') as HTMLElement,right=t.querySelector('.collection-tile-right') as HTMLElement;
+    const lines=(e:HTMLElement)=>Math.round(e.getBoundingClientRect().height/parseFloat(getComputedStyle(e).lineHeight));const n=name.getBoundingClientRect(),st=status.getBoundingClientRect(),a=amount.getBoundingClientRect(),row=t.getBoundingClientRect();
+    return {name:name.textContent,nameLines:lines(name),statusLines:lines(status),statusUnderName:st.top>=n.bottom-1,amountUnderName:a.top>=n.bottom-1,amountRight:a.right<=right.getBoundingClientRect().left+1&&a.left>st.left,reserved:Math.round(right.getBoundingClientRect().width),inside:row.left>=0&&row.right<=innerWidth}}));
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth),width+' px').toBeLessThanOrEqual(width);
+   for(const tile of tiles)expect(tile,width+' px '+tile.name).toMatchObject({statusUnderName:true,amountUnderName:true,amountRight:true,inside:true});
+   for(const tile of tiles)expect(tile.reserved,width+' px').toBeGreaterThanOrEqual(96);
+   // "สมชาย - Somchai" and "Partially paid" each keep one line at 360 and 390 px (they took two at 390 before).
+   if(width>=360){expect(tiles[0].nameLines,width+' px name').toBe(1);if(width===390)expect(tiles[0].statusLines,'390 px status').toBe(1)}
+   // The long name takes at most three lines at 390 px (five before).
+   if(width===390)expect(tiles[1].nameLines).toBeLessThanOrEqual(3);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('nav.live-bottom-nav').getByRole('button',{name:/^เพิ่มเติม/}).click();await expect(page.locator('section.more-view')).toBeVisible();
+  expect(await edge('.live-more-nav > button'),'More').toEqual([12,12]);
+ });
+ // R225 B9 (UX-R225-B9-04, -05, -06): the partner's two related lists are labelled 44 px capsules on a phone; a cash holder row
+ // puts its status under the name; a chosen holder is the B7 selected row and its Details capsule keeps 4.5:1 in light and dark.
+ const managementFixture=async(page:Page)=>{
+  const partner={id:'P-1',label:'SYNTHETIC Partner สมชาย',partnerRole:'A',version:'a'.repeat(64),netAvailableToSettle:'1000',netProfitEarned:'5000',currentPoolShare:'0.5'};
+  const holders=[{id:'holder-A',label:'SYNTHETIC holder A',active:true},{id:'holder-B',label:'SYNTHETIC holder B',active:false}];
+  await signIn(page,base,()=>undefined,(path,_url,method)=>{if(method!=='GET')return undefined;
+   if(path==='/api/management/partners')return {ok:true,items:[partner],nextCursor:null};
+   if(path==='/api/management/partners/P-1')return {ok:true,item:partner};
+   if(path==='/api/management/cash-holders')return {ok:true,items:holders,nextCursor:null};
+   if(path==='/api/management/cash-accounts')return {ok:true,items:[{id:'account-A',label:'SYNTHETIC account A',active:true}],nextCursor:null};
+   return undefined});
+ };
+ const section=async(page:Page,name:string)=>{
+  // R225 B10a: a section is a row of a sidebar group or a More group; the helper opens the group when it is closed.
+  await menu(page,name);
+  await navSettled(page);
+ };
+ test('R225 B9: partner related lists are labelled capsules on a phone; a cash holder status is the line under its name',async({page},info)=>{
+  test.skip(deviceClass(info)!=='phone','The phone layout is under test.');
+  await page.setViewportSize({width:390,height:844});await managementFixture(page);await chooseLanguage(page,'ไทย');
+  await section(page,'หุ้นส่วน');await page.locator('.partner-card').first().click();
+  const related=page.locator('.management-related-actions > .record-action');await expect(related).toHaveCount(2);
+  expect(await related.evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect(),label=e.querySelector('.record-action-label')!;return {text:label.textContent,shown:getComputedStyle(label).display!=='none'&&label.getBoundingClientRect().width>0,tall:Math.round(r.height)>=44,wide:r.width>44,round:getComputedStyle(e).borderRadius,inside:r.left>=0&&r.right<=innerWidth}}))).toEqual([
+   {text:'รายการจัดสรรกำไร',shown:true,tall:true,wide:true,round:'22px',inside:true},{text:'รายการเงินลงทุน',shown:true,tall:true,wide:true,round:'22px',inside:true}]);
+  await section(page,'บัญชีเงินสด');
+  const holder=page.locator('.cash-holder-choice').first();await expect(holder).toBeVisible();
+  const lines=await page.locator('.cash-holder-choice > .borrower-card').evaluateAll(es=>es.map(e=>{const [name,status]=[...e.querySelectorAll(':scope > span:not(.list-lead)')].map(x=>x.getBoundingClientRect());return {under:status.top>=name.bottom-1,aligned:Math.abs(status.left-name.left)<1}}));
+  expect(lines.length).toBeGreaterThanOrEqual(2);for(const line of lines)expect(line).toEqual({under:true,aligned:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ });
+ test('R225 B9: the chosen cash holder is the tinted selected row and its Details label keeps 4.5:1 at 1120 and 1280 px, light and dark',async({page},info)=>{
+  test.skip(info.project.name!=='desktop-chromium','one desktop engine; the widths are set here');
+  const contrast=(page:Page)=>page.locator('.cash-holder-choice.is-selected > .record-action').evaluate(e=>{
+   const rgb=(c:string)=>(c.match(/[\d.]+/g)??[]).slice(0,3).map(Number);const lum=(c:number[])=>{const [r,g,b]=c.map(v=>{v/=255;return v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4});return 0.2126*r+0.7152*g+0.0722*b};
+   const fill=getComputedStyle(e).backgroundColor,fore=lum(rgb(getComputedStyle(e).color)),back=lum(rgb(fill));
+   return {fill,solid:!/rgba|transparent/.test(fill),ratio:(Math.max(fore,back)+0.05)/(Math.min(fore,back)+0.05),row:getComputedStyle(e.parentElement!).backgroundColor}});
+  for(const scheme of ['light','dark'] as const)for(const width of [1120,1280]){
+   await page.emulateMedia({colorScheme:scheme});await page.setViewportSize({width,height:800});
+   if(scheme==='light'&&width===1120)await managementFixture(page);
+   await section(page,'Cash Accounts');await page.locator('.cash-holder-choice > .borrower-card').first().click();
+   await expect(page.locator('.cash-holder-choice').first()).toHaveClass(/is-selected/);
+   // The capsule's fill eases to the solid cell (the glass transition); read it once it has settled.
+   await expect.poll(async()=>(await contrast(page)).solid,scheme+' '+width).toBe(true);
+   const result=await contrast(page);
+   expect(result.solid,scheme+' '+width+' '+result.fill).toBe(true);expect(result.ratio,scheme+' '+width).toBeGreaterThanOrEqual(4.5);
+   // The row is the B7 tint (--row-selected), not the warning yellow.
+   expect(result.row,scheme+' '+width).toBe(await page.evaluate(()=>{const probe=document.createElement('div');probe.style.background='var(--row-selected)';document.querySelector('.live-shell')!.appendChild(probe);const c=getComputedStyle(probe).backgroundColor;probe.remove();return c}));
+  }
+ });
 });
 
 // ---- Legacy (read-only) Borrowers: no command service, the page lists loans itself. ----
@@ -526,11 +728,17 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
  test('LRP-BOR-1: a legacy loan opened from the borrower returns to its row',async({page})=>{
   await signIn(page,base,read,()=>undefined);
   await expect(page.locator('.borrower-tile-main').first()).toBeVisible();
+  // The loans can show from the device copy before the borrower's own read answers; that read then puts the page at the top
+  // (R131). Since R225 B6 the borrower pushes, which can move that answer after the loans, so wait for the loans read and
+  // the motion before scrolling.
+  const loansRead=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/borrowers/lb-50/loans');
   await page.locator('.borrower-tile-main').nth(50).scrollIntoViewIfNeeded();await page.locator('.borrower-tile-main').nth(50).click();
-  await expect(page.locator('.loan-record')).toHaveCount(25);
+  await expect(page.locator('.loan-record')).toHaveCount(25);await loansRead;
+  await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-nav-motion')&&!document.querySelector('[data-nav-layer]'));
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(null)))));
   const sel='.loan-record[data-record-id="ll-20"]';await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);
-  await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('article',{name:'Loan details'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to loans'}).click();
+  await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('article',{name:'Loan Details'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,sel)).focus).toBe('ll-20');await settleBack(page);
   near((await track(page,sel)).rowTop!,before.rowTop!,3);await expect(page.locator('.loan-record')).toHaveCount(25);
  });
@@ -543,7 +751,7 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
   await page.locator(tile).evaluate(node=>(node as HTMLElement).click());await expect(page.locator('.loan-record')).toHaveCount(25);await page.waitForTimeout(600);
   const open=await tops(page);expect(open.y,'window at the top').toBe(0);expect(open.detail??0,'detail panel at the top').toBe(0);
   if(open.list!==null&&page.viewportSize()!.width>1050)near(open.list,listBefore.list!,2);// two panes: the list stays where it was
-  await page.getByRole('button',{name:/^Back to (list|Borrowers)/}).first().click();
+  await page.getByRole('button',{name:/^Back to (List|Borrowers)/}).first().click();
   await expect.poll(async()=>(await track(page,tile)).focus).toBe('lb-50');await settleBack(page);
   const after=await track(page,tile);near(after.rowTop!,before.rowTop!,3);near(after.scrollY,before.scrollY,3);
  });
@@ -555,7 +763,7 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
    const one=/^\/api\/borrowers\/(pg-\d+)$/.exec(path);if(one)return {...env,item:records.find(r=>r.id===one[1])};
    return undefined;
   },()=>undefined);
-  const next=page.getByRole('button',{name:'Next borrowers page',exact:true}),previous=page.getByRole('button',{name:'Previous borrowers page',exact:true});
+  const next=page.getByRole('button',{name:'Next Borrowers Page',exact:true}),previous=page.getByRole('button',{name:'Previous Borrowers Page',exact:true});
   await expect(page.locator('.borrower-tile-main')).toHaveCount(100);
   // Two panes: a borrower is open on page 1; Next replaces the list and closes the detail.
   if(!stacked(page)){
@@ -565,7 +773,7 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
   }else{await next.scrollIntoViewIfNeeded();await next.click();await expect(page.locator('.borrower-tile-main')).toHaveCount(50)}
   // Page 2: open a row, Back, and change page at once.
   const tile='.borrower-tile-main[data-record-id="pg-140"]';await scrollTo(page,tile);await page.locator(tile).evaluate(node=>(node as HTMLElement).click());await expect(page.locator('.detail-panel')).toContainText('English 140');
-  await page.getByRole('button',{name:/^Back to (list|Borrowers)/}).first().click();
+  await page.getByRole('button',{name:/^Back to (List|Borrowers)/}).first().click();
   await previous.scrollIntoViewIfNeeded();await previous.click();await expect(page.locator('.borrower-tile-main')).toHaveCount(100);
   await page.waitForTimeout(2300);
   const top=await page.evaluate(()=>window.scrollY+((document.querySelector('.list-panel') as HTMLElement)?.scrollTop??0));
@@ -588,7 +796,7 @@ test.describe('list return on the legacy read-only Borrowers',()=>{
   const panel=page.locator('.detail-panel');await expect(panel).toContainText('English 5');await expect(panel).toContainText('9,000');
   await expect.poll(()=>detailReads).toBeGreaterThan(0);
   // Back while the read is pending, then let it land: the list stays, the borrower does not reopen.
-  await page.getByRole('button',{name:/^Back to (list|Borrowers)/}).first().click();
+  await page.getByRole('button',{name:/^Back to (List|Borrowers)/}).first().click();
   await expect(page.locator('.detail-panel.unselected, .list-panel').first()).toBeVisible();
   const frames:string[]=[];for(let i=0;i<14;i++){frames.push(await page.evaluate(()=>String(!!document.querySelector('.detail-panel:not(.unselected) h2')||/English 5/.test((document.querySelector('.detail-panel')as HTMLElement)?.innerText??'')&&innerWidth<=1050&&!!document.querySelector('.loan-record-list')))); await page.waitForTimeout(100)}
   expect(frames.filter(f=>f==='true').length,'borrower page reappeared after Back').toBe(0);

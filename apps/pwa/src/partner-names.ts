@@ -15,6 +15,6 @@ export function usePartnerWithdrawLabels(access:CommandAccess,thai:boolean){
   const stop=subscribeOfflineDataset<Partners>(access,path,apply);
   return()=>{controller.abort();stop()};
  },[access.offline]);
- const label=(name:string|null,role:'A'|'B')=>thai?(name??'หุ้นส่วน '+role)+' ถอนเดือนนี้':(name??'Partner '+role)+' Withdrawn MTD';
+ const label=(name:string|null,role:'A'|'B')=>thai?(name??'หุ้นส่วน '+role)+' ถอนเดือนนี้':(name??'Partner '+role)+' withdrawn this month';
  return {a:label(names.a,'A'),b:label(names.b,'B')};
 }

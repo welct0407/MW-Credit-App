@@ -1,4 +1,5 @@
 import {useEffect,useRef} from 'react';
+import {focusQuietly} from './quiet-focus.ts';
 
 /**
  * R131 (owner, 6 November 2026): after opening an item from a list, Back returns to the same place in that list.
@@ -7,7 +8,8 @@ import {useEffect,useRef} from 'react';
  * the row's data-record-id and where the row sat on screen, then starts the opened page at its top (unless top:false).
  * restore() runs in the Back handler, after the state change: it re-applies those positions each frame for about half a
  * second (the list may still be loading or its header may still be growing), and for up to 2 s while the opened row is not
- * there yet; it keeps that row where it was on screen once it exists, then focuses it without scrolling. A wheel, a key, a
+ * there yet; it keeps that row where it was on screen once it exists, then focuses it without scrolling (quiet-focus.ts: no
+ * ring after a tap or a swipe, R225 B6). A wheel, a key, a
  * mouse or pen press, a tap or a vertical touch scroll inside <main> stops it at once; a sideways swipe does not. A list that
  * stayed visible and was scrolled meanwhile is left where the user put it.
  * It never throws: a missing row, container or API only means less is restored.
@@ -105,7 +107,7 @@ export function createListReturn():ListReturn{
   };
   const finish=()=>{
    stopRestore();const row=rowElement();
-   if(!focused){const target=focusable(row)?row:fallback();target?.focus({preventScroll:true})}
+   if(!focused){const target=focusable(row)?row:fallback();focusQuietly(target)}
    const scroller=row?rowScroller(row):null,kept=!!scroller&&snapshot.containers.some(container=>container.node===scroller&&held(container));
    if(row&&!kept&&row.getClientRects().length>0&&!visible(row))row.scrollIntoView({block:'nearest'});
   };
@@ -120,7 +122,7 @@ export function createListReturn():ListReturn{
     // Content that grows or shrinks around the row (a header still loading) is corrected in the same frame, before paint,
     // instead of one frame later (LRP-BOR-5).
     if(row&&!observer&&typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(()=>{try{if(frame)apply(rowElement())}catch{}});for(let node:Element|null=row.parentElement;node&&node!==document.body;node=node.parentElement){observer.observe(node);if(node===root)break}}
-    if(!focused&&focusable(row)){row!.focus({preventScroll:true});focused=true}
+    if(!focused&&focusable(row)){focusQuietly(row);focused=true}
     if(focusable(row))ready++;
     const time=now();
     if(time>=cap||time>=deadline&&(snapshot.focusKey===null||ready>ANCHOR_FRAMES)){finish();return}

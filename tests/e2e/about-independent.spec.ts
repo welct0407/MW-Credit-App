@@ -1,4 +1,4 @@
-import {chooseLanguage} from './live-controls';
+import {chooseLanguage,openDestination} from './live-controls';
 import {test,expect,grantClipboard,type Page} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {generateKeyPairSync} from 'node:crypto';
@@ -36,7 +36,7 @@ async function routeApp(page:Page,external:string[]){
 /** Downloads the troubleshooting file and decrypts it with the test private key (never written to disk outside Playwright's temp download). */
 async function downloadTroubleshooting(page:Page,about:ReturnType<Page['getByRole']>){
  // R156: a computer saves through the browser ("Save"); a phone without file sharing downloads ("Download").
- const button=about.getByRole('button',{name:/^(Save|Download) troubleshooting file$/});await expect(button).toBeEnabled({timeout:15000});
+ const button=about.getByRole('button',{name:/^(Save|Download) Troubleshooting File$/});await expect(button).toBeEnabled({timeout:15000});
  const [download]=await Promise.all([page.waitForEvent('download'),button.click()]);
  expect(download.suggestedFilename()).toMatch(/^mw-credit-troubleshooting-dev-\d{8}-\d{4}\.txt$/);
  const text=readFileSync((await download.path())!,'utf8');
@@ -46,8 +46,7 @@ async function downloadTroubleshooting(page:Page,about:ReturnType<Page['getByRol
  return {text,payload:decryptTroubleshooting(envelope,testKey.privateKey)};
 }
 async function openFromMenu(page:Page,name:RegExp){
- if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click();
- await page.getByRole('button',{name}).filter({visible:true}).click();
+ await openDestination(page,name);
 }
 test('About is a signed-in view with release, environment and commit in English and Thai',async({page},info)=>{
  await grantClipboard(page.context());
@@ -66,15 +65,15 @@ test('About is a signed-in view with release, environment and commit in English 
  const about=page.getByRole('region',{name:'About',exact:true});
  await expect(about).toBeVisible();await expect(page.locator('h1')).toHaveText('About');
  await expect(page.locator('button[aria-label="About"][aria-current="page"]')).not.toHaveCount(0);
- await expect(page.getByRole('button',{name:'Search borrowers'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Search Borrowers'})).toHaveCount(0);
  const value=(label:string)=>about.locator('dt',{hasText:new RegExp('^'+label+'$')}).locator('xpath=following-sibling::dd[1]');
  await expect(value('Release')).toHaveText(releaseNumber+' · in development');
  await expect(value('Environment')).toHaveText('DEV · dev-lm.mw-credit.com');
  await expect(value('Source commit')).toHaveText(/^([0-9a-f]{7,}|unknown)$/);
  await expect(value('Build')).toHaveText(/^([0-9a-f]{24}|Unavailable)$/);
  await expect(value('Access')).toHaveText('Read-only');await expect(value('Waiting to sync')).toHaveText('None');await expect(value('Language')).toHaveText('English');
- await expect(about.locator('img')).toHaveAttribute('alt','');await expect(about.getByText('DEV',{exact:true})).toBeVisible();
- await about.getByRole('button',{name:'Copy details'}).click();await expect(about.getByRole('status')).toHaveText('Copied');
+ await expect(about.locator('img')).toHaveAttribute('alt','');/* R225 B6 (owner): no DEV tag; the Environment row names it. */await expect(about.getByText('DEV',{exact:true})).toHaveCount(0);
+ await about.getByRole('button',{name:'Copy Details'}).click();await expect(about.getByRole('status')).toHaveText('Copied');
  const copied=await page.evaluate(()=>navigator.clipboard.readText());
  expect(copied).toContain('\nRelease: '+releaseNumber+' · in development\n');expect(copied).toMatch(/^MW Credit\nRelease: (R\d{3}|dev) · in development\nBuild: ([0-9a-f]{24}|unavailable)\nCommit: ([0-9a-f]{7,}|unknown)\nEnvironment: Development \(https:\/\/dev-lm\.mw-credit\.com\)\nApp mode: Browser tab\nConnection: Online\nWaiting to sync: 0$/);
  expect(copied).not.toContain('synthetic-owner');
@@ -109,7 +108,7 @@ test('About is reachable signed out from the sign-in card; Back, Escape and brow
  expect(owner.namespace).toMatch(/^[0-9a-f]{16}$/);expect(owner.pending[0]).toMatchObject({operation:'borrower.update',state:'blocked',code:'stale_version',attempted:true,deferred:true});
  const plain=JSON.stringify(payload);for(const sentinel of ['SYNTHETIC SIGNED-OUT NOTE','synthetic-earlier-owner','"value"','inputs'])expect(plain).not.toContain(sentinel);
  // Header Back returns to the card and focus to its About button.
- await page.getByRole('button',{name:'Back to sign-in',exact:true}).click();await expect(card).toBeVisible();await expect(about).toHaveCount(0);await expect(cardAbout).toBeFocused();
+ await page.getByRole('button',{name:'Back to Sign-in',exact:true}).click();await expect(card).toBeVisible();await expect(about).toHaveCount(0);await expect(cardAbout).toBeFocused();
  await cardAbout.click();await expect(about).toBeVisible();await page.keyboard.press('Escape');await expect(card).toBeVisible();await expect(cardAbout).toBeFocused();
  await cardAbout.click();await expect(about).toBeVisible();await page.goBack();await expect(card).toBeVisible();await expect(page).toHaveURL(base+'/');
  expect(external).toEqual([]);
@@ -139,9 +138,9 @@ test('A file failure and Copy details share one status: the newest wins, and Ret
  await page.addInitScript(()=>{let failures=1;const importKey=SubtleCrypto.prototype.importKey;SubtleCrypto.prototype.importKey=function(this:SubtleCrypto,...args:any[]){if(failures-->0)return Promise.reject(Error('synthetic failure'));return (importKey as any).apply(this,args)} as any});
  await routeApp(page,external);
  await page.goto(base);await page.locator('.access-blocked').getByRole('button',{name:'About',exact:true}).click();
- const about=page.getByRole('region',{name:'About',exact:true}),status=about.getByRole('status'),file=about.getByRole('button',{name:/^(Save|Download) troubleshooting file$/});
- await expect(status).toHaveText('Could not create the file. Try again or use Copy details.');await expect(file).toBeDisabled();
- await about.getByRole('button',{name:'Copy details'}).click();await expect(status).toHaveText('Copied');
+ const about=page.getByRole('region',{name:'About',exact:true}),status=about.getByRole('status'),file=about.getByRole('button',{name:/^(Save|Download) Troubleshooting File$/});
+ await expect(status).toHaveText('Could not create the file. Try again or use Copy Details.');await expect(file).toBeDisabled();
+ await about.getByRole('button',{name:'Copy Details'}).click();await expect(status).toHaveText('Copied');
  await about.getByRole('button',{name:'Retry',exact:true}).click();await expect(status).toHaveText('');await expect(file).toBeEnabled({timeout:15000});
  await expect(about.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  expect(external).toEqual([]);
@@ -155,12 +154,12 @@ test('the troubleshooting file is saved on a computer and shared on a phone, fil
  await page.goto(base);await page.locator('.access-blocked').getByRole('button',{name:'About',exact:true}).click();
  const about=page.getByRole('region',{name:'About',exact:true}),phone=!info.project.name.startsWith('desktop');
  if(!phone){
-  const button=about.getByRole('button',{name:'Save troubleshooting file'});await expect(button).toBeEnabled({timeout:15000});
+  const button=about.getByRole('button',{name:'Save Troubleshooting File'});await expect(button).toBeEnabled({timeout:15000});
   const [download]=await Promise.all([page.waitForEvent('download'),button.click()]);expect(download.suggestedFilename()).toMatch(/^mw-credit-troubleshooting-dev-/);
   await expect(about.getByRole('status')).toHaveText('Saved. Send the file to the owner by LINE or email.');
   expect(await page.evaluate(()=>(window as any).__shared)).toBe(0);
  }else{
-  const button=about.getByRole('button',{name:'Send troubleshooting file'});await expect(button).toBeEnabled({timeout:15000});
+  const button=about.getByRole('button',{name:'Send Troubleshooting File'});await expect(button).toBeEnabled({timeout:15000});
   const downloads:string[]=[];page.on('download',download=>downloads.push(download.suggestedFilename()));
   await button.click();await expect.poll(()=>page.evaluate(()=>(window as any).__shared)).toBe(1);
   await expect(about.getByRole('status')).toHaveText('Shared.');expect(downloads).toEqual([]);

@@ -1,6 +1,7 @@
 import type React from 'react';
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import {Icon} from '../Icon';
+import {ListLead} from '../ListLead';
 import {displayDateWithYear} from '../display-date';
 import {threadTitle,relativeTime,bangkokDate,deleteFailureText} from './chat-text';
 import type {ChatModel,ChatThread} from './chat-client';
@@ -61,6 +62,7 @@ export function ChatThreads({threads,currentId,models,archived,busy,error,hasMor
  const when=(thread:ChatThread)=>{const at=thread.lastMessageAt??thread.createdAt;if(!at)return '';return relativeTime(at,thai)??displayDateWithYear(bangkokDate(at),thai)};
  const trimmed=draft.trim(),validTitle=trimmed.length>0&&[...trimmed].length<=120&&!/[\u0000-\u001f]/u.test(trimmed);
  const rowControls=(thread:ChatThread)=><>
+  {/* R225 B9: the thread row leads with the chat icon tile (decorative). */}<ListLead icon="chat"/>
   <button type="button" className="chat-thread-open" aria-current={thread.id===currentId?'true':undefined} onClick={()=>onOpen(thread)}>
    <span className="chat-thread-title">{threadTitle(thread.title,thai)}</span>
    <span className="chat-thread-meta"><span className="chat-model-badge">{modelLabel(thread.model)}</span><span>{when(thread)}</span></span>
@@ -69,12 +71,12 @@ export function ChatThreads({threads,currentId,models,archived,busy,error,hasMor
  </>;
  return <section ref={root} className="chat-threads" aria-label={t('Threads','รายการแชท')}>
   <div className="chat-threads-head">
-   <h2>{archived?t('Archived threads','แชทที่เก็บถาวร'):t('Threads','รายการแชท')}</h2>
+   <h2>{archived?t('Archived Threads','แชทที่เก็บถาวร'):t('Threads','รายการแชท')}</h2>
    <button type="button" className="secondary-button chat-archived-toggle" aria-pressed={archived} onClick={onToggleArchived}>{t('Archived','ดูที่เก็บถาวร')}</button>
-   <button ref={closeRef} type="button" className="secondary-button icon-action chat-threads-close" aria-label={t('Close threads','ปิดรายการแชท')} title={t('Close threads','ปิดรายการแชท')} onClick={onClose}><Icon name="close"/></button>
+   <button ref={closeRef} type="button" className="secondary-button icon-action chat-threads-close" aria-label={t('Close Threads','ปิดรายการแชท')} title={t('Close Threads','ปิดรายการแชท')} onClick={onClose}><Icon name="close"/></button>
   </div>
-  {!archived&&<button type="button" className="secondary-button chat-new chat-new-in-list" onClick={onNew}><Icon name="add"/><span>{t('New chat','แชทใหม่')}</span></button>}
-  {error&&<p className="chat-threads-error" role="alert">{t('Threads unavailable.','โหลดรายการแชทไม่ได้')} <button type="button" className="text-action" onClick={onRetry}>{t('Try again','ลองอีกครั้ง')}</button></p>}
+  {!archived&&<button type="button" className="secondary-button chat-new chat-new-in-list" onClick={onNew}><Icon name="add"/><span>{t('New Chat','แชทใหม่')}</span></button>}
+  {error&&<p className="chat-threads-error" role="alert">{t('Threads unavailable.','โหลดรายการแชทไม่ได้')} <button type="button" className="text-action" onClick={onRetry}>{t('Try Again','ลองอีกครั้ง')}</button></p>}
   <ul className="chat-thread-list">{threads.map(thread=><li key={thread.id} data-thread-id={thread.id} className={'chat-thread'+(thread.id===currentId?' current':'')+(swipe&&renaming!==thread.id?' swipe':'')}>
    {renaming===thread.id?<form className="chat-thread-rename" onSubmit={async event=>{event.preventDefault();if(!validTitle||saving)return;setSaving(true);const ok=await onRename(thread,trimmed);setSaving(false);if(ok)setRenaming(null)}}>
     <label className="visually-hidden" htmlFor={'chat-rename-'+thread.id}>{t('Thread name','ชื่อแชท')}</label>
@@ -97,12 +99,12 @@ export function ChatThreads({threads,currentId,models,archived,busy,error,hasMor
   </li>)}</ul>
   {!threads.length&&!busy&&!error&&<p className="chat-threads-empty">{archived?t('No archived threads.','ไม่มีแชทที่เก็บถาวร'):t('No threads yet.','ยังไม่มีแชท')}</p>}
   {busy&&<p className="chat-threads-loading" role="status">{t('Loading…','กำลังโหลด…')}</p>}
-  {hasMore&&!busy&&<button type="button" className="secondary-button chat-threads-more" onClick={onMore}>{t('Load more threads','โหลดแชทเพิ่ม')}</button>}
+  {hasMore&&!busy&&<button type="button" className="secondary-button chat-threads-more" onClick={onMore}>{t('Load More Threads','โหลดแชทเพิ่ม')}</button>}
   {confirming&&<dialog ref={dialog} className="saved-discard-dialog chat-delete-dialog" aria-labelledby={dialogTitle} aria-describedby={dialogBody} onCancel={event=>{event.preventDefault();closeDelete()}}>
    <h3 id={dialogTitle}>{t('Delete this chat?','ลบแชทนี้หรือไม่')}</h3>
    <p id={dialogBody}>{t(`“${threadTitle(confirming.title,thai)}” will be removed from your chats. This cannot be undone.`,`“${threadTitle(confirming.title,thai)}” จะถูกลบออกจากรายการแชท และกู้คืนไม่ได้`)}{deletePending?.(confirming)&&' '+t('Changes waiting for your confirmation in this chat will be cancelled.','รายการที่รอการยืนยันในแชทนี้จะถูกยกเลิก')}</p>
    {(deleteError||deleteBlocked?.(confirming))&&<p className="chat-delete-error" role="alert">{deleteFailureText(deleteError??'turn_in_progress',thai)}</p>}
-   <div className="saved-discard-actions"><button ref={cancelDelete} type="button" className="secondary-button" disabled={deleting} onClick={closeDelete}>{t('Cancel','ยกเลิก')}</button><button type="button" className="destructive-action" disabled={deleting||!!deleteBlocked?.(confirming)} aria-busy={deleting||undefined} onClick={()=>void confirmDelete()}>{t('Delete chat','ลบแชท')}</button></div>
+   <div className="saved-discard-actions"><button ref={cancelDelete} type="button" className="secondary-button" disabled={deleting} onClick={closeDelete}>{t('Cancel','ยกเลิก')}</button><button type="button" className="destructive-action" disabled={deleting||!!deleteBlocked?.(confirming)} aria-busy={deleting||undefined} onClick={()=>void confirmDelete()}>{t('Delete Chat','ลบแชท')}</button></div>
   </dialog>}
  </section>;
 }

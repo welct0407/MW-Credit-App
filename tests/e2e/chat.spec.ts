@@ -1,7 +1,7 @@
-import {test,expect,chromium,devices,type BrowserContext,type Page} from './fixtures/test';
+import {test,expect,chromium,devices,touchSession,type BrowserContext,type Page} from './fixtures/test';
 import {spawnSync} from 'node:child_process';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {startCanonicalFixture,fixtureLaunchArgs,assertServed} from './fixtures/canonical-server';
-import {chooseLanguage as chooseLiveLanguage} from './live-controls';
+import {chooseLanguage as chooseLiveLanguage,labelContrast,openMore} from './live-controls';
 // These specs launch Chromium themselves (the live-dev fixture needs --host-resolver-rules), so the WebKit project would only repeat a Chromium run.
 test.skip(({browserName})=>browserName==='webkit','Launches Chromium directly; covered by the Chromium projects');
 
@@ -54,13 +54,13 @@ const G='eeeeeeee-0000-4000-8000-000000000000';
 const groupId=(index:number)=>G.slice(0,-3)+String(index).padStart(3,'0');   // valid UUIDs up to 1000 lines (index < 10 keeps the old ids)
 const chargeGroup=(count:number)=>Array.from({length:count},(_,index)=>{const id=groupId(index),ids=Array.from({length:count},(_,i)=>groupId(i));return {id,threadId:T1,messageId:'aaaaaaaa-0000-4000-8000-000000000007',kind:'operation',operation:'charge.update',state:'pending',
  expiresAt:new Date(Date.now()+15*60000).toISOString(),createdAt:new Date().toISOString(),settledAt:null,outcome:null,record:null,
- card:{version:1,operation:'charge.update',label:{en:'Edit charge',th:'แก้ไขรายการเรียกเก็บ'},confirmLabel:null,destructive:false,target:{type:'charge',id:'C'+index,label:`Somchai · ${20+index}-Oct-2026`},
+ card:{version:1,operation:'charge.update',label:{en:'Edit Charge',th:'แก้ไขรายการเรียกเก็บ'},confirmLabel:null,destructive:false,target:{type:'charge',id:'C'+index,label:`Somchai · ${20+index}-Oct-2026`},
   group:{id:ids[0],index,count,ids},
   values:[{field:'interestAmount',label:{en:'Interest',th:'ดอกเบี้ย'},type:'money',value:'90.00'},{field:'principalAmount',label:{en:'Principal',th:'เงินต้น'},type:'money',value:'0.00'},
    {field:'notes',label:{en:'Notes',th:'หมายเหตุ'},type:'text',value:'A long synthetic note that must never be repeated on the card. '.repeat(4)}],
   changes:[{field:'interestAmount',label:{en:'Interest',th:'ดอกเบี้ย'},type:'money',before:'100.00',after:'90.00'}],consequences:[]}}}).map((line,index)=>index?line:
  // CW3-01: the group's destructive line (the service puts it first): a charge delete.
- {...line,operation:'charge.delete',card:{...line.card,operation:'charge.delete',label:{en:'Delete charge',th:'ลบรายการเรียกเก็บ'},destructive:true,values:[],changes:[],consequences:[{code:'destructive'}]}});
+ {...line,operation:'charge.delete',card:{...line.card,operation:'charge.delete',label:{en:'Delete Charge',th:'ลบรายการเรียกเก็บ'},destructive:true,values:[],changes:[],consequences:[{code:'destructive'}]}});
 const ev=(name:string,data:unknown)=>`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 async function feed(page:Page,...chunks:string[]){for(const chunk of chunks)await page.evaluate(text=>(window as any).__chatStreams.at(-1).push(text),chunk)}
 const streams=(page:Page)=>page.evaluate(()=>(window as any).__chatStreams.map((entry:any)=>({url:entry.url,body:entry.body,headers:entry.headers})));
@@ -138,7 +138,7 @@ async function chatRoute(route:any,s:Stub){
  if(s.denied)return route.fulfill({status:403,json:{error:'access_denied',code:'no_partner'}});
  if(path==='/api/chat/models')return route.fulfill({json:models});
  if(path==='/api/chat/threads'&&method==='GET'){const status=u.searchParams.get('status')??'active';return route.fulfill({json:{items:s.threads.filter(thread=>thread.status===status),nextCursor:null}})}
- if(path==='/api/chat/threads'&&method==='POST'){const body=request.postDataJSON();s.creates.push(body);const item={id:body.id,title:'New chat',model:body.model,status:'active',createdAt:new Date().toISOString(),lastMessageAt:null,messageCount:0};s.threads.unshift(item);s.messages[item.id]=[];return route.fulfill({status:201,json:{item}})}
+ if(path==='/api/chat/threads'&&method==='POST'){const body=request.postDataJSON();s.creates.push(body);const item={id:body.id,title:'New Chat',model:body.model,status:'active',createdAt:new Date().toISOString(),lastMessageAt:null,messageCount:0};s.threads.unshift(item);s.messages[item.id]=[];return route.fulfill({status:201,json:{item}})}
  let match=/^\/api\/chat\/threads\/([^/]+)$/.exec(path);
  if(match&&method==='GET'){const thread=s.threads.find(row=>row.id===match![1]);return thread?route.fulfill({json:{item:thread}}):route.fulfill({status:404,json:{error:'not_found'}})}
  if(match&&method==='PATCH'){const body=request.postDataJSON();s.patches.push({id:match[1],body});if(s.patchStatus)return route.fulfill({status:s.patchStatus,json:{error:s.patchError??'unavailable'}});const thread=s.threads.find(row=>row.id===match![1]);Object.assign(thread,body);return route.fulfill({json:{item:thread}})}
@@ -178,16 +178,16 @@ async function chooseLanguage(page:Page,language:'EN'|'ไทย'){await chooseL
 async function openChat(page:Page){await page.getByRole('button',{name:/^(Chat|แชท)$/}).filter({visible:true}).first().click();await expect(page.locator('main[data-workspace="chat"] .chat-workspace')).toBeVisible()}
 const composer=(page:Page)=>page.getByRole('textbox',{name:/^(Message|ข้อความ)$/});
 async function openThreads(page:Page){if(page.viewportSize()!.width<=1050){await page.getByRole('button',{name:/^(Threads|รายการแชท): /}).click();await expect(page.locator('.chat-pane')).toBeVisible()}}
-async function closeThreads(page:Page){if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:/^(Close threads|ปิดรายการแชท)$/}).click()}
+async function closeThreads(page:Page){if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:/^(Close Threads|ปิดรายการแชท)$/}).click()}
 
-test('Chat is the fourth and last bottom item (R188: Payments moved to the menu), and last in the desktop sidebar',async()=>{
+test('Chat is the fourth bottom item, before More (R188, R225 B3), and last in the desktop sidebar',async()=>{
  const {context,page}=await launch();
  try{
   if(!mobile){const labels=await page.locator('#live-desktop-navigation nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));expect(labels.at(-1)).toBe('Chat');expect(labels.slice(0,4)).toEqual(['Dashboard','Collection','Payments','Borrowers']);await page.setViewportSize({width:320,height:800})}
   const nav=page.locator('.live-bottom-nav');
   for(const language of ['EN','ไทย'] as const){
    await chooseLanguage(page,language);
-   expect(await nav.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(language==='EN'?['Dashboard','Collection','Borrowers','Chat']:['ภาพรวม','งานติดตาม','ผู้กู้','แชท']);
+   expect(await nav.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(language==='EN'?['Dashboard','Collection','Borrowers','Chat','More']:['ภาพรวม','งานติดตาม','ผู้กู้','แชท','เพิ่มเติม']);
    expect(await nav.locator('svg.app-icon').nth(3).getAttribute('data-icon')).toBe('chat');
    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
    for(const width of [320,375,412]){
@@ -201,7 +201,40 @@ test('Chat is the fourth and last bottom item (R188: Payments moved to the menu)
    await page.setViewportSize({width:320,height:800});
   }
   await chooseLanguage(page,'EN');
-  await page.getByRole('button',{name:'Open navigation',exact:true}).click();await expect(page.getByRole('dialog',{name:'Navigation menu',exact:true}).getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
+  await openMore(page);await expect(page.locator('.live-more-nav').getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
+ }finally{await context.close()}
+});
+
+// R225 B5 (owner, Will): a reviewer with Chat has the Review tab and Chat is the first More row. Chat opened from More shows
+// "Back to More"; a record opened from a card returns to Chat and Chat returns to More, with the back button and with the
+// app's back swipe from the Safari edge (one More stack, so the swipe-back frames are kept; live-main.tsx moreStack).
+test('R225 B5: a reviewer opens Chat from More; a record in it returns to Chat, then More, with Back and with the swipe',async()=>{
+ test.skip(!mobile,'The tab bar and More are the phone layout');
+ const {context,page,s}=await launch({seed:true,proposal:true,configure:async context=>{await context.route(url=>url.hostname===commandHost&&url.pathname==='/api/review-items',route=>route.fulfill({json:{ok:true,reviewer:true,items:[]}}))}});
+ try{
+  const nav=page.locator('.live-bottom-nav'),more=page.locator('section.more-view'),backToMore=page.getByRole('button',{name:'Back to More',exact:true}),backToChat=page.getByRole('button',{name:'Back to Chat',exact:true});
+  await expect.poll(()=>nav.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(['Dashboard','Collection','Borrowers','Review','More']);
+  const fromMore=async()=>{await openMore(page);const first=more.locator('.live-more-nav button').first();await expect(first).toHaveAttribute('aria-label','Chat');await first.click();
+   await expect(page.locator('main[data-workspace="chat"] .chat-workspace')).toBeVisible();await expect(backToMore).toBeVisible();await expect(nav.getByRole('button',{name:'More',exact:true})).toHaveAttribute('aria-current','page')};
+  const openRecord=async()=>{const open=page.locator('.chat-proposal').getByRole('button',{name:'Open record',exact:true});await open.scrollIntoViewIfNeeded();await open.click();
+   await expect(page.locator('.chat-workspace')).toBeHidden();await expect(page.locator('.chat-record-view').locator('h1,h2').first()).toBeFocused();await expect(backToChat.first()).toBeVisible();await expect(backToMore).toHaveCount(0)};
+  const swipe=async()=>{const main=(await page.locator('main[data-workspace]').boundingBox())!,{width:w,height:h}=page.viewportSize()!,session=await touchSession(page);
+   // Mid-height of the visible part of the page (Back to Chat restores the scrolled thread, so main can start above the screen).
+   const y=Math.round((Math.max(main.y,80)+Math.min(main.y+main.height,h-100))/2);
+   await expect(page.locator('html')).not.toHaveAttribute('data-nav-motion',/./);await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+   await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:12,y}]});
+   for(let i=1;i<=6;i++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:12+w*.6*i/6,y}]});
+   await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await expect(page.locator('[data-back-transition]')).toHaveCount(0);await session.detach()};
+  await fromMore();
+  s.confirmAnswer={state:'done',settledAt:new Date().toISOString(),outcome:{code:null},record:{type:'payment',id:'PM1',paymentId:'PM1'}};
+  await page.locator('.chat-proposal').getByRole('button',{name:'Record ฿700',exact:true}).click();await expect(page.locator('.chat-proposal')).toHaveAttribute('data-state','done');
+  // The back buttons: record, then Chat, then More.
+  await openRecord();await backToChat.first().click();await expect(page.locator('.chat-workspace')).toBeVisible();await expect(backToMore).toBeVisible();
+  await backToMore.click();await expect(more).toBeVisible();await expect(backToMore).toHaveCount(0);
+  // The same path with the back swipe.
+  await fromMore();await openRecord();await page.waitForTimeout(300);
+  await swipe();await expect(page.locator('.chat-workspace')).toBeVisible();await expect(backToMore).toBeVisible();await page.waitForTimeout(300);
+  await swipe();await expect(more).toBeVisible();await expect(backToMore).toHaveCount(0);
  }finally{await context.close()}
 });
 
@@ -212,7 +245,7 @@ test('Chat is hidden when the build has no VITE_CHAT_API_ORIGIN',async()=>{
   try{
    if(!mobile)await expect(page.locator('#live-desktop-navigation').getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
    await page.setViewportSize({width:320,height:800});
-   expect(await page.locator('.live-bottom-nav button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(['Dashboard','Collection','Borrowers']);/* R188: Payments is in the menu drawer */
+   expect(await page.locator('.live-bottom-nav button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(['Dashboard','Collection','Borrowers','More']);/* R188: Payments left the tabs; R225 B3: it is a More row */
    await expect(page.getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);
   }finally{await context.close()}
  }finally{fixture.setBuildRoot(join(root,'chat'))}
@@ -254,7 +287,10 @@ test('new thread: round, tool, delta and message render in order; provisional te
   if(mobile){await expect(page.locator('.live-brand h1')).toHaveText('Chat');await expect(page.locator('.chat-threads-current')).toHaveText('What is due today?')}
   else await expect(page.locator('.live-brand h1')).toHaveText('Chat · What is due today?');
   await expect(composer(page)).toBeEnabled();
-  await openThreads(page);await expect(page.locator('.chat-thread.current .chat-thread-title')).toHaveText('What is due today?');
+  // UX-R225-B7-01: the Threads button and New Chat (toolbar and list) read at 4.5:1 or better on their surfaces, light and dark.
+  const readable=async()=>{for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme});for(const button of await page.locator('.chat-threads-toggle,.chat-new').filter({visible:true}).all())expect(await labelContrast(button)).toBeGreaterThanOrEqual(4.5)}await page.emulateMedia({colorScheme:'light'})};
+  await readable();
+  await openThreads(page);await expect(page.locator('.chat-thread.current .chat-thread-title')).toHaveText('What is due today?');await readable();
  }finally{await context.close()}
 });
 
@@ -305,7 +341,7 @@ test('offline keeps the thread readable and disables the composer',async()=>{
   await composer(page).fill('Draft kept offline');
   await context.setOffline(true);
   await expect(composer(page)).toBeDisabled();await expect(page.getByText('You are offline. Connect to send a message.',{exact:true})).toBeVisible();
-  await expect(page.locator('.chat-assistant').first()).toContainText('12,450');await expect(page.getByRole('button',{name:'Edit question',exact:true})).toBeEnabled();
+  await expect(page.locator('.chat-assistant').first()).toContainText('12,450');await expect(page.getByRole('button',{name:'Edit Question',exact:true})).toBeEnabled();
   await context.setOffline(false);
   await expect(composer(page)).toBeEnabled();await expect(composer(page)).toHaveValue('Draft kept offline');
  }finally{await context.close()}
@@ -336,9 +372,9 @@ test('failed replies offer the action that fits: Edit question, Choose model, Re
   await feed(page,ev('accepted',{messageId:first.body.id,seq:4,model:'gemini-a'}),ev('round',{n:1}),ev('error',{code:'MODEL_UNAVAILABLE'}),ev('done',{}));
   const failed=page.locator('.chat-failed').last();
   await expect(failed).toContainText('This model is unavailable right now. Choose another model.');
-  await failed.getByRole('button',{name:'Choose model',exact:true}).click();await expect(page.getByRole('combobox',{name:'Model',exact:true})).toBeFocused();
+  await failed.getByRole('button',{name:'Choose Model',exact:true}).click();await expect(page.getByRole('combobox',{name:'Model',exact:true})).toBeFocused();
   // TURN_TIMEOUT (seeded) puts the question back into the composer instead of resending it.
-  await page.getByRole('button',{name:'Edit question',exact:true}).click();await expect(composer(page)).toHaveValue('And every loan that is overdue by more than 90 days, with the total?');await expect(composer(page)).toBeFocused();
+  await page.getByRole('button',{name:'Edit Question',exact:true}).click();await expect(composer(page)).toHaveValue('And every loan that is overdue by more than 90 days, with the total?');await expect(composer(page)).toBeFocused();
   await composer(page).fill('Profit this year');await page.getByRole('button',{name:'Send',exact:true}).click();
   await expect.poll(async()=>(await streams(page)).length).toBe(2);const second=(await streams(page))[1];
   await feed(page,ev('accepted',{messageId:second.body.id,seq:6,model:'gemini-a'}),ev('round',{n:1}),ev('error',{code:'MODEL_TIMEOUT'}),ev('done',{}));
@@ -460,7 +496,7 @@ test('batch 2: a notification for a thread that is gone explains it and shows th
    let failed=false;await context.route(chatOrigin+'/api/chat/threads/'+T3,async route=>{if(!failed&&route.request().method()==='GET'){failed=true;return route.abort('failed')}return route.fallback()});}});
   try{
    const notice=r.page.getByText('Could not open this thread.',{exact:false});await expect(notice).toBeVisible({timeout:10000});await expect(composer(r.page)).toBeDisabled();
-   await r.page.getByRole('alert').filter({hasText:'Could not open this thread.'}).getByRole('button',{name:'Try again',exact:true}).click();
+   await r.page.getByRole('alert').filter({hasText:'Could not open this thread.'}).getByRole('button',{name:'Try Again',exact:true}).click();
    await expect(r.page.getByText('This thread is archived. Unarchive it to continue.',{exact:true})).toBeVisible();await expect(notice).toHaveCount(0);
   }finally{await r.context.close()}
  }finally{fixture.setBuildRoot(join(root,'chat'))}
@@ -498,16 +534,16 @@ test('R106: the confirmation card shows the server fields; Confirm is disabled o
   await expect(card).toHaveAttribute('data-state','done');await expect.poll(()=>page.evaluate(()=>(window as any).__invalidated)).toBeGreaterThan(0);await expect(card.locator('.chat-proposal-state')).toHaveText(/^Saved \d\d:\d\d$/);await expect(card.locator('.chat-proposal-confirm')).toHaveCount(0);
   expect(s.proposalRequests.filter(r=>r.method==='POST')).toEqual([{method:'POST',path:`/api/chat/threads/${T1}/proposals/${P1}/confirm`,body:'{}',authorization:'present'}]);
   await card.scrollIntoViewIfNeeded();await page.screenshot({path:`${shots}/r106-card-done-${project}.png`,fullPage:false});
-  // The record link opens the payment record over the thread (CW2-03: "Back to chat"); Back returns to the same
+  // The record link opens the payment record over the thread (CW2-03: "Back to Chat"); Back returns to the same
   // thread and card with the scroll position and focus on Open record (CW2-02).
   const open=card.getByRole('button',{name:'Open record',exact:true});
   await open.scrollIntoViewIfNeeded();
   const where=await page.evaluate(()=>({pageY:Math.round(window.scrollY),listTop:Math.round(document.querySelector('.chat-messages')?.scrollTop??0)}));
   await open.click();
   await expect(page.locator('.chat-workspace')).toBeHidden();
-  await expect(page.getByRole('button',{name:'Back to payment history'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Back to Payment History'})).toHaveCount(0);
   await expect(page.locator('.chat-record-view').locator('h1,h2').first()).toBeFocused();
-  await page.getByRole('button',{name:'Back to chat',exact:true}).first().click();
+  await page.getByRole('button',{name:'Back to Chat',exact:true}).first().click();
   await expect(page.locator('.chat-proposal')).toHaveAttribute('data-state','done');
   await expect(page.locator('.chat-proposal').getByRole('button',{name:'Open record',exact:true})).toBeFocused();
   await expect.poll(()=>page.evaluate(()=>({pageY:Math.round(window.scrollY),listTop:Math.round(document.querySelector('.chat-messages')?.scrollTop??0)}))).toEqual(where);await expect(page.locator('.chat-user').last()).toHaveText('Record a 700 baht cash payment from Somchai');
@@ -695,7 +731,7 @@ test('review captures: conversation, thread sheet and provisional reply (EN/TH)'
     if(page.viewportSize()!.width<=1050){await openThreads(page);await page.screenshot({path:name('threads',language==='EN'?'en':'th')});await closeThreads(page)}
    }
    for(const [index,language] of (['EN','ไทย'] as const).entries()){
-    const tag=language==='EN'?'en':'th',newChat=page.getByRole('button',{name:/^(New chat|แชทใหม่)$/}).filter({visible:true});
+    const tag=language==='EN'?'en':'th',newChat=page.getByRole('button',{name:/^(New Chat|แชทใหม่)$/}).filter({visible:true});
     await chooseLanguage(page,language);
     if(await newChat.count())await newChat.first().click();else{await openThreads(page);await newChat.first().click()}
     await expect(page.locator('.chat-welcome')).toBeVisible();await page.screenshot({path:name('empty',tag)});
@@ -760,7 +796,7 @@ test('R112: a split needs the principal part and is used only once it is entered
  try{
   const confirm=card.getByRole('button',{name:'Record ฿1,500 from Manee',exact:true});await card.scrollIntoViewIfNeeded();
   await card.getByRole('radio',{name:/^Split/}).click();await expect(confirm).toBeDisabled();
-  await card.getByRole('textbox',{name:/^Principal part/}).fill('800');await card.getByRole('button',{name:'Use this split',exact:true}).click();
+  await card.getByRole('textbox',{name:/^Principal part/}).fill('800');await card.getByRole('button',{name:'Use This Split',exact:true}).click();
   await expect(card.locator('.chat-proposal-remainder')).toContainText('Split · principal ฿800, the rest pays forward');await expect(confirm).toBeEnabled({timeout:8000});
  }finally{await context.close()}
 });
@@ -769,8 +805,8 @@ test('R112: a split needs the principal part and is used only once it is entered
 const borrowerOptions=async(context:BrowserContext)=>{await context.route('https://'+commandHost+'/api/borrower-options**',route=>route.fulfill({json:{ok:true,accounts:[],referrers:[]}}))};
 async function openNewBorrower(page:Page,th=false){
  await page.getByRole('button',{name:/^(Borrowers|ผู้กู้)$/}).filter({visible:true}).first().click();
- await page.getByRole('button',{name:th?'เพิ่มผู้กู้':'Add borrower',exact:true}).click();
- const region=page.getByRole('region',{name:th?'ข้อมูลผู้กู้':'Borrower record',exact:true});await expect(region).toBeVisible();
+ await page.getByRole('button',{name:th?'เพิ่มผู้กู้':'Add Borrower',exact:true}).click();
+ const region=page.getByRole('region',{name:th?'ข้อมูลผู้กู้':'Borrower Record',exact:true});await expect(region).toBeVisible();
  return {region,thai:region.getByLabel(th?/^ชื่อผู้กู้ \(ไทย\)/:/^Borrower name \(Thai\)/),english:region.getByLabel(th?'ชื่อภาษาอังกฤษ':'English name',{exact:true}),button:region.locator('.transliterate-button')};
 }
 test('R122: Translate from Thai fills the English name, asks before replacing, shows an error and is disabled while the Thai name is blank',async()=>{
@@ -822,7 +858,7 @@ test('R122: the New borrower form with Translate from Thai fits 320 and 390 px (
    await expect(button).toBeVisible();const box=(await button.boundingBox())!;
    expect(box.height).toBeGreaterThanOrEqual(44);expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-   await region.page().getByRole('button',{name:language==='ไทย'?'กลับรายชื่อผู้กู้':'Back to borrowers',exact:true}).click();
+   await region.page().getByRole('button',{name:language==='ไทย'?'กลับไปที่รายชื่อผู้กู้':'Back to Borrowers',exact:true}).click();
   }
  }finally{await context.close()}
 });
@@ -848,10 +884,10 @@ test('R182: the ⋯ menu ends with Delete…; the confirmation starts on Cancel;
   // The service's refusals are explained in the dialog, which stays open.
   menu=await openThreadMenu(page,'Profit this month');await menu.getByRole('button',{name:'Delete…',exact:true}).click();
   for(const [code,text] of [['turn_in_progress','This chat is still answering. Wait for the reply, then delete it.'],['proposal_executing','A change from this chat is still being saved or needs checking. Finish it on its card, then delete the chat.'],['unavailable','Could not delete this chat. Try again.']]){
-   s.patchStatus=code==='unavailable'?503:409;s.patchError=code;await dialog.getByRole('button',{name:'Delete chat',exact:true}).click();await expect(dialog.getByRole('alert')).toHaveText(text);await expect(dialog).toBeVisible()}
+   s.patchStatus=code==='unavailable'?503:409;s.patchError=code;await dialog.getByRole('button',{name:'Delete Chat',exact:true}).click();await expect(dialog.getByRole('alert')).toHaveText(text);await expect(dialog).toBeVisible()}
   await expect(threadRow(page,'Profit this month')).toHaveCount(1);
   // Confirmed: PATCH {status:'deleted'} alone, the row goes, it is announced and focus moves to a neighbouring row.
-  s.patchStatus=null;s.patchError=undefined;const before=s.patches.length;await dialog.getByRole('button',{name:'Delete chat',exact:true}).click();
+  s.patchStatus=null;s.patchError=undefined;const before=s.patches.length;await dialog.getByRole('button',{name:'Delete Chat',exact:true}).click();
   await expect(dialog).toHaveCount(0);await expect(threadRow(page,'Profit this month')).toHaveCount(0);expect(s.patches.slice(before)).toEqual([{id:T2,body:{status:'deleted'}}]);
   await expect(page.locator('.chat-workspace [role="status"][aria-live="polite"]')).toHaveText('Chat deleted.');
   await expect(threadRow(page,'Payoff for Somchai today').locator('.chat-thread-open')).toBeFocused();
@@ -860,7 +896,7 @@ test('R182: the ⋯ menu ends with Delete…; the confirmation starts on Cancel;
   // Archived list: Rename, Unarchive, Delete…; a 404 (already gone) counts as deleted.
   await page.getByRole('button',{name:'Archived',exact:true}).click();await expect(threadRow(page,'Old cash question')).toHaveCount(1);
   menu=await openThreadMenu(page,'Old cash question');await expect(menu.getByRole('button')).toHaveText(['Rename','Unarchive','Delete…']);await menu.getByRole('button',{name:'Delete…',exact:true}).click();
-  s.patchStatus=404;s.patchError='not_found';s.threads=s.threads.filter(thread=>thread.id!==T3);await dialog.getByRole('button',{name:'Delete chat',exact:true}).click();
+  s.patchStatus=404;s.patchError='not_found';s.threads=s.threads.filter(thread=>thread.id!==T3);await dialog.getByRole('button',{name:'Delete Chat',exact:true}).click();
   await expect(dialog).toHaveCount(0);await expect(threadRow(page,'Old cash question')).toHaveCount(0);await expect(page.getByText('No archived threads.',{exact:true})).toBeVisible();
   expect(s.patches.at(-1)).toEqual({id:T3,body:{status:'deleted'}});
  }finally{await context.close()}
@@ -909,7 +945,7 @@ test('R182: on a touch device swiping a thread row left shows the red Delete; th
   // The red button asks first; confirming deletes.
   await strip('Profit this month').evaluate(e=>{e.scrollLeft=88});await expect.poll(()=>left('Profit this month')).toBe(88);await remove.tap();
   const dialog=page.locator('dialog.chat-delete-dialog');await expect(dialog).toContainText('“Profit this month”');await expect(dialog.getByRole('button',{name:'Cancel',exact:true})).toBeFocused();expect(s.patches).toEqual([]);
-  await dialog.getByRole('button',{name:'Delete chat',exact:true}).click();await expect(threadRow(page,'Profit this month')).toHaveCount(0);expect(s.patches).toEqual([{id:T2,body:{status:'deleted'}}]);
+  await dialog.getByRole('button',{name:'Delete Chat',exact:true}).click();await expect(threadRow(page,'Profit this month')).toHaveCount(0);expect(s.patches).toEqual([{id:T2,body:{status:'deleted'}}]);
   // No strip while renaming.
   const menu=await openThreadMenu(page,'Payoff for Somchai today');await menu.getByRole('button',{name:'Rename',exact:true}).click();await expect(page.locator('.chat-thread-rename')).toBeVisible();await expect(page.locator('.chat-thread-strip')).toHaveCount(0);
  }finally{await context.close()}

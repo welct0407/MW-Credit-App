@@ -1,8 +1,9 @@
 import {test,expect,type Page,emitSyntheticUser} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
+import {openMore} from './live-controls';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 const dashboard={collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]};
-// UX-FULL-01..06 (owner, 19 October 2026; moved the same day): "Full sync" is the last section of the Saved changes page
+// UX-FULL-01..06 (owner, 19 October 2026; moved the same day): "Full Sync" is the last section of the Saved changes page
 // (opened by "All synced" / "Waiting to sync"), shows with or without saved changes, is disabled offline with the reason as
 // its title, confirms once, sends saved changes first and then walks every domain from the start (no source version)
 // while the header progress stays visible.
@@ -12,7 +13,7 @@ test.afterAll(()=>server?.kill());test.setTimeout(40000);
 const auth=`let listener;export const browserLocalPersistence='local',inMemoryPersistence='memory',browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){};const user={uid:'synthetic',getIdToken:async()=>'synthetic'};export function onAuthStateChanged(a,fn){listener=fn;window.emitUser=()=>fn(user);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener(user)};export async function signOut(){listener(null)};`;
 const identity={issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic'},id='55555555-5555-4555-8555-555555555555';
 const seedPending=(page:Page)=>page.evaluate(async({identity,id}:{identity:{issuer:string;uid:string};id:string})=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository(identity);await repo.authorize();await repo.savePending(id,{domain:'borrower',command:{requestId:id,operation:'borrower.update',targetId:'synthetic-target',expectedVersion:'a'.repeat(64),predecessorRequestId:null,receiptId:null,inputs:{note:'unsynced'}}})},{identity,id});
-async function account(page:Page){if(page.viewportSize()!.width<=1050&&await page.locator('dialog[open]').count()===0)await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click()}
+async function account(page:Page){await openMore(page)}
 test('Full sync on the Saved changes page confirms, sends saved changes first, then walks every domain without a source version; offline it is disabled',async({page,context})=>{
  const log:string[]=[];let applied=false,hold=false,release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);
  await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:auth}));
@@ -31,12 +32,12 @@ test('Full sync on the Saved changes page confirms, sends saved changes first, t
   return r.fulfill({contentType:'application/json',body:'{"ok":true,"items":[],"nextCursor":null}'})});
  await page.goto(base);await seedPending(page);await emitSyntheticUser(page);
  // The shell settles after sign-in (a status change closes the mobile drawer): retry until the page shows.
- const savedPage=page.getByRole('region',{name:'Saved unsynced changes'}),full=savedPage.getByRole('button',{name:'Full sync',exact:true});
+ const savedPage=page.getByRole('region',{name:'Saved unsynced changes'}),full=savedPage.getByRole('button',{name:'Full Sync',exact:true});
  const open=async()=>expect(async()=>{if(!await savedPage.isVisible()){await account(page);await page.locator('.waiting-sync-button').filter({visible:true}).first().click({timeout:1000})}await expect(full).toBeVisible({timeout:1000})}).toPass({timeout:15000});
  await open();await expect(full).toBeEnabled();
  // UX-FULL-01: its own section at the bottom of the page, after the saved changes and their Retry sync; not in the side menu.
  expect(await savedPage.locator(':scope > *').evaluateAll(es=>es.at(-1)!.className)).toBe('full-sync-section');
- await expect(page.locator('.live-account-signout-group').getByRole('button',{name:'Full sync',exact:true})).toHaveCount(0);
+ await expect(page.locator('.live-account-signout-group').getByRole('button',{name:'Full Sync',exact:true})).toHaveCount(0);
  // Offline: visible, disabled, the reason as its title.
  await context.setOffline(true);
  await expect(full).toBeDisabled();await expect(full).toHaveAttribute('title','Full sync needs a connection');
@@ -49,7 +50,7 @@ test('Full sync on the Saved changes page confirms, sends saved changes first, t
  const dialogs:string[]=[];page.on('dialog',dialog=>{dialogs.push(dialog.message());void dialog.accept()});
  log.length=0;hold=true;applied=true;await full.click();
  const choice=page.getByRole('dialog',{name:'1 saved change is not synced'});await expect(choice).toBeVisible();
- await choice.getByRole('button',{name:'Send saved changes, then re-download',exact:true}).click();expect(dialogs).toEqual([]);
+ await choice.getByRole('button',{name:'Send Saved Changes, Then Re-download',exact:true}).click();expect(dialogs).toEqual([]);
  await expect.poll(()=>log.filter(entry=>entry.startsWith('dataset:')).length).toBeGreaterThanOrEqual(1);
  expect(log[0]).toBe('saved-change');expect(log.filter(entry=>entry.startsWith('dataset:')).every(entry=>entry.endsWith(':walk'))).toBe(true);
  // UX-FULL-03: while it runs the button is disabled and busy, the page stays open and the header progress shows.

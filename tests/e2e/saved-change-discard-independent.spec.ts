@@ -30,7 +30,7 @@ const seed=(page:Page,row:Seed)=>page.evaluate(async({id,state='queued',attempte
 const pending=(page:Page)=>page.evaluate(async()=>(await (window as any).__realNoteRepository.list('pending')).map((row:any)=>row.key.slice('pending:'.length)));
 const drafts=(page:Page)=>page.evaluate(async()=>(await (window as any).__realNoteRepository.list('draft')).map((row:any)=>row.key));
 const guard=(page:Page)=>page.evaluate(async()=>{const {signOutGuard}=await import('/apps/pwa/src/sign-out-guard.ts');return signOutGuard((await (window as any).__realNoteRepository.list('pending')).length,false)});
-const open=async(page:Page,caseName='queue-list')=>{await page.evaluate(name=>(window as any).selectBackCase(name),caseName);const region=page.getByRole('region',{name:'Saved unsynced changes',exact:true});await expect(region.getByRole('heading',{name:'Saved changes'})).toBeVisible();return region};
+const open=async(page:Page,caseName='queue-list')=>{await page.evaluate(name=>(window as any).selectBackCase(name),caseName);const region=page.getByRole('region',{name:'Saved unsynced changes',exact:true});await expect(region.getByRole('heading',{name:'Saved Changes'})).toBeVisible();return region};
 const card=(page:Page,id:string)=>page.locator(`article[data-request-id="${id}"]`);
 const dialog=(page:Page)=>page.getByRole('dialog');
 const ids={a:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',c:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'};
@@ -49,8 +49,8 @@ test('1 a failed change with a recorded rejection is discarded from its card; si
  await box.getByRole('button',{name:'Discard',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Discarded. Nothing was applied.'})).toBeVisible();
  await expect(card(page,ids.a)).toHaveCount(0);await expect(page.getByText('No unsynced changes.',{exact:true})).toBeVisible();
- expect(await pending(page)).toEqual([]);expect(await guard(page)).toEqual({disabled:false,label:'Sign out'});
- await expect(page.getByRole('heading',{name:'Saved changes'})).toBeFocused();
+ expect(await pending(page)).toEqual([]);expect(await guard(page)).toEqual({disabled:false,label:'Sign Out'});
+ await expect(page.getByRole('heading',{name:'Saved Changes'})).toBeFocused();
 });
 
 test('2 a change never sent is discarded offline without any request',async({page,context})=>{
@@ -118,7 +118,7 @@ test('8 Cancel leaves everything and returns focus to the Discard button; the de
  await expect(dialog(page)).toHaveCount(0);await expect(discard).toBeFocused();expect(await pending(page)).toEqual([ids.a]);
  await discard.click();await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);await expect(discard).toBeFocused();expect(await pending(page)).toEqual([ids.a]);
  // In the failure details: the old "Remove saved change" is replaced by Discard with the same check.
- await card(page,ids.a).getByRole('button',{name:'View failure details',exact:true}).click();
+ await card(page,ids.a).getByRole('button',{name:'View Failure Details',exact:true}).click();
  await expect(page.getByRole('button',{name:'Remove saved change',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Discard SYNTHETIC keep',exact:true}).click();await dialog(page).getByRole('button',{name:'Discard',exact:true}).click();
  await expect(page.getByText('No unsynced changes.',{exact:true})).toBeVisible();expect(await pending(page)).toEqual([]);
@@ -129,16 +129,16 @@ test('9 Full sync with saved changes offers Send (today) or Discard all (summary
  await seed(page,{id:ids.a,label:'SYNTHETIC one'});await seed(page,{id:ids.b,attempted:true,label:'SYNTHETIC two'});
  await page.evaluate(async()=>{const repo=(window as any).__realNoteRepository;await repo.saveDraft('loan:draft-one',{domain:'loan',label:'L',draft:{principal:'1'}})});
  await page.evaluate(()=>{(window as any).__prepare=[];window.addEventListener('mw-offline-prepare',event=>(window as any).__prepare.push((event as CustomEvent).detail))});
- const region=await open(page);const full=region.getByRole('button',{name:'Full sync',exact:true});
+ const region=await open(page);const full=region.getByRole('button',{name:'Full Sync',exact:true});
  await full.click();const box=dialog(page);await expect(box).toHaveAccessibleName('2 saved changes are not synced');
  await expect(box).toContainText('Send tries to apply them first; any that fail stay saved here. Discard removes them, and 1 unfinished draft, from this device; changes already applied are kept.');
- expect(await box.getByRole('button').allTextContents()).toEqual(['Cancel','Send saved changes, then re-download','Discard unsynced changes and re-download']);
+ expect(await box.getByRole('button').allTextContents()).toEqual(['Cancel','Send Saved Changes, Then Re-download','Discard Unsynced Changes and Re-download']);
  await expect(box.getByRole('button',{name:'Cancel',exact:true})).toBeFocused();
  await box.getByRole('button',{name:'Cancel',exact:true}).click();await expect(full).toBeFocused();expect((await pending(page)).length).toBe(2);
  expect(await page.evaluate(()=>(window as any).__prepare)).toEqual([]);
- await full.click();await dialog(page).getByRole('button',{name:'Discard unsynced changes and re-download',exact:true}).click();
+ await full.click();await dialog(page).getByRole('button',{name:'Discard Unsynced Changes and Re-download',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Discarded 2 saved changes. Removed 1 draft.'})).toBeVisible();
- await expect(page.getByRole('heading',{name:'Saved changes'})).toBeFocused();
+ await expect(page.getByRole('heading',{name:'Saved Changes'})).toBeFocused();
  expect(await pending(page)).toEqual([]);expect(await drafts(page)).toEqual([]);
  await expect.poll(()=>page.evaluate(()=>(window as any).__prepare)).toEqual([{all:true,full:true}]);
 });
@@ -146,15 +146,15 @@ test('9 Full sync with saved changes offers Send (today) or Discard all (summary
 test('9b Full sync with saved changes: Send keeps today\'s order (saved changes first, then the full walk)',async({page})=>{
  const log:string[]=[];await harness(page,{value:'unresolved'},log);await seed(page,{id:ids.a,label:'SYNTHETIC send'});
  await page.evaluate(()=>{(window as any).__prepare=[];window.addEventListener('mw-offline-prepare',event=>(window as any).__prepare.push((event as CustomEvent).detail))});
- const region=await open(page);log.length=0;await region.getByRole('button',{name:'Full sync',exact:true}).click();
- await dialog(page).getByRole('button',{name:'Send saved changes, then re-download',exact:true}).click();
+ const region=await open(page);log.length=0;await region.getByRole('button',{name:'Full Sync',exact:true}).click();
+ await dialog(page).getByRole('button',{name:'Send Saved Changes, Then Re-download',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__prepare)).toEqual([{all:true,full:true}]);
  expect(log.some(entry=>entry==='POST /api/operations'),'the saved change was sent').toBe(true);
 });
 
 test('10 Full sync without saved changes keeps the single confirmation',async({page})=>{
  await harness(page);await page.evaluate(async()=>(window as any).__realNoteRepository.authorize());const region=await open(page);const messages:string[]=[];
- page.once('dialog',value=>{messages.push(value.message());void value.dismiss()});await region.getByRole('button',{name:'Full sync',exact:true}).click();
+ page.once('dialog',value=>{messages.push(value.message());void value.dismiss()});await region.getByRole('button',{name:'Full Sync',exact:true}).click();
  await expect.poll(()=>messages).toEqual(['Re-download all data? Saved data stays usable; this takes about 20 seconds.']);await expect(dialog(page)).toHaveCount(0);
 });
 
@@ -201,15 +201,15 @@ test('an applied change found while discarding goes alone; the note change chain
 test('Discard all keeps the draft of a change that could not be checked and removes the other drafts',async({page})=>{
  await harness(page,{value:'unavailable'});await seed(page,{id:ids.a,attempted:true,label:'SYNTHETIC unchecked'});await seed(page,{id:ids.b,label:'SYNTHETIC never sent',target:'other-borrower'});
  await page.evaluate(async()=>{const repo=(window as any).__realNoteRepository;await repo.saveDraft('borrower:synthetic',{domain:'borrower',label:'S',draft:{id:'synthetic',fields:{name:'Edited'}}});await repo.saveDraft('loan:draft-one',{domain:'loan',label:'L',draft:{principal:'1'}})});
- const region=await open(page);await region.getByRole('button',{name:'Full sync',exact:true}).click();await dialog(page).getByRole('button',{name:'Discard unsynced changes and re-download',exact:true}).click();
+ const region=await open(page);await region.getByRole('button',{name:'Full Sync',exact:true}).click();await dialog(page).getByRole('button',{name:'Discard Unsynced Changes and Re-download',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Discarded 1 saved change. Kept 1 (could not be checked). Removed 1 draft.'})).toBeVisible();
  expect(await pending(page)).toEqual([ids.a]);expect(await drafts(page)).toEqual(['draft:borrower:synthetic']);
 });
 // UX-FSYNC-04: on a narrow phone the three choices stack full width, Cancel first.
 test('the Full sync choices stack full width below 480px',async({page})=>{
  await page.setViewportSize({width:360,height:740});await harness(page);await seed(page,{id:ids.a,label:'SYNTHETIC narrow'});
- const region=await open(page);await region.getByRole('button',{name:'Full sync',exact:true}).click();
- await expect(dialog(page)).toBeVisible();const buttons=dialog(page).getByRole('button');await expect(buttons).toHaveCount(3);expect(await buttons.allTextContents()).toEqual(['Cancel','Send saved changes, then re-download','Discard unsynced changes and re-download']);
+ const region=await open(page);await region.getByRole('button',{name:'Full Sync',exact:true}).click();
+ await expect(dialog(page)).toBeVisible();const buttons=dialog(page).getByRole('button');await expect(buttons).toHaveCount(3);expect(await buttons.allTextContents()).toEqual(['Cancel','Send Saved Changes, Then Re-download','Discard Unsynced Changes and Re-download']);
  const boxes=await Promise.all((await buttons.all()).map(button=>button.boundingBox()));
  for(let i=1;i<boxes.length;i++){expect(boxes[i]!.y).toBeGreaterThan(boxes[i-1]!.y);expect(Math.abs(boxes[i]!.width-boxes[0]!.width)).toBeLessThan(2)}
  expect(boxes[0]!.width).toBeGreaterThan(250);

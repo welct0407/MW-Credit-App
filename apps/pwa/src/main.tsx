@@ -9,6 +9,8 @@ import { chatMarkShown } from './chat-seen';
 import type { GroupChatRefresh } from './chat-refresh';
 import { useOnline } from './online-status';
 import { previewReadAdapter, toPreviewBorrower, previewBusinessDate as sampleDate, type PreviewAccessState, type PreviewBorrower as Borrower } from './preview-session';
+import {applyTextSize,readTextSize} from './text-size';
+import './tokens.css';
 import './style.css';
 const prodLogoUrl = new URL('./assets/loan-manager-logo-prod-pink.png', import.meta.url).href;
 const devLogoUrl = new URL('./assets/loan-manager-logo-dev-orange.png', import.meta.url).href;
@@ -157,6 +159,7 @@ function App() {
             {routeInfo[locale === 'en' ? 1 : 2]}
           </strong>
         </div>
+        <span className="env-tag" aria-hidden="true">{previewTheme.toUpperCase()}</span>
         {/* biome-ignore lint/a11y/useSemanticElements: synthetic preview language buttons; a fieldset would add form-group borders and padding */}<div className="language" role="group" aria-label="Language">
           <button type="button" onClick={() => { setLocale('en'); document.documentElement.lang = 'en'; }} aria-pressed={locale === 'en'}>EN</button>
           <button type="button" onClick={() => { setLocale('th'); document.documentElement.lang = 'th'; }} aria-pressed={locale === 'th'}>ไทย</button>
@@ -461,4 +464,6 @@ function App() {
     </div>
   </div>;
 }
+// R225: this device's Text Size is applied before the first render.
+applyTextSize(readTextSize());
 createRoot(document.getElementById('root')!).render(<App />);

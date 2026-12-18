@@ -1,5 +1,5 @@
 import {test,expect,deviceClass,type Page} from './fixtures/test';
-import {chooseLanguage,routeSyntheticPreferences} from './live-controls';
+import {chooseLanguage,labelContrast,openDestination,routeSyntheticPreferences,sheetSettled,paymentInSheet,leavePayment,paymentQueued} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 // Wave 5 UX states (APP-UX-RECEIVE-01/03/04/05/06, SETTINGS-01/02/03, NAV-02, APP-OFFLINE-05) on the live-dev shell with synthetic data.
 let server:ChildProcess,base:string;
@@ -31,14 +31,14 @@ async function setup(page:Page,signIn=true){
 }
 async function openReceiving(page:Page){
  await page.getByRole('button',{name:'Collection',exact:true}).filter({visible:true}).click();await page.locator('.collection-tile-main').first().click();
- await page.getByRole('button',{name:'Receive selected charges',exact:true}).click();await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();
+ await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();
 }
 const notify=(page:Page)=>page.evaluate(id=>new Promise(resolve=>{const channel=new MessageChannel();channel.port1.onmessage=event=>resolve(event.data);navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{type:'NOTIFICATION_OPEN',v:1,eventId:id},ports:[channel.port2]}))}),eventId);
 
 test('W5 signed-out shell names the product, offers language on the card and explains a failed sign-in',async({page})=>{
  await setup(page,false);const mobile=page.viewportSize()!.width<=1050;
  await expect(page.getByRole('heading',{level:1})).toHaveText('MW Credit');await expect(page.locator('.brand-logo')).toHaveAttribute('alt','MW Credit');
- await expect(page.getByRole('button',{name:/^Refresh /})).toHaveCount(0);await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^Refresh /})).toHaveCount(0);await expect(page.getByRole('button',{name:'Open Navigation',exact:true})).toHaveCount(0);
  const card=page.locator('.access-blocked .access-language');if(mobile)await expect(card).toBeVisible();else await expect(card).toBeHidden();
  await chooseLanguage(page,'ไทย');await expect(page.getByRole('heading',{level:1})).toHaveText('MW สินเชื่อ');await expect(page.locator('.brand-logo')).toHaveAttribute('alt','MW สินเชื่อ');await expect(page.getByRole('heading',{name:'ลงชื่อเข้าใช้เพื่อดำเนินการต่อ',exact:true})).toBeVisible();await chooseLanguage(page,'EN');
  await page.evaluate(()=>{(window as any).__signInFailure='auth/popup-blocked'});const google=page.getByRole('button',{name:'Continue with Google',exact:true});await google.click();
@@ -49,23 +49,26 @@ test('W5 signed-out shell names the product, offers language on the card and exp
 
 test('W5 receiving shows a labelled Review, a hint for Auto-assign, captions in review and says offline before saving',async({page,context})=>{
  const state=await setup(page);await openReceiving(page);
- const review=page.getByRole('button',{name:'Review payment',exact:true});await expect(review).toHaveText('Review');const box=(await review.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(90);
- await expect(page.getByRole('button',{name:'Clear draft',exact:true})).toHaveText('Clear draft');
+ const review=page.getByRole('button',{name:'Review Payment',exact:true});await expect(review).toHaveText('Review');await sheetSettled(page);const box=(await review.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(90);
+ await expect(page.getByRole('button',{name:'Clear Draft',exact:true})).toHaveText('Clear Draft');
  const auto=page.getByRole('button',{name:'Auto-assign',exact:true});await expect(auto).toBeDisabled();await expect(auto).toHaveAccessibleDescription('Enter the amount received to use Auto-assign.');
- expect(await auto.evaluate(e=>({color:getComputedStyle(e).color,opacity:getComputedStyle(e).opacity}))).toEqual({color:'rgb(89, 89, 89)',opacity:'1'});
- await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await expect(auto).toBeEnabled();await expect(page.locator('#auto-assign-help')).toHaveCount(0);
+ expect(await auto.evaluate(e=>({color:getComputedStyle(e).color,opacity:getComputedStyle(e).opacity}))).toEqual({color:'rgb(95, 95, 100)',opacity:'0.7'/* R225 B7 (spec 3): a disabled glass button is the secondary label at .7 */});
+ await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await expect(auto).toBeEnabled();for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme});expect(await labelContrast(auto),'UX-R225-B7-01 Auto-assign '+scheme).toBeGreaterThanOrEqual(4.5)}await page.emulateMedia({colorScheme:'light'});await expect(page.locator('#auto-assign-help')).toHaveCount(0);
  await page.locator('.payment-allocation-row input[type=checkbox]').first().check();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('w5-A');await review.click();
- const screen=page.locator('.selected-payment');await expect(page.getByRole('button',{name:'Confirm payment',exact:true})).toBeVisible();
- // R072: Edit and the confirm action share top, bottom and height (no baseline offset on iPhone).
- const aligned=async(name:string)=>{const edit=(await screen.getByRole('button',{name:'Edit',exact:true}).boundingBox())!,action=(await screen.getByRole('button',{name,exact:true}).boundingBox())!;expect(Math.abs(edit.y-action.y)).toBeLessThan(0.5);expect(Math.abs(edit.height-action.height)).toBeLessThan(0.5);expect(edit.height).toBeGreaterThanOrEqual(44)};await aligned('Confirm payment');
+ const screen=page.locator('.selected-payment');await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toBeVisible();
+ // R072: Edit and the confirm action share top, bottom and height (no baseline offset on iPhone). R225 B5 (UX-R225-B4-10):
+ // in the sheet (under 1051 px) Review has no Edit (the bar's Back edits) and the action is a 44 px full-width button.
+ const aligned=async(name:string|RegExp)=>{const action=(await screen.getByRole('button',{name,exact:typeof name==='string'}).boundingBox())!;expect(action.height).toBeGreaterThanOrEqual(44);if(page.viewportSize()!.width<1051){await expect(screen.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0);return}const edit=(await screen.getByRole('button',{name:'Edit',exact:true}).boundingBox())!;expect(Math.abs(edit.y-action.y)).toBeLessThan(0.5);expect(Math.abs(edit.height-action.height)).toBeLessThan(0.5);expect(edit.height).toBeGreaterThanOrEqual(44)};await aligned(/^Confirm payment$/i);
  expect((await screen.innerText()).split('W5 Synthetic Borrower').length-1).toBe(1);for(const caption of ['Receiving account: Synthetic receiving account','Payment date: 08-Oct','Payment method: Bank Transfer'])await expect(screen).toContainText(caption);
  await context.setOffline(true);
- await expect(page.locator('.offline-mode-status')).toHaveText('You are offline. Payments and changes are saved on this device and sync when you reconnect.');await expect(page.locator('.offline-mode-status')).toHaveCSS('font-size','14px');
- await expect(screen.getByText(/^Offline: this payment will be saved on this device/)).toBeVisible();const save=page.getByRole('button',{name:'Save for sync',exact:true});await expect(save).toBeEnabled();await aligned('Save for sync');await expect(page.getByRole('button',{name:'Confirm payment',exact:true})).toHaveCount(0);
- await context.setOffline(false);await expect(page.getByRole('button',{name:'Confirm payment',exact:true})).toBeEnabled();await expect(page.locator('.offline-mode-status')).toHaveCount(0);expect(state.posts).toEqual([]);
- await context.setOffline(true);await save.click();await expect(screen.getByText('Saved on this device. Will sync when connected.',{exact:true})).toBeVisible();
- const reference=screen.locator('details.request-reference');await expect(reference.locator('code')).toBeHidden();await reference.locator('summary').click();await expect(reference.locator('code')).toHaveText(/^[a-f0-9-]{36}$/);
- await page.getByRole('button',{name:'Open saved changes',exact:true}).click();await expect(page.getByRole('region',{name:'Saved unsynced changes',exact:true})).toBeVisible();expect(state.posts).toEqual([]);
+ await expect(page.locator('.offline-mode-status')).toHaveText('You are offline. Payments and changes are saved on this device and sync when you reconnect.');await expect(page.locator('.offline-mode-status')).toHaveCSS('font-size','15px');
+ await expect(screen.getByText(/^Offline: this payment will be saved on this device/)).toBeVisible();const save=page.getByRole('button',{name:'Save for Sync',exact:true});await expect(save).toBeEnabled();await aligned('Save for Sync');await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toHaveCount(0);
+ await context.setOffline(false);await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toBeEnabled();await expect(page.locator('.offline-mode-status')).toHaveCount(0);expect(state.posts).toEqual([]);
+ await context.setOffline(true);await save.click();await paymentQueued(page);
+ const reference=screen.locator('details.request-reference');await expect(reference.locator('code')).toBeHidden();/* R225 B6 (UX-R225-B6-21): the app's chevron, not a triangle: no marker before the label, a chevron after it, 44 px. */expect(await reference.locator('summary').evaluate(e=>({before:getComputedStyle(e,'::before').content,after:getComputedStyle(e,'::after').content,list:getComputedStyle(e).listStyleType,height:e.getBoundingClientRect().height>=44}))).toEqual({before:'none',after:'""',list:'none',height:true});await reference.locator('summary').click();await expect(reference.locator('code')).toHaveText(/^[a-f0-9-]{36}$/);
+ // R225 (UX-APPLE-A11Y-04): the copy button names what it copies.
+ await expect(reference.getByRole('button',{name:'Copy Request Reference',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Open Saved Changes',exact:true}).click();await expect(page.getByRole('region',{name:'Saved unsynced changes',exact:true})).toBeVisible();expect(state.posts).toEqual([]);
  await context.setOffline(false);
 });
 
@@ -73,7 +76,9 @@ test('W5 a notification tap waits while a form is open and opens in place otherw
  const state=await setup(page);await openReceiving(page);
  expect(await notify(page)).toEqual({handled:true});
  await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();const waiting=page.locator('.notification-waiting-status');await expect(waiting).toContainText('A notification is waiting. Finish or leave this form to open it.');expect(state.notificationReads).toEqual([]);
- await waiting.getByRole('button',{name:'Open notification',exact:true}).click();await expect(page.locator('main[data-workspace="notifications"]')).toBeVisible();await expect.poll(()=>state.notificationReads).toEqual(['/api/notifications/'+eventId]);await expect(waiting).toHaveCount(0);
+ // R225 B4: under 1051 px the form is a modal sheet, so the page behind it (with Open notification) is inert; leaving the
+ // sheet makes the app safe and the waiting notification opens by itself.
+ if(paymentInSheet(page))await leavePayment(page);else await waiting.getByRole('button',{name:'Open Notification',exact:true}).click();await expect(page.locator('main[data-workspace="notifications"]')).toBeVisible();await expect.poll(()=>state.notificationReads).toEqual(['/api/notifications/'+eventId]);await expect(waiting).toHaveCount(0);
  await page.getByRole('button',{name:'Collection',exact:true}).filter({visible:true}).click();await expect(page.locator('main[data-workspace="collection"]')).toBeVisible();
  expect(await notify(page)).toEqual({handled:true});await expect(page.locator('main[data-workspace="notifications"]')).toBeVisible();await expect.poll(()=>state.notificationReads.length).toBe(2);await expect(waiting).toHaveCount(0);
 });
@@ -81,18 +86,19 @@ test('W5 a notification tap waits while a form is open and opens in place otherw
 test('W5 Notifications shows its state on open without a tap and never prompts',async({page})=>{
  // iPhone WebKit exposes Notification only to a Home Screen app, not a browser tab: stand one in so the page sees the installed-app API.
  await page.addInitScript(()=>{if(typeof Notification==='undefined')(window as any).Notification=class Notification{};(window as any).permissionRequests=0;Notification.requestPermission=async()=>{(window as any).permissionRequests++;return 'default'};Object.defineProperty(Notification,'permission',{configurable:true,get:()=>(window as any).__permission??'default'})});
- const state=await setup(page);if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
- await page.getByRole('button',{name:'Notifications',exact:true}).filter({visible:true}).click();
- await expect(page.locator('.notification-state')).toHaveText('On for your account, not on this device.');await expect(page.getByRole('button',{name:'Check notification status',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Enable on this device',exact:true})).toBeVisible();
+ const state=await setup(page);await openDestination(page,'Notifications');
+ await expect(page.locator('.notification-state')).toHaveText('On for your account, not on this device.');await expect(page.getByRole('button',{name:'Check Notification Status',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Enable on This Device',exact:true})).toBeVisible();
  expect(state.statusReads).toBeGreaterThanOrEqual(1);expect(await page.evaluate(()=>(window as any).permissionRequests)).toBe(0);
  // A browser-level block wins over the account state.
- await page.evaluate(()=>{(window as any).__permission='denied'});await page.getByRole('button',{name:'Notification history',exact:true}).click();await expect(page.locator('.notification-state')).toHaveText('Blocked by this browser. Allow notifications in site settings.');
+ await page.evaluate(()=>{(window as any).__permission='denied'});await page.getByRole('button',{name:'Notification History',exact:true}).click();await expect(page.locator('.notification-state')).toHaveText('Blocked by this browser. Allow notifications in site settings.');
 });
 
 test('W5 desktop sidebar fits 1280×800 with sign-out separated from language',async({page},info)=>{
  test.skip(deviceClass(info)!=='computer','Desktop sidebar only');await page.setViewportSize({width:1280,height:800});await setup(page);
- const nav=page.locator('.live-desktop-nav');await expect(page.getByRole('button',{name:'Sign out',exact:true})).toBeVisible();
+ const nav=page.locator('.live-desktop-nav');await expect(page.getByRole('button',{name:'Sign Out',exact:true})).toBeVisible();
  expect(await nav.evaluate(e=>e.scrollHeight<=e.clientHeight)).toBe(true);
  const gap=await page.evaluate(()=>{const language=document.querySelector('.live-desktop-nav .language')!.getBoundingClientRect(),group=document.querySelector('.live-desktop-nav .live-account-signout-group')!,signOut=group.querySelector('.live-account-signout')!.getBoundingClientRect();return {space:signOut.top-language.bottom,border:getComputedStyle(group).borderTopStyle}});
  expect(gap.space).toBeGreaterThanOrEqual(12);expect(gap.border).toBe('solid');
+ // UX-R225-B7-01: the sidebar's secondary buttons ("Saved changes: none") read at 4.5:1 or better on the glass panel.
+ for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme});for(const button of await nav.locator('.live-account-controls .secondary-button').filter({visible:true}).all())expect(await labelContrast(button),scheme+' '+await button.textContent()).toBeGreaterThanOrEqual(4.5)}
 });

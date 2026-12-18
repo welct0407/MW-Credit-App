@@ -45,15 +45,15 @@ const row=(page:Page,name:string)=>page.locator('.ai-settings-row').filter({hasT
 
 test('R210 AI settings: Borrowers list groups and order, a switch per flag, one toggle posts only that flag',async({page})=>{
  const s=server();await open(page,s);
- await expect(page.getByRole('heading',{level:2})).toHaveText('AI settings');
- await expect(page.locator('.ai-settings-heading h3')).toHaveText(['Active borrowers 2','Inactive borrowers 1']);
+ await expect(page.getByRole('heading',{level:2})).toHaveText('AI Settings');
+ await expect(page.locator('.ai-settings-heading h3')).toHaveText(['Active Borrowers 2','Inactive Borrowers 1']);
  await expect(page.locator('.ai-settings-name>span:first-child')).toHaveText(['SYNTHETIC Active','SYNTHETIC Before V161','SYNTHETIC Inactive']);
  await expect(page.locator('.ai-settings-row').nth(2)).toHaveClass(/inactive/);
  await expect(toggle(page,'AI Collection','SYNTHETIC Active')).toHaveAttribute('aria-checked','true');await expect(toggle(page,'AI Messages','SYNTHETIC Active')).toHaveAttribute('aria-checked','false');
  await expect(toggle(page,'AI Collection','SYNTHETIC Inactive')).toHaveAttribute('aria-checked','false');await expect(toggle(page,'AI Messages','SYNTHETIC Inactive')).toHaveAttribute('aria-checked','true');
  await expect(toggle(page,'AI Messages','SYNTHETIC Before V161')).toHaveCount(0);await expect(row(page,'SYNTHETIC Before V161')).toContainText('No Instagram');
  const geometry=await toggle(page,'AI Messages','SYNTHETIC Active').evaluate(e=>{const r=e.getBoundingClientRect(),track=e.querySelector('.switch-track')!.getBoundingClientRect(),line=e.closest('tr')!.getBoundingClientRect();return {height:r.height,width:r.width,track:[track.width,track.height],row:line.height,trackOff:getComputedStyle(e.querySelector('.switch-track')!).backgroundColor}});
- expect(geometry.height).toBeGreaterThanOrEqual(44);expect(geometry.width).toBeGreaterThanOrEqual(44);expect(geometry.track).toEqual([51,31]);expect(geometry.row).toBeGreaterThanOrEqual(52);expect(geometry.trackOff).toBe('rgb(138, 143, 148)');
+ expect(geometry.height).toBeGreaterThanOrEqual(44);expect(geometry.width).toBeGreaterThanOrEqual(44);expect(geometry.track).toEqual([51,31]);expect(geometry.row).toBeGreaterThanOrEqual(52);expect(geometry.trackOff).toBe('rgb(138, 138, 142)');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
  // AIM-18: every switch (and the dash) is centred under its column label in the group heading.
  const offsets=await page.locator('.ai-settings-group').evaluateAll(groups=>groups.flatMap(group=>{const heads=[...group.querySelectorAll('.ai-settings-heading .ai-settings-column')].map(e=>{const r=e.getBoundingClientRect();return r.left+r.width/2});return [...group.querySelectorAll('tbody tr')].flatMap(tr=>[...tr.querySelectorAll('td')].map((td,i)=>{const r=(td.querySelector('.switch')??td.firstElementChild??td).getBoundingClientRect();return Math.abs(r.left+r.width/2-heads[i])}))}));
@@ -69,7 +69,7 @@ test('R210 AI settings: Borrowers list groups and order, a switch per flag, one 
  await expect(page.locator('.borrower-ai-settings [role=status].visually-hidden')).toHaveText('AI Messages on for SYNTHETIC Active');
  await expect(toggle(page,'AI Collection','SYNTHETIC Active')).toHaveAttribute('aria-checked','true');
  await expect.poll(()=>pending(page)).toEqual([]);expect(s.posts).toHaveLength(1);
- const search=page.getByRole('searchbox',{name:'Search borrowers',exact:true});await search.fill('inactive');await expect(page.locator('.ai-settings-row')).toHaveCount(1);await expect(page.locator('.ai-settings-heading h3')).toHaveText(['Inactive borrowers 1']);
+ const search=page.getByRole('searchbox',{name:'Search borrowers',exact:true});await search.fill('inactive');await expect(page.locator('.ai-settings-row')).toHaveCount(1);await expect(page.locator('.ai-settings-heading h3')).toHaveText(['Inactive Borrowers 1']);
  await search.fill('synthetic.active');await expect(page.locator('.ai-settings-row')).toHaveCount(1);await search.fill('no such borrower');await expect(page.locator('.borrower-ai-settings')).toContainText('No matching borrowers.');
 });
 

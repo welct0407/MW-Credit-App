@@ -1,5 +1,5 @@
-import {test,expect,type Page,type TestInfo,emitSyntheticUser,deviceClass,layout,narrow,touchDevice} from './fixtures/test';
-import {chooseLanguage} from './live-controls';
+import {test,expect,type Page,type Locator,type TestInfo,emitSyntheticUser,deviceClass,layout,narrow,touchDevice} from './fixtures/test';
+import {chooseLanguage,expectChatGlass,navSettled,openDestination} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 // R161 (owner, 15 November 2026): "if they're AI collection enabled, and if there's no group url filled in ... create the
@@ -19,8 +19,11 @@ test.beforeAll(async({},info)=>{
 test.afterAll(()=>{reader?.kill();command?.kill()});test.setTimeout(60000);
 const auth=`let listener;export const browserLocalPersistence='local',inMemoryPersistence='memory',browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){};const user={uid:'synthetic-chat-member',getIdToken:async()=>'synthetic'};export function onAuthStateChanged(a,fn){listener=fn;window.emitUser=()=>fn(user);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener(user)};export async function signOut(){listener(null)};`;
 const web='https://www.instagram.com/direct/t/100000000000001/',invite='https://ig.me/j/AbCdEfGh12345678/';
-const DM='rgb(199, 21, 133)',GROUP='rgb(11, 87, 208)',BORDER={[DM]:'rgb(240, 179, 214)',[GROUP]:'rgb(222, 222, 222)'};
-const purpose={dm:{en:'Open Instagram direct message',th:'เปิดแชทส่วนตัวใน Instagram'},group:{en:'Open group chat in Instagram',th:'เปิดแชทกลุ่มใน Instagram'}};
+/* R225 B2: the group link used the DEV tint; R225 B8 (UX-R225-B8-01) makes it its own blue again (--chat-group), with the hairline --separator. */
+const DM='rgb(199, 21, 133)',DM_DARK='rgb(255, 122, 200)',GROUP='rgb(11, 87, 208)';
+// R225 B7 (Echo): the R161 DM pink holds in light and dark at every place (the glass link styling must not take it).
+const pinkInBothSchemes=async(page:Page,link:Locator)=>{for(const [scheme,colour] of [['dark',DM_DARK],['light',DM]] as const){await page.emulateMedia({colorScheme:scheme});await expect.poll(()=>link.evaluate(node=>getComputedStyle(node).color),scheme).toBe(colour)}};
+const purpose={dm:{en:'Open Instagram Direct Message',th:'เปิดแชทส่วนตัวใน Instagram'},group:{en:'Open Group Chat in Instagram',th:'เปิดแชทกลุ่มใน Instagram'}};
 const longThai='ผู้กู้ตัวอย่างชื่อยาวมากสำหรับทดสอบปุ่มแชท';
 // The borrowers: detail records (instagramUsername, aiCollectionEnabled, group links) and the list rows the read service
 // sends for them (chatDmUrl and the group links, as markGroupLinks gives them with the reader grants).
@@ -71,21 +74,19 @@ async function boot(page:Page,base:string,{links=true,dataset}:{links?:boolean;d
  await page.goto(base);await emitSyntheticUser(page);
  return reads;
 }
-// The workspace button: in the open navigation menu when there is one, else the visible one (opening the menu if needed).
+// The workspace button, opened the way a person would at this width (a phone tab, a More row or the sidebar; R225 B3).
 async function go(page:Page,name:string,tiles:string){
  await expect(async()=>{
-  const menu=page.locator('dialog.live-menu-dialog[open]');
-  if(await menu.count())await menu.getByRole('button',{name,exact:true}).first().click({timeout:1000});
-  else{const nav=page.getByRole('button',{name,exact:true}).filter({visible:true});if(await nav.count())await nav.first().click({timeout:1000});else await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click({timeout:1000})}
+  await openDestination(page,name);
   await expect(page.locator(tiles)).toHaveCount(people.length,{timeout:2000});
  }).toPass({timeout:20000});
- // A menu still open (the current workspace chosen again) is closed, so it covers nothing.
- await expect(async()=>{if(await page.locator('dialog.live-menu-dialog[open]').count())await page.keyboard.press('Escape');await expect(page.locator('dialog.live-menu-dialog[open]')).toHaveCount(0,{timeout:1000})}).toPass({timeout:10000});
 }
 const borrowers=(page:Page)=>go(page,'Borrowers','article.borrower-tile');
 async function expectLook(link:import('@playwright/test').Locator,color:string){
  await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noopener noreferrer');await expect(link.locator('svg')).toHaveAttribute('data-icon','chat');await expect(link.locator('svg')).toHaveAttribute('aria-hidden','true');
- expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.borderTopColor,s.borderRadius,s.backgroundColor,s.textDecorationLine]})).toEqual([color,BORDER[color],'5px','rgb(255, 255, 255)','none']);
+ expect(await link.evaluate(node=>{const s=getComputedStyle(node);return [s.color,s.textDecorationLine]})).toEqual([color,'none']);
+ // R225 B8: the glass capsule in its own colour, light and dark (round as an icon, a capsule with its caption).
+ await expectChatGlass(link,color===GROUP?'group':'dm',await link.locator('.record-action-label').count()?'label':'icon');
  const box=(await link.boundingBox())!;expect(box.width).toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44);
 }
 
@@ -120,7 +121,7 @@ test('R161 read-only Borrowers list and details: the DM button (pink), the group
  await expect(chatIn(page,'b-group')).toHaveAttribute('title',purpose.group.th);await expect(chatIn(page,'b-group')).toHaveAttribute('aria-label',purpose.group.th+', '+nameOf('b-group'));
  await chooseLanguage(page,'EN');
  // The read-only details (UX-R161-RO-01): the button on the name's line, right; the name takes the rest.
- await tileOf(page,'b-dm').locator('.borrower-tile-main').click();
+ await tileOf(page,'b-dm').locator('.borrower-tile-main').click();await navSettled(page);/* R225 B6: the record pushes in */
  const detail=page.locator('.detail-panel').getByRole('link',{name:purpose.dm.en,exact:true});await expect(detail).toHaveAttribute('href','https://ig.me/m/invented.dm');await expectLook(detail,DM);
  await expect(page.locator('.detail-panel .borrower-direct-actions')).toHaveCount(0);
  for(const size of sizes(page,info,[320,390])){
@@ -136,7 +137,7 @@ test('R161 read-only Borrowers list and details: the DM button (pink), the group
 test('R161 Borrowers list with command access: the chat button left of New loan on one row, tab order tile, chat, New loan; details left of New loan',async({page},info)=>{
  const desktop=info.project.name.startsWith('desktop');if(desktop)await page.setViewportSize({width:1440,height:900});
  await boot(page,commandBase);await borrowers(page);
- const tile=tileOf(page,'b-dm'),chat=chatIn(page,'b-dm'),newLoan=page.getByRole('button',{name:'New loan for '+nameOf('b-dm'),exact:true});
+ const tile=tileOf(page,'b-dm'),chat=chatIn(page,'b-dm'),newLoan=page.getByRole('button',{name:'New Loan for '+nameOf('b-dm'),exact:true});
  await expect(chat).toHaveAttribute('href','https://ig.me/m/invented.dm');await expectLook(chat,DM);
  expect(await tile.evaluate(node=>[...node.querySelectorAll('button,a')].map(item=>item.className))).toEqual(['borrower-tile-main','borrower-tile-chat chat-link-dm','secondary-button icon-action']);
  await tile.locator('.borrower-tile-main').focus();await page.keyboard.press('Tab');await expect(chat).toBeFocused();await page.keyboard.press('Tab');await expect(newLoan).toBeFocused();
@@ -149,7 +150,7 @@ test('R161 Borrowers list with command access: the chat button left of New loan 
   const actions=await page.locator('.borrower-tile-actions').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().width)));
   expect(new Set(actions).size,`${width}px one actions width ${JSON.stringify(actions)}`).toBe(1);
   // UX-R161-COL-01: New loan in one straight column on rows with and without a chat button.
-  const loans=await page.getByRole('button',{name:/^New loan for /}).evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().x)));
+  const loans=await page.getByRole('button',{name:/^New Loan for /}).evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().x)));
   expect(new Set(loans).size,`${width}px New loan x ${JSON.stringify(loans)}`).toBe(1);
   console.log(`R161 Borrowers New loan x ${info.project.name} ${width}px: ${JSON.stringify(loans)}`);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth),`${width}px`).toBeLessThanOrEqual(width);
@@ -157,7 +158,7 @@ test('R161 Borrowers list with command access: the chat button left of New loan 
  if(desktop)await page.setViewportSize({width:1440,height:900});else if(deviceClass(info)==='phone')await page.setViewportSize({width:390,height:800});
  // The details (the borrower record): first in the actions row, left of New loan; from the record (no list fields needed).
  await tileOf(page,'b-long').locator('.borrower-tile-main').click();
- const record=page.getByRole('region',{name:'Borrower record',exact:true});await expect(record.getByRole('button',{name:'Edit borrower',exact:true})).toBeVisible();
+ const record=page.getByRole('region',{name:'Borrower Record',exact:true});/* R225 B9: Edit Borrower is the bar's Edit under 1051 px. */await expect(page.getByRole('button',{name:'Edit Borrower',exact:true}).filter({visible:true})).toBeVisible();
  const detail=record.getByRole('link',{name:purpose.dm.en,exact:true});await expect(detail).toHaveAttribute('href','https://ig.me/m/invented.long');await expectLook(detail,DM);
  expect(await record.locator('.borrower-direct-actions').evaluate(node=>node.firstElementChild!.className)).toBe('borrower-detail-chat chat-link-dm');
  // UX-R161-BRD-01: at 480px and below the actions take their own right-aligned row under the name, which keeps the full
@@ -165,7 +166,7 @@ test('R161 Borrowers list with command access: the chat button left of New loan 
  for(const size of sizes(page,info,[320,390,480])){
   const width=size.width;await page.setViewportSize(size);
   const heading=record.locator('.related-loans-heading').first(),name=(await heading.locator('h2').boundingBox())!,row=(await heading.boundingBox())!,actions=(await heading.locator('.borrower-direct-actions').boundingBox())!;
-  const a=(await detail.boundingBox())!,b=(await record.getByRole('button',{name:'New loan',exact:true}).boundingBox())!;
+  const a=(await detail.boundingBox())!,b=(await record.getByRole('button',{name:'New Loan',exact:true}).boundingBox())!;
   expect(a.x+a.width,`${width}px chat left of New loan`).toBeLessThanOrEqual(b.x);expect(Math.abs(a.y-b.y)).toBeLessThanOrEqual(1);
   // IPAD-BORR-01: also at 768-1050px (iPad portrait) the actions take their own row and the name keeps the record's width.
   if(narrow(page)||layout(page)==='tablet'){
@@ -187,18 +188,18 @@ test('R161 offline from the held records bundle (fetches aborted): DM buttons on
  await page.route('**/api/**',r=>r.abort());
  const onPhone=touchDevice(info);
  await borrowers(page);
- await expect(chatIn(page,'b-dm')).toHaveAttribute('href','https://ig.me/m/invented.dm');await expectLook(chatIn(page,'b-dm'),DM);
+ await expect(chatIn(page,'b-dm')).toHaveAttribute('href','https://ig.me/m/invented.dm');await expectLook(chatIn(page,'b-dm'),DM);await pinkInBothSchemes(page,chatIn(page,'b-dm'));
  await expect(chatIn(page,'b-group')).toHaveAttribute('href',onPhone?invite:web);await expect(chatIn(page,'b-long')).toHaveAttribute('href','https://ig.me/m/invented.long');
  for(const id of ['b-off','b-bad'])await expect(chatIn(page,id),id).toHaveCount(0);
  await tileOf(page,'b-dm').locator('.borrower-tile-main').click();
- await expect(page.getByRole('region',{name:'Borrower record',exact:true}).getByRole('link',{name:purpose.dm.en,exact:true})).toHaveAttribute('href','https://ig.me/m/invented.dm');
+ await expect(page.getByRole('region',{name:'Borrower Record',exact:true}).getByRole('link',{name:purpose.dm.en,exact:true})).toHaveAttribute('href','https://ig.me/m/invented.dm');await pinkInBothSchemes(page,page.getByRole('region',{name:'Borrower Record',exact:true}).getByRole('link',{name:purpose.dm.en,exact:true}));
  // Collection: the list tile and the header.
  await go(page,'Collection','.collection-compact-tile');
  const tile=page.locator('.collection-compact-tile').filter({has:page.locator('.collection-tile-main[data-record-id="b-dm"]')});
  const listLink=tile.getByRole('link',{name:purpose.dm.en+', '+nameOf('b-dm'),exact:true});await expect(listLink).toHaveAttribute('href','https://ig.me/m/invented.dm');await expect(listLink).toHaveClass('collection-tile-chat chat-link-dm');
- expect(await listLink.evaluate(node=>getComputedStyle(node).color)).toBe(DM);
+ expect(await listLink.evaluate(node=>getComputedStyle(node).color)).toBe(DM);await pinkInBothSchemes(page,listLink);
  for(const id of ['b-off','b-bad'])await expect(page.locator('.collection-compact-tile').filter({has:page.locator(`.collection-tile-main[data-record-id="${id}"]`)}).locator('a'),id).toHaveCount(0);
  await tile.locator('.collection-tile-main').click();await expect(page.locator('.collection-charge')).toHaveCount(1);
  const header=page.locator('.collection-context a.collection-header-chat');await expect(header).toHaveAttribute('href','https://ig.me/m/invented.dm');await expect(header).toHaveAttribute('title',purpose.dm.en);
- expect(await header.evaluate(node=>getComputedStyle(node).color)).toBe(DM);
+ expect(await header.evaluate(node=>getComputedStyle(node).color)).toBe(DM);await pinkInBothSchemes(page,header);
 });

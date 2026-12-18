@@ -69,7 +69,7 @@ export function chooseChat(links:{url?:unknown;inviteUrl?:unknown;dmUrl?:unknown
  return validIgDmUrl(links.dmUrl)?{kind:'dm',href:links.dmUrl}:null;
 }
 /** R161 D7: the button's purpose, by kind (the visible text above 480px in the Collection header is "Open chat" for both). */
-export const chatPurpose=(kind:ChatTarget['kind'],thai:boolean)=>kind==='dm'?(thai?'เปิดแชทส่วนตัวใน Instagram':'Open Instagram direct message'):(thai?'เปิดแชทกลุ่มใน Instagram':'Open group chat in Instagram');
+export const chatPurpose=(kind:ChatTarget['kind'],thai:boolean)=>kind==='dm'?(thai?'เปิดแชทส่วนตัวใน Instagram':'Open Instagram Direct Message'):(thai?'เปิดแชทกลุ่มใน Instagram':'Open Group Chat in Instagram');
 /** R161 (owner's change of 15 November 2026: no offline shape bump): a row's chat links. The server's fields on the row
  * (chatUrl, chatInviteUrl, chatDmUrl; the read service) when it carries any of them; otherwise the links derived from the
  * borrower's record held in the member's offline records bundle (heldChatLinks), or none. Never throws. */

@@ -132,7 +132,7 @@ test('V139: insufficient_funds reads neutral for every operation and names the c
  assert.equal(exports.rejectionReason('insufficient_funds',true),'ยอดเงินที่ใช้ได้ไม่พอสำหรับรายการนี้');
  assert.equal(exports.rejectionReason('insufficient_funds',false,'settlement.complete'),'Not enough available funds for this request.');
  assert.equal(exports.rejectionReason('insufficient_funds',false,'loan.create'),'Not enough cash in the cash pool. Lower the amount or add contributed capital.');
- assert.equal(exports.rejectionReason('insufficient_funds',true,'loan.create'),'เงินในกองทุนไม่พอ ลดจำนวนเงินหรือเพิ่มเงินทุนสมทบ');
+ assert.equal(exports.rejectionReason('insufficient_funds',true,'loan.create'),'เงินกองกลางไม่พอ ลดจำนวนเงินหรือเพิ่มเงินสมทบกองกลาง');
  assert.equal(exports.savedRejectionMessage({data:{originalOutcome:{status:'rejected',code:'insufficient_funds'}}},false),'Could not apply: Not enough available funds for this request. (insufficient_funds)');
  assert.equal(exports.savedRejectionMessage({code:'insufficient_funds'},false,'loan.create'),'Could not apply: Not enough cash in the cash pool. Lower the amount or add contributed capital. (insufficient_funds)');
  assert.equal(exports.rejectionReason('source_conflict',false),'The record changed since it was opened.');

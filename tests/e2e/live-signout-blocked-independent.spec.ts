@@ -1,8 +1,8 @@
 import {test,expect,type Page,emitSyntheticUser,layout,stacked} from './fixtures/test';
-import {signOut} from './live-controls';
+import {openMore,signOut} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 // APP-OFFLINE-02 / APP-UX-SETTINGS-05: while unsynced saved requests exist the Sign out button is disabled and described by a note
-// ("N saved change(s) not synced yet…"), with "Sync now" and "Review saved changes" beside it below a divider; logout() re-checks and fails closed. A denied (403) session keeps the
+// ("N saved change(s) not synced yet…"), with "Sync Now" and "Review Saved Changes" beside it below a divider; logout() re-checks and fails closed. A denied (403) session keeps the
 // saved-changes screen reachable, and a same-UID re-sign-in gets a working repository without a reload.
 let server:ChildProcess,base:string;
 test.beforeAll(async({},info)=>{const port=5400+info.workerIndex;base=`http://127.0.0.1:${port}`;server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/playwright-live-signout-${port}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-test-key',VITE_FIREBASE_APP_ID:'synthetic-app-id',VITE_API_ORIGIN:'https://mw-credit-app-read-dev-test.run.app',VITE_COMMAND_API_ORIGIN:'https://mw-credit-app-command-dev-test.run.app',VITE_COMMAND_MODE:'dev-owner-testing'},stdio:'pipe'});await expect.poll(async()=>{try{return(await fetch(base)).status}catch{return 0}},{timeout:20000}).toBe(200)});
@@ -11,14 +11,14 @@ const auth=`let listener;export const browserLocalPersistence='local',inMemoryPe
 const identity={issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic'},id='44444444-4444-4444-8444-444444444444';
 const pendingRows=(page:Page)=>page.evaluate(async(identity:{issuer:string;uid:string})=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');return ownerOfflineRepository(identity).list('pending')},identity);
 const seedPending=(page:Page)=>page.evaluate(async({identity,id}:{identity:{issuer:string;uid:string};id:string})=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository(identity);await repo.authorize();await repo.savePending(id,{domain:'borrower',command:{requestId:id,operation:'borrower.update',targetId:'synthetic-target',expectedVersion:'a'.repeat(64),predecessorRequestId:null,receiptId:null,inputs:{note:'unsynced'}}})},{identity,id});
-// The account controls: in the drawer up to 1050px; in the sidebar above, which starts as the 72px icon rail from 1051 to
+// The account controls: on the More tab up to 1050px (on the status card when the workspace is blocked, R225 B3); in the sidebar above, which starts as the 72px icon rail from 1051 to
 // 1199px (iPad landscape), where the sign-out note is only a title, so the sidebar is expanded as a touch user would.
-const expand=(page:Page)=>page.getByRole('button',{name:/^(Expand navigation|ขยายเมนู)$/});
-const collapse=(page:Page)=>page.getByRole('button',{name:/^(Collapse navigation|ย่อเมนู)$/});
-async function account(page:Page){if(stacked(page)){if(await page.locator('dialog[open]').count()===0)await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click()}else if(await expand(page).count())await expand(page).click()}
+const expand=(page:Page)=>page.getByRole('button',{name:/^(Expand Navigation|ขยายเมนู)$/});
+const collapse=(page:Page)=>page.getByRole('button',{name:/^(Collapse Navigation|ย่อเมนู)$/});
+async function account(page:Page){if(stacked(page))await openMore(page);else if(await expand(page).count())await expand(page).click()}
 // IPAD-NAV-01: from 1051 to 1199px the expanded sidebar overlays the page and a tap outside it collapses it again.
 async function closeAccount(page:Page){
- if(stacked(page)){await page.getByRole('button',{name:/^(Close menu|ปิดเมนู)$/}).click();return}
+ if(stacked(page))return;
  if(layout(page)!=='compact'||!await collapse(page).count())return;
  const {width,height}=page.viewportSize()!;await page.mouse.click(width-8,height-8);
  await expect(expand(page)).toBeVisible();await expect(page.locator('.live-body')).toHaveClass(/nav-collapsed/);
@@ -41,17 +41,18 @@ test('sign-out is blocked with sync and review affordances until the saved reque
  const routes=await setup(page);await seedPending(page);
  await emitSyntheticUser(page);
  await account(page);
- const blocked=page.getByRole('button',{name:'Sign out',exact:true}).filter({visible:true});
+ const blocked=page.getByRole('button',{name:'Sign Out',exact:true}).filter({visible:true});
  await expect(blocked).toBeVisible();await expect(blocked).toBeDisabled();await expect(blocked).toHaveAttribute('aria-disabled','true');
  await expect(blocked).toHaveAccessibleDescription('1 saved change not synced yet. Sync before signing out.');
  await expect(page.getByText('1 saved change not synced yet. Sync before signing out.',{exact:true}).filter({visible:true})).toBeVisible();
- // Distinct accessible names: the header affordance never collides with the saved-changes screen's own "Sync now".
- await expect(page.getByRole('button',{name:'Sync now',exact:true})).toHaveCount(0);
- const syncSaved=page.getByRole('button',{name:/^Sync now, 1 saved change$/}).filter({visible:true});await expect(syncSaved).toBeVisible();await expect(syncSaved).toHaveText('Sync now');
- // A divider and at least 12px separate the language choice from the sign-out group; the order is note, Sync now, Sign out, Review.
+ // Distinct accessible names: the header affordance never collides with the saved-changes screen's own "Sync Now".
+ await expect(page.getByRole('button',{name:'Sync Now',exact:true})).toHaveCount(0);
+ const syncSaved=page.getByRole('button',{name:/^Sync Now, 1 saved change$/}).filter({visible:true});await expect(syncSaved).toBeVisible();await expect(syncSaved).toHaveText('Sync Now');
+ // A divider and at least 12px separate the language choice from the sign-out group. In More (under 1051 px, R225 UX-R225-B4-05) the order is
+ // Sync now, Review, then the note and Sign out last; the sidebar keeps note, Sync now, Sign out, Review.
  const group=page.locator('.live-account-signout-group').filter({visible:true});await expect(group).toHaveCSS('border-top-style','solid');expect(parseFloat(await group.evaluate(e=>getComputedStyle(e).paddingTop))+parseFloat(await group.evaluate(e=>getComputedStyle(e).marginTop))).toBeGreaterThanOrEqual(12);
- expect(await group.locator(':scope > *').evaluateAll(es=>es.map(e=>e.className))).toEqual(['live-account-signout-note','secondary-button live-account-sync-now','secondary-button live-account-signout','secondary-button live-account-review-saved']);
- await expect(page.getByRole('button',{name:'Review saved changes',exact:true}).filter({visible:true})).toBeVisible();
+ expect(await group.locator(':scope > *').evaluateAll(es=>es.map(e=>e.className))).toEqual(await page.evaluate(()=>innerWidth<1051)?['secondary-button live-account-sync-now','secondary-button live-account-review-saved','live-account-signout-note','secondary-button live-account-signout']:['live-account-signout-note','secondary-button live-account-sync-now','secondary-button live-account-signout','secondary-button live-account-review-saved']);
+ await expect(page.getByRole('button',{name:'Review Saved Changes',exact:true}).filter({visible:true})).toBeVisible();
  expect(await page.evaluate(()=>(window as any).signouts??0)).toBe(0);expect(await pendingRows(page)).toHaveLength(1);
  // Offline: the affordance reports that it is waiting for a connection instead of staying silent.
  // Going offline re-renders the shell (mobile closes the drawer); reopen the account area before using the affordance.
@@ -60,12 +61,12 @@ test('sign-out is blocked with sync and review affordances until the saved reque
  // The row cannot be applied (503) so it stays queued and the saved-changes screen opens with its reason.
  await expect(page.getByRole('region',{name:'Saved unsynced changes'})).toBeVisible();await expect.poll(()=>routes.posts.length).toBeGreaterThan(0);
  // The header names the Saved changes page while it is open, not the section it was opened from.
- await expect(page.locator('.topbar h1')).toHaveText('Saved changes');expect(routes.statusGets).toBeGreaterThan(0);
+ await expect(page.locator('.topbar h1')).toHaveText('Saved Changes');expect(routes.statusGets).toBeGreaterThan(0);
  expect(await pendingRows(page)).toHaveLength(1);expect(await page.evaluate(()=>(window as any).signouts??0)).toBe(0);
  await page.evaluate(async({identity,id}:{identity:{issuer:string;uid:string};id:string})=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');await ownerOfflineRepository(identity).remove('pending',id)},{identity,id});
  await account(page);
- const enabled=page.getByRole('button',{name:'Sign out',exact:true}).filter({visible:true});await expect(enabled).toBeVisible();await expect(enabled).toBeEnabled();
- await expect(page.getByRole('button',{name:'Review saved changes',exact:true})).toHaveCount(0);
+ const enabled=page.getByRole('button',{name:'Sign Out',exact:true}).filter({visible:true});await expect(enabled).toBeVisible();await expect(enabled).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Review Saved Changes',exact:true})).toHaveCount(0);
  await closeAccount(page);
  await signOut(page);
  await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as any).signouts)).toBe(1);
@@ -76,10 +77,10 @@ test('denied session keeps saved changes reviewable and a same-UID re-sign-in sy
  await expect(page.getByRole('heading',{name:'This account does not have access',exact:true})).toBeVisible();
  await expect.poll(async()=>(await pendingRows(page)).length).toBe(1);
  await account(page);
- const blocked=page.getByRole('button',{name:'Sign out',exact:true}).filter({visible:true});await expect(blocked).toBeVisible();await expect(blocked).toBeDisabled();await expect(blocked).toHaveAccessibleDescription(/^1 saved change not synced yet/);
- await page.getByRole('button',{name:'Review saved changes',exact:true}).filter({visible:true}).click();
+ const blocked=page.getByRole('button',{name:'Sign Out',exact:true}).filter({visible:true});await expect(blocked).toBeVisible();await expect(blocked).toBeDisabled();await expect(blocked).toHaveAccessibleDescription(/^1 saved change not synced yet/);
+ await page.getByRole('button',{name:'Review Saved Changes',exact:true}).filter({visible:true}).click();
  const region=page.getByRole('region',{name:'Saved unsynced changes',exact:true});await expect(region).toBeVisible();await expect(region).toContainText(id);
- await expect(page.locator('.topbar h1')).toHaveText('Saved changes');
+ await expect(page.locator('.topbar h1')).toHaveText('Saved Changes');
  await expect(region.getByText('Connect to verify this account before accessing saved records.',{exact:true})).toBeVisible();
  await expect(region.getByRole('button',{name:'Remove saved change',exact:true})).toHaveCount(0);
  // Membership is restored and the same UID signs in again: the saved request must sync with the fresh repository.
@@ -87,12 +88,12 @@ test('denied session keeps saved changes reviewable and a same-UID re-sign-in sy
  await page.getByRole('button',{name:'Continue with Google',exact:true}).click();
  await expect.poll(()=>routes.posts.length,{timeout:15000}).toBe(1);
  await expect.poll(async()=>(await pendingRows(page)).length).toBe(0);
- await account(page);await expect(page.getByRole('button',{name:'Sign out',exact:true}).filter({visible:true})).toBeEnabled();
+ await account(page);await expect(page.getByRole('button',{name:'Sign Out',exact:true}).filter({visible:true})).toBeEnabled();
 });
 test('sign-out fails closed when the pending list cannot be read',async({page})=>{
  await setup(page);
  await emitSyntheticUser(page);
- await account(page);await expect(page.getByRole('button',{name:'Sign out',exact:true}).filter({visible:true})).toBeEnabled();await closeAccount(page);
+ await account(page);await expect(page.getByRole('button',{name:'Sign Out',exact:true}).filter({visible:true})).toBeEnabled();await closeAccount(page);
  await page.evaluate(()=>{IDBObjectStore.prototype.getAll=()=> {throw new DOMException('synthetic storage failure','InvalidStateError')}});
  await signOut(page);
  await expect(page.getByRole('heading',{name:'Sign-out could not be completed',exact:true})).toBeVisible();
@@ -113,9 +114,9 @@ test('the header refresh also wakes the saved-change sync while changes are save
 test('iPad landscape: Review saved changes collapses the sidebar and the icon rail starts at its top',async({page})=>{
  await setup(page);await seedPending(page);await emitSyntheticUser(page);
  test.skip(layout(page)!=='compact','The overlaying sidebar of 1051-1199px');
- await account(page);const rail=page.locator('#live-desktop-navigation'),review=page.getByRole('button',{name:'Review saved changes',exact:true}).filter({visible:true});
+ await account(page);const rail=page.locator('#live-desktop-navigation'),review=page.getByRole('button',{name:'Review Saved Changes',exact:true}).filter({visible:true});
  await expect(review).toBeVisible();await rail.evaluate(e=>{e.scrollTop=e.scrollHeight});expect(await rail.evaluate(e=>e.scrollTop),'the expanded sidebar scrolls').toBeGreaterThan(0);
  await review.click();await expect(page.getByRole('region',{name:'Saved unsynced changes',exact:true})).toBeVisible();
  await expect(page.locator('.live-body')).toHaveClass(/nav-collapsed/);await expect.poll(()=>rail.evaluate(e=>e.scrollTop)).toBe(0);
- await expect(page.locator('.topbar h1')).toHaveText('Saved changes');
+ await expect(page.locator('.topbar h1')).toHaveText('Saved Changes');
 });

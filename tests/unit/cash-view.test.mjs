@@ -14,3 +14,11 @@ test('statement time shows HH:MM or a dash',()=>{
  assert.equal(statementTime('2026-10-15 10:05:00.1'),'10:05');assert.equal(statementTime('2026-10-15T23:59:59Z'),'23:59');
  for(const value of [null,undefined,'',123,'10:05','2026-10-15'])assert.equal(statementTime(value),'—',String(value));
 });
+test('R225 B5: a statement transaction code reads as a name in each language; other values show as sent',async()=>{
+ const {cashTransactionLabel}=await import('data:text/javascript,'+encodeURIComponent(source));
+ assert.equal(cashTransactionLabel('LOAN_PAYMENT',false),'Payment');assert.equal(cashTransactionLabel('LOAN_PAYMENT',true),'รับชำระ');
+ assert.equal(cashTransactionLabel('LOAN_DISBURSEMENT',true),'จ่ายสินเชื่อ');assert.equal(cashTransactionLabel('Loan disbursement',false),'Loan Disbursement');
+ assert.equal(cashTransactionLabel('REBATE_SETTLEMENT',false),'Rebate Settlement');assert.equal(cashTransactionLabel('OTHER',true),'รายการอื่น');
+ assert.equal(cashTransactionLabel('Payment Details',false),'Payment Details');assert.equal(cashTransactionLabel('toString',false),'toString');
+ for(const value of [null,undefined,'','  ',12])assert.equal(cashTransactionLabel(value,false),'Other',String(value));
+});

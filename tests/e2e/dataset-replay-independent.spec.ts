@@ -61,23 +61,23 @@ test('Expenses: a new expense saved while the form was open is listed on Back',a
  const first=expense('E-1','2026-10-10'),added=expense('E-NEW','2026-10-13',{payeeName:'Synthetic new payee'});
  await fixture(page,'replay-expense-new',{records:{expenses:[first]}});await serve(page,expenseReads([first]));await select(page,'prepared-expenses');
  await expect(page.locator('[data-record-id="E-1"]')).toBeVisible();
- await page.getByRole('button',{name:'Add expense',exact:true}).click();await expect(page.getByRole('button',{name:'Back to expenses'})).toBeVisible();
+ await page.getByRole('button',{name:'Add Expense',exact:true}).click();await expect(page.getByRole('button',{name:'Back to Expenses'})).toBeVisible();
  // The save reaches the server and the confirm cycle saves the new list while the form is still on top.
  await publish(page,'records',{expenses:[first,added]});
- await page.getByRole('button',{name:'Back to expenses'}).click();
+ await page.getByRole('button',{name:'Back to Expenses'}).click();
  await expect(page.locator('[data-record-id="E-NEW"]')).toBeVisible();await expect(page.locator('.expense-tile').first()).toHaveAttribute('data-record-id','E-NEW');
 });
 
 test('Expenses: Mark as paid, then Back shows the paid chip on the record and on its tile',async({page})=>{
  const row=expense('E-PAY','2026-10-09');
  await fixture(page,'replay-expense-paid',{records:{expenses:[row]}});await serve(page,expenseReads([row]));await select(page,'prepared-expenses');
- await page.locator('[data-record-id="E-PAY"]').click();await expect(page.getByRole('button',{name:'Mark as paid'})).toBeVisible();
+ await page.locator('[data-record-id="E-PAY"]').click();await expect(page.getByRole('button',{name:'Mark as Paid'})).toBeVisible();
  await expect(page.locator('.expense-summary .rebate-chip-pending')).toBeVisible();
- await page.getByRole('button',{name:'Mark as paid'}).click();await expect(page.getByRole('button',{name:'Back to expenses'})).toBeVisible();
+ await page.getByRole('button',{name:'Mark as Paid'}).click();await expect(page.getByRole('button',{name:'Back to Expenses'})).toBeVisible();
  await publish(page,'records',{expenses:[paid(row)]});
- await page.getByRole('button',{name:'Back to expenses'}).click();
- await expect(page.locator('.expense-summary .rebate-chip-paid')).toBeVisible();await expect(page.getByRole('button',{name:'Mark as paid'})).toHaveCount(0);
- await expect(page.locator('[data-record-id="E-PAY"]')).toHaveCount(0);await page.getByRole('button',{name:'Back to expenses'}).click();await away(page);
+ await page.getByRole('button',{name:'Back to Expenses'}).click();
+ await expect(page.locator('.expense-summary .rebate-chip-paid')).toBeVisible();await expect(page.getByRole('button',{name:'Mark as Paid'})).toHaveCount(0);
+ await expect(page.locator('[data-record-id="E-PAY"]')).toHaveCount(0);await page.getByRole('button',{name:'Back to Expenses'}).click();await away(page);
  // The tile drops its Pending payment chip (a manual expense paid on its date shows no chip in the list).
  await expect(page.locator('[data-record-id="E-PAY"]')).toBeVisible();await expect(page.locator('[data-record-id="E-PAY"] .rebate-chip-pending')).toHaveCount(0);
 });
@@ -91,9 +91,9 @@ test('Expenses: Back keeps the list where it was while the missed change applies
  const target=`[data-record-id="${ids[20]}"]`;await centre(page,target);
  const before=await where(page,target);expect(before.scrolled).toBeGreaterThan(300);
  await expect(page.locator(target+' .rebate-chip-pending')).toBeVisible();
- await page.locator(target).click();await expect(page.getByRole('button',{name:'Back to expenses'})).toBeVisible();
+ await page.locator(target).click();await expect(page.getByRole('button',{name:'Back to Expenses'})).toBeVisible();
  await publish(page,'records',{expenses:rows.map(row=>row.id===ids[20]?paid(row):row)});
- await page.getByRole('button',{name:'Back to expenses'}).click();await away(page);
+ await page.getByRole('button',{name:'Back to Expenses'}).click();await away(page);
  await expect(page.locator(target)).toBeVisible();await expect(page.locator(target+' .rebate-chip-pending')).toHaveCount(0);
  await expect.poll(async()=>(await where(page,target)).focus).toBe(ids[20]);await page.waitForTimeout(400);
  const after=await where(page,target);expect(Math.abs(after.top!-before.top!)).toBeLessThanOrEqual(3);expect(Math.abs(after.scrolled-before.scrolled)).toBeLessThanOrEqual(3);
@@ -109,9 +109,9 @@ test('Loans: a loan changed while its record was open shows the new values on Ba
  const tile=page.locator('.standalone-records .borrower-card').filter({hasText:'Synthetic 20'});await expect(tile).toBeVisible();
  await tile.evaluate(node=>node.setAttribute('data-test-row','L-X20'));const target='[data-test-row="L-X20"]';await centre(page,target);
  const before=await where(page,target);expect(before.scrolled).toBeGreaterThan(200);
- await tile.click();await expect(page.getByRole('button',{name:'Back to loans'})).toBeVisible();
+ await tile.click();await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
  await publish(page,'records',{loanList:rows.map(row=>row.id==='L-X20'?{...row,totalInterestReceived:'1500'}:row)});
- await page.getByRole('button',{name:'Back to loans'}).click();await away(page);
+ await page.getByRole('button',{name:'Back to Loans'}).click();await away(page);
  await expect(tile).toContainText('฿1,500');await page.waitForTimeout(400);
  await tile.evaluate(node=>node.setAttribute('data-test-row','L-X20'));const after=await where(page,target);expect(Math.abs(after.top!-before.top!)).toBeLessThanOrEqual(3);expect(Math.abs(after.scrolled-before.scrolled)).toBeLessThanOrEqual(3);
 });
@@ -121,13 +121,13 @@ test('Referrers: a rebate settled while a related record was open shows the new 
  await fixture(page,'replay-referrer');
  await serve(page,(path,method)=>{if(method!=='GET')return undefined;if(path==='/api/referrers/R-MAI')return {ok:true,...detail};const r=referrerRoute(path);return r?{...r.body,...(r.status!==200?{__status:r.status}:{})}:undefined});
  await select(page,'prepared-referrers');
- await page.getByRole('button',{name:/Mai/}).first().click();await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
+ await page.getByRole('button',{name:/Mai/}).first().click();await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
  await expect(page.locator('.referrer-records')).toContainText(/Unpaid\s?฿400(?![\d,])/);
- await page.locator('[data-record-id="rr1:L-PEND"]').first().evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to referrer'})).toBeVisible();
+ await page.locator('[data-record-id="rr1:L-PEND"]').first().evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Referrer'})).toBeVisible();
  // Elsewhere (another device, the chat) the rebates are settled; the records check announces it.
  detail={...referrerMaiDetail,referrer:{...referrerMaiDetail.referrer,unpaidAmount:'0.00',unpaidCount:0,oldestUnpaidCloseDate:null},unpaid:[]};
  await publish(page,'records',{expenses:Object.values(rebateExpenses)});
- await page.getByRole('button',{name:'Back to referrer'}).click();
+ await page.getByRole('button',{name:'Back to Referrer'}).click();
  await expect(page.locator('.referrer-records')).toContainText(/Unpaid\s?฿0(?![\d,])/);
 });
 
@@ -179,19 +179,19 @@ test('Expenses: an expense saved offline appears when it syncs, on Back from the
  // The server's reads answer its current rows (the write is applied before the request settles).
  await serve(page,(path,method,url)=>expenseReads(server.data.records.expenses)(path,method,url),server);
  await start(page);await settled(page);await select(page,'prepared-expenses');
- await page.locator('[data-record-id="E-1"]').click();await expect(page.getByRole('button',{name:'Back to expenses'})).toBeVisible();
+ await page.locator('[data-record-id="E-1"]').click();await expect(page.getByRole('button',{name:'Back to Expenses'})).toBeVisible();
  // The queued create syncs: the server applies it, the settled request invalidates the reads and the records check walks.
  server.data.records={expenses:[first,queued]};server.versions.records=NEW;
  const command={requestId:'30000000-0000-4000-8000-000000000001',operation:'expense.create',targetId:'30000000-0000-4000-8000-0000000000aa',expectedVersion:null,predecessorRequestId:null,receiptId:null,inputs:{expenseDate:'2026-10-12',category:'Office supplies',amount:'10'}};
  await page.evaluate(async command=>{const w=window as any;await w.__syncRepo.savePending(command.requestId,{domain:'expense',command});await w.__offlineTest.syncSavedRequests(w.__syncAccess)},command);
  expect(await page.evaluate(()=>(window as any).__syncRepo.list('pending'))).toEqual([]);
  await expect.poll(()=>page.evaluate(async()=>((await(window as any).__syncRepo.readDataset('records')).data.expenses??[]).length)).toBe(2);
- await page.getByRole('button',{name:'Back to expenses'}).click();
+ await page.getByRole('button',{name:'Back to Expenses'}).click();
  await expect(page.locator('[data-record-id="E-OFFLINE"]')).toBeVisible();
  await page.evaluate(()=>(window as any).__stopPreparation());
 });
 
-// R141 (owner, 11 November 2026): the Cash Position "Expenses payable" line opens Expenses filtered to pending payment,
+// R141 (owner, 11 November 2026): the Cash Position "Expenses Payable" line opens Expenses filtered to pending payment,
 // with the line's count and amount on the filter bar; Clear filter shows every expense; Back returns to Cash Position.
 test('R141 Cash Position: the Expenses payable line opens the pending expenses; Clear filter; Back returns to the line',async({page})=>{
  const pendingA=expense('E-P1','2026-10-12',{amount:'15.00'}),pendingB=expense('E-P2','2026-10-11',{amount:'5.00',payeeName:'Synthetic second payee'}),paidRow=paid(expense('E-PAID','2026-10-13'));
@@ -202,20 +202,20 @@ test('R141 Cash Position: the Expenses payable line opens the pending expenses; 
    return {ok:true,items:rows,nextCursor:null,...(pending?{filter:{payment:'pending',payeeBorrowerId:null,total:{count:rows.length,amount:'20.00'}}}:{})}}
   return expenseReads(all)(path,_method,url)});
  await select(page,'prepared-position');
- const line=page.getByRole('button',{name:'Show pending expenses',exact:true});await expect(line).toContainText('Expenses payable · 2 expenses');await expect(line).toContainText('฿20');
+ const line=page.getByRole('button',{name:'Show Pending Expenses',exact:true});await expect(line).toContainText('Expenses Payable · 2 expenses');await expect(line).toContainText('฿20');
  expect((await line.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await line.click();
  const bar=page.getByRole('group',{name:'Filter',exact:true});await expect(bar).toContainText('Pending payment');await expect(bar).toContainText('2 expenses · ฿20');
  await expect(page.locator('.expense-tile')).toHaveCount(2);await expect(page.locator('[data-record-id="E-PAID"]')).toHaveCount(0);expect(asked).toContain('?payment=pending');
- const clear=bar.getByRole('button',{name:'Clear filter',exact:true});expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);await clear.click();
+ const clear=bar.getByRole('button',{name:'Clear Filter',exact:true});expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);await clear.click();
  await expect(page.getByRole('group',{name:'Filter',exact:true})).toHaveCount(0);await expect(page.locator('.expense-tile')).toHaveCount(3);
- await page.getByRole('button',{name:'Back to cash position'}).click();
- await expect(page.getByRole('button',{name:'Show pending expenses',exact:true})).toBeVisible();await expect(page.locator('.expense-tile')).toHaveCount(0);
+ await page.getByRole('button',{name:'Back to Cash Movement'}).click();
+ await expect(page.getByRole('button',{name:'Show Pending Expenses',exact:true})).toBeVisible();await expect(page.locator('.expense-tile')).toHaveCount(0);
 });
 test('R141 a pending filter with nothing left says so',async({page})=>{
  const body=position(1);await fixture(page,'r141-empty',{management:{position:body}});
  await serve(page,(path,_method,url)=>path==='/api/management/cash-position'?body:path==='/api/expense-records'?{ok:true,items:[],nextCursor:null,...(url.searchParams.get('payment')?{filter:{payment:'pending',payeeBorrowerId:null,total:{count:0,amount:'0.00'}}}:{})}:undefined);
- await select(page,'prepared-position');await page.getByRole('button',{name:'Show pending expenses',exact:true}).click();
+ await select(page,'prepared-position');await page.getByRole('button',{name:'Show Pending Expenses',exact:true}).click();
  await expect(page.getByText('No pending expenses.',{exact:true})).toBeVisible();await expect(page.getByRole('group',{name:'Filter',exact:true})).toContainText('0 expenses · ฿0');
 });
 
@@ -233,23 +233,23 @@ test('R141 Cash Position: the Rebates payable line opens the referrers owed reba
   if(path==='/api/referrers/R-MAI')return {ok:true,...referrerMaiDetail,referrer:mai(),unpaid:Number(owedMai)>0?referrerMaiDetail.unpaid:[]};
   const r=referrerRoute(path);return r?{...r.body,...(r.status!==200?{__status:r.status}:{})}:undefined},undefined,[],written=>{if(written?.operation==='rebate-settlement.create')owedMai='0.00'});
  await select(page,'prepared-position');
- const line=page.getByRole('button',{name:'Show referrers owed rebates',exact:true});await expect(line).toContainText('Rebates payable · 2 rebates');await expect(line).toContainText('฿400');
+ const line=page.getByRole('button',{name:'Show Referrers Owed Rebates',exact:true});await expect(line).toContainText('Rebates payable · 2 rebates');await expect(line).toContainText('฿400');
  expect((await line.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await line.click();
  const bar=page.getByRole('group',{name:'Filter',exact:true});await expect(bar).toContainText('Owed rebates');await expect(bar).toContainText('1 referrer · ฿400');
  expect(asked).toContain('?owed=1');await expect(page.locator('.referrer-row')).toHaveCount(1);
  // Clear filter shows every referrer; the line opens the filtered list again.
- await bar.getByRole('button',{name:'Clear filter',exact:true}).click();await expect(page.locator('.referrer-row')).toHaveCount(2);await expect(page.getByRole('group',{name:'Filter',exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Back to cash position'}).click();await line.click();await expect(page.locator('.referrer-row')).toHaveCount(1);
+ await bar.getByRole('button',{name:'Clear Filter',exact:true}).click();await expect(page.locator('.referrer-row')).toHaveCount(2);await expect(page.getByRole('group',{name:'Filter',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Back to Cash Movement'}).click();await line.click();await expect(page.locator('.referrer-row')).toHaveCount(1);
  // Settle every owed rebate from the referrer's page, as today.
- await page.locator('.referrer-row').first().click();await page.getByRole('button',{name:'Pay rebates ฿400'}).click();
- await page.locator('.rebate-settle-footer button').click();await page.getByRole('button',{name:'Confirm',exact:true}).click();
+ await page.locator('.referrer-row').first().click();await page.getByRole('button',{name:'Pay Rebates ฿400'}).click();
+ await page.locator('.rebate-settle-footer button[type=submit]').click();await page.getByRole('button',{name:'Confirm',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Paid ฿400 to'})).toBeVisible();
- await page.getByRole('button',{name:'Back to referrer page',exact:true}).click();await expect(page.getByRole('heading',{name:'Settlement history'})).toBeVisible();
- await page.getByRole('button',{name:'Back to referrers',exact:true}).click();
+ await page.getByRole('button',{name:'Back to Referrer Page',exact:true}).click();await expect(page.getByRole('heading',{name:'Settlement History'})).toBeVisible();
+ await page.getByRole('button',{name:'Back to Referrers',exact:true}).click();
  await expect(page.locator('.referrer-row')).toHaveCount(0);await expect(page.getByText('No rebates owed.',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Back to cash position'}).click();
- await expect(page.getByRole('button',{name:'Show referrers owed rebates',exact:true})).toContainText('฿0');
+ await page.getByRole('button',{name:'Back to Cash Movement'}).click();
+ await expect(page.getByRole('button',{name:'Show Referrers Owed Rebates',exact:true})).toContainText('฿0');
 });
 
 // R155 (owner's PROD report of 14 November 2026): after R154 the borrower edit form hid "IG Group Invite Link (mobile)"
@@ -270,7 +270,7 @@ test('R155 a borrower record from the offline dataset keeps igGroupInviteLink nu
  expect(stored).toEqual([after]);expect(Object.hasOwn(stored[0],'igGroupInviteLink')).toBe(true);
  await select(page,'borrower-offline-record');
  await expect(page.getByRole('link',{name:after.igGroupUrl,exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Edit borrower',exact:true}).click();
+ await page.getByRole('button',{name:'Edit Borrower',exact:true}).click();
  await expect(page.getByRole('textbox',{name:'IG Group URL (computer)',exact:true})).toHaveValue(after.igGroupUrl);
  await expect(page.getByRole('textbox',{name:'IG Group Invite Link (mobile)',exact:true})).toHaveValue('');
  await page.evaluate(()=>(window as any).__stopPreparation());
@@ -287,7 +287,7 @@ test('R155 an unchanged borrower draft from an older record never hides the invi
   {versions:{...Object.fromEntries(domains.map(d=>[d,OLD])),records:NEW},data:{records:{borrowers:[fresh]}}});
  const drafts=()=>page.evaluate(async()=>(await (window as any).__syncRepo.list('draft')).map((row:any)=>row.key));
  // Before the walk: the stored record is the old one. Edit then Cancel leaves no draft behind.
- await select(page,'borrower-offline-record');await page.getByRole('button',{name:'Edit borrower',exact:true}).click();
+ await select(page,'borrower-offline-record');await page.getByRole('button',{name:'Edit Borrower',exact:true}).click();
  await expect(page.getByRole('textbox',{name:'IG Group URL (computer)',exact:true})).toHaveValue(url);await expect(page.getByRole('textbox',{name:'IG Group Invite Link (mobile)',exact:true})).toHaveCount(0);
  await page.waitForTimeout(700);expect(await drafts(),'an Edit without a change saves no draft').toEqual([]);
  // A draft left by the earlier build (Edit autosaved one with the record; Cancel kept it): restored with no change, it is
@@ -302,7 +302,7 @@ test('R155 an unchanged borrower draft from an older record never hides the invi
  // to the same effect.
  await page.evaluate(()=>{const repo=(window as any).__syncRepo,read=repo.readDataset.bind(repo);repo.readDataset=async(domain:string)=>{if(domain==='records')await new Promise(done=>setTimeout(done,600));return read(domain)}});
  await reopenBorrower(page);
- const edit=page.getByRole('button',{name:'Edit borrower',exact:true});await expect(edit).toBeVisible();await edit.click();
+ const edit=page.getByRole('button',{name:'Edit Borrower',exact:true});await expect(edit).toBeVisible();await edit.click();
  await expect(page.getByRole('textbox',{name:'IG Group Invite Link (mobile)',exact:true}),'the field of the current record is shown').toHaveValue('');await expect(page.getByRole('textbox',{name:'IG Group URL (computer)',exact:true})).toHaveValue(url);
  await expect.poll(drafts).toEqual([]);
  // A real change saves a draft as before; undoing it removes the draft; Cancel discards one.
@@ -332,21 +332,21 @@ for(const action of ['cancel','save'] as const)test(`R156 a draft with real edit
  // The dataset coordinator runs, as in the app: the stored record is ready to apply as soon as the form subscribes.
  await start(page);await settled(page);
  await select(page,'borrower-offline-record');
- await expect(page.getByRole('textbox',{name:'City',exact:true})).toHaveValue('Changed city');await expect(page.getByRole('button',{name:'Edit borrower',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('textbox',{name:'City',exact:true})).toHaveValue('Changed city');await expect(page.getByRole('button',{name:'Edit Borrower',exact:true})).toHaveCount(0);
  await page.waitForTimeout(800);await expect(page.getByRole('textbox',{name:'City',exact:true}),'the stored record does not replace the restored edit').toHaveValue('Changed city');
  const drafts=()=>page.evaluate(async()=>(await (window as any).__syncRepo.list('draft')).map((row:any)=>row.key));
  if(action==='cancel'){
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
-  await expect(page.getByRole('link',{name:current.igGroupInviteLink,exact:true}),'the current record').toBeVisible();await expect(page.getByRole('button',{name:'Edit borrower',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:current.igGroupInviteLink,exact:true}),'the current record').toBeVisible();await expect(page.getByRole('button',{name:'Edit Borrower',exact:true})).toBeVisible();
   await expect.poll(drafts).toEqual([]);
  }else{
-  await page.getByRole('button',{name:'Save borrower',exact:true}).click();
+  await page.getByRole('button',{name:'Save Borrower',exact:true}).click();
   await expect(page.getByText(/The record changed/)).toBeVisible();
   expect(posts.map(body=>body?.expectedVersion),'sent with the draft\'s base version and refused').toEqual(['a'.repeat(64)]);
   // The existing conflict path: the refused request stays on Saved changes with its reference; the draft is gone, and the
   // borrower reopened shows the current record.
   await expect.poll(drafts).toEqual([]);await reopenBorrower(page);
-  await expect(page.getByRole('link',{name:current.igGroupInviteLink,exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Edit borrower',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:current.igGroupInviteLink,exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Edit Borrower',exact:true})).toBeVisible();
  }
  await page.evaluate(()=>(window as any).__stopPreparation());
 });
@@ -362,9 +362,9 @@ test('R158 offline: the Collection header opens the group from the stored item, 
  await select(page,'prepared-collection');
  // A phone or iPad (Mac user agent with touch points, as chatDevice tells them apart) gets the invite link.
  const phone=touchDevice(info);expect(await page.evaluate(()=>/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)).toBe(phone);
- await expect(page.locator('.collection-compact-tile').getByRole('link',{name:'Open group chat in Instagram, '+item.displayName,exact:true})).toHaveAttribute('href',phone?invite:web);
+ await expect(page.locator('.collection-compact-tile').getByRole('link',{name:'Open Group Chat in Instagram, '+item.displayName,exact:true})).toHaveAttribute('href',phone?invite:web);
  await page.locator('.collection-tile-main[data-record-id="B-R158"]').click();
- const link=page.locator('.collection-context').getByRole('link',{name:narrow(page)?'Open group chat in Instagram':'Open chat',exact:true});
+ const link=page.locator('.collection-context').getByRole('link',{name:narrow(page)?'Open Group Chat in Instagram':'Open Chat',exact:true});
  await expect(link).toHaveAttribute('href',phone?invite:web);await expect(page.locator('.collection-chat-summary')).toHaveCount(0);
  await expect(page.locator('.collection-context .collection-name-link')).toHaveText(item.displayName);
 });
@@ -380,7 +380,7 @@ test('R161 offline: the Collection DM button comes from the held records and app
  const tile=page.locator('.collection-compact-tile');await expect(tile).toHaveCount(1);await expect(tile.locator('.collection-tile-main')).toBeVisible();
  await expect(tile.locator('a')).toHaveCount(0);
  await publish(page,'records',{borrowers:[{id:'B-R161',aiCollectionEnabled:true,instagramUsername:'@invented.offline',igGroupUrl:null,igGroupInviteLink:null}]});
- const link=tile.getByRole('link',{name:'Open Instagram direct message, '+item.displayName,exact:true});
+ const link=tile.getByRole('link',{name:'Open Instagram Direct Message, '+item.displayName,exact:true});
  await expect(link).toHaveAttribute('href','https://ig.me/m/invented.offline');await expect(link).toHaveClass('collection-tile-chat chat-link-dm');
  await tile.locator('.collection-tile-main').click();
  await expect(page.locator('.collection-context a.collection-header-chat')).toHaveAttribute('href','https://ig.me/m/invented.offline');

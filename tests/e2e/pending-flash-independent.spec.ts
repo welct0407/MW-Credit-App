@@ -1,5 +1,5 @@
 import {test,expect,type Page,emitSyntheticUser,stacked} from './fixtures/test';
-import {chooseLanguage,routeSyntheticPreferences} from './live-controls';
+import {chooseLanguage,openMore,routeSyntheticPreferences} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 // Owner report (PROD R064, iPhone): an ordinary online language change must not flash the
 // "Waiting to sync" badge, the "Saved on this device. Waiting to sync." message or the
@@ -21,15 +21,15 @@ async function setup(page:Page){
  return writes;
 }
 const flashes=(page:Page)=>page.evaluate(()=>[...new Set((window as any).__flashes as string[])]);
-// The account controls: in the drawer up to 1050px; in the sidebar above, expanded from the 72px icon rail it starts as
+// The account controls: on the More tab up to 1050px (R225 B3); in the sidebar above, expanded from the 72px icon rail it starts as
 // from 1051 to 1199px (iPad landscape), where the sign-out note is only a title.
-async function drawer(page:Page){if(stacked(page)){await page.getByRole('button',{name:/^(Open navigation|เปิดเมนู)$/}).click();return}const expand=page.getByRole('button',{name:/^(Expand navigation|ขยายเมนู)$/});if(await expand.count())await expand.click()}
+async function drawer(page:Page){if(stacked(page)){await openMore(page);return}const expand=page.getByRole('button',{name:/^(Expand Navigation|ขยายเมนู)$/});if(await expand.count())await expand.click()}
 test('an ordinary online language change never shows the pending badge, waiting message or blocked sign-out label',async({page})=>{
  const writes=await setup(page);
  await chooseLanguage(page,'ไทย');await expect.poll(()=>writes.length).toBe(1);
  await page.waitForTimeout(2600);
  expect(await flashes(page)).toEqual([]);expect(await page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');return (await ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-flash'}).list('pending')).length})).toBe(0);
- await drawer(page);await expect(page.getByRole('button',{name:/^(ออกจากระบบ|Sign out)$/}).filter({visible:true})).toBeEnabled();await expect(page.locator('.waiting-sync-badge')).toHaveCount(0);
+ await drawer(page);await expect(page.getByRole('button',{name:/^(ออกจากระบบ|Sign Out)$/}).filter({visible:true})).toBeEnabled();await expect(page.locator('.waiting-sync-badge')).toHaveCount(0);
 });
 test('a failed first send does surface the badge, the waiting message and the blocked sign-out label',async({page})=>{
  await setup(page);
@@ -37,6 +37,6 @@ test('a failed first send does surface the badge, the waiting message and the bl
  await chooseLanguage(page,'ไทย');
  await drawer(page);
  await expect(page.locator('.waiting-sync-badge').filter({visible:true})).toHaveText('1');
- await expect(page.getByRole('button',{name:/^(Sign out|ออกจากระบบ)$/}).filter({visible:true})).toBeDisabled();await expect(page.getByText(/^(1 saved change not synced yet\. Sync before signing out\.|ยังมีรายการที่บันทึกไว้ 1 รายการที่ยังไม่ซิงค์ กรุณาซิงค์ก่อนออกจากระบบ)$/).filter({visible:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/^(Sign Out|ออกจากระบบ)$/}).filter({visible:true})).toBeDisabled();await expect(page.getByText(/^(1 saved change not synced yet\. Sync before signing out\.|ยังมีรายการที่บันทึกไว้ 1 รายการที่ยังไม่ซิงค์ กรุณาซิงค์ก่อนออกจากระบบ)$/).filter({visible:true})).toBeVisible();
  await expect.poll(async()=>(await flashes(page)).some(entry=>/Saved on this device|บันทึกบนอุปกรณ์แล้ว/.test(entry))).toBe(true);
 });

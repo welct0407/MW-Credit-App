@@ -19,7 +19,7 @@ export function dataCheckMessage(domains:string,at:number|null,thai:boolean){
 /** UX-RECON-02: inside the Full sync section, directly above the button. */
 export function DataCheckWarning({preparation,thai,onTroubleshooting}:{preparation:OfflinePreparation;thai:boolean;onTroubleshooting?:()=>void}){
  if(!preparation.dataCheckDomains)return null;
- return <p id={DATA_CHECK_WARNING_ID} className="field-help data-check-warning" role="status"><Icon name="warning"/> {dataCheckMessage(preparation.dataCheckDomains,preparation.dataCheckAt,thai)}{onTroubleshooting&&<> <button type="button" className="data-check-link" onClick={onTroubleshooting}>{thai?'เปิดการแก้ปัญหา':'Open troubleshooting'}</button></>}</p>;
+ return <p id={DATA_CHECK_WARNING_ID} className="field-help data-check-warning" role="status"><Icon name="warning"/> {dataCheckMessage(preparation.dataCheckDomains,preparation.dataCheckAt,thai)}{onTroubleshooting&&<> <button type="button" className="data-check-link" onClick={onTroubleshooting}>{thai?'เปิดการแก้ปัญหา':'Open Troubleshooting'}</button></>}</p>;
 }
 /** UX-RECON-06: beside the header refresh icon on every screen; opens the Saved changes page at the warning. */
 export function DataCheckIndicator({preparation,thai,onOpen}:{preparation:OfflinePreparation;thai:boolean;onOpen:()=>void}){

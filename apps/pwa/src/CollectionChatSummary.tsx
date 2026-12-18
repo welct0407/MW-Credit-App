@@ -102,7 +102,7 @@ export function CollectionChatSummary({groupChat,borrowerId,thai,now,onShown,ref
  const latest=!stale&&points.length>=2?points.length-1:-1;
  return <section className={'collection-chat-summary'+(stale?' stale':'')} aria-labelledby={titleId}>
   {/* R165 UX 03/04: the title and tag wrap inside their own box; the 44px button keeps the right of the row. */}
-  <div className="collection-chat-heading"><div className="collection-chat-title"><h3 id={titleId}>{t('Group chat summary','สรุปแชทกลุ่ม')}</h3>{groupChat.shared&&<span className="expense-payee-tag">{t('Shared group','กลุ่มร่วม')}</span>}</div>
+  <div className="collection-chat-heading"><div className="collection-chat-title"><h3 id={titleId}>{t('Group Chat Summary','สรุปแชทกลุ่ม')}</h3>{groupChat.shared&&<span className="expense-payee-tag">{t('Shared group','กลุ่มร่วม')}</span>}</div>
    {refresh?.access&&<button type="button" className="secondary-button icon-action collection-chat-refresh" aria-label={texts.label} title={texts.title} aria-disabled={busy?'true':undefined} disabled={!busy&&!online} onClick={()=>void tap()}>{busy?<span className="collection-spinner" aria-hidden="true"></span>:<Icon name="refresh"/>}</button>}</div>
   {/* UX 16: one polite region; it is filled at the start and with the final outcome only. */}
   {refresh?.access&&<p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{texts.announce}</p>}

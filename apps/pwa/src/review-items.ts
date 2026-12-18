@@ -121,13 +121,13 @@ export function answerOutcome(status:number,data:any):AnswerOutcome{
  return {kind:'unknown'};
 }
 
-export const PILL:Record<ReviewKind,Bilingual>={approve:{en:'Approve',th:'รออนุมัติ'},manual:{en:'Record in app',th:'บันทึกเองในแอป'},options:{en:'Choose',th:'รอเลือกวิธี'},close:{en:'Close loan',th:'รออนุมัติปิดสัญญา'},hold:{en:'Held',th:'พักไว้'}};
+export const PILL:Record<ReviewKind,Bilingual>={approve:{en:'Approve',th:'รออนุมัติ'},manual:{en:'Record in app',th:'บันทึกเองในแอป'},options:{en:'Choose',th:'รอเลือกวิธี'},close:{en:'Close loan',th:'รออนุมัติปิดสินเชื่อ'},hold:{en:'Held',th:'พักไว้'}};
 export type ResultTone='good'|'bad'|'warn'|'muted';
 /** The Done word of a closed item, with an icon name and a tone (never colour alone). */
 export function resultWord(item:ReviewItem):Bilingual&{tone:ResultTone;icon:string;key:string}{
  const status=item.result?.status??'';
  switch(status){
-  case 'POSTED':return item.kind==='close'?{key:'closed',en:'Loan closed',th:'ปิดสัญญาแล้ว',tone:'good',icon:'confirm'}:{key:'recorded',en:'Recorded',th:'บันทึกแล้ว',tone:'good',icon:'confirm'};
+  case 'POSTED':return item.kind==='close'?{key:'closed',en:'Loan closed',th:'ปิดสินเชื่อแล้ว',tone:'good',icon:'confirm'}:{key:'recorded',en:'Recorded',th:'บันทึกแล้ว',tone:'good',icon:'confirm'};
   case 'REJECTED':return {key:'rejected',en:'Rejected',th:'ปฏิเสธแล้ว',tone:'bad',icon:'cancel'};
   case 'EXPIRED':return {key:'expired',en:'Expired',th:'หมดเวลา',tone:'muted',icon:'clock'};
   case 'UNKNOWN':return {key:'unknown',en:'Not confirmed',th:'ไม่ยืนยันผล',tone:'warn',icon:'warning'};
@@ -182,7 +182,7 @@ export function doneLine(item:ReviewItem,thai:boolean,at:string){
 }
 /** RV-ST-02: the banner of an answer that arrived first, "Already answered on Instagram by Kai: approved 14:10". */
 export function lateBanner(outcome:Extract<AnswerOutcome,{kind:'late'}>,thai:boolean,at=''):string{
- if(outcome.reason==='expired')return thai?'หมดเวลา ยังไม่ได้บันทึกรายการ หากจำเป็นให้บันทึกในรับชำระ':'Time ran out; nothing recorded. Record it in Receive payment if needed.';
+ if(outcome.reason==='expired')return thai?'หมดเวลา ยังไม่ได้บันทึกรายการ หากจำเป็นให้บันทึกในรับชำระ':'Time ran out; nothing recorded. Record it in Receive Payment if needed.';
  if(outcome.reason==='answers_off')return thai?'ขณะนี้ตอบในแอปไม่ได้ ให้ตอบทาง Instagram':'Answers in the app are off now. Answer on Instagram.';
  const item=outcome.item,who=item?decidedBy(item):null,name=outcome.decidedBy?.name??who?.name??null,channel=outcome.channel??who?.channel??null;
  const place=channel==='instagram'?(thai?'ทาง Instagram':'on Instagram'):channel==='app'?(thai?'ในแอป':'in the app'):'';

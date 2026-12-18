@@ -19,11 +19,11 @@ async function fixture(page:Page){
 test('Daily cash withdrawal reloads as-of balances, blocks an overdraw and confirms one request for both lines',async({page})=>{
  // The page reads the device clock: 2026-10-10 12:07 Bangkok, the harness business date.
  const {reads,posts}=await fixture(page);await page.clock.setFixedTime(new Date('2026-10-10T05:07:00Z'));await page.goto('/');await page.waitForFunction(()=>(window as any).__dcwReady===true);
- const action=page.getByRole('button',{name:'Daily cash withdrawal',exact:true});
+ const action=page.getByRole('button',{name:'Daily Cash Withdrawal',exact:true});
  await expect(action.locator('.record-action-icon svg')).toHaveAttribute('data-icon','cash');
- await expect(page.locator('.root-record-heading .record-action').last()).toHaveAccessibleName('Daily cash withdrawal');
+ await expect(page.locator('.root-record-heading .record-action').last()).toHaveAccessibleName('Daily Cash Withdrawal');
  await action.click();
- const rows=page.locator('.dcw-line'),scb=rows.filter({hasText:'SYNTHETIC Dad SCB'}),ttb=rows.filter({hasText:'SYNTHETIC Dad TTB'}),confirm=page.getByRole('button',{name:'Confirm withdrawal',exact:true}),prefilled=page.locator('.dcw-prefilled');
+ const rows=page.locator('.dcw-line'),scb=rows.filter({hasText:'SYNTHETIC Dad SCB'}),ttb=rows.filter({hasText:'SYNTHETIC Dad TTB'}),confirm=page.getByRole('button',{name:'Confirm Withdrawal',exact:true}),prefilled=page.locator('.dcw-prefilled');
  // DCW-PF-1: on open (10-Oct 12:00) both bank lines are prefilled with their maximum rounded down to ฿100, so Confirm is ready.
  await expect(scb.getByRole('textbox')).toHaveValue('1000');await expect(ttb.getByRole('textbox')).toHaveValue('500');await expect(prefilled).toHaveText('Prefilled with the maximum, rounded down to ฿100');await expect(confirm).toBeEnabled();
  // DCW-4/R123: Bangkok today and the current time rounded down to 10 minutes by default; hour 00-23 and minute 00..50 selects.
@@ -43,7 +43,7 @@ test('Daily cash withdrawal reloads as-of balances, blocks an overdraw and confi
  await expect(rows).toHaveCount(2);
  await expect(scb.locator('td').first()).toContainText('฿950');await expect(scb.locator('.dcw-max')).toHaveText('Max ฿650 — keeps later balances from going negative');await expect(ttb.locator('.dcw-max')).toHaveCount(0);
  // DCW-12/13: ฿, the amount box and Withdraw all on one line; hour and minute selects are at least 44px wide.
- {const [sign,box,all]=await Promise.all([scb.locator('.dcw-amount>span').boundingBox(),scb.getByRole('textbox').boundingBox(),scb.getByRole('button',{name:'Withdraw all',exact:true}).boundingBox()]);expect(Math.abs(sign!.y+sign!.height/2-(box!.y+box!.height/2))).toBeLessThan(12);expect(Math.abs(all!.y+all!.height/2-(box!.y+box!.height/2))).toBeLessThan(12);for(const name of ['Hour','Minute'])expect((await page.getByLabel(name,{exact:true}).boundingBox())!.width).toBeGreaterThanOrEqual(44)}
+ {const [sign,box,all]=await Promise.all([scb.locator('.dcw-amount>span').boundingBox(),scb.getByRole('textbox').boundingBox(),scb.getByRole('button',{name:'Withdraw All',exact:true}).boundingBox()]);expect(Math.abs(sign!.y+sign!.height/2-(box!.y+box!.height/2))).toBeLessThan(12);expect(Math.abs(all!.y+all!.height/2-(box!.y+box!.height/2))).toBeLessThan(12);for(const name of ['Hour','Minute'])expect((await page.getByLabel(name,{exact:true}).boundingBox())!.width).toBeGreaterThanOrEqual(44)}
  // DCW-14: Date and Time titles share one style and neither has a required marker.
  expect(await page.locator('.dcw-when .field-title').evaluateAll(nodes=>nodes.map(n=>{const c=getComputedStyle(n),a=getComputedStyle(n,'::after');return [c.fontWeight,c.fontSize,c.color,a.content].join('|')}))).toEqual(await page.locator('.dcw-when .field-title').first().evaluate(n=>{const c=getComputedStyle(n),a=getComputedStyle(n,'::after');const v=[c.fontWeight,c.fontSize,c.color,a.content].join('|');return [v,v]}));await expect(page.locator('.dcw-when .field-title').first()).toHaveCSS('font-weight','400');
  // DCW-PF-2: the untouched SCB line follows the reloaded basis to 600 (max 650); TTB stays 500.
@@ -51,7 +51,7 @@ test('Daily cash withdrawal reloads as-of balances, blocks an overdraw and confi
  // DCW-7: an overdraw shows a red negative remaining and blocks confirm.
  await scb.getByRole('textbox').fill('651');await expect(scb.locator('td').last()).toContainText('-฿1');await expect(scb.getByText('Exceeds available balance')).toBeVisible();await expect(confirm).toBeDisabled();
  // DCW-6/8: Withdraw all, an empty line is skipped and the summary counts transfers.
- await scb.getByRole('button',{name:'Withdraw all',exact:true}).click();await expect(scb.getByRole('textbox')).toHaveValue('650');await expect(scb.locator('td').last()).toContainText('฿0');
+ await scb.getByRole('button',{name:'Withdraw All',exact:true}).click();await expect(scb.getByRole('textbox')).toHaveValue('650');await expect(scb.locator('td').last()).toContainText('฿0');
  // DCW-PF-3: Withdraw all still sets the exact maximum; a cleared line stays empty and, with no untouched line left, the prefill note goes.
  await ttb.getByRole('textbox').fill('');await expect(ttb.getByRole('textbox')).toHaveValue('');await expect(prefilled).toHaveCount(0);
  await expect(page.locator('.dcw-total')).toHaveText('1 transfer · Total ฿650');
@@ -68,39 +68,39 @@ test('Daily cash withdrawal reloads as-of balances, blocks an overdraw and confi
  await expect(summary).toContainText('SYNTHETIC Dad SCB → SYNTHETIC Dad เงินสด');await expect(summary).toContainText('฿650 (remaining ฿0)');await expect(summary).toContainText('฿200 (remaining ฿300)');await expect(summary).toContainText('฿850');
  await page.getByRole('button',{name:'Confirm',exact:true}).click();
  // DCW-10: one request with both lines, then back on Cash Position, refreshed.
- await expect(page.getByRole('heading',{name:'Cash position',exact:true})).toBeVisible();await expect(page.locator('#refreshes')).toHaveText('1');
+ await expect(page.getByRole('heading',{name:'Cash Movement',exact:true})).toBeVisible();await expect(page.locator('#refreshes')).toHaveText('1');
  expect(posts).toHaveLength(1);
  expect(posts[0]).toMatchObject({operation:'cash-withdrawal.create',expectedVersion:null,predecessorRequestId:null,receiptId:null,inputs:{movementDate:'2026-10-09',movementTime:'10:00',toAccountId:'dad-cash',lines:[{fromAccountId:'dad-scb',amount:'650'},{fromAccountId:'dad-ttb',amount:'200'}]}});
  expect(posts[0].targetId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
 });
 test('R123 a withdrawal under review keeps its reviewed date and time when the page is shown again past midnight',async({page})=>{
  const {posts}=await fixture(page);await page.clock.setFixedTime(new Date('2026-10-10T16:55:00Z'));await page.goto('/');await page.waitForFunction(()=>(window as any).__dcwReady===true);
- await page.getByRole('button',{name:'Daily cash withdrawal',exact:true}).click();
+ await page.getByRole('button',{name:'Daily Cash Withdrawal',exact:true}).click();
  await expect(page.locator('.dcw-asof')).toHaveText('As of 10-Oct 23:50');
  // DCW-PF-5: SCB keeps its prefilled 1000 and TTB is typed as 100.
  await expect(page.locator('.dcw-line').filter({hasText:'SYNTHETIC Dad SCB'}).getByRole('textbox')).toHaveValue('1000');
- await page.locator('.dcw-line').filter({hasText:'SYNTHETIC Dad TTB'}).getByRole('textbox').fill('100');await expect(page.locator('.dcw-total')).toHaveText('2 transfers · Total ฿1,100');await page.getByRole('button',{name:'Confirm withdrawal',exact:true}).click();
+ await page.locator('.dcw-line').filter({hasText:'SYNTHETIC Dad TTB'}).getByRole('textbox').fill('100');await expect(page.locator('.dcw-total')).toHaveText('2 transfers · Total ฿1,100');await page.getByRole('button',{name:'Confirm Withdrawal',exact:true}).click();
  const summary=page.locator('.dcw-summary');await expect(summary).toContainText('10-Oct 23:50');await expect(summary).toContainText('฿1,000 (remaining ฿0)');await expect(summary).toContainText('฿100 (remaining ฿400)');
  await page.clock.setFixedTime(new Date('2026-10-10T17:01:00Z'));await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
  await expect(summary).toContainText('10-Oct 23:50');await expect(summary).not.toContainText('11-Oct');
- await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByRole('heading',{name:'Cash position',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByRole('heading',{name:'Cash Movement',exact:true})).toBeVisible();
  expect(posts).toHaveLength(1);expect(posts[0].inputs).toMatchObject({movementDate:'2026-10-10',movementTime:'23:50',lines:[{fromAccountId:'dad-scb',amount:'1000'},{fromAccountId:'dad-ttb',amount:'100'}]});
 });
 test('R191 a fresh page prefills each line to its maximum rounded down to ฿100 and follows a destination change',async({page})=>{
  // 2026-10-09 11:05 Bangkok: SCB 1234.56, TTB 99.00.
  await fixture(page);await page.clock.setFixedTime(new Date('2026-10-09T04:05:00Z'));await page.goto('/');await page.waitForFunction(()=>(window as any).__dcwReady===true);
- await page.getByRole('button',{name:'Daily cash withdrawal',exact:true}).click();await expect(page.locator('.dcw-asof')).toHaveText('As of 09-Oct 11:00');
+ await page.getByRole('button',{name:'Daily Cash Withdrawal',exact:true}).click();await expect(page.locator('.dcw-asof')).toHaveText('As of 09-Oct 11:00');
  const line=(label:string)=>page.locator('.dcw-line').filter({hasText:label}),cash=line('SYNTHETIC Dad เงินสด'),scb=line('SYNTHETIC Dad SCB'),ttb=line('SYNTHETIC Dad TTB'),to=page.getByRole('combobox',{name:/^To account/});
  // DCW-PF-4: SCB 1234 rounds down to 1200; TTB 99 rounds to 0, so it stays empty, and Withdraw all still gives the exact 99.
  await expect(scb.getByRole('textbox')).toHaveValue('1200');await expect(ttb.getByRole('textbox')).toHaveValue('');await expect(page.locator('.dcw-prefilled')).toBeVisible();
- await ttb.getByRole('button',{name:'Withdraw all',exact:true}).click();await expect(ttb.getByRole('textbox')).toHaveValue('99');await expect(page.locator('.dcw-total')).toHaveText('2 transfers · Total ฿1,299');
+ await ttb.getByRole('button',{name:'Withdraw All',exact:true}).click();await expect(ttb.getByRole('textbox')).toHaveValue('99');await expect(page.locator('.dcw-total')).toHaveText('2 transfers · Total ฿1,299');
  // DCW-PF-6: with SCB as the destination the cash line (max 0) is empty; switching back restores SCB's prefill, and TTB keeps 99.
- await to.selectOption('dad-scb');await expect(cash.getByRole('textbox')).toHaveValue('');await expect(cash.getByRole('button',{name:'Withdraw all',exact:true})).toBeDisabled();await expect(ttb.getByRole('textbox')).toHaveValue('99');await expect(scb).toHaveCount(0);
+ await to.selectOption('dad-scb');await expect(cash.getByRole('textbox')).toHaveValue('');await expect(cash.getByRole('button',{name:'Withdraw All',exact:true})).toBeDisabled();await expect(ttb.getByRole('textbox')).toHaveValue('99');await expect(scb).toHaveCount(0);
  await to.selectOption('dad-cash');await expect(scb.getByRole('textbox')).toHaveValue('1200');await expect(ttb.getByRole('textbox')).toHaveValue('99');await expect(cash).toHaveCount(0);
 });
 test('R126 the date box and the time selects share one 44px row at 390px and the time wraps at 320px',async({page})=>{
  await fixture(page);await page.setViewportSize({width:390,height:844});await page.clock.setFixedTime(new Date('2026-11-04T19:05:00Z'));await page.goto('/');await page.waitForFunction(()=>(window as any).__dcwReady===true);
- await page.getByRole('button',{name:'Daily cash withdrawal',exact:true}).click();await expect(page.getByLabel('Date',{exact:true})).toHaveValue('2026-11-05');await expect(page.locator('.dcw-when .cash-date-text')).toContainText('2026');
+ await page.getByRole('button',{name:'Daily Cash Withdrawal',exact:true}).click();await expect(page.getByLabel('Date',{exact:true})).toHaveValue('2026-11-05');await expect(page.locator('.dcw-when .cash-date-text')).toContainText('2026');
  const measure=()=>page.evaluate(()=>{const box=(q:string)=>{const r=document.querySelector(q)!.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,height:r.height}},label=document.querySelector('.dcw-when>label')!,selects=[...document.querySelectorAll('.dcw-time-selects select')];
   return {date:box('.dcw-when .cash-date-picker'),input:box('.dcw-when .cash-date-picker input'),time:box('.dcw-when>.dcw-time'),titles:[...document.querySelectorAll('.dcw-when .field-title')].map(n=>n.getBoundingClientRect().top),selects:selects.map(n=>{const r=n.getBoundingClientRect(),c=getComputedStyle(n);return {top:r.top,height:r.height,width:r.width,appearance:[c.appearance,c.webkitAppearance].join('|')}}),overflow:label.scrollWidth-label.clientWidth}});
  // DCW-UX-9/10/11: the Cash Statement date box (164px) beside two 72px selects; titles and boxes level, all 44px high, the date clear of the time by the 12px gap.
@@ -113,7 +113,7 @@ test('R126 the date box and the time selects share one 44px row at 390px and the
 });
 test('Daily cash withdrawal is unavailable offline and reads nothing',async({page})=>{
  const {reads,posts}=await fixture(page);await page.addInitScript(()=>{(window as any).__dcwOffline=true});await page.goto('/');await page.waitForFunction(()=>(window as any).__dcwReady===true);
- await page.getByRole('button',{name:'Daily cash withdrawal',exact:true}).click();
- await expect(page.getByText('Daily cash withdrawal is unavailable offline.')).toBeVisible();await expect(page.getByRole('button',{name:'Confirm withdrawal',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Daily Cash Withdrawal',exact:true}).click();
+ await expect(page.getByText('Daily cash withdrawal is unavailable offline.')).toBeVisible();await expect(page.getByRole('button',{name:'Confirm Withdrawal',exact:true})).toHaveCount(0);
  expect(reads).toEqual([]);expect(posts).toEqual([]);
 });

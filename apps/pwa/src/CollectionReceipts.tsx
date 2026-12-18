@@ -47,12 +47,12 @@ export function CollectionReceipts({access,borrowerId,chargeIds,thai,onOpen}:{ac
  useEffect(()=>{setItems([]);setNext(null);void load();return()=>{generation.current++;active.current?.abort();active.current=null}},[scope]);
  // R163: back in the app on another Bangkok day, the receipts are read again for today, quietly (the shown ones stay).
  useEffect(()=>{const visible=()=>{if(document.visibilityState==='visible'&&loadedDay.current!==null&&loadedDay.current!==bangkokClock().date)void latestLoad.current(undefined,true)};document.addEventListener('visibilitychange',visible);return()=>document.removeEventListener('visibilitychange',visible)},[]);
- useContextRefresh(chargeIds.length>0,t('Refresh collection receipts','โหลดหลักฐานงานติดตามใหม่'),()=>void load());
+ useContextRefresh(chargeIds.length>0,t('Refresh Collection Receipts','โหลดหลักฐานงานติดตามใหม่'),()=>void load());
  if(!error&&!items.length)return null;
  return <section aria-label={t('Collection receipts','หลักฐานรับชำระงานติดตาม')}><h3>{t('Receipts','หลักฐานรับชำระ')}</h3>
  <div className="collection-receipt-gallery" onScroll={event=>{const node=event.currentTarget;if(next&&!busy&&!error&&node.scrollWidth-node.clientWidth-node.scrollLeft<80)void load(next)}}>
- {items.flatMap(row=>(['manual','agent'] as const).filter(source=>source==='manual'?row.manualReceiptPresent:row.agentReceiptPresent).map(source=><button type="button" className="collection-receipt-card" key={row.id+':'+source} aria-label={source==='manual'?t('Open uploaded receipt','เปิดหลักฐานที่อัปโหลด'):t('Open agent receipt','เปิดหลักฐานจากระบบ')} data-record-id={row.id} onClick={()=>onOpen(row.id)}><ReceiptThumbnail access={access} row={row} source={source} thai={thai}/></button>))}
+ {items.flatMap(row=>(['manual','agent'] as const).filter(source=>source==='manual'?row.manualReceiptPresent:row.agentReceiptPresent).map(source=><button type="button" className="collection-receipt-card" key={row.id+':'+source} aria-label={source==='manual'?t('Open Uploaded Receipt','เปิดหลักฐานที่อัปโหลด'):t('Open Agent Receipt','เปิดหลักฐานจากระบบ')} data-record-id={row.id} onClick={()=>onOpen(row.id)}><ReceiptThumbnail access={access} row={row} source={source} thai={thai}/></button>))}
  </div>
- {error?<p role="alert">{t('Receipts unavailable.','ไม่สามารถโหลดหลักฐาน')}<button type="button" onClick={()=>void load(retryCursor.current)}>{t('Retry receipts','ลองโหลดหลักฐานอีกครั้ง')}</button></p>:next&&<button type="button" disabled={busy} onClick={()=>void load(next)}>{t('Load more receipts','โหลดหลักฐานเพิ่มเติม')}</button>}
+ {error?<p role="alert">{t('Receipts unavailable.','ไม่สามารถโหลดหลักฐาน')}<button type="button" className="secondary-button" onClick={()=>void load(retryCursor.current)}>{t('Retry Receipts','ลองโหลดหลักฐานอีกครั้ง')}</button></p>:next&&<button type="button" disabled={busy} onClick={()=>void load(next)}>{t('Load More Receipts','โหลดหลักฐานเพิ่มเติม')}</button>}
  </section>;
 }

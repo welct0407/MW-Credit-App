@@ -2,9 +2,13 @@ import {useLayoutEffect,useRef,type RefObject} from 'react';
 
 type Action={token:symbol;navigationKey:string;disabled:boolean};
 type Frame={key:string;node:HTMLElement;scrolls:[number,number][];top:number;left:number;width:number;background:string};
-type Gesture={id:number;x:number;y:number;dx:number;lastX:number;lastTime:number;velocity:number;button:HTMLButtonElement;token:symbol;locked:boolean;edge:boolean};
+type Gesture={id:number;x:number;y:number;dx:number;lastX:number;lastTime:number;velocity:number;button:HTMLButtonElement;token:symbol;navigationKey:string;locked:boolean;edge:boolean};
 type Layers={host:HTMLDivElement;front:HTMLDivElement;back:HTMLDivElement;width:number};
 const modalOpen=()=>!!document.querySelector('dialog[open],[aria-modal="true"]');
+// R225 B5: true only while a committed swipe clicks the Back button. The swipe has already slid the page, so changeView runs
+// no push or Back motion then (it would be a second slide; nav-motion.ts).
+let swipeCommit=false;
+export const swipeBackCommitting=()=>swipeCommit;
 /** A successful create can replace its temporary chooser/form branch with the saved record. */
 export function replaceBackTransition(parentKey:string){document.dispatchEvent(new CustomEvent('mw-back-replace',{detail:parentKey}))}
 const usable=(button:HTMLButtonElement|null):button is HTMLButtonElement=>!!button&&!button.disabled&&button.isConnected&&button.getClientRects().length>0&&getComputedStyle(button).visibility==='visible';
@@ -13,7 +17,10 @@ function horizontal(target:EventTarget|null,shell:HTMLElement){
  for(let node:Element|null=target;node;node=node.parentElement){
   const style=getComputedStyle(node);
   if(node.matches('input[type="range"],[role="slider"],audio,video'))return true;
-  if(node.scrollWidth>node.clientWidth+1&&(/^(auto|scroll)$/.test(style.overflowX)||node.matches('input,textarea,[contenteditable]')))return true;
+  if(node.matches('input,textarea,[contenteditable]')&&node.scrollWidth>node.clientWidth+1)return true;
+  // R225 B9: a horizontal scroller holds the swipe only while it is scrolled away from its left edge. At scrollLeft 0 a
+  // rightward drag cannot scroll it, so the swipe goes back (on phones the page itself, .borrower-record, is such a scroller).
+  if(node.scrollWidth>node.clientWidth+1&&/^(auto|scroll)$/.test(style.overflowX)&&node.scrollLeft>1)return true;
   if(node===shell)return false;
  }
  return true;
@@ -34,7 +41,7 @@ function capture(shell:HTMLElement,key:string):Frame{
 }
 function layer(frame:Frame,role:string,viewport:{left:number;top:number},width:number){
  const layer=document.createElement('div');layer.dataset.backLayer=role;
- Object.assign(layer.style,{position:'absolute',inset:'0',overflow:'hidden',background:frame.background==='rgba(0, 0, 0, 0)'?'white':frame.background,transform:'translate3d(0,0,0)'});
+ Object.assign(layer.style,{position:'absolute',inset:'0',overflow:'hidden',background:frame.background==='rgba(0, 0, 0, 0)'?'var(--bg-grouped)':frame.background,transform:'translate3d(0,0,0)'});
  const clone=frame.node.cloneNode(true) as HTMLElement;clone.style.width=width+'px';clone.style.margin='0';clone.style.position='relative';clone.style.left=(frame.left-viewport.left)+'px';clone.style.top=(frame.top-viewport.top)+'px';clone.querySelectorAll<HTMLElement>('.topbar,.live-bottom-nav,:scope>header,:scope>footer').forEach(node=>{node.style.visibility='hidden'});
  const canvases=Array.from(frame.node.querySelectorAll('canvas'));clone.querySelectorAll('canvas').forEach((canvas,index)=>{if(canvases[index]?.width&&canvases[index]?.height)canvas.getContext('2d')?.drawImage(canvases[index],0,0)});
  layer.append(clone);return{layer,clone,scrolls:frame.scrolls};
@@ -55,7 +62,10 @@ export function useSwipeBack(workspaceRef:RefObject<HTMLElement|null>,buttonRef:
    raf=0;
    const nextKey=key(),nextScope=latest.current.scope;
    if(nextScope!==currentScope){reset();frames=[];candidate=null;pendingBack=false;replaceParent=null;currentScope=nextScope}
-   if(gesture&&(latest.current.action?.token!==gesture.token||latest.current.action.disabled))reset();
+   // R225 B10a (owner, DEV: a back swipe after a partial receive moved and then snapped back): once the page is moving, a
+   // refresh that re-registers the same Back (a new token for the same page) or briefly disables it no longer drops the
+   // gesture; only a move to another page does. Before it moves, any change still stops it. The commit checks it again.
+   if(gesture&&(gesture.locked?latest.current.action?.navigationKey!==gesture.navigationKey:latest.current.action?.token!==gesture.token||!!latest.current.action?.disabled))reset();
    if(layers&&!settling)return;
    const current=frames.at(-1);
    if(!current)frames=[capture(shell,nextKey)];
@@ -106,13 +116,14 @@ export function useSwipeBack(workspaceRef:RefObject<HTMLElement|null>,buttonRef:
    if(event.touches.length!==1||!touch||!active||active.disabled||!usable(button)||modalOpen()||horizontal(event.target,shell)||frames.length<2)return;
    const standalone=matchMedia('(display-mode: standalone)').matches||(navigator as Navigator&{standalone?:boolean}).standalone===true;
    const safari=/Safari/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS|Android)/.test(navigator.userAgent);
-   gesture={id:touch.identifier,x:touch.clientX,y:touch.clientY,dx:0,lastX:touch.clientX,lastTime:performance.now(),velocity:0,button,token:active.token,locked:false,edge:touch.clientX<24&&safari&&!standalone};
+   gesture={id:touch.identifier,x:touch.clientX,y:touch.clientY,dx:0,lastX:touch.clientX,lastTime:performance.now(),velocity:0,button,token:active.token,navigationKey:active.navigationKey,locked:false,edge:touch.clientX<24&&safari&&!standalone};
    // Only an eligible in-app edge gesture claims Safari's otherwise competing history gesture.
    if(gesture.edge&&event.cancelable)event.preventDefault();
   };
   const move=(event:TouchEvent)=>{
    const current=gesture;if(!current)return;const touch=event.touches[0];
-   if(event.touches.length!==1||touch?.identifier!==current.id||latest.current.action?.token!==current.token||!usable(current.button)){finish(false);return}
+   const same=current.locked?latest.current.action?.navigationKey===current.navigationKey:latest.current.action?.token===current.token&&usable(current.button);
+   if(event.touches.length!==1||touch?.identifier!==current.id||!same){finish(false);return}
    const dx=touch.clientX-current.x,dy=Math.abs(touch.clientY-current.y),now=performance.now();
    if(!current.locked){
     if(dx< -8||dy>10&&dy>Math.abs(dx)){gesture=null;return}
@@ -128,11 +139,16 @@ export function useSwipeBack(workspaceRef:RefObject<HTMLElement|null>,buttonRef:
    if(!current.locked){gesture=null;if(current.edge&&event.changedTouches[0]&&Math.abs(event.changedTouches[0].clientX-current.x)<10&&Math.abs(event.changedTouches[0].clientY-current.y)<10&&event.target instanceof HTMLElement){if(event.cancelable)event.preventDefault();event.target.focus({preventScroll:true});event.target.click()}return}
    if(event.cancelable)event.preventDefault();suppressUntil=performance.now()+450;
    const active=latest.current.action,point=event.changedTouches[0],velocity=performance.now()-current.lastTime<100?current.velocity:0;
-   const commit=event.touches.length===0&&point?.identifier===current.id&&active?.token===current.token&&!active.disabled&&latest.current.buttonRef.current===current.button&&usable(current.button)&&!modalOpen()&&(current.dx>=(layers?.width??window.innerWidth)*.35||current.dx>=60&&velocity>.5);
+   // The Back shown now (it may be a re-registered button for the same page) is the one clicked.
+   const button=latest.current.buttonRef.current;
+   const commit=event.touches.length===0&&point?.identifier===current.id&&active?.navigationKey===current.navigationKey&&!active.disabled&&usable(button)&&!modalOpen()&&(current.dx>=(layers?.width??window.innerWidth)*.35||current.dx>=60&&velocity>.5);
    if(!commit){finish(false);return}
-   const oldKey=key();gesture=null;settling=true;committing=true;
-   try{current.button.click()}finally{committing=false}
-   requestAnimationFrame(()=>{update();finish(key()!==oldKey)});
+   const oldKey=key(),began=performance.now();gesture=null;settling=true;committing=true;
+   swipeCommit=true;try{button.click()}finally{committing=false;swipeCommit=false}
+   // The page changes on the next frame, or a few frames later when the device is busy; a Back that asks first (a dialog) or
+   // does not move springs back.
+   const settle=()=>{update();if(key()!==oldKey||modalOpen()||performance.now()-began>300)finish(key()!==oldKey);else requestAnimationFrame(settle)};
+   requestAnimationFrame(settle);
   };
   const cancel=()=>finish(false);
   const additional=(event:TouchEvent)=>{if(event.touches.length>1)cancel()};

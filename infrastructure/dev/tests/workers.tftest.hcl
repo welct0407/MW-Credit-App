@@ -60,6 +60,23 @@ run "reject_unprepared_agent_route" {
   variables { agent_receipt_api = { enabled = true, policy_version = "1" } }
   expect_failures = [google_cloud_run_v2_service.command_api]
 }
+run "review_app_default_off" {
+  command = plan
+  plan_options { target = [google_cloud_run_v2_service.command_api] }
+  assert {
+    condition     = alltrue([for e in google_cloud_run_v2_service.command_api[0].template[0].containers[0].env : e.name != "REVIEW_APP_ENABLED"])
+    error_message = "The Review page switch must stay absent by default."
+  }
+}
+run "review_app_without_agent_receipt_api" {
+  command = plan
+  plan_options { target = [google_cloud_run_v2_service.command_api] }
+  variables { review_app_enabled = true }
+  assert {
+    condition     = one([for e in google_cloud_run_v2_service.command_api[0].template[0].containers[0].env : e.value if e.name == "REVIEW_APP_ENABLED"]) == "true" && alltrue([for e in google_cloud_run_v2_service.command_api[0].template[0].containers[0].env : !startswith(e.name, "AGENT_RECEIPT_")]) && length(google_secret_manager_secret_iam_member.command_agent_receipt_policy) == 0
+    error_message = "DEV Review needs only REVIEW_APP_ENABLED=true; the machine receipt API and its policy stay off."
+  }
+}
 run "api_enrollment_without_dispatch" {
   command = plan
   plan_options { target = [google_cloud_run_v2_service.command_api, module.workers] }

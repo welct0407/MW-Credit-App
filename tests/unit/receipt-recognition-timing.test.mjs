@@ -97,8 +97,10 @@ test('R142 one status element per form, reused in place, focus never moved, pick
   assert.match(source,/<p className="field-help" role="status" style=\{uploadText\?undefined:\{margin:0\}\}>\{uploadText\}<\/p><ReceiptPicker /,name);
   assert.doesNotMatch(source,/reading:|offline:/,name);
  }
- // Focus: none of these forms moves focus for a status change (the receiving form keeps its two existing, unrelated calls).
- assert.deepEqual([receive,close,correction,manual].map(source=>source.split('.focus(').length-1),[2,0,0,0]);
+ // Focus: none of these forms moves focus for a status change (the receiving form keeps its two existing, unrelated calls,
+ // and R225 B4's step-heading focus in the sheet, UX-R225-B4-01, which follows a step change, not a status line).
+ assert.deepEqual([receive,close,correction,manual].map(source=>source.split('.focus(').length-1),[3,0,0,0]);
+ assert.match(receive,/const target=state==='posted'\|\|state==='queued'\?savedTitle\.current:[^\n]*target\?\.focus\(\{preventScroll:true\}\)\},\[state,sheet\]\);/);
  assert.match(picker,/aria-busy=\{busy\|\|preparing\}/);
  // No progress bar (R142-UX-07), no banner or toast (R142-UX-09).
  for(const source of [receive,close,correction,manual])assert.doesNotMatch(source,/<progress|role="progressbar"/);

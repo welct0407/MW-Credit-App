@@ -1,6 +1,6 @@
 // Self-contained (no relative imports) so unit tests can load it directly.
 /** V169 per-account theme colour (owner decisions of 16 December 2026). The partner's colour X fills the header and the
- * bottom navigation, tints the section and group heading fills and drives the accent family; null is "Environment colour",
+ * bottom navigation, tints the section and group heading fills and drives the tint family (R225: both appearances); null is "Environment colour",
  * today's look exactly (every variable is removed and the stylesheet fallbacks apply). The environment stays visible: the
  * theme-color meta (usePwa.ts), the header's environment border and the DEV tag do not use these variables.
  * The colour is applied as inline custom properties on <html> (CSSOM: the CSP forbids inline scripts, not this), and a
@@ -18,11 +18,21 @@ export const THEME_PRESETS:readonly ThemePreset[]=Object.freeze([
 ].map(preset=>Object.freeze(preset)));
 /** The stored and sent form: lowercase #rrggbb (the V169 column CHECK and the preference contract). */
 export const THEME_PATTERN=/^#[0-9a-f]{6}$/;
-export const THEME_VARIABLES=['--theme-fill','--theme-on-fill','--accent','--accent-soft','--accent-strong','--theme-section-fill','--theme-group-fill','--theme-strip-separator'] as const;
+/** R225 B2: the tint family for both appearances (tokens.css picks the light or dark member with prefers-color-scheme). R225 B3
+ * (UX-APPLE-NAV-01): the bars are neutral, so the R224 header and heading fills (--theme-fill, --theme-on-fill,
+ * --theme-section-fill, --theme-group-fill, --theme-strip-separator) and the --accent aliases are retired. */
+export const THEME_VARIABLES=['--tint-l','--tint-d','--tint-fill','--tint-on-fill','--tint-soft-l','--tint-soft-d','--tint-edge-l','--tint-edge-d'] as const;
 export type ThemeVariables=Record<typeof THEME_VARIABLES[number],string>;
-/** Set on <html> while a colour is applied; the stylesheet shows the environment border on the filled header with it. */
+/** Set on <html> while a colour is applied (the pre-render mirror and the tests read it). */
 export const THEME_ATTRIBUTE='data-theme-colour';
-const DARK_TEXT='#202124',BLACK='#000000',LIGHT_TEXT='#ffffff',MINIMUM=4.5;
+const DARK_TEXT='#202124',BLACK='#000000',LIGHT_TEXT='#ffffff',MINIMUM=4.5,UI_MINIMUM=3;
+/** The surfaces of each appearance (tokens.css): grouped ground and cell; dark adds the elevated surface. The text grade must
+ * reach 4.5:1 on the harder one (#f2f2f7 light, #2c2c2e dark); the button edge is drawn when the fill is under 3:1 on any. */
+export const LIGHT_SURFACES=['#ffffff','#f2f2f7'] as const,DARK_SURFACES=['#000000','#1c1c1e','#2c2c2e'] as const;
+const LIGHT_HARDEST='#f2f2f7',DARK_HARDEST='#2c2c2e',DARK_CELL='#1c1c1e';
+/** R225 B7 (Liquid Glass, Echo's spec 2): a secondary button's tint label sits on the clear glass fill, composited on the cell:
+ * rgba(118,118,128,.12) on #ffffff is #efeff0, rgba(118,118,128,.26) on #1c1c1e is #333337. The text grade reaches 4.5:1 there too. */
+export const GLASS_SURFACES={light:'#efeff0',dark:'#333337'} as const;
 
 export const validThemeColour=(value:unknown):value is string=>typeof value==='string'&&THEME_PATTERN.test(value);
 /** A typed custom colour: surrounding spaces and the leading # are optional and letters may be upper case; the result is the
@@ -42,26 +52,34 @@ const linear=(channel:number)=>{const c=channel/255;return c<=0.04045?c/12.92:((
 export const luminance=(hex:string)=>{const [r,g,b]=rgb(hex).map(linear);return 0.2126*r+0.7152*g+0.0722*b};
 export function contrastRatio(a:string,b:string){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05)}
 
-/** The variables for colour X: the fill is X; text on it is white when white reaches 4.5:1, else the near-black #202124 when
- * it reaches 4.5:1, else whichever of white and black contrasts more (at least about 4.58:1 for every colour); the soft accent
- * is 10% X in white; the accent is X darkened in 10% steps until it reaches 4.5:1 on the soft tint; the strong accent is the
- * accent with 35% black; the section and group heading fills are 16% and 8% X in white; with dark header text (a light fill)
- * a 1px separator in that text colour sets the environment strip off the fill, otherwise the separator is transparent. */
+/** The variables for colour X (R225 B2, both appearances from one pure function; no scheme argument, no matchMedia).
+ * - Text and icon grade: light --tint-l is X mixed toward black in 10% steps until it reaches 4.5:1 on #f2f2f7, on the glass
+ *   button fill #efeff0 (R225 B7) and on its own soft background; dark --tint-d is X mixed toward white in 10% steps until
+ *   4.5:1 on #2c2c2e, on the glass fill #333337 and on its own soft background (UX-R225-B2-05). Step 10 is black or
+ *   white, which passes on every one of them, so every colour passes. Non-text UI (selected tab, switch, focus ring,
+ *   links) uses the same tint, so it is above 3:1 by construction.
+ * - Fill: --tint-fill is X itself, with --tint-on-fill: white when white reaches 4.5:1, else #202124 when it does, else
+ *   whichever of white and black contrasts more (at least about 4.58:1 for every colour).
+ * - Soft: 10% X in white (light), 10% X over the dark cell #1c1c1e (dark; was 16% before UX-R225-B2-05).
+ * - Edge: the tint of that appearance when the fill is under 3:1 against any of its surfaces (a 1px border keeps a light
+ *   fill visible on white, a dark fill on black), else transparent.
+*/
 const onFill=(hex:string)=>{const white=contrastRatio(LIGHT_TEXT,hex);if(white>=MINIMUM)return LIGHT_TEXT;if(contrastRatio(DARK_TEXT,hex)>=MINIMUM)return DARK_TEXT;return contrastRatio(BLACK,hex)>white?BLACK:LIGHT_TEXT};
+const toward=(hex:string,target:string,surfaces:readonly string[])=>{const short=(tint:string)=>surfaces.some(surface=>contrastRatio(tint,surface)<MINIMUM);let tint=hex;for(let step=1;step<=10&&short(tint);step++)tint=mix(hex,target,1-step/10);return tint};
+const edge=(hex:string,tint:string,surfaces:readonly string[])=>surfaces.some(surface=>contrastRatio(hex,surface)<UI_MINIMUM)?tint:'transparent';
 export function deriveTheme(hex:string):ThemeVariables{
  if(!validThemeColour(hex))throw Error('invalid_theme_colour');
- const soft=mix(hex,'#ffffff',0.1);
- let accent=hex;for(let step=1;step<=10&&contrastRatio(accent,soft)<MINIMUM;step++)accent=mix(hex,'#000000',1-step/10);
- const text=onFill(hex);
+ const softLight=mix(hex,'#ffffff',0.1),softDark=mix(hex,DARK_CELL,0.1);
+ const light=toward(hex,'#000000',[LIGHT_HARDEST,GLASS_SURFACES.light,softLight]),dark=toward(hex,'#ffffff',[DARK_HARDEST,GLASS_SURFACES.dark,softDark]),text=onFill(hex);
  return {
-  '--theme-fill':hex,
-  '--theme-on-fill':text,
-  '--accent':accent,
-  '--accent-soft':soft,
-  '--accent-strong':mix(accent,'#000000',0.65),
-  '--theme-section-fill':mix(hex,'#ffffff',0.16),
-  '--theme-group-fill':mix(hex,'#ffffff',0.08),
-  '--theme-strip-separator':text===LIGHT_TEXT?'transparent':text,
+  '--tint-l':light,
+  '--tint-d':dark,
+  '--tint-fill':hex,
+  '--tint-on-fill':text,
+  '--tint-soft-l':softLight,
+  '--tint-soft-d':softDark,
+  '--tint-edge-l':edge(hex,light,LIGHT_SURFACES),
+  '--tint-edge-d':edge(hex,dark,DARK_SURFACES),
  };
 }
 

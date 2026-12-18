@@ -23,7 +23,7 @@ export function LoanDefault({access,item,thai,onBack,onApplied,onEditLoan}:{acce
  const messages:Record<string,string>={
   amount:t(`Enter whole baht from ฿1 to ${wholeBaht(plan.maxAmount)}.`,`ระบุจำนวนเต็มบาทตั้งแต่ ฿1 ถึง ${wholeBaht(plan.maxAmount)}`),
   'partial-type':t('Only Daily interest loans can take a partial loss. Use the full amount to write off and close.','การตัดหนี้สูญบางส่วนใช้ได้กับสินเชื่อดอกเบี้ยรายวันเท่านั้น ใช้ยอดเต็มเพื่อตัดหนี้สูญและปิดสินเชื่อ'),
-  'rate-missing':t('Original Daily Interest Rate is missing. Set it in Edit loan before recording this loss.','ยังไม่มีอัตราดอกเบี้ยรายวันเริ่มต้น กรุณาระบุในแก้ไขสินเชื่อก่อนบันทึกหนี้สูญนี้'),
+  'rate-missing':t('Original Daily Interest Rate is missing. Set it in Edit Loan before recording this loss.','ยังไม่มีอัตราดอกเบี้ยรายวันเริ่มต้น กรุณาระบุในแก้ไขสินเชื่อก่อนบันทึกหนี้สูญนี้'),
   'same-day':t('A loss was already recorded today. Record the next one tomorrow, or Undo Default first.','บันทึกหนี้สูญไปแล้ววันนี้ บันทึกครั้งถัดไปพรุ่งนี้ หรือยกเลิกการผิดนัดก่อน'),
   'unpaid-unavailable':t('Unpaid charges could not be read. Go back and refresh the loan before recording a loss.','อ่านรายการเรียกเก็บค้างชำระไม่ได้ กลับไปโหลดสินเชื่อใหม่ก่อนบันทึกหนี้สูญ')};
  const keepHelp=plan.keepReason==='fully-lost'?t('The principal is already fully lost; only write off and close remains.','เงินต้นถูกตัดเป็นหนี้สูญทั้งหมดแล้ว เหลือเพียงตัดหนี้สูญและปิดสินเชื่อ')
@@ -43,24 +43,24 @@ export function LoanDefault({access,item,thai,onBack,onApplied,onEditLoan}:{acce
   <div><dt>{t('Keep unpaid charges for collection','เก็บรายการเรียกเก็บค้างชำระไว้ติดตาม')}</dt><dd>{plan.keep?t('Yes','ใช่'):t('No','ไม่')}</dd></div>
  </dl>;
  if(command)return <OperationConfirm key={command.requestId} access={access} command={command} domain="loan" label={heading} thai={thai} onBack={()=>{setCommand(null);setBlockedCode('')}} onApplied={onApplied} onBlocked={setBlockedCode}>{detail}<p>{summary}</p>{blockedHint&&<p role="alert">{blockedHint}</p>}</OperationConfirm>;
- return <section className="borrower-record loan-default" aria-label={t('Default loan','บันทึกผิดนัด')}>
-  <div className="related-loans-heading"><HeaderBack navigationKey="loan-default" className="icon-action" aria-label={t('Back to loan details','กลับรายละเอียดสินเชื่อ')} onClick={onBack}><Icon name="back"/></HeaderBack><h2>{t('Default loan','บันทึกผิดนัด')} · {item.borrowerDisplayName}</h2></div>
+ return <section className="borrower-record loan-default" aria-label={t('Default Loan','บันทึกผิดนัด')}>
+  <div className="related-loans-heading"><HeaderBack navigationKey="loan-default" barTitle={t('Default Loan','บันทึกผิดนัด')} className="icon-action" aria-label={t('Back to Loan Details','กลับไปที่รายละเอียดสินเชื่อ')} onClick={onBack}><Icon name="back"/></HeaderBack><h2>{t('Default Loan','บันทึกผิดนัด')} · {item.borrowerDisplayName}</h2></div>
   {loadError&&<p role="alert">{t('Default Loan is unavailable. Try again when connected.','บันทึกผิดนัดไม่ได้ ลองอีกครั้งเมื่อเชื่อมต่อ')}<button type="button" onClick={()=>void load()}>{t('Retry','ลองอีกครั้ง')}</button></p>}
   <form onSubmit={event=>{event.preventDefault();review()}}>
-   <section className="close-summary" aria-label={t('Current position','สถานะปัจจุบัน')}><dl>
-    <div><dt>{t('Outstanding principal','เงินต้นคงเหลือ')}</dt><dd>{outstandingText}</dd></div>
+   <section className="close-summary" aria-label={t('Current Position','สถานะปัจจุบัน')}><dl>
+    <div><dt>{t('Outstanding principal','เงินต้นคงค้าง')}</dt><dd>{outstandingText}</dd></div>
     <div><dt>{t('Unpaid charges','รายการเรียกเก็บค้างชำระ')}</dt><dd>{unpaid}</dd></div>
     {item.type==='ดอกเบี้ยรายวัน'&&<div><dt>{t('Current daily interest','ดอกเบี้ยรายวันปัจจุบัน')}</dt><dd>{wholeBaht(item.currentDailyInterest)}</dd></div>}
    </dl></section>
    {/* R109-UX-P01: what blocks Review sits right under the position, above the fold on a phone. */}
-   {plan.blockers.filter(code=>code!=='amount').map(code=><p role="alert" key={code}>{messages[code]}{code==='rate-missing'&&<button type="button" onClick={onEditLoan}>{t('Edit loan','แก้ไขสินเชื่อ')}</button>}{code==='unpaid-unavailable'&&<button type="button" onClick={onBack}>{t('Back to loan details','กลับรายละเอียดสินเชื่อ')}</button>}</p>)}
+   {plan.blockers.filter(code=>code!=='amount').map(code=><p role="alert" key={code}>{messages[code]}{code==='rate-missing'&&<button type="button" onClick={onEditLoan}>{t('Edit Loan','แก้ไขสินเชื่อ')}</button>}{code==='unpaid-unavailable'&&<button type="button" onClick={onBack}>{t('Back to Loan Details','กลับไปที่รายละเอียดสินเชื่อ')}</button>}</p>)}
    {!plan.fullyLost&&<label><span className="field-title">{t('Principal loss amount','จำนวนเงินต้นที่ตัดเป็นหนี้สูญ')}</span><input {...wholeNumberProps} name="defaultLossAmount" required value={amountText} aria-describedby="default-loss-amount-help" aria-invalid={plan.blockers.includes('amount')} onChange={event=>setAmountText(normalizeWhole(event.target.value))}/></label>}
-   {!plan.fullyLost&&<p className="field-help" id="default-loss-amount-help">{t(`Whole baht, ฿1 to ${wholeBaht(plan.maxAmount)}`,`จำนวนเต็มบาท ฿1 ถึง ${wholeBaht(plan.maxAmount)}`)}{plan.amount!==null&&Number(plan.amount)<plan.maxAmount&&<> <button type="button" className="text-action" onClick={()=>setAmountText(String(plan.maxAmount))}>{t('Use full amount','ใช้ยอดเต็ม')}</button></>}</p>}
+   {!plan.fullyLost&&<p className="field-help" id="default-loss-amount-help">{t(`Whole baht, ฿1 to ${wholeBaht(plan.maxAmount)}`,`จำนวนเต็มบาท ฿1 ถึง ${wholeBaht(plan.maxAmount)}`)}{plan.amount!==null&&Number(plan.amount)<plan.maxAmount&&<> <button type="button" className="text-action" onClick={()=>setAmountText(String(plan.maxAmount))}>{t('Use Full Amount','ใช้ยอดเต็ม')}</button></>}</p>}
    {!plan.fullyLost&&plan.blockers.includes('amount')&&<p role="alert">{messages.amount}</p>}
    <label><span className="field-title">{t('Keep unpaid charges for collection','เก็บรายการเรียกเก็บค้างชำระไว้ติดตาม')}</span><input type="checkbox" name="keepCharges" checked={plan.keep} disabled={plan.keepForced!==null} aria-describedby="default-loss-keep-help" onChange={event=>setKeepChoice(event.target.checked)}/></label>
    <p className="field-help" id="default-loss-keep-help">{keepHelp}</p>
    {plan.outcome&&<><h3>{heading}</h3><p aria-live="polite">{summary}</p></>}
-   <button type="submit" disabled={reviewDisabled}>{t('Review default','ตรวจสอบการบันทึกผิดนัด')}</button>
+   <button type="submit" disabled={reviewDisabled}>{t('Review Default','ตรวจสอบการบันทึกผิดนัด')}</button>
   </form>
  </section>;
 }

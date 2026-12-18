@@ -13,6 +13,12 @@ const pick = ([en, th]: [string, string], thai: boolean) => thai ? th : en;
  * cached row renders an empty label, as the pre-R190 object lookup did, instead of failing the board). Own keys only, so
  * a name such as 'toString' is unknown too. */
 export const collectionStatusText = (status: CollectionStatus, thai: boolean): string => typeof status === 'string' && Object.hasOwn(STATUS, status) ? pick(STATUS[status], thai) : '';
+/** R225 B5 (UX-R225-B5-01, decision 14): a group heading shows the status in Title Case ("Long Overdue"); the status word in a
+ * row stays sentence case. Display only: the status values and the Thai words are the same. */
+export const collectionStatusHeading = (status: CollectionStatus, thai: boolean): string => {
+  const text = collectionStatusText(status, thai);
+  return thai ? text : text.replace(/(^|\s)([a-z])/g, (_, space: string, letter: string) => space + letter.toUpperCase());
+};
 /** A usable count is a whole number (Number.isSafeInteger): null, undefined, NaN, Infinity and fractions are not. The late
  * part also needs 1 or more; a payment count of 0 or less reads "paid today". */
 const usable = (value: unknown): value is number => Number.isSafeInteger(value);

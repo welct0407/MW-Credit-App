@@ -76,14 +76,17 @@ test('AppSheet colors are presentation only with neutral surfaces and themed hea
  const logo=page.locator('.brand-logo');
  await expect.poll(()=>logo.evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth>0)).toBe(true);
  await expect(logo).toHaveAttribute('alt','Loan Manager');
- for(const [theme,color,tint,selected] of [['dev','rgb(232, 113, 10)','rgb(255, 255, 255)','rgb(241, 241, 241)'],['prod','rgb(216, 27, 96)','rgb(255, 255, 255)','rgb(241, 241, 241)']]){
+ for(const [theme,color,tint,selected] of [['dev','rgb(232, 113, 10)','rgb(255, 255, 255)','rgb(242, 242, 242)'],['prod','rgb(216, 27, 96)','rgb(255, 255, 255)','rgb(242, 242, 242)']]){
   await page.getByRole('group',{name:'Theme preview'}).getByRole('button',{name:theme.toUpperCase(),exact:true}).click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-preview-theme',theme);
   await expect(logo).toHaveAttribute('src',theme==='dev'?/loan-manager-logo-dev-orange/:/loan-manager-logo-prod-pink/);
   await expect.poll(()=>logo.evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth>0)).toBe(true);
-  await expect(page.locator('.topbar')).toHaveCSS('border-top-color',color);
+  // R225 B3 (NAV-01, NAV-05): the bar is neutral and translucent in every environment; the environment colour is the tag.
+  await expect(page.locator('.topbar')).toHaveCSS('border-top-width','0px');
   await expect(page.getByText('Colors only · no environment change',{exact:true})).toBeVisible();
-  await expect(page.locator('.topbar')).toHaveCSS('background-color',color);
+  // R225 B7: the bar is the translucent glass bar (--bar-bg: 7% of the selected colour over white at .70), never the environment fill.
+  await expect.poll(()=>page.locator('.topbar').evaluate(bar=>{const probe=document.createElement('span');probe.style.backgroundColor='var(--bar-bg)';bar.append(probe);const want=getComputedStyle(probe).backgroundColor;probe.remove();const got=getComputedStyle(bar).backgroundColor;return got===want&&/[/,] 0\.7\d*\)$/.test(got)})).toBe(true);
+  await expect(page.locator('.topbar .env-tag')).toHaveText(theme.toUpperCase());await expect(page.locator('.topbar .env-tag')).toHaveCSS('background-color',color);
   for(const metric of await page.locator('.metric,.list-panel,.detail-panel').all())await expect(metric).toHaveCSS('background-color',tint);
   for(const label of await page.locator('.metric > span,.metric > strong,.metric small,.status').all())await expect(label).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
   await noOverflow(page);

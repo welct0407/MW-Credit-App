@@ -1,4 +1,4 @@
-import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences} from './live-controls';
+import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences,paymentPosted} from './live-controls';
 function _preparedWire(value:any){const{data,...metadata}=value;return{...metadata,schemaVersion:2,generation:'fixture-'+value.domain,nextCursor:null,patches:Object.entries(data??{}).map(([key,value])=>({key,mode:'replace',value}))}}
 
 import {test,expect} from './fixtures/test';
@@ -50,7 +50,7 @@ async function mockApi(page:any,recognition:(route:any)=>Promise<void>|void){
 }
 const recognized=(extra:any={})=>(r:any)=>r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,status:'recognized',provider:'gemini',suggestion,warnings:[],...extra})});
 async function openForm(page:any){
- await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive selected charges'}).click();
+ await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();
  await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();
 }
 const amountBox=(page:any)=>page.getByRole('textbox',{name:/^Amount received(?: \*)?$/});
@@ -67,8 +67,8 @@ test('R075 recognized slip fills empty fields, runs Auto-assign and posts schema
  await expect(page.getByText(/business date/).first()).toContainText('07-Oct (slip) · business date 08-Oct');
  expect(state.recognitionCalls).toBe(1);await expect.poll(()=>state.autoAssignBodies.length).toBe(1);expect(state.autoAssignBodies[0]).toEqual({amountReceived:'110',lineVersion:11});
  await expect(page.locator('output')).toContainText('Allocated฿110');
- await page.getByRole('button',{name:'Review payment',exact:true}).click();await expect(page.locator('.selected-payment')).toContainText('SYNREF123456');await expect(page.locator('.selected-payment')).not.toContainText('14:35');await expect(page.locator('.selected-payment')).not.toContainText('Transfer time');
- await page.getByRole('button',{name:'Confirm payment'}).click();await expect(page.locator('.payment-success')).toContainText('Payment received');
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(page.locator('.selected-payment')).toContainText('SYNREF123456');await expect(page.locator('.selected-payment')).not.toContainText('14:35');await expect(page.locator('.selected-payment')).not.toContainText('Transfer time');
+ await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');
  expect(state.posted).toHaveLength(1);
  expect(state.posted[0]).toMatchObject({schemaVersion:11,paymentDate:'2026-10-07',bankReference:'SYNREF123456',transferTime:'14:35',amountReceived:'110',paymentMethod:'Bank Transfer',cashAccountId:'synthetic-account'});
  expect(state.recognitionCalls).toBe(1);
@@ -81,7 +81,7 @@ test('R075 typed amount is preserved with a warning and Use slip amount replaces
  await expect(mismatch).toBeVisible();await expect(amountBox(page)).toHaveValue('100');
  await expect(accountBox(page)).toHaveValue('synthetic-account');await expect(page.locator('input.slip-reference')).toHaveValue('SYNREF123456');
  expect(state.autoAssignBodies).toHaveLength(0);
- await mismatch.getByRole('button',{name:'Use slip amount'}).click();
+ await mismatch.getByRole('button',{name:'Use Slip Amount'}).click();
  await expect(amountBox(page)).toHaveValue('110');await expect(mismatch).toHaveCount(0);
 });
 
@@ -90,10 +90,10 @@ test('R075 duplicate bank reference warns on the form and on review without bloc
  await openForm(page);await attach(page);
  const warn=page.getByText('This reference is already on a recorded payment.');
  await expect(warn).toHaveCount(1);await expect(warn).toBeVisible();
- await expect(page.getByRole('button',{name:'Review payment',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Review payment',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();
  await expect(page.locator('.selected-payment').getByText('This reference is already on a recorded payment.')).toBeVisible();
- await page.getByRole('button',{name:'Confirm payment'}).click();await expect(page.locator('.payment-success')).toContainText('Payment received');
+ await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');
  expect(state.posted).toHaveLength(1);expect(state.posted[0].bankReference).toBe('SYNREF123456');
 });
 
@@ -104,7 +104,7 @@ test('R075 unavailable recognition leaves the form manual and a manual payment s
  await expect(amountBox(page)).toHaveValue('');await expect(accountBox(page)).toHaveValue('');await expect(page.locator('input.slip-reference')).toHaveValue('');await expect(page.locator('input[type=time]')).toHaveCount(0);
  expect(state.autoAssignBodies).toHaveLength(0);
  await accountBox(page).selectOption('synthetic-account');await amountBox(page).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.getByRole('button',{name:'Review payment',exact:true}).click();await page.getByRole('button',{name:'Confirm payment'}).click();await expect(page.locator('.payment-success')).toContainText('Payment received');
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');
  expect(state.posted[0]).toMatchObject({schemaVersion:11,paymentDate:'2026-10-08',amountReceived:'110',bankReference:null,transferTime:null});
 });
 
@@ -117,9 +117,9 @@ test('R095 a new payer for a borrower with payer lines is information only and p
  await expect(page.locator('p.field-help[role=status]').filter({hasText:'payer'})).toHaveText('Will be added as another payer for this borrower.');
  await expect(page.locator('.recognition-note').filter({hasText:/payer/i})).toHaveCount(0);
  expect(headers[0]['x-borrower-id']).toBe(borrower.id);
- await page.getByRole('button',{name:'Review payment',exact:true}).click();
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();
  await expect(page.locator('.selected-payment p.field-summary').filter({hasText:'Payer added'})).toHaveText('Payer added: MR. SOMCHAI J***');
- await page.getByRole('button',{name:'Confirm payment'}).click();await expect(page.locator('.payment-success')).toContainText('Payment received');
+ await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');
  expect(state.posted[0]).toMatchObject({schemaVersion:11,payerLines:{before:'Somsak Jaidee',after},bankReference:'SYNREF123456',paymentMethod:'Bank Transfer'});
 });
 
@@ -134,7 +134,7 @@ test('R095 a first payer name says it will be saved (EN and Thai) and posts sche
  await expect(page.locator('p.field-summary').filter({hasText:'ผู้โอนในสลิป'})).toHaveText('ผู้โอนในสลิป: นาย สมชาย ใจดี');
  await expect(page.locator('p.field-help[role=status]').filter({hasText:'จะบันทึกเป็นชื่อผู้โอน'})).toHaveText('จะบันทึกเป็นชื่อผู้โอนของผู้กู้รายนี้');
  await chooseLanguagePreservingForm(page,'EN');
- await page.getByRole('button',{name:'Review payment',exact:true}).click();await page.getByRole('button',{name:'Confirm payment'}).click();await expect(page.locator('.payment-success')).toContainText('Payment received');
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');
  expect(state.posted[0]).toMatchObject({schemaVersion:11,payerLines:{before:null,after:'นาย สมชาย ใจดี'}});
 });
 
@@ -146,8 +146,8 @@ test('R095 an already listed payer or no payer read adds nothing and keeps schem
   await expect(amountBox(page)).toHaveValue('110');
   await expect(page.getByText(/Payer on slip/)).toHaveCount(payer.slipName?1:0);
   await expect(page.getByText(/Will be (added|saved)/)).toHaveCount(0);
-  await page.getByRole('button',{name:'Review payment',exact:true}).click();await expect(page.getByText(/Payer added/)).toHaveCount(0);
-  await page.getByRole('button',{name:'Confirm payment'}).click();await expect(page.locator('.payment-success')).toContainText('Payment received');
+  await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(page.getByText(/Payer added/)).toHaveCount(0);
+  await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');
   expect(state.posted[0].schemaVersion).toBe(11);expect(state.posted[0].payerLines).toBeNull();
  }
 });

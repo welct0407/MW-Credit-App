@@ -110,7 +110,7 @@ test('wording: failure reasons, progress row, sources line and placeholder title
  // The answering model closes the line under a reply; either part may be absent.
  assert.equal(metaLine('Checked: database (2 queries)','Gemini 4 Argon'),'Checked: database (2 queries) · Gemini 4 Argon');
  assert.equal(metaLine('','Gemini 4 Argon'),'Gemini 4 Argon');assert.equal(metaLine('ตรวจแล้ว: ผลรวม',null),'ตรวจแล้ว: ผลรวม');assert.equal(metaLine(),'');
- assert.equal(threadTitle('New chat',true),'แชทใหม่');assert.equal(threadTitle('Payoff A',true),'Payoff A');
+ assert.equal(threadTitle('New chat',true),'แชทใหม่');assert.equal(threadTitle('New chat',false),'New Chat');assert.equal(threadTitle('Payoff A',true),'Payoff A');
  const now=Date.parse('2026-10-23T12:00:00Z');
  assert.equal(relativeTime('2026-10-23T11:55:00Z',false,now),'5 minutes ago');assert.equal(relativeTime('2026-10-22T12:00:00Z',false,now),'yesterday');
  assert.equal(relativeTime('2026-10-01T12:00:00Z',false,now),null);assert.equal(relativeTime(null,false,now),null);
@@ -119,7 +119,7 @@ test('failed replies offer Edit question, Choose model, New chat or Retry by cod
  for(const code of ['TURN_TIMEOUT','TOOL_ROUNDS_EXCEEDED','PROMPT_BLOCKED'])assert.equal(failureAction(code),'edit',code);
  assert.equal(failureAction('MODEL_UNAVAILABLE'),'model');assert.equal(failureAction('thread_full'),'new');
  for(const code of ['unavailable','MODEL_TIMEOUT','lost','GROUNDING_EXCEEDED','INTERNAL',undefined])assert.equal(failureAction(code),'retry',String(code));
- assert.equal(failureActionLabel('edit',false),'Edit question');assert.equal(failureActionLabel('edit',true),'แก้คำถาม');assert.equal(failureActionLabel('model',false),'Choose model');
+ assert.equal(failureActionLabel('edit',false),'Edit Question');assert.equal(failureActionLabel('edit',true),'แก้คำถาม');assert.equal(failureActionLabel('model',false),'Choose Model');
 });
 test('chat origin: the exact Cloud Run origin of the same environment only',()=>{
  assert.equal(chatOriginAllowed('https://mw-credit-app-chat-dev-pvrgvyg3oq-as.a.run.app','dev'),true);
