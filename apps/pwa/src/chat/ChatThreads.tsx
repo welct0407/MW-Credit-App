@@ -1,6 +1,7 @@
 import type React from 'react';
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import {Icon} from '../Icon';
+import {ListLead} from '../ListLead';
 import {displayDateWithYear} from '../display-date';
 import {threadTitle,relativeTime,bangkokDate,deleteFailureText} from './chat-text';
 import type {ChatModel,ChatThread} from './chat-client';
@@ -61,6 +62,7 @@ export function ChatThreads({threads,currentId,models,archived,busy,error,hasMor
  const when=(thread:ChatThread)=>{const at=thread.lastMessageAt??thread.createdAt;if(!at)return '';return relativeTime(at,thai)??displayDateWithYear(bangkokDate(at),thai)};
  const trimmed=draft.trim(),validTitle=trimmed.length>0&&[...trimmed].length<=120&&!/[\u0000-\u001f]/u.test(trimmed);
  const rowControls=(thread:ChatThread)=><>
+  {/* R225 B9: the thread row leads with the chat icon tile (decorative). */}<ListLead icon="chat"/>
   <button type="button" className="chat-thread-open" aria-current={thread.id===currentId?'true':undefined} onClick={()=>onOpen(thread)}>
    <span className="chat-thread-title">{threadTitle(thread.title,thai)}</span>
    <span className="chat-thread-meta"><span className="chat-model-badge">{modelLabel(thread.model)}</span><span>{when(thread)}</span></span>

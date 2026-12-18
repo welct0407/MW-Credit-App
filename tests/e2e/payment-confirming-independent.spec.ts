@@ -13,13 +13,13 @@ async function show(page:Page,context:BrowserContext,uid:string,payment:any){
  // Offline once the harness has loaded: the page reads the stored bundle.
  await context.setOffline(true);await page.evaluate(()=>(window as any).selectBackCase('prepared-payment'));
 }
-const actions=['Correct Payment','Move Interest','Delete Payment'];
+const actions=['Edit Payment','Move Interest','Delete Payment'];
 test('a confirming payment titles its disabled actions "Available once confirmed"; an offline one keeps its titles',async({page,context})=>{
  await show(page,context,'confirming-titles',row('pending',{localPending:{requestId:'own-request',at:1}}));
  await expect(page.getByRole('status').filter({hasText:'Confirming…'})).toBeVisible();
  for(const name of actions){const button=page.getByRole('button',{name,exact:true});await expect(button).toBeDisabled();await expect(button).toHaveAttribute('title','Available once confirmed')}
  await page.evaluate(()=>(window as any).selectBackCase(null));
  await page.evaluate(async()=>{const w=window as any,bundle=await w.__syncRepo.readDataset('records');bundle.data.payments=[{...bundle.data.payments[0],id:'settled',localPending:undefined}];await w.__syncRepo.saveDataset('records',bundle,await w.__syncRepo.readRevision());w.__paymentId='settled';w.selectBackCase('prepared-payment')});
- await expect(page.getByRole('button',{name:'Correct Payment',exact:true})).toBeVisible();await expect(page.getByRole('status').filter({hasText:'Confirming…'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Edit Payment',exact:true})).toBeVisible();await expect(page.getByRole('status').filter({hasText:'Confirming…'})).toHaveCount(0);
  for(const name of actions){const button=page.getByRole('button',{name,exact:true});await expect(button).toBeDisabled();await expect(button).toHaveAttribute('title',name)}
 });

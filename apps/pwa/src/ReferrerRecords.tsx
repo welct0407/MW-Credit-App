@@ -14,7 +14,8 @@ import {borrowerLabel} from './borrower-label';
 import {invalidateCachedReads,readCachedJson} from './read-cache';
 import {useContextRefresh} from './context-refresh';
 import {useDatasetRefresh} from './dataset-refresh';
-import {useEffect,useRef,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
+import {ListLead} from './ListLead';
 import {useListReturn} from './list-return';
 import type {CommandAccess} from './SelectedCharges';
 import {historyKind,keepTogether,matchesReferrer,refereeBreakdown,wholeAmount,OFFSET_TO_LOAN,type Referee,type SettleStart} from './referrer-text';
@@ -135,8 +136,10 @@ export function ReferrerRecords({access,thai,initialReferrerId,initialSettlement
   {failure}{list&&<p className="field-help" role="status">{t(rows.length+(rows.length===1?' referrer':' referrers'),'ผู้แนะนำ '+rows.length+' ราย')}</p>}
   {/* R186: a row stays enabled during a background re-read of the list (the refresh after a language save): opening a referrer
      supersedes that read (generation), so a tap is never dropped, as Clear filter in Expenses (R185). */}
-  {rows.map(row=><button type="button" className="borrower-card referrer-row" key={row.id} data-record-id={row.id} onClick={event=>openReferrer(row.id,event.currentTarget)}><span className="referrer-row-name">{borrowerLabel(row.name,row.description)}{row.terms.custom&&<small>{row.terms.rate}% · {t('max ','สูงสุด ')+wholeBaht(row.terms.cap)}</small>}</span>
-   <span className="referrer-row-figures"><span className={Number(row.unpaidAmount)>0?'referrer-unpaid':'referrer-unpaid muted'}>{unpaidLine(row)}</span><span className={row.accruingLoanCount===0?'muted':undefined}>{accruingLine(row)}</span></span></button>)}
+  {/* R225 B9: two groups, Owed and Settled (the list comes unpaid first, so a heading goes where the group changes); each row
+     leads with the referrer's initial and says how many borrowers they referred (referredCount, already in the list). */}
+  {rows.map((row,index)=>{const owed=Number(row.unpaidAmount)>0;return <React.Fragment key={row.id}>{(index===0||Number(rows[index-1].unpaidAmount)>0!==owed)&&<h3 className={'record-group-heading referrer-group-heading '+(owed?'group-owed':'group-settled')}>{owed?t('Owed','ค้างจ่าย'):t('Settled','ไม่มียอดค้าง')}</h3>}<button type="button" className="borrower-card referrer-row list-row" data-record-id={row.id} onClick={event=>openReferrer(row.id,event.currentTarget)}><ListLead name={borrowerLabel(row.name,row.description)}/><span className="referrer-row-name">{borrowerLabel(row.name,row.description)}{row.terms.custom&&<small>{row.terms.rate}% · {t('max ','สูงสุด ')+wholeBaht(row.terms.cap)}</small>}{typeof row.referredCount==='number'&&<small className="referrer-row-count">{t(row.referredCount+(row.referredCount===1?' borrower':' borrowers'),'ผู้กู้ '+row.referredCount+' ราย')}</small>}</span>
+   <span className="referrer-row-figures"><span className={Number(row.unpaidAmount)>0?'referrer-unpaid':'referrer-unpaid muted'}>{unpaidLine(row)}</span><span className={row.accruingLoanCount===0?'muted':undefined}>{accruingLine(row)}</span></span></button></React.Fragment>})}
   {/* R225 (UX-APPLE-FEEDBACK-01): placeholder rows until the list's first answer. */}
   {!list&&!error&&<ListPlaceholder/>}
   {list&&!rows.length&&!busy&&<p className={owedShown&&!query?'live-empty':undefined} role={owedShown&&!query?'status':undefined}>{query?t('No referrers match.','ไม่พบผู้แนะนำที่ตรงกัน'):owedShown?t('No rebates owed.','ไม่มีค่าแนะนำค้างจ่าย'):t('No referrers yet.','ยังไม่มีผู้แนะนำ')}</p>}</section>;

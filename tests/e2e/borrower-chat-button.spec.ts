@@ -158,7 +158,7 @@ test('R161 Borrowers list with command access: the chat button left of New loan 
  if(desktop)await page.setViewportSize({width:1440,height:900});else if(deviceClass(info)==='phone')await page.setViewportSize({width:390,height:800});
  // The details (the borrower record): first in the actions row, left of New loan; from the record (no list fields needed).
  await tileOf(page,'b-long').locator('.borrower-tile-main').click();
- const record=page.getByRole('region',{name:'Borrower Record',exact:true});await expect(record.getByRole('button',{name:'Edit Borrower',exact:true})).toBeVisible();
+ const record=page.getByRole('region',{name:'Borrower Record',exact:true});/* R225 B9: Edit Borrower is the bar's Edit under 1051 px. */await expect(page.getByRole('button',{name:'Edit Borrower',exact:true}).filter({visible:true})).toBeVisible();
  const detail=record.getByRole('link',{name:purpose.dm.en,exact:true});await expect(detail).toHaveAttribute('href','https://ig.me/m/invented.long');await expectLook(detail,DM);
  expect(await record.locator('.borrower-direct-actions').evaluate(node=>node.firstElementChild!.className)).toBe('borrower-detail-chat chat-link-dm');
  // UX-R161-BRD-01: at 480px and below the actions take their own right-aligned row under the name, which keeps the full

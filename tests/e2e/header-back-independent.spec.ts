@@ -25,6 +25,9 @@ test('swipe accepts control starts, preserves taps and excludes horizontal owner
  await harness(page);await open(page,'Open parent');
  for(const selector of ['#root input:not([type])','#root textarea','#root main button','#root main a','#root [contenteditable]']){await open(page,'Open child');await swipe(page,selector);await expect(page.locator('#root output')).toHaveText('1:0')}
  await open(page,'Open child');
+ // R225 B9 (owner, Cash): a horizontal scroller holds the swipe while it is scrolled away from its left edge (at scrollLeft 0
+ // a rightward drag cannot scroll it, so the swipe goes back: more-swipe-back-independent covers that on Cash).
+ await page.locator('#root [data-testid="horizontal"]').evaluate(node=>{node.scrollLeft=40});expect(await page.locator('#root [data-testid="horizontal"]').evaluate(node=>node.scrollLeft)).toBeGreaterThan(1);
  for(const selector of ['#root [data-testid="horizontal"]','#root input[type="range"]'])await swipe(page,selector);
  for(const [dx,dy]of [[-130,0],[30,0],[50,70],[0,100]])await swipe(page,undefined,dx,dy);
  await touch(page,'touchstart',30,180);await touch(page,'touchmove',33,210);await touch(page,'touchend',230,210);

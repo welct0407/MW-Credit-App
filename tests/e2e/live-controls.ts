@@ -10,6 +10,8 @@ export async function openDestination(page:Page,name:string|RegExp):Promise<'tab
   if(await tab.count()){await tab.click();return 'tab';}
   const more=bar.getByRole('button',{name:/^(More|เพิ่มเติม)(,|$)/});
   const view=page.locator('section.more-view');if(!await view.isVisible())await more.click();await expect(view).toBeVisible();
+  // R225 B9: More lists the Management sections directly (their own group), so "Management" there is the group, not a row.
+  if(typeof name==='string'&&/^(Management|การจัดการ)$/.test(name)){await expect(view.locator('nav.more-management-list')).toBeVisible();return 'more';}
   await view.getByRole('button',{name,exact}).filter({visible:true}).first().click();return 'more';
  }
  const card=page.locator('.card-account-controls').filter({visible:true}).getByRole('button',{name,exact});

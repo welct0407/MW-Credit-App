@@ -1223,22 +1223,24 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:var(--fill-quiet)}
 .compact-pager.has-page{align-items:center}
 .compact-pager-page{margin-right:auto;font-size:var(--type-subhead);color:var(--label-secondary)}
 .compact-pager .compact-pager-next{width:auto;padding:0 10px;gap:4px}
-/* UXR-REC-01: on phones the borrower and loan record actions keep their captions, three to a row; Delete reads red. */
+/* UXR-REC-01: on phones the borrower and loan record actions keep their captions, three to a row; Delete reads red.
+   R225 B9 (Echo's button spec P3): captioned tiles only for a row of exactly three; fewer are labelled capsules (glass.css 14). */
 .live-shell .borrower-direct-actions .borrower-detail-chat:has(>.record-action-label){width:auto;gap:6px;padding:0 10px}
 @media (max-width:767px){
- .live-shell .borrower-record>.related-loans-heading>.record-captioned-actions:not(#_){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%;flex:1 0 100%;max-width:100%;justify-self:stretch;margin:8px 0 0}
- .live-shell .record-captioned-actions :is(.record-action,.borrower-detail-chat):not(#_){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:auto;height:auto;min-width:0;min-height:58px;flex:1 1 auto;margin:0;padding:6px 4px;background:var(--bg-cell);text-decoration:none}
- .live-shell .record-captioned-actions .record-action:not(#_){border:1px solid var(--separator);border-radius:8px}
+ .live-shell .borrower-record>.related-loans-heading>.record-captioned-actions:has(>:nth-child(3):last-child):not(#_){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%;flex:1 0 100%;max-width:100%;justify-self:stretch;margin:8px 0 0}
+ .live-shell .record-captioned-actions:has(>:nth-child(3):last-child) :is(.record-action,.borrower-detail-chat):not(#_){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:auto;height:auto;min-width:0;min-height:58px;flex:1 1 auto;margin:0;padding:6px 4px;background:var(--bg-cell);text-decoration:none}
+ .live-shell .record-captioned-actions:has(>:nth-child(3):last-child) .record-action:not(#_){border:1px solid var(--separator);border-radius:8px}
  /* The chat link keeps its own R161 border (blue group, pink direct message). */
- .live-shell .record-captioned-actions .record-action-label:not(#_){display:block;font-size:var(--type-caption1);line-height:1.2;text-align:center;overflow-wrap:anywhere}
+ .live-shell .record-captioned-actions:has(>:nth-child(3):last-child) .record-action-label:not(#_){display:block;font-size:var(--type-caption1);line-height:1.2;text-align:center;overflow-wrap:anywhere}
  .live-shell .record-captioned-actions .destructive-action:not(#_){border-color:var(--negative);color:var(--negative)}
 }
-/* UXR-MGMT-01: Analytics actions keep their captions on phones (headings with one action stay icon-only). */
+/* UXR-MGMT-01: Analytics actions keep their captions on phones. R225 B9 (Echo's button spec P3): Analytics only, its three
+   tiles of equal height (the grid row stretches them to the tallest); other Management actions are capsules or bar controls. */
 @media (max-width:767px){
- .live-shell main[data-workspace=management] header.related-loans-heading:has(.record-action+.record-action){flex-wrap:wrap}
- .live-shell main[data-workspace=management] header.related-loans-heading>.borrower-direct-actions:has(.record-action+.record-action):not(#_){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%;flex-basis:100%}
- .live-shell main[data-workspace=management] .borrower-direct-actions:has(.record-action+.record-action) .record-action:not(#_){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:auto;min-height:62px;padding:6px 4px;text-align:center}
- .live-shell main[data-workspace=management] .borrower-direct-actions:has(.record-action+.record-action) .record-action-label:not(#_){display:block;font-size:var(--type-caption1);line-height:1.2;text-align:center}
+ .live-shell main[data-workspace=management] header.related-loans-heading:has(>.analytics-actions){flex-wrap:wrap}
+ .live-shell main[data-workspace=management] header.related-loans-heading>.analytics-actions:not(#_){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:6px;width:100%;flex-basis:100%}
+ .live-shell main[data-workspace=management] .analytics-actions .record-action:not(#_){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:auto;height:auto;min-height:62px;padding:6px 4px;text-align:center}
+ .live-shell main[data-workspace=management] .analytics-actions .record-action-label:not(#_){display:block;font-size:var(--type-caption1);line-height:1.2;text-align:center}
 }
 /* UXR-MGMT-02: Contributions and Settlements rows: amount on the right, compact height (as Expenses rows). */
 .management-financial-workspace .borrower-card{justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;min-height:60px}

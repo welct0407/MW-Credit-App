@@ -38,7 +38,7 @@ test('Text Size: Largest applies at once, is kept for the next start and grows C
  // The next start paints the stored size before the first render.
  await page.reload();expect(await page.evaluate(()=>document.documentElement.getAttribute('data-text-size'))).toBe('largest');
  await signIn(page);const tile=page.locator('.collection-compact-tile');await expect(tile).toHaveCount(1);
- const measure=()=>page.evaluate(()=>{const size=(selector:string)=>Number.parseFloat(getComputedStyle(document.querySelector(selector)!).fontSize);return {label:size('.collection-tile-main strong'),value:size('.collection-tile-right strong'),page:document.documentElement.scrollWidth-innerWidth,tile:(()=>{const t=document.querySelector('.collection-compact-tile')!;return t.scrollWidth-t.clientWidth})()}});
+ const measure=()=>page.evaluate(()=>{const size=(selector:string)=>Number.parseFloat(getComputedStyle(document.querySelector(selector)!).fontSize);return {label:size('.collection-tile-main strong'),value:size('.collection-tile-paid-value'),page:document.documentElement.scrollWidth-innerWidth,tile:(()=>{const t=document.querySelector('.collection-compact-tile')!;return t.scrollWidth-t.clientWidth})()}});
  const largest=await measure();
  await page.evaluate(()=>document.documentElement.style.removeProperty('--text-scale'));const normal=await measure();
  expect(largest.label/normal.label).toBeCloseTo(1.5,1);expect(largest.value/normal.value).toBeCloseTo(1.5,1);

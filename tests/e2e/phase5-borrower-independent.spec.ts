@@ -602,16 +602,19 @@ test('F11 UI Dashboard exact groups zero-status suppression header busy and stri
  for(const lang of ['EN','ไทย'] as const){await chooseLanguage(page,lang);expect(await page.locator('body').evaluate(e=>e.scrollWidth)).toBeLessThanOrEqual(320);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);await expect(page.locator('main')).not.toContainText(/Loading|Checking/);await page.screenshot({path:'test-results/r052-phase5-completion/dashboard-'+info.project.name+'-'+(lang==='EN'?'en':'th')+'.png'})}expect(s.writes).toHaveLength(0);
 });
 test('F11 UI standalone Upcoming date groups exact detail scope global refresh errors and strict320',async({page},info)=>{
- await page.setViewportSize({width:320,height:900});const s=await setup(page);let detailUrl='',fail=false;const context={businessDate:'2026-10-09',asOf:'2026-10-09T05:00:00Z',forecastNote:'Recorded and projected context; synthetic only.'};await page.route('https://mw-credit-app-command-dev-test.run.app/api/upcoming-charges**',async r=>{const url=new URL(r.request().url());if(fail)return r.fulfill({status:409,contentType:'application/json',body:'{"ok":false}'});const detail=url.pathname!=='/api/upcoming-charges';if(detail)detailUrl=url.toString();await r.fulfill({contentType:'application/json',body:JSON.stringify(detail?{...context,dueDate:'2026-10-16',totalCharge:'37',items:[{id:'C-event',loanDate:'2026-10-01',loanType:'Daily Loan',loanPrincipal:'100',amount:'11',basis:'Recorded'}],nextCursor:null}:{...context,dateTotals:[{date:'2026-10-10',amount:'26'},{date:'2026-10-16',amount:'37'}],items:[{id:'C-one',borrowerId:'C-future',label:'Synthetic future-only borrower',dueDate:'2026-10-10',totalCharge:'26'},{id:'C-seven',borrowerId:'C-future',label:'Synthetic seventh date borrower',dueDate:'2026-10-16',totalCharge:'37'}],nextCursor:null})})});await navigateReadC(page,'Upcoming Charges');const region=page.getByRole('region',{name:'Upcoming Charges',exact:true});await expect(region.getByRole('heading',{name:'16-Oct · ฿37',exact:true})).toBeVisible();await expect(region.getByRole('button',{name:/Previous Upcoming Page|Next Upcoming Page|Refresh/})).toHaveCount(0);await region.getByRole('button',{name:'Synthetic seventh date borrower ฿37',exact:true}).click();await expect(region.locator('.upcoming-row small').filter({hasText:/Recorded$/})).toBeVisible();expect(new URL(detailUrl).pathname).toBe('/api/upcoming-charges/C-future/2026-10-16');expect(new URL(detailUrl).searchParams.get('businessDate')).toBe('2026-10-09');await expect(region.getByRole('heading',{name:'16-Oct · ฿37',exact:true})).toBeVisible();
+ await page.setViewportSize({width:320,height:900});const s=await setup(page);let detailUrl='',fail=false;const context={businessDate:'2026-10-09',asOf:'2026-10-09T05:00:00Z',forecastNote:'Recorded and projected context; synthetic only.'};await page.route('https://mw-credit-app-command-dev-test.run.app/api/upcoming-charges**',async r=>{const url=new URL(r.request().url());if(fail)return r.fulfill({status:409,contentType:'application/json',body:'{"ok":false}'});const detail=url.pathname!=='/api/upcoming-charges';if(detail)detailUrl=url.toString();await r.fulfill({contentType:'application/json',body:JSON.stringify(detail?{...context,dueDate:'2026-10-16',totalCharge:'37',items:[{id:'C-event',loanDate:'2026-10-01',loanType:'Daily Loan',loanPrincipal:'100',amount:'11',basis:'Recorded'}],nextCursor:null}:{...context,dateTotals:[{date:'2026-10-10',amount:'26'},{date:'2026-10-16',amount:'37'}],items:[{id:'C-one',borrowerId:'C-future',label:'Synthetic future-only borrower',dueDate:'2026-10-10',totalCharge:'26'},{id:'C-seven',borrowerId:'C-future',label:'Synthetic seventh date borrower',dueDate:'2026-10-16',totalCharge:'37'}],nextCursor:null})})});await navigateReadC(page,'Upcoming Charges');const region=page.getByRole('region',{name:'Upcoming Charges',exact:true});await expect(region.getByRole('heading',{name:'16-Oct ฿37',exact:true})).toBeVisible();await expect(region.getByRole('button',{name:/Previous Upcoming Page|Next Upcoming Page|Refresh/})).toHaveCount(0);await region.getByRole('button',{name:'Synthetic seventh date borrower ฿37',exact:true}).click();await expect(region.locator('.upcoming-row small').filter({hasText:/Recorded$/})).toBeVisible();expect(new URL(detailUrl).pathname).toBe('/api/upcoming-charges/C-future/2026-10-16');expect(new URL(detailUrl).searchParams.get('businessDate')).toBe('2026-10-09');await expect(region.getByRole('heading',{name:'16-Oct ฿37',exact:true})).toBeVisible();
  for(const lang of ['EN','ไทย'] as const){await chooseLanguagePreservingForm(page,lang);expect(await page.locator('body').evaluate(e=>e.scrollWidth)).toBeLessThanOrEqual(320);await expect(page.locator('main')).not.toContainText(/Loading|Checking/);await page.screenshot({path:'test-results/r052-phase5-completion/upcoming-'+info.project.name+'-'+(lang==='EN'?'en':'th')+'.png'})}await chooseLanguagePreservingForm(page,'EN');fail=true;await page.locator('.topbar').getByRole('button',{name:'Refresh Upcoming Charges',exact:true}).click();await expect(region.getByRole('button',{name:'Retry Upcoming Charges',exact:true})).toBeVisible();fail=false;await region.getByRole('button',{name:'Retry Upcoming Charges',exact:true}).click();await expect(region.getByRole('alert')).toHaveCount(0);await expect(region.locator('.upcoming-row small').filter({hasText:/Recorded$/})).toBeVisible();expect(s.writes).toHaveLength(0);
 });
 test('W5 borrower record: distinct Delete, named referrer, 44px checkbox rows and Save/Cancel kept in reach on phones',async({page})=>{
  await setup(page);await full(page);const mobile=page.viewportSize()!.width<=1050;
  const remove=page.getByRole('button',{name:'Delete Borrower',exact:true});await expect(remove).toHaveCSS('color','rgb(179, 38, 30)');
  // R225 B4 (UX-APPLE-FORM-04): Delete leaves the action grid for a row of its own after the record, full width, red, at
- // least 44px tall and named in words (it was the grid's red-outlined cell, R185 UXR-REC-01).
- const destructive=await remove.evaluate(e=>{const r=e.getBoundingClientRect(),row=e.closest('.record-destructive-row');return{row:!!row,height:r.height,width:r.width/(row?.getBoundingClientRect().width||1),text:e.textContent?.trim()}});
- expect(destructive).toMatchObject({row:true,text:'Delete Borrower'});expect(destructive.height).toBeGreaterThanOrEqual(44);expect(destructive.width).toBeGreaterThan(0.99);
+ // least 44px tall and named in words (it was the grid's red-outlined cell, R185 UXR-REC-01). R225 B9 (Echo's button spec
+ // P2): the record's last element, its own inset group (cell ground, 22 px corners, 50 px high, centred text, no icon).
+ const destructive=await remove.evaluate(e=>{const r=e.getBoundingClientRect(),row=e.closest('.record-delete-row'),style=getComputedStyle(e),record=e.closest('section.borrower-record');return{row:!!row,last:!!row&&record?.lastElementChild===row,height:r.height,width:r.width/(row?.getBoundingClientRect().width||1),text:e.textContent?.trim(),icons:e.querySelectorAll('svg').length,radius:style.borderTopLeftRadius,align:style.justifyContent}});
+ expect(destructive).toMatchObject({row:true,last:true,text:'Delete Borrower',icons:0,radius:'22px',align:'center'});expect(destructive.height).toBeGreaterThanOrEqual(50);expect(destructive.width).toBeGreaterThan(0.99);
+ // The same confirm still asks first (dismissed here: nothing is deleted).
+ let asked='';page.once('dialog',dialog=>{asked=dialog.message();void dialog.dismiss()});await remove.click();await expect.poll(()=>asked).toContain('Delete this borrower?');
  await page.getByRole('button',{name:'Edit Borrower',exact:true}).click();
  await expect(page.getByRole('combobox',{name:'Referrer',exact:true})).toBeVisible();
  // R210 (Echo AIM-09, AIM-10): AI Collection is a switch: a 51x31 track in a hit area of at least 44px, a row of at least 44px; the row and the switch both toggle it.
@@ -717,4 +720,59 @@ for(const language of ['EN','ไทย'] as const)test(`R225 B8: the loan action
   const heights=await row.locator(':scope > button').evaluateAll((nodes:Element[])=>nodes.map(node=>node.getBoundingClientRect().height));
   expect(heights.length).toBe(3);expect(Math.max(...heights)-Math.min(...heights),`tile heights ${heights}`).toBeLessThanOrEqual(0.5);
  }
+});
+// R225 B9 (owner, Will on iPhone: the white band behind "Save Borrower"): a sticky action bar is a transparent container (no
+// fill, no separator) and its buttons float: the borrower form's bar at 390 px, the expense form's bar at 1280 px (sticky there).
+test('R225 B9: sticky action bars float with no band behind them (390 and 1280 px)',async({page},info)=>{
+ test.skip(info.project.name!=='desktop-chromium','One run sets both widths');
+ const bar=(selector:string)=>page.locator(selector).evaluate((node:Element)=>{const style=getComputedStyle(node),save=node.querySelector('button[type=submit],.operation-confirm-primary')!;return {position:style.position,background:style.backgroundColor,image:style.backgroundImage,border:style.borderTopWidth,shadow:style.boxShadow,save:getComputedStyle(save).backgroundColor}});
+ const clear={position:'sticky',background:'rgba(0, 0, 0, 0)',image:'none',border:'0px',shadow:'none'};
+ await page.setViewportSize({width:390,height:700});const s=await setup(page);await full(page);
+ await page.getByRole('button',{name:'Edit Borrower',exact:true}).click();await expect(page.getByRole('button',{name:'Save Borrower',exact:true})).toBeVisible();
+ const phone=await bar('main form > .form-sticky-actions');expect(phone).toMatchObject(clear);expect(phone.save).not.toBe('rgba(0, 0, 0, 0)');
+ await page.setViewportSize({width:1280,height:800});s.expenseItem={...expenseFullC};await openExpensesC(page);await page.locator('.expense-directory .borrower-card').first().click();
+ await page.getByRole('button',{name:'Edit Expense',exact:true}).click();
+ const wide=await bar('.form-sticky-actions.expense-form-actions');expect(wide).toMatchObject(clear);expect(wide.save).not.toBe('rgba(0, 0, 0, 0)');
+});
+// R225 B9 (Chase L3; owner, Will: a field you tap never ends up behind the button): at 390 x 700 each of the borrower form's
+// last fields, focused from script with the page at the top (as Chase did with Notes), ends at least 8 px above the floating
+// bar's top, and its top stays under the top bar. The fields were left behind the bar (Notes: bottom 581, bar top 533).
+test('R225 B9: a focused field clears the floating action bar by 8 px at 390 x 700',async({page},info)=>{
+ test.skip(!info.project.name.startsWith('mobile-'),'The floating bar is the phone and iPad portrait layout; checked at 390 x 700');
+ await page.setViewportSize({width:390,height:700});await setup(page);await full(page);
+ await page.getByRole('button',{name:'Edit Borrower',exact:true}).click();await expect(page.getByRole('button',{name:'Save Borrower',exact:true})).toBeVisible();
+ const form=page.locator('main form:has(> .form-sticky-actions)');
+ const fields=await form.evaluate(f=>[...f.querySelectorAll<HTMLElement>('input:not([type=hidden]),select,textarea')].filter(e=>!e.closest('.form-sticky-actions')&&e.getClientRects().length>0).map((e,i)=>{e.dataset.clearanceField=String(i);return i}));
+ expect(fields.length).toBeGreaterThan(3);
+ for(const index of fields.slice(-4)){
+  const where=await page.evaluate(async i=>{
+   scrollTo(0,0);(document.activeElement as HTMLElement|null)?.blur();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+   const field=document.querySelector<HTMLElement>(`[data-clearance-field="${i}"]`)!;field.focus();
+   await new Promise(r=>setTimeout(r,300));
+   const bar=field.closest('form')!.querySelector('.form-sticky-actions')!.getBoundingClientRect(),box=field.getBoundingClientRect(),top=document.querySelector('.topbar')!.getBoundingClientRect().bottom;
+   return {name:field.getAttribute('name')??field.id,bottom:box.bottom,limit:bar.top-8,top:box.top,header:top,focused:document.activeElement===field};
+  },index);
+  expect(where.focused,where.name).toBe(true);
+  expect(where.bottom,where.name+' bottom vs bar top - 8').toBeLessThanOrEqual(where.limit+0.5);
+  expect(where.top,where.name+' top vs top bar').toBeGreaterThanOrEqual(where.header-0.5);
+ }
+});
+// R225 B9 (Echo's button spec P1, P3; owner: the word "Edit"): under 1051 px the record's Edit is the bar's capsule with the
+// word (its full name kept); at 1280 it is a capsule on the title's own line; on a phone the record keeps exactly three
+// quick-action tiles, equal in width and height in Thai (labels wrap to two lines).
+test('R225 B9: borrower Edit in the bar under 1051 px and on the title line at 1280; three equal tiles in Thai at 390',async({page},info)=>{
+ test.skip(info.project.name!=='desktop-chromium','One run sets every width');
+ await page.setViewportSize({width:390,height:844});await setup(page);await full(page);
+ const barEdit=page.locator('.topbar .live-header-action[data-header-action="edit"]'),inPage=page.locator('main .record-title-edit');
+ await expect(barEdit).toHaveText('Edit');await expect(barEdit).toHaveAccessibleName('Edit Borrower');await expect(inPage).toHaveCount(0);
+ expect(await barEdit.evaluate(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {height:Math.round(r.height),radius:s.borderTopLeftRadius,wide:r.width>44}})).toEqual({height:44,radius:'22px',wide:true});
+ await chooseLanguage(page,'ไทย');await expect(barEdit).toHaveText('แก้ไข');await expect(barEdit).toHaveAccessibleName('แก้ไขผู้กู้');
+ const tiles=await page.locator('main .record-captioned-actions > *').evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),radius:getComputedStyle(node).borderTopLeftRadius}}));
+ expect(tiles.length).toBe(3);expect(new Set(tiles.map(t=>t.h)).size,JSON.stringify(tiles)).toBe(1);expect(Math.max(...tiles.map(t=>t.w))-Math.min(...tiles.map(t=>t.w))).toBeLessThanOrEqual(1);
+ for(const tile of tiles)expect(tile.radius).toBe('22px');
+ await page.setViewportSize({width:820,height:1180});await expect(barEdit).toBeVisible();await expect(inPage).toHaveCount(0);
+ await chooseLanguage(page,'EN');await page.setViewportSize({width:1280,height:800});await expect(barEdit).toHaveCount(0);
+ const edit=page.getByRole('button',{name:'Edit Borrower',exact:true});await expect(edit).toBeVisible();await expect(edit).toHaveClass(/record-title-edit/);
+ const line=await edit.evaluate(e=>{const heading=e.closest('.related-loans-heading')!,title=heading.querySelector('h2')!.getBoundingClientRect(),r=e.getBoundingClientRect(),row=heading.getBoundingClientRect();return {sameLine:Math.abs((r.top+r.bottom)/2-(title.top+title.bottom)/2)<=12,right:Math.abs(r.right-row.right)<=24,height:Math.round(r.height),label:!!e.querySelector('.record-action-label')&&getComputedStyle(e.querySelector('.record-action-label')!).display!=='none'}});
+ expect(line).toEqual({sameLine:true,right:true,height:44,label:true});
 });

@@ -11,7 +11,7 @@ const declared=new Set([...sheets.map(sheet=>strip(read(sheet))),tokens].flatMap
 const {THEME_VARIABLES}=await import('../../apps/pwa/src/theme-colour.ts');
 // Set at run time on <html> or an element: the theme colour (theme-colour.ts), the Text Size (text-size.ts), the pull distance,
 // the drawer and the header height.
-const runtime=new Set([...THEME_VARIABLES,'--text-scale','--workspace-pull','--drawer-offset','--drawer-opacity','--live-header-height','--chat-role']);
+const runtime=new Set([...THEME_VARIABLES,'--text-scale','--workspace-pull','--drawer-offset','--drawer-opacity','--live-header-height','--chat-role',/* R225 B9: the Collection swipe (collection-swipe.ts) */'--swipe-x']);
 
 test('no colour literal in the app stylesheets: hex, colour keywords and colour functions other than translucent overlays',()=>{
  for(const sheet of sheets){

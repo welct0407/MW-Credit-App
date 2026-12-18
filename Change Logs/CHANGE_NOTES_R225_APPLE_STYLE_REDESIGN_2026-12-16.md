@@ -29,7 +29,8 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | B6b Echo's remaining UX items | Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows | UX-R225-B6-03, 04, 05, 07, 08, 11 | M | `ActionSheet.tsx`, `quiet-focus.ts`, `sheet-exit.ts` (new), `Sheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css` | On DEV (17 December) |
 | B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | `About.tsx`, `LoanClose.tsx`, `PaymentCorrectionForm.tsx`, `live-main.tsx`, `ActionSheet.tsx` | On DEV (17 December) |
 | B7 Liquid Glass | Glass tokens and buttons, floating tab bar, transparent top bar, glass sheets, glass sidebar and rail on wide layouts | Echo's B7 spec, owner scope of 17 December | L | `tokens.css`, `glass.css` (see below), `live-style.css`, `live-main.tsx`, `Sheet.tsx`, `ActionSheet.tsx`, `About.tsx` | On DEV (18 December) |
-| B8 Held ideas 1 to 4 and glass follow-ups | "+" add buttons in the top bar on 11 pages, Payments as plain rows, the loan "···" menu with Delete Loan as a red row, Collection search in place with Cancel; IG chat buttons in glass style; desktop header inset sweep; Thai ghost-title fix | UX-R225-B6-16, 17, 18, 19; UX-R225-B8-01 to 06 | M | `HeaderAction.tsx` (new), `ActionSheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css`, `glass.css` | Built, pushing |
+| B8 Held ideas 1 to 4 and glass follow-ups | "+" add buttons in the top bar on 11 pages, Payments as plain rows, the loan "···" menu with Delete Loan as a red row, Collection search in place with Cancel; IG chat buttons in glass style; desktop header inset sweep; Thai ghost-title fix | UX-R225-B6-16, 17, 18, 19; UX-R225-B8-01 to 06 | M | `HeaderAction.tsx` (new), `ActionSheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css`, `glass.css` | `3d5a5538`; on DEV (18 December) |
+| B9 iOS 26 lists, floating action bars, button clean-up | Shared grouped list style with sticky headers and a Collection swipe-to-Receive pilot; transparent floating form action bars; Edit in the bar and Delete as a bottom row; Cash back swipe fixed; Management pages listed under More | UX-R225-B9-01 to 07 (08 to 10 deferred) | L | `HeaderAction.tsx`, `RecordDeleteRow.tsx`, `field-clearance.ts` (new), `collection-swipe.ts`, `swipe-back.ts`, `live-style.css`, `glass.css`, `live/MoreView.tsx`, `CollectionRecords.tsx`, `live-main.tsx` | Built, pushing |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
 
@@ -556,4 +557,38 @@ B8 checks (Byte):
 | Focused Playwright, 4 projects | 1003 passed; 9 failed: 8 from a first-draft assertion (corrected, re-run 12 of 12) and 1 `back-consumers` offline-badge flake (re-run 3 of 3) |
 | Earlier full B8 focused run | 1313 passed, 3 failed, all passing on re-run |
 
-Housekeeping: the stale scratch worktree at `base` (detached at `b83d7343`) was removed with `git worktree remove` and pruned; no other worktree is registered. DEV deployment of B8: to fill after the CI run.
+Housekeeping: the stale scratch worktree at `base` (detached at `b83d7343`) was removed with `git worktree remove` and pruned; no other worktree is registered. DEV deployment of B8: see the record below.
+
+## DEV deployment record, B8 (Forge, 18 December 2026 UTC)
+Package `3d5a5538` (B8); CI: `Development checks` green on the first run, including all phone, iPad and desktop shards. Owner authority: the R225 instruction above (DEV only). Hosting only.
+- Hosting `73963e8235a365ff` to `2931e192a82f9c9d` (release `1797581323469000`), deployed 08:08:35Z to 08:08:44Z on 18 December. Public version `b3cbf3ab342abefbf5297523`; entry `/assets/index-CFvWMxrS.js`; CSS `/assets/index-CvmL52y7.css`.
+- Readback, identical on dev-lm, web.app and firebaseapp.com: the served files match the built sha256 and carry the `3d5a553` build marker; the manifest theme is #e8710a; the status bar is "default".
+- Services unchanged: read `00130-9wf`, command `00148-rkk`, chat `00099-ln7`, notify `00038-6vq` and jobs `00038-sv9`; `/health` reports R224 `63e36986`.
+- Rollback: redeploy Hosting `73963e8235a365ff` (B7). The next batch's rollback target is `2931e192a82f9c9d`. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- B9 is starting.
+
+## B9 as built (Byte), verified (Chase, Echo)
+Built and uncommitted on `3d5a5538`; pushed with these records. Scope, from Will's decisions (18 December 2026, from his session):
+1. iOS 26 list style (Echo's proposal): one shared row and inset grouped sections with one 12 px side inset for every grouped list; sticky section headers on Collection, Upcoming and Payments; covers Borrowers, Collection, Loans, the borrower's loan list, Expenses, Referrers, Upcoming, Saved Changes, Chat threads and the Management lists (Payments keeps its B8 rows and only gains the sticky header); a selected tint and hover on wide screens. A Collection swipe-left-to-Receive pilot: it only reveals the button, never commits, is touch-only, sits behind the switch `COLLECTION_SWIPE_RECEIVE` in `collection-swipe.ts`, and decides its direction over the first 10 px (needs |dx| greater than 2 times |dy|). The charge-row -50 and +50 controls are unchanged, as Will required (`late-charge-independent` passes 34 of 34).
+2. Floating action bars (a white band showed behind "Save Borrower" on Will's iPhone): `.form-sticky-actions`, `.expense-form-actions` and `.review-actions` are transparent and the buttons float; taps between the buttons pass through to the field underneath; the new `field-clearance.ts` focusin handler keeps a focused field 8 px clear of the bar and stands aside when the iOS keyboard covers it. The chat composer is unchanged.
+3. App-wide button clean-up (stacked Edit and Delete pills on a Cash account; Echo's audit and spec): Edit sits in the top bar under 1051 px (a new `edit` kind on `HeaderAction`) and on the title line from 1051 px; Delete is a red bottom row (new `RecordDeleteRow.tsx`) on every width, up to 420 px wide, with the handlers and confirms unchanged. Captioned tiles are used only for exactly three equal actions (the borrower record keeps Instagram, New Loan and Payment History); one or two other actions are labelled 44 px capsules. Will confirmed five choices: Edit as a word; the loan keeps its "···" menu; Settle All Available stays visible; Delete labels name the record; Delete at the bottom on every width. New strings: Delete Partner, Account, Cash Holder, Contribution, Cash Movement and Assessment (with Thai), and "Edit Payment" as the payment Edit's name, replacing "Correct Payment" (WCAG 2.5.3). The bar status text hides under 400 px; AI Settings and Add Borrower become round icons when the list pane is under 480 px; selected cash holder rows use the B7 `--row-selected` tint in place of the yellow; the Details capsule gets a solid fill (5.6:1 light, 6.5:1 dark).
+4. Back swipe on Cash (hard to start on Will's iPhone): the Cash section itself became a sideways scroller on phones and `swipe-back.ts` refused any touch inside a scroller. A scroller now blocks the back swipe only while it is scrolled away from its left edge.
+5. Management pages listed directly under More (under 1051 px) in a "Management" group; the drill-in row and "Back to Management" are gone. Gating and order are unchanged; the desktop sidebar is unchanged.
+
+Reviews:
+- Echo: UX-R225-B9-01 to 07 fixed (Collection rows, one inset, Saved Changes cards, partner capsules, holder status line, selected-row contrast, Edit Payment). Deferred: B9-08 (Delete row look inside cards), B9-09 (account-detail Edit placement), B9-10 (unlabelled amounts on narrow borrower rows). Byte's deviation from the spec: at 320 px Collection rows use three lines (status on line two, amounts on line three) so Thai status does not break.
+- Chase: no money-safety defects. The -50 and +50 controls have no diff; the swipe makes 0 writes; every moved Delete keeps its handler, disabled state and confirm; a double tap gives one action. D1 (same as B9-07), L1 (diagonal swipe) and L3 (a field hidden behind the bar, pre-existing) are fixed. Deferred, both pre-existing: L2 (no error boundary) and L4 (a disabled Save stays orange). The Analytics crash is in the More-tab fixture only: the product handles a missing or empty `principalWriteOffs`, and only a response with no `metrics` at all would blank the page.
+- Deferred list for later work: B9-08 to 10, L2 and L4.
+
+B9 checks (Byte):
+
+| Command | Result |
+| --- | --- |
+| tsc | Pass |
+| lint | 260 files, clean |
+| `npm test` | 1639 passed, 0 failed, 1 skipped |
+| WebKit (mobile and tablet portrait), 26 specs | 698 passed, 0 failed |
+| Chromium (mobile and desktop), real-app specs | 574 passed, 1 failed (Page12, broken by item 3, then fixed and re-run at 83 passed) |
+| Chromium harness specs | 212 passed, 0 failed |
+
+A stale dev server on port 4173 from a scratch copy of the code was avoided by running WebKit in a network namespace. DEV deployment of B9: to fill after the CI run.

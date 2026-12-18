@@ -553,6 +553,159 @@ test.describe('list return on the real pages',()=>{
   expect(await from('main .referrer-row','main .referrer-row'),'a referrer row\'s text').toBeGreaterThanOrEqual(16);
  });
 
+
+ // R225 B9 swipe pilot (owner, Will: item 6): a Collection row swiped left shows Receive; the swipe posts nothing, the revealed
+ // button opens the same payment sheet as the row's own Receive, which stays. Touch only, leftward only, up to 1050 px, one
+ // open row at a time, closed by a scroll or a tap elsewhere; Reduce Motion drops the slide.
+ const swipeTouch=(page:Page,selector:string,type:string,x:number,y:number)=>page.locator(selector).evaluate((target,{type,x,y})=>{const data={identifier:7,target,clientX:x,clientY:y};let point:Touch;try{point=new Touch(data)}catch{point=data as unknown as Touch}const touches=type==='touchend'?[]:[point];let event:Event;try{event=new TouchEvent(type,{bubbles:true,cancelable:true,touches,changedTouches:[point]})}catch{event=new Event(type,{bubbles:true,cancelable:true});Object.defineProperties(event,{touches:{value:touches},changedTouches:{value:[point]}})}target.dispatchEvent(event);return event.defaultPrevented},{type,x,y});
+ /** A one-finger drag in `steps` even moves; returns whether any move was taken from the page (preventDefault). */
+ const drag=async(page:Page,selector:string,dx:number,dy=0,steps=4)=>{const box=(await page.locator(selector).boundingBox())!,x=box.x+box.width*.6,y=box.y+box.height/2;let taken=false;await swipeTouch(page,selector,'touchstart',x,y);for(let i=1;i<=steps;i++)taken=await swipeTouch(page,selector,'touchmove',x+dx*i/steps,y+dy*i/steps)||taken;await swipeTouch(page,selector,'touchend',x+dx,y+dy);return taken};
+ const tileSel=(id:string)=>`.collection-compact-tile:has(> .collection-tile-main[data-record-id="${id}"])`;
+ test('R225 B9: a left swipe on a Collection row reveals Receive, which opens the payment sheet; nothing is posted',async({page})=>{
+  test.skip(layout(page)!=='phone','The pilot is touch on a phone or iPad portrait; checked on the phone projects');
+  const posts:string[]=[];page.on('request',r=>{if(r.method()!=='GET'&&r.url().includes('/api/'))posts.push(r.method()+' '+r.url())});
+  await signIn(page,base,collectionRead,collectionCommand);await menu(page,'Collection');await expect(page.locator('.collection-tile-main')).toHaveCount(40);await navSettled(page);
+  const first=tileSel('cb-0'),second=tileSel('cb-1');
+  await expect(page.locator(first)).toHaveAttribute('data-swipe-ready','');await expect(page.locator(first+' .collection-swipe-receive')).toBeHidden();
+  // Rightward and vertical moves leave the row closed.
+  await drag(page,first,80);await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  await drag(page,first,-20,60);await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // Chase L1: a diagonal (100 px across, 60 px down, about 31 degrees) is a scroll, however finely it is sampled: the row stays
+  // closed and no move is taken from the page. Only a clearly horizontal start (|dx| > 2|dy|) takes the swipe.
+  for(const steps of [4,10,25])expect(await drag(page,first,-100,60,steps),steps+' steps').toBe(false);
+  await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // A diagonal that turns horizontal after its start is still the scroll's for the rest of the touch.
+  {const box=(await page.locator(first).boundingBox())!,x=box.x+box.width*.6,y=box.y+box.height/2;await swipeTouch(page,first,'touchstart',x,y);await swipeTouch(page,first,'touchmove',x-12,y+8);
+   for(const step of [1,2,3,4])expect(await swipeTouch(page,first,'touchmove',x-12-30*step,y+8),'turned horizontal').toBe(false);await swipeTouch(page,first,'touchend',x-132,y+8)}
+  await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // Leftward: the row opens to the 88 px action, solid tint, hidden from assistive technology (the row's Receive stays).
+  await drag(page,first,-120,20,10);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');
+  const action=page.locator(first+' > .collection-swipe-receive');await expect(action).toBeVisible();
+  expect(await action.evaluate(e=>({width:Math.round(e.getBoundingClientRect().width),hidden:e.getAttribute('aria-hidden'),tab:e.tabIndex,filter:getComputedStyle(e).backdropFilter||'none'}))).toEqual({width:88,hidden:'true',tab:-1,filter:'none'});
+  await expect(page.locator(first).getByRole('button',{name:/^Receive Payment for /})).toBeVisible();
+  // One open row at a time: a touch on another row only closes the open one (as on iOS); the next swipe opens it.
+  await drag(page,second,-120);await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);await expect(page.locator(second)).not.toHaveAttribute('data-swipe',/./);
+  await drag(page,second,-120);await expect(page.locator(second)).toHaveAttribute('data-swipe','open');
+  // A tap on the open row's content only closes it; it does not open the borrower.
+  await page.locator(second+' .collection-tile-main').click();await expect(page.locator(second)).not.toHaveAttribute('data-swipe',/./);await expect(page.locator('.collection-charges-heading')).toHaveCount(0);
+  // A scroll closes the open row.
+  await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');await page.evaluate(()=>scrollBy(0,40));await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // The revealed Receive opens the payment sheet for that borrower, as the row's button does; nothing was posted.
+  await page.evaluate(()=>scrollTo(0,0));await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');
+  await page.locator(first+' > .collection-swipe-receive').click();await expect(page.locator('dialog.sheet[open]')).toBeVisible();await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  expect(posts).toEqual([]);
+ });
+ test('R225 B9: the swipe pilot is touch only, phone width only, and Reduce Motion drops the slide',async({page})=>{
+  await signIn(page,base,collectionRead,collectionCommand);await menu(page,'Collection');await expect(page.locator('.collection-tile-main')).toHaveCount(40);await navSettled(page);
+  const first=tileSel('cb-0'),box=(await page.locator(first).boundingBox())!;
+  // A mouse drag never starts it.
+  await page.mouse.move(box.x+box.width*.6,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width*.6-120,box.y+box.height/2,{steps:5});
+  await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  // (released off the row, so the press makes no click that would open the borrower)
+  await page.mouse.move(box.x+box.width*.6-120,box.y-200,{steps:2});await page.mouse.up();
+  await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
+  if(page.viewportSize()!.width>1050){await drag(page,first,-120);await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);return}
+  await page.emulateMedia({reducedMotion:'reduce'});await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');
+  expect(await page.locator(first+' > .collection-tile-main').evaluate(e=>getComputedStyle(e).transitionDuration)).toBe('0s');
+  await page.emulateMedia({reducedMotion:'no-preference'});expect(await page.locator(first+' > .collection-tile-main').evaluate(e=>getComputedStyle(e).transitionDuration)).toBe('0.2s');
+ });
+
+ // R225 B9 (UX-R225-B9-01, -02): every grouped list has the More and Payments side inset (the group's edge is the page's own
+ // 12 px on a phone), and a Collection row with both the chat and the Receive buttons gives the name the text and amount columns
+ // under 480 px: the status (left) and the amounts (right) share the second line. In Thai at 320, 360 and 390 px nothing
+ // scrolls sideways and the reserved button column stays.
+ test('R225 B9: one side inset for every grouped list; Collection names keep their line in Thai at 320, 360 and 390 px',async({page},info)=>{
+  test.skip(deviceClass(info)!=='phone','The phone widths are under test.');
+  const borrowers=Array.from({length:6},(_,i)=>({id:'BI'+i,name:'ผู้กู้ '+i,borrowerDisplayName:'ผู้กู้ '+i+' Synthetic',totalProfitEarned:String(10*i),createdDate:'2026-10-07',hasActiveLoan:i<4,outstandingPrincipal:i<4?'15000':'0',note:null}));
+  const expense=(id:string,expenseDate:string,over:Record<string,any>={})=>({id,version:'d'.repeat(64),expenseDate,category:'Office supplies',amount:'10.00',payeeName:'Synthetic payee '+id,payeeBorrowerId:null,payeeBorrowerLabel:null,relatedBorrowerId:null,relatedBorrowerLabel:null,relatedLoanId:null,relatedLoanLabel:null,notes:null,paidByAccountId:null,paidByAccountLabel:null,paidByHolderId:null,paidByHolderLabel:null,sourceType:'Manual',sourceKey:null,grossProfitBasis:null,allocationBasis:'Expense Date Contribution Ratio',partnerAShare:'0.6',partnerBShare:'0.4',partnerAExpense:'6.00',partnerBExpense:'4.00',ruleVersion:null,createdAt:expenseDate+' 12:00:00',createdBy:'synthetic@example.invalid',canEdit:true,canDelete:true,reimbursements:[],paymentState:'pending',pendingAmount:'10.00',paidDate:null,storedPaidDate:null,...over});
+  const expenses=[expense('E-1','2026-10-10'),expense('E-2','2026-10-11')];
+  const upcoming=Array.from({length:4},(_,i)=>({id:'up-'+i,borrowerId:'UB-'+i,label:'ผู้กู้ Upcoming '+i,dueDate:'2026-11-06',totalCharge:'110'}));
+  const names=['สมชาย - Somchai','Wanida Srisawat-Thongchai - วนิดา ศรีสวัสดิ์ทองชัย','Nok - นก'];
+  const rows=Array.from({length:6},(_,i)=>({id:'zb-'+i,displayName:names[i%3],status:['partially_paid','not_paid','overdue','long_overdue','fully_paid','partially_paid'][i],overdueDays:i===2||i===3?365:null,sinceLastPaymentDays:i===2||i===3?365:null,neverPaid:false,amountDue:'13000',amountCollected:i%2?'3000':'0',amountRemaining:'10000',chatUrl:'https://www.instagram.com/direct/t/10000000000000'+i+'/'}));
+  const read:Handler=(path,_url,method)=>{if(method!=='GET')return undefined;
+   if(path==='/api/collection')return {ok:true,source:'dev',businessDate:BD,timezone:'Asia/Bangkok',asOf:ASOF,items:rows,nextCursor:null};
+   if(path==='/api/borrowers')return {ok:true,source:'dev',asOf:ASOF,businessDate:BD,items:borrowers,nextCursor:null};
+   if(path==='/api/upcoming-charges')return {ok:true,source:'dev',businessDate:BD,asOf:ASOF,items:upcoming,dateTotals:[{date:'2026-11-06',amount:'440'}],nextCursor:null};
+   return undefined};
+  const command:Handler=(path,url,method)=>{if(method!=='GET')return undefined;
+   if(path==='/api/borrowers'||path==='/api/upcoming-charges')return read(path,url,method);
+   if(path==='/api/expense-records')return {ok:true,items:expenses,nextCursor:null};
+   if(path==='/api/payment-records')return {ok:true,level:'borrowers',items:[0,1].map(i=>({borrowerId:'C-b'+i,borrowerDisplayName:'SYNTHETIC b'+i,lastPaymentDate:'2026-10-09',latestMonth:'2026-10',latestMonthAmount:'1'})),nextCursor:null};
+   return undefined};
+  await page.setViewportSize({width:390,height:844});
+  await signIn(page,base,read,command);await chooseLanguage(page,'ไทย');
+  const edge=(selector:string)=>page.locator(selector).first().evaluate(e=>{const r=e.getBoundingClientRect();return [Math.round(r.left),Math.round(innerWidth-r.right)]});
+  for(const [name,selector] of [['ผู้กู้','main .list-row'],['รายการรับชำระ','.payment-borrower-group'],['ค่าใช้จ่าย','main .list-row'],['รายการเรียกเก็บล่วงหน้า','main .list-row'],['งานติดตาม','main .list-row']] as const){
+   await menu(page,name);await navSettled(page);await expect(page.locator(selector).first()).toBeVisible();
+   expect(await edge(selector),name).toEqual([12,12]);
+  }
+  await expect(page.locator('.collection-list-command')).toBeVisible();
+  for(const width of [390,360,320]){
+   await page.setViewportSize({width,height:844});await page.waitForTimeout(200);
+   const tiles=await page.locator('.collection-compact-tile').evaluateAll(es=>es.map(t=>{const name=t.querySelector('.collection-tile-main > strong') as HTMLElement,status=t.querySelector('.collection-tile-status') as HTMLElement,amount=t.querySelector('.collection-tile-remaining') as HTMLElement,right=t.querySelector('.collection-tile-right') as HTMLElement;
+    const lines=(e:HTMLElement)=>Math.round(e.getBoundingClientRect().height/parseFloat(getComputedStyle(e).lineHeight));const n=name.getBoundingClientRect(),st=status.getBoundingClientRect(),a=amount.getBoundingClientRect(),row=t.getBoundingClientRect();
+    return {name:name.textContent,nameLines:lines(name),statusLines:lines(status),statusUnderName:st.top>=n.bottom-1,amountUnderName:a.top>=n.bottom-1,amountRight:a.right<=right.getBoundingClientRect().left+1&&a.left>st.left,reserved:Math.round(right.getBoundingClientRect().width),inside:row.left>=0&&row.right<=innerWidth}}));
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth),width+' px').toBeLessThanOrEqual(width);
+   for(const tile of tiles)expect(tile,width+' px '+tile.name).toMatchObject({statusUnderName:true,amountUnderName:true,amountRight:true,inside:true});
+   for(const tile of tiles)expect(tile.reserved,width+' px').toBeGreaterThanOrEqual(96);
+   // "สมชาย - Somchai" and "Partially paid" each keep one line at 360 and 390 px (they took two at 390 before).
+   if(width>=360){expect(tiles[0].nameLines,width+' px name').toBe(1);if(width===390)expect(tiles[0].statusLines,'390 px status').toBe(1)}
+   // The long name takes at most three lines at 390 px (five before).
+   if(width===390)expect(tiles[1].nameLines).toBeLessThanOrEqual(3);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('nav.live-bottom-nav').getByRole('button',{name:/^เพิ่มเติม/}).click();await expect(page.locator('section.more-view')).toBeVisible();
+  expect(await edge('.live-more-nav > button'),'More').toEqual([12,12]);
+ });
+ // R225 B9 (UX-R225-B9-04, -05, -06): the partner's two related lists are labelled 44 px capsules on a phone; a cash holder row
+ // puts its status under the name; a chosen holder is the B7 selected row and its Details capsule keeps 4.5:1 in light and dark.
+ const managementFixture=async(page:Page)=>{
+  const partner={id:'P-1',label:'SYNTHETIC Partner สมชาย',partnerRole:'A',version:'a'.repeat(64),netAvailableToSettle:'1000',netProfitEarned:'5000',currentPoolShare:'0.5'};
+  const holders=[{id:'holder-A',label:'SYNTHETIC holder A',active:true},{id:'holder-B',label:'SYNTHETIC holder B',active:false}];
+  await signIn(page,base,()=>undefined,(path,_url,method)=>{if(method!=='GET')return undefined;
+   if(path==='/api/management/partners')return {ok:true,items:[partner],nextCursor:null};
+   if(path==='/api/management/partners/P-1')return {ok:true,item:partner};
+   if(path==='/api/management/cash-holders')return {ok:true,items:holders,nextCursor:null};
+   if(path==='/api/management/cash-accounts')return {ok:true,items:[{id:'account-A',label:'SYNTHETIC account A',active:true}],nextCursor:null};
+   return undefined});
+ };
+ const section=async(page:Page,name:string)=>{
+  if(!stacked(page)){const sidebar=page.locator('#live-desktop-navigation'),item=sidebar.getByRole('button',{name,exact:true}).filter({visible:true});if(!await item.count())await menu(page,'Management');await item.first().click()}
+  else await menu(page,name);
+  await navSettled(page);
+ };
+ test('R225 B9: partner related lists are labelled capsules on a phone; a cash holder status is the line under its name',async({page},info)=>{
+  test.skip(deviceClass(info)!=='phone','The phone layout is under test.');
+  await page.setViewportSize({width:390,height:844});await managementFixture(page);await chooseLanguage(page,'ไทย');
+  await section(page,'หุ้นส่วน');await page.locator('.partner-card').first().click();
+  const related=page.locator('.management-related-actions > .record-action');await expect(related).toHaveCount(2);
+  expect(await related.evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect(),label=e.querySelector('.record-action-label')!;return {text:label.textContent,shown:getComputedStyle(label).display!=='none'&&label.getBoundingClientRect().width>0,tall:Math.round(r.height)>=44,wide:r.width>44,round:getComputedStyle(e).borderRadius,inside:r.left>=0&&r.right<=innerWidth}}))).toEqual([
+   {text:'รายการจัดสรรกำไร',shown:true,tall:true,wide:true,round:'22px',inside:true},{text:'รายการเงินลงทุน',shown:true,tall:true,wide:true,round:'22px',inside:true}]);
+  await section(page,'บัญชีเงินสด');
+  const holder=page.locator('.cash-holder-choice').first();await expect(holder).toBeVisible();
+  const lines=await page.locator('.cash-holder-choice > .borrower-card').evaluateAll(es=>es.map(e=>{const [name,status]=[...e.querySelectorAll(':scope > span:not(.list-lead)')].map(x=>x.getBoundingClientRect());return {under:status.top>=name.bottom-1,aligned:Math.abs(status.left-name.left)<1}}));
+  expect(lines.length).toBeGreaterThanOrEqual(2);for(const line of lines)expect(line).toEqual({under:true,aligned:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ });
+ test('R225 B9: the chosen cash holder is the tinted selected row and its Details label keeps 4.5:1 at 1120 and 1280 px, light and dark',async({page},info)=>{
+  test.skip(info.project.name!=='desktop-chromium','one desktop engine; the widths are set here');
+  const contrast=(page:Page)=>page.locator('.cash-holder-choice.is-selected > .record-action').evaluate(e=>{
+   const rgb=(c:string)=>(c.match(/[\d.]+/g)??[]).slice(0,3).map(Number);const lum=(c:number[])=>{const [r,g,b]=c.map(v=>{v/=255;return v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4});return 0.2126*r+0.7152*g+0.0722*b};
+   const fill=getComputedStyle(e).backgroundColor,fore=lum(rgb(getComputedStyle(e).color)),back=lum(rgb(fill));
+   return {fill,solid:!/rgba|transparent/.test(fill),ratio:(Math.max(fore,back)+0.05)/(Math.min(fore,back)+0.05),row:getComputedStyle(e.parentElement!).backgroundColor}});
+  for(const scheme of ['light','dark'] as const)for(const width of [1120,1280]){
+   await page.emulateMedia({colorScheme:scheme});await page.setViewportSize({width,height:800});
+   if(scheme==='light'&&width===1120)await managementFixture(page);
+   await section(page,'Cash Accounts');await page.locator('.cash-holder-choice > .borrower-card').first().click();
+   await expect(page.locator('.cash-holder-choice').first()).toHaveClass(/is-selected/);
+   // The capsule's fill eases to the solid cell (the glass transition); read it once it has settled.
+   await expect.poll(async()=>(await contrast(page)).solid,scheme+' '+width).toBe(true);
+   const result=await contrast(page);
+   expect(result.solid,scheme+' '+width+' '+result.fill).toBe(true);expect(result.ratio,scheme+' '+width).toBeGreaterThanOrEqual(4.5);
+   // The row is the B7 tint (--row-selected), not the warning yellow.
+   expect(result.row,scheme+' '+width).toBe(await page.evaluate(()=>{const probe=document.createElement('div');probe.style.background='var(--row-selected)';document.querySelector('.live-shell')!.appendChild(probe);const c=getComputedStyle(probe).backgroundColor;probe.remove();return c}));
+  }
+ });
 });
 
 // ---- Legacy (read-only) Borrowers: no command service, the page lists loans itself. ----

@@ -265,9 +265,9 @@
   }
   .live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh, .live-header-action):active:not(:disabled):not(#_):not(#_):not(#_) { background: var(--glass-panel); }
   .live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-action):disabled:not(#_):not(#_):not(#_) { color: var(--label-secondary); opacity: .7; }
-  /* R225 B8: with a page control in the bar ("···", "+") under 380 px, the status text is visually hidden (still read) so the
-     title keeps its room; the title ellipsizes, never the controls. */
-  @media (max-width: 379px) {
+  /* R225 B8: with a page control in the bar ("···", "+", B9: Edit) under 400 px (B9, Echo's P1; 380 px in B8), the status text
+     is visually hidden (still read) so the title keeps its room; the title ellipsizes, never the controls. */
+  @media (max-width: 399px) {
     .live-shell .topbar .live-header-actions.has-page-actions > .header-sync-cell:not(#_):not(#_):not(#_) { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
 }
@@ -603,3 +603,283 @@ dialog.sheet:modal .sheet-bar:not(#_):not(#_):not(#_) { border-bottom-color: tra
   .live-shell :is(.collection-tile-chat, .borrower-tile-chat, .borrower-detail-chat, .payment-context .collection-header-chat):not(#_):not(#_):not(#_),
   .live-shell :is(.collection-tile-chat, .borrower-tile-chat, .borrower-detail-chat, .payment-context .collection-header-chat).chat-link-dm:not(#_):not(#_):not(#_) { --chat-fill: var(--bg-cell); }
 }
+
+/* ---------- 11. R225 B9: the iOS 26 list style (Echo's B9 spec; owner, Will: items 1-7) ---------- */
+/* One shared row (.list-row): a 36 px leading element, the primary line with the secondary line under it, the trailing
+   amount with its status under it, and the B7 chevron only where the row opens a page. Rows are flat cells: one fill, one
+   hairline, no blur, filter, mask or shadow (a button inside keeps its one contact layer, B7). Data and commands are
+   unchanged; only the markup around them gained the leading element and the classes. */
+.live-shell .list-lead { box-sizing: border-box; flex: 0 0 36px; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--fill-muted); color: var(--label-secondary); font-size: var(--type-subhead); font-weight: 600; line-height: 1; font-variant-numeric: normal; }
+.live-shell .list-lead-initial::before { content: attr(data-initial); }
+.live-shell .list-lead-icon { border-radius: 9px; }
+.live-shell .list-lead-icon svg { width: 20px; height: 20px; }
+.live-shell .inactive .list-lead { background: var(--bg-cell); }
+.live-shell .list-lead-negative { background: var(--negative-soft); color: var(--negative); }
+/* Collection: the status colour as a 2 px ring (the B5 status colours, unchanged), the initial in the label colour. */
+.live-shell .list-lead-ring { border: 2px solid var(--label-secondary); background: transparent; color: var(--label); }
+.live-shell .collection-status-not_paid .list-lead-ring { border-color: var(--status-not-paid); }
+.live-shell .collection-status-partially_paid .list-lead-ring { border-color: var(--status-partial); }
+.live-shell .collection-status-overdue .list-lead-ring { border-color: var(--status-overdue); }
+.live-shell .collection-status-long_overdue .list-lead-ring { border-color: var(--status-long-overdue); }
+.live-shell .collection-status-fully_paid .list-lead-ring { border-color: var(--positive); }
+.live-shell .row-caption { color: var(--label-secondary); }
+
+/* The row: no box of its own; the hairline between two rows starts at the text (16 + 36 + 12 = 64 px in). */
+.live-shell .list-row:not(#_):not(#_):not(#_) { position: relative; border: 0; border-radius: 0; box-shadow: none; }
+.live-shell .list-row + .list-row::before { content: ""; position: absolute; z-index: 1; top: 0; left: var(--row-text-start, 64px); right: 0; height: 0.5px; background: var(--separator); pointer-events: none; }
+.live-shell :is(.borrower-tile-main, .collection-tile-main):not(#_):not(#_):not(#_) { display: grid; grid-template-columns: 36px minmax(0, 1fr) max-content; align-items: center; column-gap: 12px; min-height: 60px; padding-block: 8px; }
+.live-shell .borrower-tile-main > span:not(.list-lead):not(#_):not(#_):not(#_) { gap: 2px; }
+.live-shell .borrower-tile-main > span > span:not(#_):not(#_):not(#_) { color: var(--label-secondary); font-size: var(--type-subhead); white-space: nowrap; }
+/* A phone row with its trailing buttons: the word "Principal" is read, not drawn (the list's legend names the column), so the
+   name keeps its room. */
+@media (max-width: 480px) {
+  .live-shell .borrower-tile .row-caption:not(#_):not(#_):not(#_) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* The name takes the row's full text width; the principal and the interest earned share the second line. */
+  .live-shell .borrower-tile > .borrower-tile-main:not(#_):not(#_):not(#_) { grid-template-rows: auto auto; row-gap: 2px; }
+  .live-shell .borrower-tile > .borrower-tile-main > span:not(.list-lead):not(#_):not(#_):not(#_) { display: contents; }
+  .live-shell .borrower-tile > .borrower-tile-main > .list-lead { grid-column: 1; grid-row: 1 / 3; }
+  .live-shell .borrower-tile > .borrower-tile-main > span > strong { grid-column: 2 / 4; grid-row: 1; align-self: end; }
+  .live-shell .borrower-tile > .borrower-tile-main > span > span { grid-column: 2; grid-row: 2; align-self: start; }
+  .live-shell .borrower-tile > .borrower-tile-main > strong { grid-column: 3; grid-row: 2; align-self: start; font-size: var(--type-subhead); }
+}
+.live-shell .collection-tile-main:not(#_):not(#_):not(#_) { grid-template-rows: auto auto; row-gap: 2px; }
+.live-shell .collection-tile-main > .list-lead { grid-column: 1; grid-row: 1 / 3; }
+.live-shell .collection-tile-main > strong { grid-column: 2; grid-row: 1; align-self: end; }
+.live-shell .collection-tile-main > .collection-tile-status { grid-column: 2; grid-row: 2; align-self: start; }
+.live-shell .collection-tile-main > .collection-tile-amounts { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; font-variant-numeric: tabular-nums; }
+.live-shell .collection-tile-amounts > .collection-tile-remaining { font-weight: 600; white-space: nowrap; }
+.live-shell .collection-tile-paid { color: var(--label-secondary); font-size: var(--type-subhead); white-space: nowrap; }
+.live-shell .collection-tile-paid.is-zero { display: none; }
+/* On a phone the word is read, not shown (the column legend above says "Collected today"), so the name keeps its width. */
+@media (max-width: 480px) {
+  .live-shell .collection-tile-paid-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+}
+.live-shell .collection-tile-paid > .collection-tile-paid-value { color: var(--label); }
+.live-shell .collection-tile-paid > .collection-tile-paid-value.positive-paid { color: var(--positive); }
+.live-shell .collection-compact-tile:not(#_):not(#_):not(#_) { align-items: center; padding-block: 0; }
+/* A row with nothing at its right takes no column, except where chat links reserve one for every row (R160). */
+.live-shell .collection-compact-tile > .collection-tile-right:empty:not(.collection-list-chat *) { display: none; }
+.live-shell .collection-list-chat .collection-tile-right:not(#_):not(#_):not(#_) { min-width: 44px; }
+/* With command access every row reserves the chat + gap + Receive column (R160), with or without its own link. */
+.live-shell .collection-list-command .collection-tile-right:not(#_):not(#_):not(#_) { min-width: 96px; }
+/* UX-R225-B9-01: under 480 px the name takes the text and amount columns on the first line; the status (left) and the
+   amounts (right) share the second, as the Borrowers rows do. The chat and Receive column stays reserved. A long late-days
+   status still breaks only between its parts (R190). */
+@media (max-width: 480px) {
+  .live-shell .collection-tile-main > strong { grid-column: 2 / 4; grid-row: 1; align-self: end; }
+  .live-shell .collection-tile-main > .collection-tile-status { grid-column: 2; grid-row: 2; align-self: start; }
+  .live-shell .collection-tile-main > .collection-tile-amounts { grid-column: 3; grid-row: 2; align-self: start; }
+}
+/* Under 360 px (320 px phones) the text column beside the reserved buttons is about 115 px: the status takes the second line
+   on its own and the amounts the third, at the right, so "Partially paid" is not broken into three lines. */
+@media (max-width: 359px) {
+  .live-shell .collection-tile-main > .list-lead { grid-row: 1 / 4; }
+  .live-shell .collection-tile-main > .collection-tile-status { grid-column: 2 / 4; }
+  .live-shell .collection-tile-main > .collection-tile-amounts { grid-column: 2 / 4; grid-row: 3; justify-self: end; }
+}
+.live-shell .collection-list-chat .collection-tile-right:not(#_):not(#_):not(#_) { grid-template-rows: 44px; }
+.live-shell .borrower-card.list-row:not(#_):not(#_):not(#_) { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 32px 8px 16px; background: var(--bg-cell); }
+.live-shell .borrower-card.list-row.inactive:not(#_):not(#_):not(#_) { background: var(--fill-muted); }
+.live-shell .borrower-card.list-row > .person:not(#_):not(#_):not(#_) { gap: 2px; }
+.live-shell .borrower-card.list-row > .person > span:not(#_):not(#_):not(#_) { font-size: var(--type-subhead); }
+.live-shell .borrower-card.list-row > .card-amount:not(#_):not(#_):not(#_) { gap: 0; font-variant-numeric: tabular-nums; }
+.live-shell .borrower-card.list-row > .card-amount > span:not(#_):not(#_):not(#_) { font-size: var(--type-footnote); }
+
+.live-shell .borrower-card.list-row > span:not(.list-lead):not(.card-amount):not(.referrer-row-figures):not(#_):not(#_):not(#_) { flex: 1 1 auto; min-width: 0; }
+.live-shell .borrower-card.list-row > strong:not(#_):not(#_):not(#_) { flex: 0 0 auto; margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+/* A row with no leading element (Upcoming Charges) starts its hairline at the text, 16 px in. */
+.live-shell .list-row:not(:has(.list-lead)) { --row-text-start: 16px; }
+/* Referrers: the figures stay at the right; under 600 px they go under the name, beside the initial. */
+.live-shell .borrower-card.referrer-row.list-row:not(#_):not(#_):not(#_) { display: grid; grid-template-columns: 36px minmax(0, 1fr) max-content; column-gap: 12px; row-gap: 2px; }
+.live-shell .referrer-row.list-row > .list-lead { grid-row: 1 / 3; }
+@media (max-width: 600px) {
+  .live-shell .borrower-card.referrer-row.list-row:not(#_):not(#_):not(#_) { grid-template-columns: 36px minmax(0, 1fr); }
+  .live-shell .referrer-row.list-row > .referrer-row-figures:not(#_):not(#_):not(#_) { grid-column: 2; align-items: flex-start; text-align: left; }
+}
+/* The borrower's loan list (in the record) and Saved Changes: the lead in its own column, every other part beside it. */
+.live-shell .borrower-record .loan-record.list-row:not(#_):not(#_):not(#_) { grid-template-columns: 36px minmax(0, 1fr) max-content; column-gap: 12px; min-height: 60px; padding: 8px 12px; border-top: 0; }
+.live-shell .loan-record.list-row > .loan-record-main:not(#_):not(#_):not(#_) { flex-flow: row wrap; align-items: baseline; gap: 0 8px; }
+.live-shell .loan-record.list-row > .loan-record-main > strong { flex: 1 0 100%; }
+.live-shell .loan-record.list-row > .loan-record-main > :is(span, small) { color: var(--label-secondary); }
+.live-shell .loan-record.list-row > .loan-record-main > .loan-loss-badge { color: inherit; }
+.live-shell .loan-record.list-row > .loan-record-amount > strong:not(#_):not(#_):not(#_) { font-size: var(--type-body); }
+.live-shell .loan-record-list:not(#_):not(#_):not(#_) { border-bottom: 0; }
+.live-shell .borrower-card.saved-change-card.list-row:not(#_):not(#_):not(#_) { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; column-gap: 12px; row-gap: 4px; padding: 10px 16px; }
+.live-shell .saved-change-card.list-row > .list-lead { grid-row: 1 / span 6; align-self: start; }
+.live-shell .saved-change-card.list-row > :not(.list-lead):not(#_):not(#_):not(#_) { grid-column: 2; justify-self: start; }
+/* UX-R225-B9-03: the draft or change title is the first line beside the icon, left-aligned (the amount rule of the other
+   rows pushed it to the right); a long title wraps inside the card. */
+.live-shell .borrower-card.saved-change-card.list-row > strong:not(#_):not(#_):not(#_):not(#_) { grid-row: 1; flex: none; max-width: 100%; margin-left: 0; text-align: left; }
+/* Management: the holder rows keep their Details button beside the row button. UX-R225-B9-05: the status ("Active") is the
+   secondary line under the name, as in the shared row. */
+.live-shell .cash-holder-choice.list-row > .borrower-card:not(#_):not(#_):not(#_) { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-content: center; align-items: center; column-gap: 12px; row-gap: 2px; min-height: 60px; text-align: left; }
+.live-shell .cash-holder-choice.list-row > .borrower-card > .list-lead:not(#_):not(#_):not(#_) { grid-column: 1; grid-row: 1 / 3; }
+.live-shell .cash-holder-choice.list-row > .borrower-card > span:not(.list-lead):not(#_):not(#_):not(#_) { grid-column: 2; min-width: 0; }
+.live-shell .cash-holder-choice.list-row > .borrower-card > span:not(.list-lead) + span:not(#_):not(#_):not(#_) { color: var(--label-secondary); font-size: var(--type-subhead); font-weight: 400; }
+/* UX-R225-B9-06: a chosen holder is the B7 selected row (the tint at 12% on the cell), not the yellow, and its Details capsule
+   takes the solid cell, so its tint label keeps 4.5:1 in light and dark. */
+.live-shell .cash-holder-choice.list-row.is-selected:not(#_):not(#_):not(#_):not(#_) { background: var(--row-selected); box-shadow: none; }
+.live-shell .cash-holder-choice.list-row.is-selected > .record-action:not(#_):not(#_):not(#_):not(#_) { background: var(--bg-cell); }
+/* Chat threads: the icon tile leads the row. */
+.live-shell .chat-thread > .list-lead, .live-shell .chat-thread-body > .list-lead { align-self: center; margin-left: 8px; }
+.live-shell .chat-thread-body:has(> .list-lead) { display: flex; align-items: stretch; }
+
+/* Section titles are plain text above their group (the grey strips go); a group's count or total sits at its right. */
+.live-shell .record-group-heading:not(.ai-settings-heading):not(#_):not(#_):not(#_) { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin: 0; padding: 18px 20px 6px; border: 0; background: transparent; color: var(--label-secondary); font-size: var(--type-subhead); font-weight: 600; }
+.live-shell .record-group-heading > strong:not(#_):not(#_):not(#_) { padding: 0; border-radius: 0; background: transparent; color: var(--label-secondary); font-size: var(--type-subhead); font-weight: 400; font-variant-numeric: tabular-nums; }
+.live-shell .record-group-heading > .record-group-count { font-weight: 400; font-variant-numeric: tabular-nums; }
+.live-shell .list-meaning-legend:not(#_):not(#_):not(#_) { padding-inline: 4px; }
+
+/* Phone and iPad portrait: inset grouped sections on the grouped ground; the list panes lose their card. */
+@media (max-width: 1050px) {
+  .live-shell :is(.borrower-directory, .collection-workspace .list-panel, .standalone-records:not(.payment-directory)):not(#_):not(#_):not(#_) { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+  .live-shell :is(.borrower-directory, .collection-workspace .list-panel) > :is(.list-count, .list-meaning-legend):not(#_):not(#_):not(#_) { margin-inline: 20px; }
+  /* UX-R225-B9-02: one side inset for every grouped list, the More and Payments one: the group's edge is the page's own
+     padding (12 px on a phone). A list drawn inside a record pane (Expenses, Upcoming Charges: .borrower-record, 8 px of
+     padding) takes that padding back, and so does its section title. */
+  .live-shell .list-row:not(#_):not(#_):not(#_) { margin: 0; background: var(--bg-cell); }
+  .live-shell button.list-row:not(#_):not(#_):not(#_) { width: 100%; }
+  .live-shell .borrower-record > :is(.list-row, .record-group-heading):not(#_):not(#_):not(#_):not(#_) { margin-inline: -8px; }
+  .live-shell .borrower-record > button.list-row:not(#_):not(#_):not(#_):not(#_) { width: calc(100% + 16px); }
+  .live-shell .list-row.inactive:not(#_):not(#_):not(#_) { background: var(--fill-muted); }
+  .live-shell .list-row:not(.list-row + .list-row):not(#_):not(#_):not(#_) { border-top-left-radius: 22px; border-top-right-radius: 22px; }
+  .live-shell .list-row:not(:has(+ .list-row)):not(#_):not(#_):not(#_) { margin-bottom: 8px; border-bottom-left-radius: 22px; border-bottom-right-radius: 22px; }
+  .live-shell :is(.borrower-tile-main, .collection-tile-main):not(#_):not(#_):not(#_) { padding-inline: 16px; }
+  .live-shell .borrower-tile.list-row:has(> .borrower-tile-actions):not(#_):not(#_):not(#_),
+  .live-shell .collection-compact-tile.list-row:not(#_):not(#_):not(#_) { padding: 0 12px 0 0; }
+  .live-shell .collection-compact-tile.list-row .collection-tile-main:not(#_):not(#_):not(#_) { padding-right: 0; }
+}
+
+/* Sticky section headers (Collection status groups): a solid strip in the ground colour under the top bar's buttons; no
+   blur. Below 1200 px the page scrolls; from 1200 px the list pane does, so the strip sticks at the pane's top in the card's
+   colour. */
+.live-shell .record-group-heading.sticky-section-heading:not(.ai-settings-heading):not(#_):not(#_):not(#_) { position: sticky; z-index: 2; top: var(--live-header-height, 60px); background: var(--bg-grouped); }
+@media (min-width: 768px) and (max-width: 1199px) {
+  .live-shell .collection-workspace .list-panel:not(#_):not(#_):not(#_) { overflow: clip; }
+}
+/* Upcoming Charges is a .borrower-record pane, which scrolls itself (overflow-y: auto) on a phone; there the page scrolls,
+   so the pane must not be the strip's scroll container. */
+@media (max-width: 767px) {
+  .live-shell .upcoming-directory:not(#_):not(#_):not(#_) { overflow-y: visible; }
+}
+@media (min-width: 1051px) {
+  .live-shell .record-group-heading.sticky-section-heading:not(.ai-settings-heading):not(#_):not(#_):not(#_) { background: var(--bg-cell); }
+  .live-shell .list-panel > .record-group-heading:not(.ai-settings-heading):not(#_):not(#_):not(#_):not(#_) { padding-inline: calc(var(--card-inset) + 4px); }
+  .live-shell .list-row + .list-row::before { left: calc(var(--card-inset) + 48px); }
+  /* The B8 card inset (16 px each side) left no room for the chevron on the Expenses and Upcoming rows. */
+  .live-shell :is(.expense-directory > .borrower-card.expense-tile, .upcoming-directory .borrower-card.upcoming-row).list-row:not(#_):not(#_):not(#_) { padding-right: calc(var(--card-inset) + 20px); }
+  .live-shell .upcoming-directory .list-row:not(:has(.list-lead)) { --row-text-start: var(--card-inset); }
+}
+@media (min-width: 1200px) {
+  .live-shell .record-group-heading.sticky-section-heading:not(.ai-settings-heading):not(#_):not(#_):not(#_) { top: 0; }
+}
+/* Wide: the same rows in the list pane, the tinted selected row (section 6) and the faint hover where hover is real. */
+@media (min-width: 1051px) and (hover: hover) {
+  .live-shell .list-row:not(.selected):hover:not(#_):not(#_):not(#_) { background: var(--glass-fill-disabled); }
+}
+
+/* Payments (B8 rows): the open borrower's row sticks under the bar while its payments scroll (a solid cell, no blur); the
+   card clips instead of hiding its overflow, so it is not a scroll container and the row can stick. */
+.live-shell .payment-borrower-group:not(#_):not(#_):not(#_) { overflow: clip; }
+.live-shell .payment-directory .payment-borrower-group[open] > summary:not(#_):not(#_):not(#_) { position: sticky; z-index: 2; top: var(--live-header-height, 60px); background: var(--bg-cell); border-radius: 22px 22px 0 0; }
+@media (min-width: 1200px) {
+  .live-shell .payment-directory .payment-borrower-group[open] > summary:not(#_):not(#_):not(#_) { top: 0; }
+}
+
+/* Swipe pilot (collection-swipe.ts; one switch, COLLECTION_SWIPE_RECEIVE): a row swiped left slides its content by
+   --swipe-x and shows the solid Receive action in the space it leaves (no blur, filter or mask). Without Reduce Motion the
+   row settles with a short slide. */
+.live-shell .collection-swipe-receive { display: none; }
+.live-shell .collection-compact-tile[data-swipe]:not(#_):not(#_):not(#_) { overflow: hidden; }
+.live-shell .collection-compact-tile[data-swipe] > :not(.collection-swipe-receive) { transform: translateX(var(--swipe-x, 0px)); }
+.live-shell .collection-compact-tile[data-swipe] > .collection-swipe-receive:not(#_):not(#_):not(#_) {
+  position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  box-sizing: border-box; width: calc(-1 * var(--swipe-x, 0px)); min-width: 0; min-height: 0; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0;
+  background: var(--tint-button); box-shadow: none; color: var(--tint-on-button); font-size: var(--type-footnote); font-weight: 600; white-space: nowrap;
+}
+.live-shell .collection-swipe-receive svg { flex: 0 0 auto; width: 22px; height: 22px; }
+@media (prefers-reduced-motion: no-preference) {
+  .live-shell .collection-compact-tile[data-swipe-ready] > :not(.collection-swipe-receive) { transition: transform .2s ease-out; }
+  .live-shell .collection-compact-tile[data-swipe="moving"] > :not(.collection-swipe-receive) { transition: none; }
+}
+
+/* ---------- 12. R225 B9: floating action bars (owner, Will on iPhone: the white band behind "Save Borrower") ---------- */
+/* Every sticky action bar (.form-sticky-actions in the borrower, loan, expense, payment PAY-2, rebate and management forms;
+   the expense review bar; the Review answer bar) is a transparent container: no fill, no separator, so the content shows
+   around its buttons as it scrolls. The bar keeps its place, padding and height (the band was only paint), so the page's
+   scroll padding still brings the last field and a focused field fully above it. The buttons float: the prominent Save
+   keeps its solid tint, and a secondary button takes the near-solid glass panel (solid under Reduce Transparency and
+   Increase Contrast), each with the one contact shadow layer. The chat composer is an input bar and is not changed. */
+.live-shell :is(.form-sticky-actions, .review-actions):not(#_):not(#_):not(#_) { border-top: 0; background: transparent; box-shadow: none; }
+/* Chase L3: the transparent bar takes no touches itself (a tap between or beside its buttons reaches the field under it); its
+   buttons and note do. A field focused behind it is scrolled clear of it (field-clearance.ts). */
+.live-shell .form-sticky-actions:not(#_):not(#_):not(#_) { pointer-events: none; }
+.live-shell .form-sticky-actions > *:not(#_):not(#_):not(#_) { pointer-events: auto; }
+.live-shell :is(.form-sticky-actions, .review-actions) > :is(button, a):not(#_):not(#_):not(#_) { box-shadow: var(--glass-edge), var(--glass-shadow-contact); }
+.live-shell :is(.form-sticky-actions, .review-actions) > :is(.secondary-button, button:not([type=submit]):not(.operation-confirm-primary):not(.review-primary):not(.destructive-action):not(.review-danger-outline)):not(#_):not(#_):not(#_) { background-color: var(--glass-panel); }
+.live-shell .form-sticky-actions > :is(button[type=submit], .operation-confirm-primary):not(:disabled):not(#_):not(#_):not(#_),
+.live-shell .review-actions > .review-primary:not(:disabled):not(#_):not(#_):not(#_) { box-shadow: var(--glass-prominent-edge), var(--glass-shadow-contact); }
+/* A disabled button stays readable over the content: the solid cell behind its dimmed label. */
+.live-shell :is(.form-sticky-actions, .review-actions) > button:disabled:not(#_):not(#_):not(#_) { background-color: var(--bg-cell); }
+.live-shell .review-actions > .review-actions-note:not(#_):not(#_):not(#_) { align-self: center; padding: 2px 10px; border-radius: 10px; background: var(--glass-panel); }
+.live-shell :is(.form-sticky-actions, .review-actions) > :is(.destructive-action, .review-danger-outline):not(:disabled):not(#_):not(#_):not(#_) { background-color: var(--bg-cell); background-image: linear-gradient(var(--glass-fill-destructive), var(--glass-fill-destructive)); }
+
+/* ---------- 13. R225 B9: Management listed directly under More (owner, Will) ---------- */
+/* Under 1051 px More shows the Management sections as their own inset group under a plain section title, as iOS Settings
+   does; the rows are the More rows (icon, label, chevron). */
+.more-view .more-management-group { display: flex; flex-direction: column; gap: 6px; }
+.more-view .more-section-title:not(#_):not(#_):not(#_) { margin: 0; padding: 0 16px; color: var(--label-secondary); font-size: var(--type-subhead); font-weight: 600; line-height: 1.3; letter-spacing: 0; text-transform: none; }
+.more-view .live-more-nav.more-management-list .management-nav-item:not(#_):not(#_) { padding-left: 16px; }
+
+/* ---------- 14. R225 B9: buttons (Echo's button spec; owner, Will: the five defaults) ---------- */
+/* P1: a record's Edit in the bar under 1051 px is a glass capsule with the word ("Edit" / "แก้ไข"), body size, tint. */
+@media (max-width: 1050px) {
+  .live-shell .topbar .live-header-action.live-header-action-text:not(#_):not(#_):not(#_):not(#_) { width: auto; min-width: 44px; padding: 0 14px; border-radius: 22px; font-size: var(--type-body); font-weight: 400; line-height: 1; white-space: nowrap; }
+}
+/* P1 from 1051 px: Edit is a 44 px capsule (icon and label) at the right end of the title's own line; the page's other actions
+   go under the title, left-aligned with it. */
+@media (min-width: 1051px) {
+  .live-shell :is(.related-loans-heading, .expense-summary-top):has(> .record-title-edit, > .expense-summary-actions > .record-title-edit):not(#_):not(#_) { display: flex; flex-wrap: wrap; align-items: center; }
+  .live-shell .record-action.record-title-edit:not(#_):not(#_):not(#_) { order: 2; flex: 0 0 auto; width: auto; min-height: 44px; margin-left: auto; padding: 0 14px; border-radius: 22px; color: var(--tint); }
+  .live-shell .record-action.record-title-edit .record-action-label:not(#_):not(#_):not(#_) { display: inline; font-size: var(--type-subhead); }
+  .live-shell .related-loans-heading:has(> .record-title-edit) > .borrower-direct-actions:not(#_):not(#_):not(#_) { order: 3; flex: 1 0 100%; justify-content: flex-start; margin: 4px 0 0; }
+}
+/* P4: one or two actions that are not Edit or Delete are 44 px labelled glass capsules, left-aligned under the title (UX-R225-B9-04:
+   also the partner's Related Settlements and Related Contributions, which were unlabelled circles on a phone). */
+@media (max-width: 767px) {
+  .live-shell .record-capsule-actions:not(#_):not(#_):not(#_),
+  .live-shell .record-captioned-actions:not(:has(> :nth-child(3):last-child)):not(#_):not(#_):not(#_) { display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px; width: 100%; max-width: 100%; margin: 8px 0 0; padding: 0; border: 0; background: transparent; }
+  .live-shell :is(.record-capsule-actions, .record-captioned-actions:not(:has(> :nth-child(3):last-child))) > :is(.record-action, .borrower-detail-chat):not(#_):not(#_):not(#_),
+  .live-shell .record-action.record-capsule:not(#_):not(#_):not(#_) { display: inline-flex; flex-direction: row; flex: 0 1 auto; width: auto; height: auto; max-width: 100%; min-height: 44px; gap: 6px; padding: 0 14px; border-radius: 22px; }
+  .live-shell :is(.record-capsule-actions, .record-captioned-actions:not(:has(> :nth-child(3):last-child))) .record-action-label:not(#_):not(#_):not(#_),
+  .live-shell .record-action.record-capsule .record-action-label:not(#_):not(#_):not(#_) { display: inline; font-size: var(--type-subhead); line-height: 1.3; text-align: left; white-space: normal; }
+  .live-shell .management-related-actions.record-capsule-actions:not(#_):not(#_):not(#_):not(#_) { margin-bottom: 12px; }
+  .live-shell .root-record-heading:has(> .record-capsule) { flex-wrap: wrap; }
+  .live-shell .root-record-heading > .record-capsule:not(#_):not(#_):not(#_) { order: 3; }
+}
+/* P3: three quick-action tiles: equal width and height, 22 px radius, glass grey; the chat tile keeps its own colour. */
+@media (max-width: 767px) {
+  .live-shell .borrower-record > .related-loans-heading > .record-captioned-actions:has(> :nth-child(3):last-child):not(#_):not(#_):not(#_) { align-items: stretch; }
+  .live-shell .record-captioned-actions:has(> :nth-child(3):last-child) > .record-action:not(#_):not(#_):not(#_),
+  .live-shell main[data-workspace=management] .analytics-actions > .record-action:not(#_):not(#_):not(#_) { height: 100%; border-radius: 22px; }
+  .live-shell .record-captioned-actions:has(> :nth-child(3):last-child) > .borrower-detail-chat:not(#_):not(#_):not(#_) { height: 100%; border-radius: 22px; }
+}
+/* P2: Delete is the record's last row, in its own inset group: a centred red text row on the cell ground, 22 px corners,
+   50 px high, 24 px above it; the full width of the page or pane up to 420 px. A disabled row reads grey, its reason below. */
+.live-shell .record-delete-row:not(#_):not(#_):not(#_) { display: block; width: 100%; max-width: 420px; margin: 24px 0 8px; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.live-shell .record-delete-row > .record-delete-button:not(#_):not(#_):not(#_) { display: flex; align-items: center; justify-content: center; width: 100%; min-width: 0; min-height: 50px; margin: 0; padding: 12px 16px; border: 0; border-radius: 22px; background: var(--bg-cell); box-shadow: none; color: var(--negative); font: inherit; font-size: var(--type-body); font-weight: 400; line-height: 1.3; text-align: center; white-space: normal; opacity: 1; }
+.live-shell .record-delete-row > .record-delete-button:active:not(:disabled):not(#_):not(#_):not(#_) { background: var(--fill-pressed); }
+.live-shell .record-delete-row > .record-delete-button:disabled:not(#_):not(#_):not(#_) { color: var(--label-secondary); cursor: default; }
+@media (hover: hover) { .live-shell .record-delete-row > .record-delete-button:hover:not(:disabled):not(#_):not(#_):not(#_) { background: var(--fill-pressed); } }
+.live-shell .record-delete-reason:not(#_):not(#_):not(#_) { margin: 6px 16px 0; color: var(--label-secondary); font-size: var(--type-footnote); line-height: 1.35; }
+/* B8-09: in a list pane under 480 px wide (the sidebar layout's narrow pane), "AI Settings" and "Add Borrower" are round 44 px
+   icon buttons; their names stay as aria-label and title. */
+@media (min-width: 1051px) {
+  .live-shell .borrower-directory { container: borrower-list / inline-size; }
+  @container borrower-list (max-width: 479px) {
+    .root-record-heading > .record-action.icon-action:not(#_):not(#_):not(#_):not(#_) { width: 44px; min-width: 44px; flex: 0 0 44px; padding: 0; border-radius: 50%; }
+    .root-record-heading > .record-action.icon-action .record-action-label:not(#_):not(#_):not(#_):not(#_) { display: none; }
+  }
+}
+/* B9 list rows keep the muted ground of an inactive borrower or a closed loan (live-style.css). */
+.live-shell :is(.borrower-card.inactive, .loan-record.closed).list-row:not(#_):not(#_):not(#_):not(#_) { background: var(--fill-muted); }

@@ -53,7 +53,7 @@ test('Collection and payment entry: dark ground and cells, readable text and a r
  expect(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme)).toBe('light dark');
  expect(await background(page,'.live-shell')).toBe('rgb(0, 0, 0)');
  expect(await background(page,'.collection-compact-tile')).toBe('rgb(28, 28, 30)');
- await readable(page,'.collection-tile-main strong');await readable(page,'.collection-tile-right strong');
+ await readable(page,'.collection-tile-main strong');/* R225 B9: the amounts sit at the row's right; a zero Collected is not drawn. */await readable(page,'.collection-tile-remaining');
  await openTileOf(page);
  await page.getByRole('button',{name:'Receive Payment',exact:true}).evaluate(e=>e.setAttribute('data-dark-probe','receive'));await readable(page,'[data-dark-probe=receive]');
  await openReceiving(page);

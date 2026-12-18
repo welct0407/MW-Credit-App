@@ -14,7 +14,8 @@ async function signIn(page:Page,base:string){
  const json=(r:import('@playwright/test').Route,body:unknown)=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)}).catch(()=>{});
  await page.route('https://mw-credit-app-read-dev-test.run.app/**',r=>json(r,{...envelope,items:[],nextCursor:null}));
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',r=>{const path=new URL(r.request().url()).pathname,method=r.request().method();
-  return json(r,path==='/api/preferences'?{ok:true,item:{id:'R-partner',version:'b'.repeat(64),language:null,statementAccountId:null,statementDate:null},accounts:[],dates:[BD]}
+  return json(r,path==='/api/preferences'?{ok:true,item:{id:'R-partner',version:'b'.repeat(64),language:null,statementAccountId:'A-cash',statementDate:null},accounts:[{id:'A-cash',label:'Business Cash'}],dates:[BD]}
+   :path==='/api/cash-statements'?{summary:{openingBalance:'20000',moneyIn:'5000',moneyOut:'1000',netMovement:'4000',closingBalance:'24000',transactionCount:2},items:[{id:'C-1',date:BD,timestamp:BD+' 10:00:00',transactionType:'Payment Details',amount:'5000',balanceAfter:'25000',paymentId:'P-1',borrowerLabel:'Somchai'},{id:'C-2',date:BD,timestamp:BD+' 11:00:00',transactionType:'Expense',amount:'-1000',balanceAfter:'24000',counterpartyText:'Office supplies'}],nextCursor:null}
    :path==='/api/expense-options'?{ok:true,businessDate:BD,categories:[],accounts:[]}
    :path==='/api/cash-overview'?{dashboard:{},balances:[],accounts:[]}
    :path==='/api/dashboard'?{collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]}
@@ -25,9 +26,9 @@ async function signIn(page:Page,base:string){
 // /api/preferences carries the active cash accounts and the statement dates (services/business/preferences.mjs) and
 // /api/cash-overview its dashboard object; Cash reads both (a fixture without them crashes Cash, the real services send them).
 /** A rightward swipe from x (the Safari edge at 12, or mid-screen), the way a finger moves. */
-async function swipe(page:Page,x:number){
+async function swipe(page:Page,x:number,at?:number){
  // On the page's own content (a short synthetic page leaves the lower half outside the workspace).
- const main=(await page.locator('main[data-workspace]').boundingBox())!,session=await touchSession(page),y=Math.round(main.y+Math.min(main.height/2,120)),w=page.viewportSize()!.width;
+ const main=(await page.locator('main[data-workspace]').boundingBox())!,session=await touchSession(page),y=at??Math.round(main.y+Math.min(main.height/2,120)),w=page.viewportSize()!.width;
  // The page push is a 420 ms view transition (data-nav-motion on <html> until it finishes). While it runs, Chromium hit-tests
  // touches to the transition overlay (the root), not the app, so a swipe begun then is not the app's: wait for it to end.
  await expect(page.locator('html')).not.toHaveAttribute('data-nav-motion',/./);
@@ -60,17 +61,14 @@ test.describe('the back swipe on pages opened from More',()=>{
   }
  });
 
- test('a Management section returns to the Management list, then to More, with the swipe',async({page})=>{
-  await openMore(page);await moreRow(page,'Management').click();const sections=more(page).locator('.more-management-list').getByRole('button',{name:'Cash Accounts',exact:true});
-  await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await sections.first().click();
-  await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await page.waitForTimeout(300);
-  // B6 (owner): the section is its own step, so the swipe shows the Management list behind it and commits (no spring back).
-  await expect(page.getByRole('button',{name:'Back to Management',exact:true})).toBeVisible();
-  await recordLayers(page);await swipe(page,12);await expect(sections.first()).toBeVisible();
-  let drawn=await layers(page);expect(drawn.behind).toEqual({managementList:true,moreRoot:false,section:false});expect(drawn.last).not.toBe('translate3d(0px, 0px, 0px)');expect(drawn.last).toMatch(/^translate3d\([1-9]/);
-  await page.waitForTimeout(300);await recordLayers(page);
-  await swipe(page,12);await expect(more(page)).toBeVisible();
-  drawn=await layers(page);expect(drawn.behind).toEqual({managementList:false,moreRoot:true,section:false});expect(drawn.last).toMatch(/^translate3d\([1-9]/);await expect(moreRow(page,'Management')).toBeVisible();await expect(page.locator('.more-management-list')).toHaveCount(0);await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
+ test('a Management section listed in More returns to More with the swipe, More drawn behind it',async({page})=>{
+  // R225 B9 (owner): the sections are More rows of their own (no Management drill-in), so a section is one step from More.
+  await openMore(page);const sections=more(page).locator('.more-management-list').getByRole('button',{name:'Cash Accounts',exact:true});
+  await sections.first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await page.waitForTimeout(300);
+  await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Back to Management',exact:true})).toHaveCount(0);
+  await recordLayers(page);await swipe(page,12);await expect(more(page)).toBeVisible();await expect(sections.first()).toBeVisible();
+  const drawn=await layers(page);expect(drawn.behind).toEqual({managementList:true,moreRoot:true,section:false});expect(drawn.last).toMatch(/^translate3d\([1-9]/);
+  await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
  });
 
  test('a bottom tab switch never creates a swipe-back: the swipe on the new tab stays there',async({page})=>{
@@ -82,5 +80,42 @@ test.describe('the back swipe on pages opened from More',()=>{
   await bar(page).getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('main[data-workspace="collection"]')).toBeVisible();await page.waitForTimeout(300);
   await swipe(page,Math.round(page.viewportSize()!.width/2));await page.waitForTimeout(400);
   await expect(page.locator('main[data-workspace="collection"]')).toBeVisible();await expect(more(page)).toHaveCount(0);
+ });
+ // R225 B9 (owner, iPhone): on Cash a swipe begun mid-screen dragged the cards sideways instead of going back. On phones the
+ // page itself (.borrower-record, overflow-y auto, so overflow-x computes to auto) and any table scroller are horizontal
+ // scrollers once their content is a few pixels wider, and the swipe refused every touch inside one. A scroller now holds the
+ // swipe only while it is scrolled away from its left edge (scrollLeft > 1): at the left edge a rightward drag cannot scroll it.
+ async function openCash(page:Page){
+  await openMore(page);await moreRow(page,'Cash').click();await expect(page.locator('main[data-workspace="cash"] .cash-transactions .cash-row-transaction').first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await page.waitForTimeout(300);
+ }
+ // Content a little wider than the page, as a long unbroken value does: the Cash page becomes a horizontal scroller.
+ const widen=(page:Page)=>page.locator('section.cash-workspace').evaluate(node=>{const extra=document.createElement('div');extra.dataset.testWide='';extra.style.cssText='width:calc(100% + 40px);height:1px';node.append(extra);return node.scrollWidth>node.clientWidth+1&&getComputedStyle(node).overflowX});
+ const cardY=async(page:Page)=>{const box=(await page.locator('.cash-statement-paper').filter({hasText:'Daily Summary'}).boundingBox())!;return Math.round(box.y+Math.min(box.height/2,80))};
+ test('Cash: a mid-screen swipe on the cards goes back while the page scroller is at its left edge',async({page})=>{
+  await page.setViewportSize({width:390,height:844});await openCash(page);
+  expect(await widen(page)).toBe('auto');expect(await page.locator('section.cash-workspace').evaluate(node=>node.scrollLeft)).toBe(0);
+  await swipe(page,Math.round(page.viewportSize()!.width/2),await cardY(page));await expect(more(page)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
+ });
+ test('Cash: with the page or the table scrolled right the swipe stays on Cash (it scrolls); the edge swipe is unchanged',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});await openCash(page);const cash=page.locator('section.cash-workspace'),mid=Math.round(page.viewportSize()!.width/2);
+  // The page scroller, scrolled right.
+  expect(await widen(page)).toBe('auto');await cash.evaluate(node=>{node.scrollLeft=30});expect(await cash.evaluate(node=>node.scrollLeft)).toBeGreaterThan(1);
+  await swipe(page,mid,await cardY(page));await page.waitForTimeout(400);
+  await expect(page.locator('main[data-workspace="cash"]')).toBeVisible();await expect(more(page)).toHaveCount(0);
+  // Chromium's touch scrolls the element natively (WebKit's synthetic touch records do not scroll): the drag moved it left.
+  if(!/webkit/.test(info.project.name))expect(await cash.evaluate(node=>node.scrollLeft)).toBeLessThan(30);
+  await cash.evaluate(node=>{node.querySelector('[data-test-wide]')?.remove();node.scrollLeft=0});
+  // A table scroller (as on wider layouts), scrolled right: the swipe on the table stays too.
+  const table=page.locator('.cash-transactions .cash-table-scroll');
+  await table.evaluate(node=>{node.style.overflowX='auto';const inner=node.querySelector('table')!;inner.style.minWidth='900px';inner.style.display='table';node.scrollLeft=120});
+  expect(await table.evaluate(node=>node.scrollLeft)).toBeGreaterThan(1);
+  await page.evaluate(()=>window.scrollTo(0,0));const rowBox=(await table.locator('.cash-row-transaction').first().boundingBox())!;
+  await page.evaluate(y=>window.scrollBy(0,y-300),rowBox.y);await page.waitForTimeout(200);
+  const y=Math.round((await table.locator('.cash-row-transaction').first().boundingBox())!.y+4);
+  await swipe(page,mid,y);await page.waitForTimeout(400);await expect(page.locator('main[data-workspace="cash"]')).toBeVisible();await expect(more(page)).toHaveCount(0);
+  // The edge swipe (x 12) is unchanged: it goes back.
+  await page.evaluate(()=>window.scrollTo(0,0));await swipe(page,12);await expect(more(page)).toBeVisible();
  });
 });

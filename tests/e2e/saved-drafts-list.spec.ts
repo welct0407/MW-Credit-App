@@ -121,3 +121,22 @@ test('9 a default expense label shows the type once, in either stored language',
  const rows=region.locator('ul.saved-drafts-list > li');await expect(rows).toHaveCount(2);
  for(const i of [0,1])expect((await rows.nth(i).innerText()).match(/Expense draft/g)).toHaveLength(1);
 });
+
+// R225 B9 (UX-R225-B9-03): with the app's glass layer (glass.css, loaded by the live shell) a draft card and a saved-change
+// card stay inside the page inset on a phone, and the title is the first line beside the icon, left-aligned (it was pushed to
+// the right and the card ran past the screen edge).
+test('10 R225 B9: draft and saved-change cards keep the page inset; the title is left-aligned beside the icon',async({page})=>{
+ await page.route('http://127.0.0.1:4173/',r=>r.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/apps/pwa/src/glass.css"><div id="root"></div><script type="module" src="/tests/e2e/fixtures/back-consumers-harness.tsx"></script>'}));
+ await page.route('**/api/**',r=>r.fulfill({json:{ok:true,items:[],nextCursor:null}}));
+ await page.goto('/');await expect.poll(()=>page.evaluate(()=>typeof (window as any).__realNoteRepository)).toBe('object');
+ await seedDraft(page,'borrower:long','Wanida Srisawat-Thongchai - วนิดา ศรีสวัสดิ์ทองชัย ร่างแบบฟอร์มที่ยาวมาก');await seedDraft(page,'borrower:short','สมชาย - Somchai');await seedPending(page,'synthetic');
+ for(const width of [390,320]){
+  await page.setViewportSize({width,height:844});const region=await open(page);
+  const cards=region.locator('.saved-change-card');await expect(cards).toHaveCount(3);
+  const shapes=await cards.evaluateAll(es=>es.map(e=>{const card=e.getBoundingClientRect(),main=document.querySelector('main')!,pad=parseFloat(getComputedStyle(main).paddingLeft),title=e.querySelector(':scope > strong') as HTMLElement,lead=e.querySelector(':scope > .list-lead')!.getBoundingClientRect(),t=title.getBoundingClientRect();
+   return {left:Math.round(card.left)===Math.round(pad),right:Math.round(innerWidth-card.right)===Math.round(pad),titleBesideIcon:Math.abs(t.left-(lead.right+12))<1.5,titleFirst:t.top<=lead.top+12,align:getComputedStyle(title).textAlign,titleInside:t.right<=card.right}}));
+  for(const shape of shapes)expect(shape,width+' px').toEqual({left:true,right:true,titleBesideIcon:true,titleFirst:true,align:'left',titleInside:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  await page.evaluate(()=>(window as any).selectBackCase(null));
+ }
+});

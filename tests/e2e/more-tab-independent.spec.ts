@@ -51,8 +51,14 @@ test('four tabs and More, one current at a time; every More row opens its page a
  for(const tab of ['Dashboard','Collection','Borrowers','More']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await oneCurrent(page,tab)}
  // More: the drawer's destinations first, then its account controls (no tab repeated, no menu button anywhere).
  await expect(more(page)).toBeVisible();await expect(page.getByRole('button',{name:'Open Navigation',exact:true})).toHaveCount(0);await expect(page.locator('.live-menu-dialog')).toHaveCount(0);
- const rows=await page.locator('.live-more-nav > button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
- expect(rows).toEqual(['Payments','Referrers','Expenses','Upcoming Charges','Cash','Management']);
+ const rows=await page.locator('.live-more-nav:not(.more-management-list) > button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+ expect(rows).toEqual(['Payments','Referrers','Expenses','Upcoming Charges','Cash']);
+ // R225 B9 (owner): the Management sections are More rows of their own, in an inset group under the plain title "Management"
+ // (no drill-in row), in the sidebar's order.
+ const managementList=more(page).locator('nav.more-management-list');
+ expect(await managementList.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(['Partners','Cash Accounts','Cash Position','Contributions','Settlements','Loan Assessments','Analytics']);
+ await expect(managementList).toHaveAccessibleName('Management');await expect(more(page).getByRole('heading',{name:'Management',exact:true})).toBeVisible();
+ await expect(more(page).getByRole('button',{name:'Management',exact:true})).toHaveCount(0);
  for(const name of [/^(?:Waiting to sync|Saved changes)/,'About','EN','ไทย','Sign Out'])await expect(more(page).getByRole('button',{name,exact:typeof name==='string'})).toBeVisible();
  // UX-R225-B4-05: Sign Out is the last row of its group.
  await expect(more(page).locator('.live-account-signout-group > button').last()).toHaveClass(/live-account-signout(?:\s|$)/);
@@ -62,17 +68,14 @@ test('four tabs and More, one current at a time; every More row opens its page a
   await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();await expect(more(page)).toHaveCount(0);await oneCurrent(page,'More');
 await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
  }
- // UX-R225-B3-06: Management pushes its own screen, a list of its sections (no disclosure); a section opens from it, Back
- // returns to that list ("Back to Management", B6) and Back again to More.
- await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();
- const managementList=page.locator('nav.more-management-list');await expect(managementList).toBeVisible();await expect(more(page).getByRole('heading',{name:'Management',exact:true})).toHaveCount(1);/* UX-R225-B4-06: Management is the large title. */await expect(page.locator('.large-title-text')).toHaveText('Management');
- await expect(page.locator('.live-more-nav [aria-expanded]')).toHaveCount(0);await oneCurrent(page,'More');
- await managementList.locator('.management-nav-item').first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await oneCurrent(page,'More');
- await page.getByRole('button',{name:'Back to Management',exact:true}).click();await expect(managementList).toBeVisible();
- await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(managementList).toHaveCount(0);await expect(page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true})).toBeVisible();
- // The More tab itself also returns to the root of More.
- await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await expect(managementList).toBeVisible();
- await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(managementList).toHaveCount(0);await expect(more(page)).toBeVisible();
+ // R225 B9: each section opens as a More destination (More still current) and Back, or the More tab, returns to More.
+ await expect(page.locator('.live-more-nav [aria-expanded]')).toHaveCount(0);
+ for(const [index,name] of [[0,'Partners'],[1,'Cash Accounts']] as const){
+  await managementList.locator('.management-nav-item').nth(index).click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await oneCurrent(page,'More');
+  await expect(page.locator('.large-title-text')).toHaveText(name);await expect(page.getByRole('button',{name:'Back to Management',exact:true})).toHaveCount(0);
+  if(index===1){await page.getByRole('button',{name:'Back to More',exact:true}).click()}else await bar(page).getByRole('button',{name:'More',exact:true}).click();
+  await expect(more(page)).toBeVisible();await expect(managementList).toBeVisible();
+ }
  // About and Saved changes from More come back to More too.
  await more(page).getByRole('button',{name:'About',exact:true}).click();await expect(page.getByRole('region',{name:'About',exact:true})).toBeVisible();await oneCurrent(page,'More');
  await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
@@ -270,12 +273,27 @@ test('with a 59 px status-bar inset no screen puts text or a control under the s
  for(const tab of ['Dashboard','Collection','Borrowers','Chat','More']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await oneCurrent(page,tab);await check(tab)}
  for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming Charges','upcoming'],['Cash','cash']]){
   await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();await check(row);await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible()}
- await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await expect(page.locator('nav.more-management-list')).toBeVisible();await check('Management');
  await page.locator('nav.more-management-list button').first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await check('Management section');
- await page.getByRole('button',{name:'Back to Management',exact:true}).filter({visible:true}).first().click();await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible();
+ await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible();
  for(const row of [/^(?:Waiting to sync|Saved changes)/,'About']){
   await more(page).getByRole('button',{name:row,exact:typeof row==='string'}).click();await expect(more(page)).toHaveCount(0);await check(String(row));await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible()}
  await bar(page).getByRole('button',{name:'Borrowers',exact:true}).click();await page.locator('.borrower-tile-main').first().click();await expect(page.getByRole('button',{name:/^Back to/}).filter({visible:true}).first()).toBeVisible();await check('borrower record');
+});
+
+// R225 B9 (owner): a Management section opened from More's Management group returns to More where it was; in Thai at 390 px
+// the group title and every section label sit on one line.
+test('R225 B9: More keeps its scroll after a Management section; Thai labels fit at 390 px',async({page})=>{
+ test.skip(page.viewportSize()!.width>1050,'More is the stacked layout');
+ await open(page,{width:390,height:600});await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
+ const row=more(page).locator('nav.more-management-list .management-nav-item').nth(1);await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await page.waitForTimeout(150);await expect(row).toBeInViewport();
+ // A tap where the row is (no actionability scroll: Playwright would move the page to reveal a row under a bar first).
+ const before=await page.evaluate(()=>scrollY);expect(before).toBeGreaterThan(0);
+ await row.evaluate(node=>(node as HTMLElement).click());await expect(page.locator('main[data-workspace="management"]')).toBeVisible();
+ await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(before-2);expect(await page.evaluate(()=>scrollY)).toBeLessThan(before+2);
+ await chooseLanguage(page,'ไทย');const title=more(page).locator('.more-section-title');await expect(title).toHaveText('การจัดการ');
+ const lines=await more(page).locator('nav.more-management-list .live-nav-label, .more-section-title').evaluateAll(nodes=>nodes.map(node=>{const range=document.createRange();range.selectNodeContents(node);const rects=[...range.getClientRects()].map(r=>Math.round(r.top));return {text:node.textContent,lines:new Set(rects).size,overflow:node.scrollWidth>node.clientWidth+1}}));
+ expect(lines.length).toBe(8);for(const line of lines)expect(line,line.text??'').toEqual({text:line.text,lines:1,overflow:false});
 });
 
 // R225 B6 (UX-R225-B6-05): after a tap on Back the opened row has focus again without a focus ring (a brief grey highlight
@@ -317,7 +335,7 @@ test('R225 B6c: More pages open with the large title and no repeated heading; th
  await toMore();await more(page).getByRole('button',{name:'About',exact:true}).click();await expect(largeTitle).toHaveText('About');expect(await shownOnce('About')).toEqual([false]);
  for(const [row,shows] of [['Payments',true],['Referrers',false],['Expenses',false],['Cash',false]] as const){
   await toMore();await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();await expect(largeTitle).toHaveText(row);await expect(search,row).toHaveCount(shows?1:0)}
- await toMore();await page.locator('.live-more-nav').getByRole('button',{name:'Management',exact:true}).click();await page.locator('nav.more-management-list button').first().click();
+ await toMore();await page.locator('nav.more-management-list button').first().click();
  await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await expect(largeTitle).toBeVisible();await expect(search).toHaveCount(0);
  for(const tab of ['Borrowers','Collection']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await expect(largeTitle).toHaveText(tab);await expect(search,tab).toHaveCount(1)}
  // UX-R225-B6-21: To Do and Done are a segmented control: one rounded track, the chosen segment raised, 44 px segments.

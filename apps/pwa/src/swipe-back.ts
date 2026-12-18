@@ -17,7 +17,10 @@ function horizontal(target:EventTarget|null,shell:HTMLElement){
  for(let node:Element|null=target;node;node=node.parentElement){
   const style=getComputedStyle(node);
   if(node.matches('input[type="range"],[role="slider"],audio,video'))return true;
-  if(node.scrollWidth>node.clientWidth+1&&(/^(auto|scroll)$/.test(style.overflowX)||node.matches('input,textarea,[contenteditable]')))return true;
+  if(node.matches('input,textarea,[contenteditable]')&&node.scrollWidth>node.clientWidth+1)return true;
+  // R225 B9: a horizontal scroller holds the swipe only while it is scrolled away from its left edge. At scrollLeft 0 a
+  // rightward drag cannot scroll it, so the swipe goes back (on phones the page itself, .borrower-record, is such a scroller).
+  if(node.scrollWidth>node.clientWidth+1&&/^(auto|scroll)$/.test(style.overflowX)&&node.scrollLeft>1)return true;
   if(node===shell)return false;
  }
  return true;

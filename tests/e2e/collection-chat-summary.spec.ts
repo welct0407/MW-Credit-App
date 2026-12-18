@@ -511,7 +511,8 @@ test.describe('owner testing shell',()=>{
   const article=(id:string)=>page.locator('.collection-compact-tile').filter({has:tile(page,id)});
   const receive=(id:string)=>page.getByRole('button',{name:'Receive Payment for '+nameOf(id),exact:true});
   // DOM and tab order: tile button, chat, Receive.
-  expect(await article('chat-c').evaluate(node=>[...node.querySelectorAll('button,a')].map(item=>item.className))).toEqual(['collection-tile-main','collection-tile-chat','secondary-button icon-action']);
+  // (R225 B9: the swipe pilot's revealed Receive is hidden from assistive technology and out of the tab order.)
+  expect(await article('chat-c').evaluate(node=>[...node.querySelectorAll('button,a')].filter(item=>item.getAttribute('aria-hidden')!=='true').map(item=>item.className))).toEqual(['collection-tile-main','collection-tile-chat','secondary-button icon-action']);
   await expect(article('chat-a').locator('.collection-tile-chat')).toHaveCount(0);await expect(receive('chat-a')).toBeVisible();
   await tile(page,'chat-c').focus();await page.keyboard.press('Tab');await expect(tileChat(page,'chat-c')).toBeFocused();
   await page.keyboard.press('Tab');await expect(receive('chat-c')).toBeFocused();
@@ -529,7 +530,7 @@ test.describe('owner testing shell',()=>{
    expect(new Set(right).size,label+': one right-column width '+JSON.stringify(right)).toBe(1);expect(right[0]).toBeGreaterThanOrEqual(96);
    // UX-R161-COL-01: Receive and the paid amount stay in one straight column on rows with and without a chat button.
    const receiveX=await page.getByRole('button',{name:/^Receive Payment for /}).evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().x)));
-   const paidRight=await page.locator('.collection-tile-right>strong').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().right)));
+   const paidRight=await page.locator('.collection-tile-amounts').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().right)));
    expect(new Set(receiveX).size,label+': Receive x '+JSON.stringify(receiveX)).toBe(1);expect(new Set(paidRight).size,label+': paid amount right '+JSON.stringify(paidRight)).toBe(1);
    console.log(`R161 Collection Receive x ${test.info().project.name} ${label}: ${JSON.stringify(receiveX)}; paid right ${JSON.stringify(paidRight)}`);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth),label+': no sideways scroll').toBeLessThanOrEqual(width);
