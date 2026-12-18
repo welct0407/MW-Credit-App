@@ -591,7 +591,7 @@ test.describe('list return on the real pages',()=>{
   // A scroll closes the open row.
   await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');await page.evaluate(()=>scrollBy(0,40));await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
   // The revealed Receive opens the payment sheet for that borrower, as the row's button does; nothing was posted.
-  await page.evaluate(()=>scrollTo(0,0));await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');
+  await page.evaluate(()=>window.scrollTo(0,0));await drag(page,first,-120);await expect(page.locator(first)).toHaveAttribute('data-swipe','open');
   await page.locator(first+' > .collection-swipe-receive').click();await expect(page.locator('dialog.sheet[open]')).toBeVisible();await expect(page.locator(first)).not.toHaveAttribute('data-swipe',/./);
   expect(posts).toEqual([]);
  });
