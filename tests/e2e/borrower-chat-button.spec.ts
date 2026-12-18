@@ -1,4 +1,4 @@
-import {test,expect,type Page,type TestInfo,emitSyntheticUser,deviceClass,layout,narrow,touchDevice} from './fixtures/test';
+import {test,expect,type Page,type Locator,type TestInfo,emitSyntheticUser,deviceClass,layout,narrow,touchDevice} from './fixtures/test';
 import {chooseLanguage,navSettled,openDestination} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
@@ -20,7 +20,9 @@ test.afterAll(()=>{reader?.kill();command?.kill()});test.setTimeout(60000);
 const auth=`let listener;export const browserLocalPersistence='local',inMemoryPersistence='memory',browserPopupRedirectResolver={};export function initializeAuth(){return {}};export function getAuth(){return {}};export async function setPersistence(){};const user={uid:'synthetic-chat-member',getIdToken:async()=>'synthetic'};export function onAuthStateChanged(a,fn){listener=fn;window.emitUser=()=>fn(user);return()=>{listener=null}};export class GoogleAuthProvider{setCustomParameters(){}};export async function signInWithPopup(){listener(user)};export async function signOut(){listener(null)};`;
 const web='https://www.instagram.com/direct/t/100000000000001/',invite='https://ig.me/j/AbCdEfGh12345678/';
 /* R225 B2: the group link uses the DEV tint (--tint) and the hairline --separator. */
-const DM='rgb(199, 21, 133)',GROUP='rgb(162, 79, 7)',BORDER={[DM]:'rgb(240, 179, 214)',[GROUP]:'rgba(60, 60, 67, 0.29)'};
+const DM='rgb(199, 21, 133)',DM_DARK='rgb(255, 122, 200)',GROUP='rgb(162, 79, 7)',BORDER={[DM]:'rgb(240, 179, 214)',[GROUP]:'rgba(60, 60, 67, 0.29)'};
+// R225 B7 (Echo): the R161 DM pink holds in light and dark at every place (the glass link styling must not take it).
+const pinkInBothSchemes=async(page:Page,link:Locator)=>{for(const [scheme,colour] of [['dark',DM_DARK],['light',DM]] as const){await page.emulateMedia({colorScheme:scheme});await expect.poll(()=>link.evaluate(node=>getComputedStyle(node).color),scheme).toBe(colour)}};
 const purpose={dm:{en:'Open Instagram Direct Message',th:'เปิดแชทส่วนตัวใน Instagram'},group:{en:'Open Group Chat in Instagram',th:'เปิดแชทกลุ่มใน Instagram'}};
 const longThai='ผู้กู้ตัวอย่างชื่อยาวมากสำหรับทดสอบปุ่มแชท';
 // The borrowers: detail records (instagramUsername, aiCollectionEnabled, group links) and the list rows the read service
@@ -184,18 +186,18 @@ test('R161 offline from the held records bundle (fetches aborted): DM buttons on
  await page.route('**/api/**',r=>r.abort());
  const onPhone=touchDevice(info);
  await borrowers(page);
- await expect(chatIn(page,'b-dm')).toHaveAttribute('href','https://ig.me/m/invented.dm');await expectLook(chatIn(page,'b-dm'),DM);
+ await expect(chatIn(page,'b-dm')).toHaveAttribute('href','https://ig.me/m/invented.dm');await expectLook(chatIn(page,'b-dm'),DM);await pinkInBothSchemes(page,chatIn(page,'b-dm'));
  await expect(chatIn(page,'b-group')).toHaveAttribute('href',onPhone?invite:web);await expect(chatIn(page,'b-long')).toHaveAttribute('href','https://ig.me/m/invented.long');
  for(const id of ['b-off','b-bad'])await expect(chatIn(page,id),id).toHaveCount(0);
  await tileOf(page,'b-dm').locator('.borrower-tile-main').click();
- await expect(page.getByRole('region',{name:'Borrower Record',exact:true}).getByRole('link',{name:purpose.dm.en,exact:true})).toHaveAttribute('href','https://ig.me/m/invented.dm');
+ await expect(page.getByRole('region',{name:'Borrower Record',exact:true}).getByRole('link',{name:purpose.dm.en,exact:true})).toHaveAttribute('href','https://ig.me/m/invented.dm');await pinkInBothSchemes(page,page.getByRole('region',{name:'Borrower Record',exact:true}).getByRole('link',{name:purpose.dm.en,exact:true}));
  // Collection: the list tile and the header.
  await go(page,'Collection','.collection-compact-tile');
  const tile=page.locator('.collection-compact-tile').filter({has:page.locator('.collection-tile-main[data-record-id="b-dm"]')});
  const listLink=tile.getByRole('link',{name:purpose.dm.en+', '+nameOf('b-dm'),exact:true});await expect(listLink).toHaveAttribute('href','https://ig.me/m/invented.dm');await expect(listLink).toHaveClass('collection-tile-chat chat-link-dm');
- expect(await listLink.evaluate(node=>getComputedStyle(node).color)).toBe(DM);
+ expect(await listLink.evaluate(node=>getComputedStyle(node).color)).toBe(DM);await pinkInBothSchemes(page,listLink);
  for(const id of ['b-off','b-bad'])await expect(page.locator('.collection-compact-tile').filter({has:page.locator(`.collection-tile-main[data-record-id="${id}"]`)}).locator('a'),id).toHaveCount(0);
  await tile.locator('.collection-tile-main').click();await expect(page.locator('.collection-charge')).toHaveCount(1);
  const header=page.locator('.collection-context a.collection-header-chat');await expect(header).toHaveAttribute('href','https://ig.me/m/invented.dm');await expect(header).toHaveAttribute('title',purpose.dm.en);
- expect(await header.evaluate(node=>getComputedStyle(node).color)).toBe(DM);
+ expect(await header.evaluate(node=>getComputedStyle(node).color)).toBe(DM);await pinkInBothSchemes(page,header);
 });

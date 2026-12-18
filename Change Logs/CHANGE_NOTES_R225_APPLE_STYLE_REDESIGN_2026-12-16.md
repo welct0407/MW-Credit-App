@@ -520,3 +520,9 @@ B7 checks (Byte):
 Chase's B7 verdict: all eight areas pass after the fixes. Performance proxy on WebKit (300 rows): two shadow layers add about 35 ms per frame and one layer recovers about half (the ratio matters, not the absolute numbers). Echo's B7 verdict: no blockers.
 
 Unproven without Will's iPhone: the real blur; whether the sheet stutters; the capsule 12 px above the home indicator; scroll smoothness; whether iOS exposes `prefers-reduced-transparency`; and whether he likes the 7% bar tint, which reads as warm beige with DEV orange. DEV deployment of B7: to fill after the CI run.
+
+B7 CI on `0b783826` (run 50210871709) failed on one product defect and test expectations.
+- Product: the Collection header chat link also carries `link-button`, so the glass plain-text rule took its DM pink, its narrow icon box and its wide-screen underline. It is now excluded from that rule and matches the other three R161 places again (pink DM, tinted group link). The R161 offline test now checks pink in dark and light at all four places.
+- Tests: `foundation:73` checks the bar against `--bar-bg` and its translucency instead of the old literal colour. F12 (`phase5-final:166`) waits for the push motion, and `list-return:300` waits for the panels to stop moving before its baseline; both also failed now and then at `b83d7343`, as does `back-consumers:235`, which is left as it is.
+
+Owner decision (Will, 18 December 2026), for the batch after B7 (B8), starting once B7 is on DEV: go ahead with Echo's ideas 1 to 4 (held items 16 to 19): "+" add buttons in the top bar, Payments as plain rows, a "···" menu on the loan with Delete Loan as a red row, and Collection search in place with Cancel. The payment Review step (held item 14) stays as it is.

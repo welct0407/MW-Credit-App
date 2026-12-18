@@ -66,8 +66,10 @@
 :where(.allocation-summary > .allocation-auto-button, .chat-threads-toggle, .chat-new,
   .live-desktop-nav .live-account-controls .secondary-button):not(:disabled):not(#_):not(#_):not(#_) { color: var(--label); }
 
-/* Plain/text: Cancel, inline links and bar text buttons; the tint, no underline, a capsule behind it when pressed. */
-:where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action)):not(#_):not(#_):not(#_) {
+/* Plain/text: Cancel, inline links and bar text buttons; the tint, no underline, a capsule behind it when pressed.
+   The Collection header chat link (.collection-header-chat.link-button) keeps its R158/R161 form like the other chat
+   buttons: the DM pink or group tint, the underline when wide and the bordered icon box at 480 px and below (Echo). */
+:where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action, .collection-header-chat)):not(#_):not(#_):not(#_) {
   border-color: transparent; border-radius: 22px; background-color: transparent; background-image: none; box-shadow: none; color: var(--tint); text-decoration: none;
 }
 :where(.text-action, .link-button, .sheet-bar-button):disabled:not(#_):not(#_):not(#_) { color: var(--label-secondary); }
@@ -155,7 +157,7 @@
 :where(.destructive-action, .review-danger-outline):where(:not(.saved-discard-dialog .destructive-action, .chat-proposal-confirm, .action-sheet-destructive)):active:not(:disabled):not(#_):not(#_):not(#_) {
   background-color: var(--glass-fill-pressed);
 }
-:where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action)):active:not(:disabled):not(#_):not(#_):not(#_) {
+:where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action, .collection-header-chat)):active:not(:disabled):not(#_):not(#_):not(#_) {
   background-color: var(--glass-fill-pressed);
 }
 .loan-step-buttons > button:active:not(:disabled):not(#_):not(#_):not(#_) { background-color: var(--glass-fill-pressed); }
@@ -196,7 +198,7 @@
   :where(.primary-button, .operation-confirm-primary, .form-sticky-actions > button[type=submit], .payment-review-button,
     .payment-confirm-button, .saved-send-button, .rebate-settle-footer > button, .collection-receive-button, .chat-send,
     .chat-proposal-confirm, .review-primary):hover:not(:disabled):not(:active):not(#_):not(#_):not(#_) { filter: brightness(1.05); }
-  :where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action)):hover:not(:disabled):not(#_):not(#_):not(#_) { background-color: var(--glass-fill); }
+  :where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action, .collection-header-chat)):hover:not(:disabled):not(#_):not(#_):not(#_) { background-color: var(--glass-fill); }
 }
 /* Windows High Contrast removes shadows and backgrounds: a transparent border becomes the system border colour there. */
 @media (forced-colors: active) {

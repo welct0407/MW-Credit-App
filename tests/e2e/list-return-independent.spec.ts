@@ -296,6 +296,9 @@ test.describe('list return on the real pages',()=>{
   return undefined;
  };
  const panelTops=(page:Page)=>page.evaluate(()=>({list:(document.querySelector('.list-panel') as HTMLElement|null)?.scrollTop??null,detail:(document.querySelector('.detail-panel') as HTMLElement|null)?.scrollTop??null,y:scrollY}));
+ // The baseline is read once the panels stop moving: 100 ms after scrollTo the detail panel could still read 40 px short of
+ // where it settles (2412, then 2372), and Back then restored the settled place.
+ const steadyTops=async(page:Page)=>{let last='';await expect.poll(async()=>{const now=JSON.stringify(await panelTops(page)),same=now===last;last=now;return same},{intervals:[150]}).toBe(true)};
 
  test('Collection: the board returns to the opened tile with Back and with a swipe (mobile); both panels return (desktop)',async({page})=>{
   await signIn(page,base,collectionRead,collectionCommand);
@@ -332,14 +335,14 @@ test.describe('list return on the real pages',()=>{
   // Desktop: the board stays beside the detail, each in its own section scroller (1200px and wider). Charge detail, then Back.
   test.skip(layout(page)!=='desktop','The section scrollers are the desktop layout (>= 1200px).');
   const lists=await panelTops(page);expect(lists.list).toBeGreaterThan(100);
-  const chargeSel='.charge-tile-action[data-record-id="ch-20"]';await scrollTo(page,chargeSel);await page.waitForTimeout(100);
+  const chargeSel='.charge-tile-action[data-record-id="ch-20"]';await scrollTo(page,chargeSel);await page.waitForTimeout(100);await steadyTops(page);
   const detail0=await panelTops(page),row0=await track(page,chargeSel);expect(detail0.detail).toBeGreaterThan(100);
   await page.locator(chargeSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Charges'})).toBeVisible();
   await page.getByRole('button',{name:'Back to Charges'}).click();
   await expect.poll(async()=>(await track(page,chargeSel)).focus).toBe('ch-20');await settleBack(page);
   let tops=await panelTops(page);near(tops.list!,lists.list!,2);near(tops.detail!,detail0.detail!,3);near((await track(page,chargeSel)).rowTop!,row0.rowTop!,3);
   // The loan link replaces the whole workspace (grid remount): both panels come back.
-  const loanSel='.charge-loan-link[data-record-id="ch-20:loan"]';await scrollTo(page,loanSel);await page.waitForTimeout(100);
+  const loanSel='.charge-loan-link[data-record-id="ch-20:loan"]';await scrollTo(page,loanSel);await page.waitForTimeout(100);await steadyTops(page);
   const detail1=await panelTops(page),loan0=await track(page,loanSel);
   await page.locator(loanSel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
   await page.getByRole('button',{name:'Back to Loans'}).click();
