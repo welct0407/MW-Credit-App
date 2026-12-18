@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 const source=path=>readFileSync(new URL('../../apps/pwa/src/'+path,import.meta.url),'utf8');
-const sheets=['style.css','live-style.css','chat/chat.css'];
+const sheets=['style.css','live-style.css','chat/chat.css','glass.css'];
 const tokens=source('tokens.css');
 const declared=new Map([...tokens.matchAll(/(--type-[a-z0-9-]+)\s*:\s*([^;]+);/g)].map(match=>[match[1],match[2].trim()]));
 

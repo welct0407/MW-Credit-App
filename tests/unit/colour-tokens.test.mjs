@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=path=>readFileSync(new URL('../../apps/pwa/src/'+path,import.meta.url),'utf8');
 const strip=text=>text.replace(/\/\*[\s\S]*?\*\//g,'');
-const sheets=['style.css','live-style.css','chat/chat.css'];
+const sheets=['style.css','live-style.css','chat/chat.css','glass.css'];
 const tokens=strip(read('tokens.css'));
 const declared=new Set([...sheets.map(sheet=>strip(read(sheet))),tokens].flatMap(text=>[...text.matchAll(/(--[a-z0-9-]+)\s*:/g)].map(match=>match[1])));
 const {THEME_VARIABLES}=await import('../../apps/pwa/src/theme-colour.ts');
@@ -13,7 +13,7 @@ const {THEME_VARIABLES}=await import('../../apps/pwa/src/theme-colour.ts');
 // the drawer and the header height.
 const runtime=new Set([...THEME_VARIABLES,'--text-scale','--workspace-pull','--drawer-offset','--drawer-opacity','--live-header-height','--chat-role']);
 
-test('no colour literal in the three stylesheets: hex, colour keywords and colour functions other than translucent overlays',()=>{
+test('no colour literal in the app stylesheets: hex, colour keywords and colour functions other than translucent overlays',()=>{
  for(const sheet of sheets){
   const text=strip(read(sheet));
   assert.deepEqual(text.match(/#[0-9a-fA-F]{3,8}\b/g),null,sheet+' hex colours');
@@ -36,8 +36,8 @@ test('tokens.css: colour-scheme light dark on the root, a dark value for each ap
  const light=block(tokens.indexOf(':root {\n  color-scheme')),dark=block(tokens.indexOf(':root {',tokens.indexOf('@media (prefers-color-scheme: dark)')));
  const names=text=>[...text.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map(match=>[match[1],match[2].trim()]);
  const darkNames=new Set(names(dark).map(([name])=>name));
- // Constant in both appearances by design: the bar blur (not a colour, R225 B6), references to other roles, fills that carry white text, the payment lights, the viewer.
- const constant=/^(--bar-filter|--status-(not-paid|paid)|--on-fill|--on-fill-dark|--(positive|negative|warning|info)-fill|--payment-light-.*|--media-.*)$/;
+  // Constant in both appearances by design: the bar and panel blur (not colours, R225 B6 and B7), references to other roles, fills that carry white text, the payment lights, the viewer.
+ const constant=/^(--bar-filter|--glass-panel-filter|--sheet-bar-(bg|filter)|--status-(not-paid|paid)|--on-fill|--on-fill-dark|--(positive|negative|warning|info)-fill|--payment-light-.*|--media-.*)$/;
  for(const [name,value] of names(light)){if(constant.test(name)||value.startsWith('var('))continue;assert.ok(darkNames.has(name),name+' has a dark value')}
  assert.match(tokens,/@media \(prefers-color-scheme: dark\) \{[\s\S]*--tint: var\(--tint-d, var\(--env-tint-d\)\);/);
  assert.match(tokens,/@media \(prefers-contrast: more\) \{\s*:root \{[^}]*--label-secondary: var\(--label\);/);
@@ -93,15 +93,50 @@ test('R225 B6: during a push or Back the live page is opaque and sits between th
  assert.match(css,/:root\[data-nav-motion\]\.live-shellmain\{position:relative;z-index:35;background:var\(--bg-grouped\)\}/);
  assert.doesNotMatch(css,/view-transition/);
 });
-// R225 B6 (UX-R225-B6-07): the bar and sheet material lives in tokens.css only (fill 85 to 90% with blur and saturation, an
-// opaque fill where blur is unsupported and with Increase Contrast), so a later material replaces it without touching components.
-test('R225 B6: bar and sheet material are tokens: 85 to 90% fill with blur, opaque without blur support or with Increase Contrast',()=>{
+// R225 B6 (UX-R225-B6-07) and B7 (Liquid Glass, Echo's spec 2 and 9.1): the bar and sheet material lives in tokens.css only,
+// so components read tokens. B7: bars are 70% glass (blur 18 px, saturation 180%) with a 7% tint mix where color-mix works,
+// the sheet is a 90% glass panel (blur 22 px) and its bar has no material of its own; without blur support, with Increase
+// Contrast and with Reduce Transparency every glass surface is opaque and unblurred.
+test('R225 B7: bar and sheet material are tokens: 70% glass bars, 90% glass panel, solid under the three guards',()=>{
  const alpha=[...tokens.matchAll(/--bar-bg:\s*rgba\([^)]*,\s*([0-9.]+)\)/g)].map(match=>Number(match[1]));
- assert.equal(alpha.length,2);for(const value of alpha)assert.ok(value>=0.85&&value<=0.9,String(value));
- assert.match(tokens,/--bar-filter:\s*saturate\(180%\) blur\(20px\)/);assert.match(tokens,/--sheet-bar-bg:\s*var\(--bar-bg\)/);assert.match(tokens,/--sheet-bar-filter:\s*var\(--bar-filter\)/);
- assert.match(tokens,/@supports not \(\(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\)\)\s*\{\s*:root\s*\{\s*--bar-bg:\s*var\(--bar-bg-opaque\);\s*--bar-filter:\s*none;/);
- assert.match(tokens,/@media \(prefers-contrast: more\)\s*\{\s*:root\s*\{[^}]*--bar-filter:\s*none;/);
- // The components only read the tokens: no blur value of their own in the live bars and the sheet bar.
- const live=strip(read('live-style.css')),legacy=strip(read('style.css'));
- for(const [sheet,selector] of [[live,'.live-bottom-nav { position: fixed'],[live,'.sheet-bar { box-sizing'],[legacy,'.topbar { border-top']]){const rule=sheet.slice(sheet.indexOf(selector),sheet.indexOf('}',sheet.indexOf(selector)));assert.match(rule,/backdrop-filter: var\(--(?:sheet-)?bar-filter\)/,selector);assert.doesNotMatch(rule,/blur\(/,selector)}
+ assert.equal(alpha.length,2);for(const value of alpha)assert.equal(value,0.7);
+ const panel=[...tokens.matchAll(/--glass-panel:\s*rgba\([^)]*,\s*([0-9.]+)\)/g)].map(match=>Number(match[1]));
+ assert.equal(panel.length,2);for(const value of panel)assert.equal(value,0.9);
+ assert.match(tokens,/--bar-filter:\s*saturate\(180%\) blur\(18px\)/);assert.match(tokens,/--glass-panel-filter:\s*saturate\(170%\) blur\(22px\)/);
+ assert.match(tokens,/--sheet-bg:\s*var\(--glass-panel\)/);assert.match(tokens,/--sheet-filter:\s*var\(--glass-panel-filter\)/);
+ assert.match(tokens,/--sheet-bar-bg:\s*transparent/);assert.match(tokens,/--sheet-bar-filter:\s*none/);
+ assert.match(tokens,/@supports \(color: color-mix\(in srgb, red 5%, blue\)\)\s*\{\s*:root, \[data-preview-theme\]\s*\{\s*--bar-bg:\s*color-mix\(in srgb, var\(--tint\) 7%, rgba\(255, 255, 255, 0\.70\)\);/);
+ // The mix and the guards are also declared on the app shell, where the environment tint is set (PROD mixes its own tint).
+ assert.match(tokens,/@media \(prefers-contrast: more\) \{[\s\S]*?\[data-preview-theme\] \{ --bar-bg: var\(--bar-bg-opaque\); \}/);
+ const solid=/--bar-bg:\s*var\(--bar-bg-opaque\);[^}]*--bar-filter:\s*none;[^}]*--glass-panel:\s*var\(--bg-grouped\);[^}]*--glass-panel-filter:\s*none;/;
+ for(const guard of ['@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))','@media (prefers-contrast: more) {','@media (prefers-reduced-transparency: reduce)']){
+  const at=tokens.indexOf(guard);assert.ok(at>tokens.indexOf('@supports (color: color-mix'),guard+' follows the tint mix');assert.match(tokens.slice(at,tokens.indexOf('}',tokens.indexOf(':root',at))+1),solid,guard);
+ }
+ // The components only read the tokens: no blur value of their own in the bars, the top-bar buttons and the sheet bar.
+ // (style.css keeps the preview shell's .mobile-nav blur, which B7 leaves alone.)
+ for(const sheet of ['live-style.css','chat/chat.css','glass.css'])assert.doesNotMatch(strip(read(sheet)),/blur\(/,sheet);
+ const glass=strip(read('glass.css'));
+ const rule=selector=>glass.slice(glass.indexOf(selector),glass.indexOf('}',glass.indexOf(selector)));
+ assert.match(rule('.live-shell .live-bottom-nav:not(#_)'),/background: var\(--bar-bg\);[^}]*backdrop-filter: var\(--bar-filter\)/);
+ // The top-bar buttons sit on the top fade's solid ground: the bar fill without a blur of their own.
+ assert.match(rule('.live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh):not(#_)'),/background: var\(--bar-bg\);[^}]*backdrop-filter: none/);
+});
+// R225 B7 (spec 1): content buttons have no blur, and nothing inside a list row carries a backdrop-filter, filter or mask
+// other than the pressed brightness of a prominent button.
+test('R225 B7: real blur only on the floating layers; glass.css reads the bar and panel filters only',()=>{
+ const glass=strip(read('glass.css'));
+ for(const match of glass.matchAll(/backdrop-filter:\s*([^;}]+)/g))assert.match(match[1].trim(),/^(var\(--(bar|sheet|glass-panel)-filter\)|none)$/,match[0]);
+ assert.doesNotMatch(glass,/mask(-image)?:/);
+});
+// R225 B7 (Echo, deviation 5): only the dark text and icon tint of DEV moves (#e8710a to #ea7f22, 4.5:1 on the dark glass
+// fill composited on the cell, #333337); the environment fill, the primary button fill, the manifest theme colour and the
+// offline page stay #e8710a, so the owner still tells DEV from PROD by the icon and the bar colour.
+test('R225 B7: the environment dark tints read 4.5:1 on the dark glass fill; the DEV fill and manifest colour stay #e8710a',()=>{
+ const env=selector=>{const start=tokens.indexOf(selector+' {');return Object.fromEntries([...tokens.slice(start,tokens.indexOf('}',start)).matchAll(/(--env-[a-z-]+):\s*(#[0-9a-f]{6});/g)].map(m=>[m[1],m[2]]))};
+ const dev=env(':root, [data-preview-theme]'),prod=env('[data-preview-theme="prod"]');
+ assert.equal(dev['--env-tint-d'],'#ea7f22');assert.equal(dev['--env-fill'],'#e8710a');assert.equal(dev['--env-tint-fill'],'#e8710a');
+ for(const [name,tint] of [['DEV',dev['--env-tint-d']],['PROD',prod['--env-tint-d']]])assert.ok(ratio(tint,'#333337')>=4.5,name+' '+tint+' on #333337: '+ratio(tint,'#333337').toFixed(2));
+ const vite=readFileSync(new URL('../../vite.config.ts',import.meta.url),'utf8');
+ assert.match(vite,/theme_color: mode==='live-prod'\?'#d81b60':'#e8710a'/);
+ assert.match(read('../pwa/offline.html'),/content="#e8710a"/);
 });

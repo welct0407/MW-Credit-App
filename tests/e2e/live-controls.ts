@@ -142,3 +142,20 @@ export async function paymentQueued(page:Page){
  if(paymentInSheet(page)){const sheet=page.locator('dialog.payment-sheet');await expect(sheet.getByRole('heading',{name:'Saved on This Device',exact:true})).toBeVisible();await expect(sheet.locator('.payment-saved-sync')).toHaveText('Will sync when connected');return}
  await expect(page.getByText('Saved on this device. Will sync when connected.',{exact:true})).toBeVisible();
 }
+/** UX-R225-B7-01: the contrast of a control's label on what is drawn behind it: its own fill and every translucent fill
+ * up its ancestors, composited down to the first opaque one (else the page, else white). Reads rgb(a) and color(srgb …). */
+export async function labelContrast(target:Locator):Promise<number>{
+ // Measure the settled colours: a scheme switch starts the button's .15 s colour/fill transition (UX-R225-B7-01 probe read 1.5 mid-fade, 8.9 settled).
+ return target.evaluate(async el=>{
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const fades:Animation[]=[];for(let node:Element|null=el;node;node=node.parentElement)fades.push(...node.getAnimations().filter(a=>a instanceof CSSTransition));await Promise.all(fades.map(a=>a.finished.catch(()=>null)));
+  const parse=(value:string):number[]|null=>{let m=value.match(/^rgba?\(([^)]+)\)$/);if(m){const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number);return [p[0],p[1],p[2],p[3]??1]}
+   m=value.match(/^color\(srgb ([^)]+)\)$/);if(m){const p=m[1].split(/[\s/]+/).filter(Boolean).map(Number);return [p[0]*255,p[1]*255,p[2]*255,p[3]??1]}return null};
+  const over=(top:number[],under:number[])=>[0,1,2].map(i=>top[i]*top[3]+under[i]*(1-top[3])).concat(1);
+  const layers:number[][]=[];for(let node:Element|null=el;node;node=node.parentElement){const fill=parse(getComputedStyle(node).backgroundColor);if(fill&&fill[3]>0){layers.push(fill);if(fill[3]>=1)break}}
+  let ground=parse(getComputedStyle(document.documentElement).backgroundColor);if(!ground||ground[3]<1)ground=[255,255,255,1];
+  for(const layer of layers.reverse())ground=over(layer,ground);
+  const text=over(parse(getComputedStyle(el).color)!,ground);
+  const luminance=(c:number[])=>{const [r,g,b]=c.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return .2126*r+.7152*g+.0722*b};
+  const a=luminance(text),b=luminance(ground);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+ });
+}

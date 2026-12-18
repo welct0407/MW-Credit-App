@@ -2,10 +2,15 @@
 // and the per-account localStorage mirror (injectable storage, as startup-timing.ts; blocked storage is safe).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const {THEME_PRESETS,THEME_VARIABLES,THEME_ATTRIBUTE,LIGHT_SURFACES,DARK_SURFACES,deriveTheme,contrastRatio,applyThemeColour,normalizeThemeColour,validThemeColour,readThemeMirror,writeThemeMirror,themeMirrorKey}=await import('../../apps/pwa/src/theme-colour.ts');
+const {THEME_PRESETS,THEME_VARIABLES,THEME_ATTRIBUTE,LIGHT_SURFACES,DARK_SURFACES,GLASS_SURFACES,deriveTheme,contrastRatio,applyThemeColour,normalizeThemeColour,validThemeColour,readThemeMirror,writeThemeMirror,themeMirrorKey}=await import('../../apps/pwa/src/theme-colour.ts');
 
 const memory=()=>{const values=new Map();return {values,getItem:key=>values.has(key)?values.get(key):null,setItem:(key,value)=>{values.set(key,String(value))},removeItem:key=>{values.delete(key)}}};
 const root=()=>{const style=new Map(),attributes=new Map();return {style:{setProperty:(name,value)=>style.set(name,value),removeProperty:name=>style.delete(name)},setAttribute:(name,value)=>attributes.set(name,value),removeAttribute:name=>attributes.delete(name),values:style,attributes}};
+
+test('R225 B7: the glass surfaces are the clear glass fill composited on the cell, light and dark',()=>{
+ const over=(alpha,ground)=>'#'+[118,118,128].map((c,i)=>Math.round(c*alpha+Number.parseInt(ground.slice(1+2*i,3+2*i),16)*(1-alpha)).toString(16).padStart(2,'0')).join('');
+ assert.deepEqual(GLASS_SURFACES,{light:over(0.12,'#ffffff'),dark:over(0.26,'#1c1c1e')});assert.deepEqual(GLASS_SURFACES,{light:LIGHT_GLASS,dark:DARK_GLASS});
+});
 
 test('presets: eight named colours in English and Thai, lowercase hex, the owner order',()=>{
  assert.deepEqual(THEME_PRESETS.map(p=>[p.en,p.th,p.hex]),[['Blue','น้ำเงิน','#0b57d0'],['Navy','กรมท่า','#1f3a70'],['Indigo','คราม','#3f51b5'],['Teal','เขียวน้ำทะเล','#0b6e78'],['Violet','ม่วง','#5b3cc4'],['Plum','ม่วงเปลือกมังคุด','#7a3b7d'],['Slate','เทาอมฟ้า','#3c4a5c'],['Charcoal','เทาเข้ม','#303030']]);
@@ -14,6 +19,8 @@ test('presets: eight named colours in English and Thai, lowercase hex, the owner
 
 // R225 B2: the harder surface of each appearance for text, and every surface of it for the 3:1 button edge.
 const LIGHT_HARD='#f2f2f7',DARK_HARD='#2c2c2e';
+// R225 B7: and the glass button fill a secondary button's tint label sits on (rgba(118,118,128,.12) on white, .26 on #1c1c1e).
+const LIGHT_GLASS='#efeff0',DARK_GLASS='#333337';
 const mixOver=(hex,ground,share)=>'#'+[1,3,5].map(i=>{const c=Number.parseInt(hex.slice(i,i+2),16),g=Number.parseInt(ground.slice(i,i+2),16);return Math.round(c*share+g*(1-share)).toString(16).padStart(2,'0')}).join('');
 const steps=(hex,target)=>Array.from({length:11},(_,k)=>'#'+[1,3,5].map(i=>{const c=Number.parseInt(hex.slice(i,i+2),16),t=target==='#ffffff'?255:0;const share=1-k/10;return Math.round(c*share+t*(1-share)).toString(16).padStart(2,'0')}).join(''));
 /** The rules every derivation must keep, for any colour. */
@@ -21,8 +28,8 @@ function holds(hex){
  const v=deriveTheme(hex);
  assert.equal(v['--tint-fill'],hex,hex+' fill');
  assert.ok(contrastRatio(v['--tint-on-fill'],hex)>=4.5,hex+' label on the fill');
- for(const surface of ['#ffffff',LIGHT_HARD])assert.ok(contrastRatio(v['--tint-l'],surface)>=4.5,hex+' light tint on '+surface+' '+contrastRatio(v['--tint-l'],surface).toFixed(2));
- for(const surface of ['#1c1c1e',DARK_HARD])assert.ok(contrastRatio(v['--tint-d'],surface)>=4.5,hex+' dark tint on '+surface+' '+contrastRatio(v['--tint-d'],surface).toFixed(2));
+ for(const surface of ['#ffffff',LIGHT_HARD,LIGHT_GLASS])assert.ok(contrastRatio(v['--tint-l'],surface)>=4.5,hex+' light tint on '+surface+' '+contrastRatio(v['--tint-l'],surface).toFixed(2));
+ for(const surface of ['#1c1c1e',DARK_HARD,DARK_GLASS])assert.ok(contrastRatio(v['--tint-d'],surface)>=4.5,hex+' dark tint on '+surface+' '+contrastRatio(v['--tint-d'],surface).toFixed(2));
  // The edge is drawn exactly when the fill is under 3:1 on a surface of that appearance, in the tint of that appearance.
  const lightEdge=LIGHT_SURFACES.some(surface=>contrastRatio(hex,surface)<3),darkEdge=DARK_SURFACES.some(surface=>contrastRatio(hex,surface)<3);
  assert.equal(v['--tint-edge-l'],lightEdge?v['--tint-l']:'transparent',hex+' light edge');assert.equal(v['--tint-edge-d'],darkEdge?v['--tint-d']:'transparent',hex+' dark edge');
@@ -33,7 +40,7 @@ function holds(hex){
  // The text grade is the first 10% step toward black (light) or white (dark) that reaches 4.5:1 on the harder surface and on the soft.
  const light=steps(hex,'#000000'),dark=steps(hex,'#ffffff'),kl=light.indexOf(v['--tint-l']),kd=dark.indexOf(v['--tint-d']);
  const short=(tint,surfaces)=>surfaces.some(surface=>contrastRatio(tint,surface)<4.5);
- assert.ok(kl>=0&&(kl===0||short(light[kl-1],[LIGHT_HARD,v['--tint-soft-l']])),hex+' light step '+kl);assert.ok(kd>=0&&(kd===0||short(dark[kd-1],[DARK_HARD,v['--tint-soft-d']])),hex+' dark step '+kd);
+ assert.ok(kl>=0&&(kl===0||short(light[kl-1],[LIGHT_HARD,LIGHT_GLASS,v['--tint-soft-l']])),hex+' light step '+kl);assert.ok(kd>=0&&(kd===0||short(dark[kd-1],[DARK_HARD,DARK_GLASS,v['--tint-soft-d']])),hex+' dark step '+kd);
  return v;
 }
 
@@ -45,7 +52,7 @@ test('every preset: button text and both tints reach 4.5:1; dark presets keep th
 });
 
 test('a dark colour (#5b3cc4): exact values for both appearances',()=>{
- assert.deepEqual(deriveTheme('#5b3cc4'),{'--tint-l':'#5b3cc4','--tint-d':'#9d8adc','--tint-fill':'#5b3cc4','--tint-on-fill':'#ffffff','--tint-soft-l':'#efecf9','--tint-soft-d':'#221f2f','--tint-edge-l':'transparent','--tint-edge-d':'#9d8adc'});
+ assert.deepEqual(deriveTheme('#5b3cc4'),{'--tint-l':'#5b3cc4','--tint-d':'#ad9ee2','--tint-fill':'#5b3cc4','--tint-on-fill':'#ffffff','--tint-soft-l':'#efecf9','--tint-soft-d':'#221f2f','--tint-edge-l':'transparent','--tint-edge-d':'#ad9ee2'});
  assert.deepEqual(Object.keys(deriveTheme('#5b3cc4')).sort(),[...THEME_VARIABLES].sort());
 });
 

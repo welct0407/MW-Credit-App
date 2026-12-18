@@ -2,6 +2,11 @@
 .live-shell { --section-heading-fill: var(--fill-muted); --group-heading-fill: var(--fill-quiet); }
 /* R225 B6: the phone tab bar's item height (icon 24, gap 2, label line and 4 px): 50 px at the default Text Size. */
 :root { --tab-bar-height: calc(32px + 18rem / 17); }
+/* R225 B7: the tab bar floats (glass.css). Its capsule is the bar height plus 12 px (62 px at the default text size), it sits
+   --tab-bar-bottom above the screen edge (12 px, or the home-indicator inset less 12 px; 16 px above the inset on iPad
+   portrait), and every bottom offset under 1051 px uses the sum, --tab-bar-clearance. */
+:root { --tab-bar-capsule: calc(var(--tab-bar-height) + 12px); --tab-bar-bottom: max(12px, calc(env(safe-area-inset-bottom) - 12px)); --tab-bar-clearance: calc(var(--tab-bar-bottom) + var(--tab-bar-capsule)); }
+@media (min-width: 768px) and (max-width: 1050px) { :root { --tab-bar-bottom: calc(16px + env(safe-area-inset-bottom)); } }
 /* Field summaries inherit this hierarchy; specialized detail views keep their own sizes. */
 :where(.live-shell) dt{font-size:var(--type-subhead);font-weight:400;color:var(--label-secondary);line-height:1.5}
 :where(.live-shell) dd{font-size:var(--type-body);font-weight:600;color:var(--label);line-height:1.5;margin:4px 0 14px;overflow-wrap:anywhere}
@@ -199,14 +204,12 @@
      64 px, which left a 43 px translucent band under the labels). The bar background still runs to the screen edge, under the
      indicator. --tab-bar-height grows with Text Size so the label never leaves the bar; the offsets below follow it. */
   .live-bottom-nav { position: fixed; z-index: 45; bottom: 0; left: 0; right: 0; display: flex; height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--bar-bg); -webkit-backdrop-filter: var(--bar-filter); backdrop-filter: var(--bar-filter); color: var(--label-secondary); border-top: 0.5px solid var(--bar-separator); }
-  /* R225 B6 (UX-R225-B6-06): the bar's fill also runs past its own bottom edge, so a standalone viewport that ends above the
-     screen edge, or a rubber-band scroll, never shows the page under the home indicator. */
-  .live-bottom-nav::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--bar-bg); pointer-events: none; }
+  /* R225 B7: the bar floats as a glass capsule above the screen edge (glass.css); B6-06's fill under it is gone. */
   .live-bottom-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 2px 6px; border: 0; background: transparent; color: var(--label-secondary); font-size: var(--type-tab-label); }
   .live-bottom-nav button[aria-current="page"] { color: var(--tint); font-weight: 600; }
-  .live-shell:has(.live-bottom-nav) main { padding-bottom: calc(var(--tab-bar-height) + 24px + env(safe-area-inset-bottom)); }
-  html:has(.live-shell .live-bottom-nav) { scroll-padding-bottom: calc(var(--tab-bar-height) + 12px + env(safe-area-inset-bottom)); }
-  .live-shell:has(.live-bottom-nav) .list-panel, .live-shell:has(.live-bottom-nav) .detail-panel { scroll-margin-bottom: calc(var(--tab-bar-height) + 12px + env(safe-area-inset-bottom)); }
+  .live-shell:has(.live-bottom-nav) main { padding-bottom: calc(var(--tab-bar-clearance) + 24px); }
+  html:has(.live-shell .live-bottom-nav) { scroll-padding-bottom: calc(var(--tab-bar-clearance) + 12px); }
+  .live-shell:has(.live-bottom-nav) .list-panel, .live-shell:has(.live-bottom-nav) .detail-panel { scroll-margin-bottom: calc(var(--tab-bar-clearance) + 12px); }
 }
 
 .live-brand .brand-logo { width: 36px; height: 36px; }
@@ -597,7 +600,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:768px) and (max-width:1050px){
  .live-shell .cash-report-layout{grid-template-columns:minmax(0,1fr)}
  .live-shell .management-chart-grid{grid-template-columns:minmax(0,1fr)}
- .live-shell:has(.live-bottom-nav) main{padding-bottom:calc(var(--tab-bar-height) + 24px + env(safe-area-inset-bottom))}
+ .live-shell:has(.live-bottom-nav) main{padding-bottom:calc(var(--tab-bar-clearance) + 24px)}
 }
 @media(min-width:1051px) and (max-width:1199px){
  .live-body:has(.live-desktop-nav),.live-body.nav-collapsed:has(.live-desktop-nav){position:relative;grid-template-columns:72px minmax(0,1fr);min-height:calc(100dvh - var(--live-header-height,60px))}
@@ -642,7 +645,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* The page is the scroller on phones: containers around a sticky form bar must not become scroll containers. */
 /* FORM-SAVE-02: Save and Cancel sit in one row with an 8px gap at every width; Cancel keeps the white secondary look at 44px. */
 .form-sticky-actions{display:flex;gap:8px}.form-sticky-actions>button{min-height:44px}
-@media(max-width:1050px){.borrower-record:has(>form>.form-sticky-actions){overflow:visible}.live-shell :is(.list-panel,.detail-panel,.standalone-records):has(.form-sticky-actions){overflow:clip}.form-sticky-actions{position:sticky;bottom:calc(var(--tab-bar-height) + env(safe-area-inset-bottom));z-index:3;display:flex;gap:8px;margin:12px -8px 0;padding:8px;background:var(--bg-cell);border-top:1px solid var(--separator)}.form-sticky-actions>button{flex:1;min-height:44px}}
+@media(max-width:1050px){.borrower-record:has(>form>.form-sticky-actions){overflow:visible}.live-shell :is(.list-panel,.detail-panel,.standalone-records):has(.form-sticky-actions){overflow:clip}.form-sticky-actions{position:sticky;bottom:calc(var(--tab-bar-clearance) + 8px);z-index:3;display:flex;gap:8px;margin:12px -8px 0;padding:8px;background:var(--bg-cell);border-top:1px solid var(--separator)}.form-sticky-actions>button{flex:1;min-height:44px}}
 .close-summary{padding:12px;border:1px solid var(--separator);border-radius:8px;background:var(--fill-quiet)}
 .close-summary .close-basis{font-size:var(--type-subhead);line-height:1.5;margin:-4px 0 12px;color:var(--label-secondary)}
 .close-summary dl{display:flex;flex-wrap:wrap;gap:16px 32px;margin:0}.close-summary dd{margin:4px 0;font-weight:600}.close-summary dl>div:last-child dd{font-size:var(--type-title2)}
@@ -749,9 +752,9 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .sync-toast.data-check-toast { bottom: 64px; background: var(--negative-soft); color: var(--negative); }
 .sync-toast { position: fixed; z-index: 46; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--positive-soft); color: var(--positive); font-size: var(--type-subhead); box-shadow: 0 2px 8px rgb(0 0 0 / 25%); transition: opacity 150ms; }
 .sync-toast.idle { opacity: 0; pointer-events: none; }
-.live-shell:has(.live-bottom-nav) .sync-toast { bottom: calc(var(--tab-bar-height) + 12px + env(safe-area-inset-bottom)); }
+.live-shell:has(.live-bottom-nav) .sync-toast { bottom: calc(var(--tab-bar-clearance) + 12px); }
 /* UX-CHK-01: above the bottom navigation the data-check toast still stacks above SyncedToast (one toast line + gap). */
-.live-shell:has(.live-bottom-nav) .sync-toast.data-check-toast { bottom: calc(var(--tab-bar-height) + 60px + env(safe-area-inset-bottom)); }
+.live-shell:has(.live-bottom-nav) .sync-toast.data-check-toast { bottom: calc(var(--tab-bar-clearance) + 60px); }
 /* UX-CHK-02: the inline link keeps its line height but gets a 44px touch target. */
 .data-check-link { display: inline-block; padding: 11px 0; margin: -11px 0; }
 /* UX-CHK-03: a running (disabled) Full sync looks disabled, like Sign out. */
@@ -825,7 +828,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .sign-in-failure{margin:12px 0 0;font-size:var(--type-subhead);line-height:1.5;overflow-wrap:anywhere}
 
 /* W5 E re-check corrections. */
-@media(max-width:1050px){html:has(.form-sticky-actions),html:has(.live-shell .live-bottom-nav):has(.form-sticky-actions){scroll-padding-bottom:calc(var(--tab-bar-height) + 76px + env(safe-area-inset-bottom))}}
+@media(max-width:1050px){html:has(.form-sticky-actions),html:has(.live-shell .live-bottom-nav):has(.form-sticky-actions){scroll-padding-bottom:calc(var(--tab-bar-clearance) + 84px)}}
 .live-account-signout:disabled{background:var(--fill-quiet);border-color:var(--separator);color:var(--label-secondary)}
 .request-reference>summary::before,.cash-dashboard-card>summary::before,.management-chart details>summary::before{content:'▸';margin-inline-end:8px}
 .request-reference[open]>summary::before,.cash-dashboard-card[open]>summary::before,.management-chart details[open]>summary::before{content:'▾'}
@@ -1317,7 +1320,7 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-detail .review-mine-line{display:flex;gap:6px;align-items:center;margin:10px 0 0;color:var(--positive);font-weight:700}.review-mine-line svg{flex:none;width:20px;height:20px}
 /* R215 (LINK): the Review page stays mounted, hidden, during a visit to Collection; shown, the host adds no box. */
 .review-host:not([hidden]){display:contents}
-.review-facts dd>.review-collection-link{display:flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--tint);font-size:var(--type-subhead);font-weight:400;text-decoration:underline;text-align:left}
+.review-facts dd>.review-collection-link{display:flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--tint);font-size:var(--type-subhead);font-weight:400;text-decoration:none;text-align:left}
 .review-tone-good{color:var(--positive)}.review-tone-bad{color:var(--negative)}.review-tone-warn{color:var(--warning)}.review-tone-muted{color:var(--label-secondary)}
 .review-result-icon{display:flex;align-items:center;justify-content:center;width:44px}.review-result-icon svg{width:28px;height:28px}
 .review-detail{font-size:var(--type-subhead);line-height:1.5}.review-detail p{margin:4px 0}
@@ -1694,6 +1697,14 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
 .live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference) > summary::after { content: ""; flex: 0 0 8px; width: 8px; height: 13px; background: var(--label-tertiary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform .2s ease; }
 .live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference)[open] > summary::after { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .live-shell :is(.cash-dashboard-card, .cash-position-more, .request-reference) > summary::after { transition: none; } }
+/* R225 B7 (UX-R225-B6-21b, spec 9.3): the Payments list and Payment History groups end in the same chevron, not the browser's
+   triangle; the summary keeps its block layout (name over the last-payment line) and its 44 px target. */
+.live-shell :is(.payment-borrower-group, .payment-month-group) > summary { position: relative; padding-right: 32px; list-style: none; }
+.live-shell :is(.payment-borrower-group, .payment-month-group) > summary::-webkit-details-marker { display: none; }
+.live-shell :is(.payment-borrower-group, .payment-month-group) > summary::after { content: ""; position: absolute; right: 14px; top: 50%; width: 8px; height: 13px; margin-top: -6.5px; background: var(--label-tertiary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13'%3E%3Cpath d='M1.5 1.5 6.5 6.5 1.5 11.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform 200ms ease; pointer-events: none; }
+.live-shell :is(.payment-borrower-group, .payment-month-group)[open] > summary::after { transform: rotate(90deg); }
+.live-shell :is(.payment-borrower-group, .payment-month-group) > summary:focus-visible { outline: 3px solid var(--tint); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .live-shell :is(.payment-borrower-group, .payment-month-group) > summary::after { transition: none; } }
 /* UX-R225-B5-10: the colour save status spans the options grid under the Theme Colour heading. */
 .theme-options > .theme-status { grid-column: 1 / -1; margin: 0 0 4px; }
 /* UX-R225-B5-07: on phone a cash row's title is the transaction and the counterparty ("Payment · Nok"); the whole row opens

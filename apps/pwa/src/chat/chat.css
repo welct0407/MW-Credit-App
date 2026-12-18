@@ -86,14 +86,14 @@
 .chat-threads-error{color:var(--negative)}
 
 @media(max-width:1050px){
- .live-shell:has(.live-bottom-nav) main[data-workspace=chat]{padding-bottom:calc(var(--tab-bar-height) + env(safe-area-inset-bottom))}
- .chat-conversation{min-height:calc(100dvh - var(--live-header-height,56px) - 12px - var(--tab-bar-height) - env(safe-area-inset-bottom))}
+ .live-shell:has(.live-bottom-nav) main[data-workspace=chat]:not(#_):not(#_):not(#_):not(#_){padding-bottom:calc(var(--tab-bar-clearance) + 12px)}
+ .chat-conversation{min-height:calc(100dvh - var(--live-header-height,56px) - 24px - var(--tab-bar-clearance))}
  .chat-toolbar{position:sticky;top:var(--live-header-height,56px);z-index:5;padding-top:4px}
  .chat-model>span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
  .chat-new-in-toolbar{display:none}
- .chat-composer{bottom:calc(var(--tab-bar-height) + env(safe-area-inset-bottom));margin:0 -12px;padding:8px 12px}
+ .chat-composer{bottom:calc(var(--tab-bar-clearance) + 12px);margin:0 -12px;padding:8px 12px}
  .chat-pane{display:none}
- .chat-workspace[data-sheet=open] .chat-pane{display:block;position:fixed;left:0;right:0;top:var(--live-header-height,56px);bottom:calc(var(--tab-bar-height) + env(safe-area-inset-bottom));z-index:39;overflow-y:auto;overscroll-behavior:contain;padding:12px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left));background:var(--bg-cell);border-top:1px solid var(--separator)}
+ .chat-workspace[data-sheet=open] .chat-pane{display:block;position:fixed;left:0;right:0;top:var(--live-header-height,56px);bottom:0;z-index:39;overflow-y:auto;overscroll-behavior:contain;padding:12px max(12px,env(safe-area-inset-right)) calc(var(--tab-bar-clearance) + 12px) max(12px,env(safe-area-inset-left));background:var(--bg-cell);border-top:1px solid var(--separator)}
 }
 @media(min-width:768px) and (max-width:1050px){
  .chat-composer{margin:0 -16px;padding:8px 16px}

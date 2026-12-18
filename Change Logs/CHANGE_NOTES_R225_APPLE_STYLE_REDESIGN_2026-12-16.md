@@ -25,10 +25,10 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | B3 Navigation and bars | Neutral translucent bars; four tabs with More; no drawer; large titles that collapse; push and back motion; DEV tag; safe areas | NAV-01, 02, 03, 05; MOTION-01; LAYOUT-01 | L | `LiveHeader.tsx`, `MoreView.tsx` (new), `live-main.tsx`, `menu-drawer.ts` (deleted), `workspace-gestures.ts`, `live-style.css`, root `index.html`, `theme-colour.ts` | `9a076982`; on DEV |
 | B4 Lists, Dashboard, forms, payment sheet | Inset grouped lists; Dashboard leads with Remaining to Collect; Receive Payment as a sheet with one success moment; +50 behind ···; inline validation | LIST-01, 02; LAYOUT-02; FORM-01 to 04; FEEDBACK-02; payment-flow COPY | L | `Sheet.tsx` and `collection-progress.ts` (new), `CollectionRecords.tsx`, `SelectedCharges.tsx`, `PaymentResult.tsx`, `Dashboard.tsx`, `LoanForm.tsx`, `live-style.css` | `c99acb3c`, CI fix `872c1d74`; on DEV |
 | B5 Copy, charts, cash list, iPad width | Title Case and Thai pass; "This Month"; bar lists instead of pies; two-line cash rows on phone; iPad portrait column capped | COPY-01, 02; CHART-01, 02; NAV-04 | M | string literals in `apps/pwa/src`, `chat-text.ts`, `ManagementAnalytics.tsx`, `CashWorkspace.tsx`, `live-style.css` | Pushed; `Development checks` run 50068346291 on `aa4b9d6d` green; verified by Chase and Echo; fixes re-run |
-| B6a Owner review of B5, Will's six items | Navigation motion, bar height, Management back, inline stepper, Receive Payment fix, DEV tag removed, reviewer tab remembered | UX-R225-B6-01, 02, 06, 09, 10, 13 | M | `nav-motion.ts` (new), `live-main.tsx`, `live-style.css`, `swipe-back.ts`, `CollectionRecords.tsx`, `LateChargeStepper.tsx`, `About.tsx`, `live/LiveHeader.tsx`, `live/MoreView.tsx`, `chat/chat.css` | `738a2f53` (local, not yet pushed); Chase's check pending |
-| B6b Echo's remaining UX items | Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows | UX-R225-B6-03, 04, 05, 07, 08, 11 | M | `ActionSheet.tsx`, `quiet-focus.ts`, `sheet-exit.ts` (new), `Sheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css` | Built with B6c; Chase pass, Echo's blocker and fixes done; pushed for CI |
-| B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | `About.tsx`, `LoanClose.tsx`, `PaymentCorrectionForm.tsx`, `live-main.tsx`, `ActionSheet.tsx` | Built with B6b; Chase pass, Echo's fixes done; pushed for CI |
-| B7 Liquid Glass | Glass tab bar, bars, sheet and buttons (see below); approved, after B6 | Echo's B7 spec | L | To fill | Not started |
+| B6a Owner review of B5, Will's six items | Navigation motion, bar height, Management back, inline stepper, Receive Payment fix, DEV tag removed, reviewer tab remembered | UX-R225-B6-01, 02, 06, 09, 10, 13 | M | `nav-motion.ts` (new), `live-main.tsx`, `live-style.css`, `swipe-back.ts`, `CollectionRecords.tsx`, `LateChargeStepper.tsx`, `About.tsx`, `live/LiveHeader.tsx`, `live/MoreView.tsx`, `chat/chat.css` | `738a2f53`; on DEV (17 December) |
+| B6b Echo's remaining UX items | Echo items 03, 04, 11, 08, 07, 05 and two-line charge rows | UX-R225-B6-03, 04, 05, 07, 08, 11 | M | `ActionSheet.tsx`, `quiet-focus.ts`, `sheet-exit.ts` (new), `Sheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css` | On DEV (17 December) |
+| B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | `About.tsx`, `LoanClose.tsx`, `PaymentCorrectionForm.tsx`, `live-main.tsx`, `ActionSheet.tsx` | On DEV (17 December) |
+| B7 Liquid Glass | Glass tokens and buttons, floating tab bar, transparent top bar, glass sheets, glass sidebar and rail on wide layouts | Echo's B7 spec, owner scope of 17 December | L | `tokens.css`, `glass.css` (see below), `live-style.css`, `live-main.tsx`, `Sheet.tsx`, `ActionSheet.tsx`, `About.tsx` | Built and verified; pushed for CI |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
 
@@ -483,4 +483,40 @@ B6b and B6c are one batch (owner: "i'll validate after all are done"), built on 
   One product change: a Receive Payment button that wraps under the "Today's Charges" heading stays right-aligned.
 
   Known flakes that predate B6b and were left as they are: phase5-final-ui:119 (F12) and receiving-ux:75 (UX7).
-- DEV deployment: pending a green CI run on the next push. B6a, B6b and B6c deploy together; B6a was not deployed alone, because the owner validates after all of B6.
+- DEV deployment: all of B6 (B6a, B6b and B6c together; B6a was not deployed alone) is on DEV; see the deployment record below. All of B6 now awaits Will's DEV review.
+
+## DEV deployment record, B6 (Forge, 17 December 2026 UTC)
+Package `b83d73430a1f61274cc0d1604ecb4a87b5e1f26d` (`b83d7343`, all of B6: B6a, B6b and B6c); CI: `Development checks` run 50172353113, green. Owner authority: the R225 instruction above (DEV only). Hosting only.
+- Hosting `5a7538c1123bf9c3` to `ba74a9c042ae283a` (release `1797547296891000`), deployed 22:41:24Z to 22:41:38Z on 17 December. Public version `1917bd78a8b54625e193aca8`; entry `/assets/index-C-FroC5F.js`.
+- Readback on dev-lm, web.app and firebaseapp.com: release R225; the served JS carries `b83d734`; `index.html` status-bar-style is "default"; `sw.js` no-store; the manifest name is still "MW Credit DEV" with theme #e8710a.
+- Services unchanged: read `00130-9wf`, command `00148-rkk` (Review enabled), chat `00099-ln7`, notify `00038-6vq` and jobs `00038-sv9`; `/health` reports R224 `63e36986`.
+- Rollback: redeploy Hosting `5a7538c1123bf9c3` (B5, `aa4b9d6d`). The next rollback target is `ba74a9c042ae283a`. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Awaiting Will's DEV review of all of B6: the iPhone checks (status bar, slide motion, bar height, Sign Out sheet) and trying the five synthetic review items.
+- Next: B7 (Liquid Glass) starts now, per Will's "right after B6".
+
+## B7 Liquid Glass as built (Byte), verified (Chase, Echo)
+Built on the B6 deploy, uncommitted until the push. Design input: Echo's B7 spec and class mapping (not repository documents). Owner decisions (Will): the tab bar never shrinks; a solid sheet is acceptable; glass on all buttons; 8.3(a), keep the top bar, made transparent; the status bar stays "default", so there is no edge-to-edge status area; iPad and desktop included.
+- Tokens: glass tokens with three fallbacks (no blur, Increase Contrast, Reduce Transparency).
+- Buttons: eight content variants, none with `backdrop-filter`; list-row buttons use a single contact shadow. Payments and Payment History rows use a rotating chevron; Clear Draft is a text button.
+- Phone: a floating capsule tab bar that never shrinks, with a sliding pill; a transparent top bar with round glass Back and Refresh buttons over a scroll-edge fade; one bottom clearance token for everything that must clear the bar. The sheet and the Sign Out action sheet are glass panels with a solid fallback.
+- iPad portrait: the tab bar is centred, up to 560 px; the iPad sheet stays a centred 560 px form sheet with a 34 px radius.
+- Wide layouts: a sidebar of 232 px (242 px track) and a rail of 68 px (78 px track), with a 10 px inset and 26 px radius; at 1051 to 1199 px a 250 px overlay, the only state with blur, and no blur during pull-to-refresh; docked from 1200 px with no blur; solid panes and side pane; hover only on pointer devices.
+- Fixes found during the build and checks: the bar tint mix resolves on the app shell (PROD would otherwise have mixed DEV's orange; Chase proved PROD gets its own tint, #c21856 and #e876a0); `:where()` levels the specificity of the button rules so Review and Confirm Payment draw as primary; D1, a disabled Review approve button now looks disabled; L1, one transition list for buttons; Echo B7-01, secondary-button contrast on non-card surfaces (the desktop sidebar Sign Out dark fill is .10 in the sidebar only, 4.73:1); B7-02, the Language control is centred; B7-03, full-width form submits are large capsules (50 px, 25 px radius); B7-04, Thai sidebar labels wrap; B7-05, About wording says the bars carry a light tint (English and Thai); Retry Receipts uses the secondary variant; the collapsed rail fits 1280 by 800 (it already overflowed by 25 px at `b83d7343`).
+- Accepted deviations: the segmented track is 48 px; the sheet-bar Review button is a 44 px box with a 34 px capsule inside; the solid fallback is two lines; disabled buttons use opacity .7; at 1051 to 1199 px the top bar keeps a colour fade; the payment side pane stays solid, without the new header; Remove All Drafts stays plain red text; the `loan.delete` confirm is not prominent; the R161 links keep pink and blue; the DEV dark text and icon tint is #ea7f22 (the manifest `theme_color`, the icon and the primary fill stay #e8710a); top-bar buttons have no blur because they sit over the solid fade.
+- Deferred: B7-06 (the tab pill ring at 320 px under Increase Contrast), B7-07 (the sheet title truncates at 320 px), B7-08 (the About "Aa" buttons are square), and Load More Receipts is still a plain button.
+
+B7 checks (Byte):
+
+| Check | Result |
+| --- | --- |
+| typecheck | Pass |
+| lint | The two known findings |
+| `npm test` | 1638 passed, 0 failed, 1 skipped |
+| mobile-webkit, 11 specs | 176 passed, 0 failed |
+| mobile-chromium, 11 specs | 252 passed, 0 failed |
+| desktop-chromium, 8 specs | All pass except `more-tab:207`, which also fails with `glass.css` off |
+| tablet-webkit-portrait | 46 passed |
+
+Chase's B7 verdict: all eight areas pass after the fixes. Performance proxy on WebKit (300 rows): two shadow layers add about 35 ms per frame and one layer recovers about half (the ratio matters, not the absolute numbers). Echo's B7 verdict: no blockers.
+
+Unproven without Will's iPhone: the real blur; whether the sheet stutters; the capsule 12 px above the home indicator; scroll smoothness; whether iOS exposes `prefers-reduced-transparency`; and whether he likes the 7% bar tint, which reads as warm beige with DEV orange. DEV deployment of B7: to fill after the CI run.

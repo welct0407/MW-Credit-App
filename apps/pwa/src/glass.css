@@ -1,0 +1,444 @@
+/* R225 B7 Liquid Glass (owner, Will: "go ahead as per the plan - right after B6"; Echo's spec, sections 1-10). Loaded after
+   live-style.css. The material is tokens.css only (--glass-*, --bar-*, --sheet-*); this sheet places it.
+   Performance (spec 1): content buttons have no backdrop-filter (clear glass on a solid card: fill, specular edge, soft
+   shadow); real blur only on floating layers (tab bar, top-bar buttons, sheet, action sheet, the sidebar overlay at
+   1051-1199 px). No backdrop-filter, filter or mask inside a list row; press feedback is transform and background only
+   (the prominent fill dims with brightness, as the spec's states say). Increase Contrast, Reduce Transparency and browsers
+   without backdrop-filter get solid surfaces through the tokens.
+   The selectors carry three :not(#_) so they win over the earlier workspace rules (several already use two); exclusions sit
+   in :where() so every variant base rule weighs the same (three ids) and the scoped overrides below win by their classes. They set
+   paint (fill, label, edge, radius, shadow) and leave each button's size and place to the earlier rules, except where a
+   section says otherwise. */
+
+/* ---------- 2. Content buttons (spec 3-5) ---------- */
+
+/* Primary (glassProminent): the one main action of a view or sheet. */
+:where(.primary-button, .operation-confirm-primary, .form-sticky-actions > button[type=submit], .payment-review-button,
+  .payment-confirm-button, .saved-send-button, .rebate-settle-footer > button, .collection-receive-button.record-action,
+  .chat-send, .chat-proposal-confirm:not(.destructive-action)):not(#_):not(#_):not(#_) {
+  border-color: var(--tint-edge); border-radius: 22px; background-color: var(--tint-button); background-image: var(--glass-prominent-sheen);
+  color: var(--tint-on-button); box-shadow: var(--glass-prominent-edge), var(--glass-prominent-shadow); text-decoration: none;
+}
+/* Large: sign-in and the full-width confirm of a form or sheet. */
+:where(.primary-button.sign-in-button, .form-sticky-actions > button[type=submit], .payment-confirm-button):not(#_):not(#_):not(#_) { border-radius: 25px; }
+.primary-button.sign-in-button:not(#_):not(#_):not(#_) { min-height: 50px; }
+
+/* The chat send button is a 44 px circle with the prominent fill. */
+.chat-send:not(#_):not(#_):not(#_) { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+
+/* Destructive prominent: the confirming button of a destructive dialog. */
+:where(.review-primary.review-danger, .saved-discard-dialog .destructive-action, .chat-proposal-confirm.destructive-action):not(#_):not(#_):not(#_) {
+  border-color: transparent; border-radius: 22px; background-color: var(--negative-fill); background-image: var(--glass-prominent-sheen);
+  color: var(--on-fill); box-shadow: var(--glass-prominent-edge), var(--glass-prominent-shadow);
+}
+/* Positive prominent: the Review approve (kept green, an established decision). */
+.review-primary:not(.review-danger):not(:disabled):not(#_):not(#_):not(#_) {
+  border-color: transparent; border-radius: 25px; background-color: var(--positive-fill); background-image: var(--glass-prominent-sheen);
+  color: var(--on-fill); box-shadow: var(--glass-prominent-edge), var(--glass-prominent-shadow);
+}
+
+/* Secondary (glass): every other bordered action; the icon-only form of a record action is the 44 px circle (22 px radius).
+   The More rows (Sync Now, Review Saved Changes, Sign Out) stay list rows (spec 5). */
+:where(.secondary-button, .record-action, .borrower-direct-actions button, .loan-direct-actions button,
+  .management-related-actions > button, .offline-preparation-status > button, .load-failure > button, .theme-preview button,
+  .expense-mark-paid, .icon-action, .compact-pager button, .live-nav-collapse):where(:not(.collection-receive-button, .payment-review-button,
+  .payment-confirm-button, .destructive-action, .live-menu-toggle, .borrower-detail-chat, .expense-filter-clear, .saved-discard-button,
+  .more-view :is(.more-group, .live-account-signout-group) > button)):not(#_):not(#_):not(#_) {
+  border-color: transparent; border-radius: 22px; background-color: var(--glass-fill); background-image: none; color: var(--tint);
+  box-shadow: var(--glass-edge), var(--glass-shadow); text-decoration: none;
+}
+:where(.secondary-button, .theme-preview button):where(:not(.icon-action, .live-menu-toggle, .saved-discard-button, .more-view :is(.more-group, .live-account-signout-group) > button)):not(#_):not(#_):not(#_) { padding-inline: 18px; }
+/* Destructive: Delete, Remove, Default and the start of a destructive flow. */
+:where(.destructive-action, .review-danger-outline):where(:not(.saved-discard-dialog .destructive-action, .chat-proposal-confirm, .action-sheet-destructive)):not(#_):not(#_):not(#_) {
+  border-color: transparent; border-radius: 22px; background-color: var(--glass-fill-destructive); background-image: none; color: var(--negative);
+  box-shadow: var(--glass-edge), var(--glass-shadow); text-decoration: none;
+}
+/* A record's destructive row at the end of the page is a full-width row, not a capsule (B5): it keeps its row look. */
+.live-shell .record-destructive-row > .record-action:not(#_):not(#_):not(#_) { border-radius: 22px; background-color: var(--glass-fill-destructive); box-shadow: var(--glass-edge), var(--glass-shadow); }
+
+/* Inside list rows (Echo, B7 review): clear glass buttons and the stepper keep only the 1 px contact layer of the shadow,
+   which keeps a long list cheap to repaint; prominent and standalone buttons keep both layers. */
+.live-shell :is(.collection-compact-tile, .collection-charge, .borrower-tile, .borrower-card, .loan-record, .referrer-tile,
+  .payment-allocation-row, .review-row, .rebate-settle-row, .expense-cash-row, .upcoming-date-row) { --glass-shadow: var(--glass-shadow-contact); }
+/* UX-R225-B7-01: the tint label was measured on a white card; where a secondary button sits on a grey or glass surface
+   (the payment sheet's allocation header, the chat toolbar and thread list, the sidebar's account controls) its label takes
+   the label colour (12:1 or better). Disabled labels keep the secondary colour. */
+:where(.allocation-summary > .allocation-auto-button, .chat-threads-toggle, .chat-new,
+  .live-desktop-nav .live-account-controls .secondary-button):not(:disabled):not(#_):not(#_):not(#_) { color: var(--label); }
+
+/* Plain/text: Cancel, inline links and bar text buttons; the tint, no underline, a capsule behind it when pressed. */
+:where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action)):not(#_):not(#_):not(#_) {
+  border-color: transparent; border-radius: 22px; background-color: transparent; background-image: none; box-shadow: none; color: var(--tint); text-decoration: none;
+}
+:where(.text-action, .link-button, .sheet-bar-button):disabled:not(#_):not(#_):not(#_) { color: var(--label-secondary); }
+/* Saved Changes and Saved Drafts: each Remove and Remove All Drafts (all .saved-discard-button) stay plain red text
+   (UX-R225-B6-21, newer than the spec's mapping, which listed Remove All Drafts as destructive glass). */
+.saved-discard-button:not(#_):not(#_):not(#_) { border-radius: 22px; background-color: transparent; box-shadow: none; color: var(--negative); }
+
+/* The stepper (LateChargeStepper and the loan form's interval steppers share the markup): one clear glass capsule with two
+   segments and a hairline between. Each segment is 46 x 44, not the spec's 36 px visual: the 44 px box is asserted on these
+   buttons (R105, R118) and the shared markup has no separate hit area. */
+.loan-step-buttons:not(#_):not(#_):not(#_) { display: inline-flex; gap: 0; align-items: center; border-radius: 22px; background: var(--glass-fill); box-shadow: var(--glass-edge), var(--glass-shadow); }
+.loan-step-buttons > button:not(#_):not(#_):not(#_) { position: relative; min-width: 46px; width: 46px; min-height: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: transparent; box-shadow: none; color: var(--label); }
+.loan-step-buttons > button + button:not(#_):not(#_):not(#_) { box-shadow: inset 1px 0 0 var(--glass-line); border-radius: 0 22px 22px 0; }
+.loan-step-buttons > button:first-child:not(#_):not(#_):not(#_) { border-radius: 22px 0 0 22px; }
+.loan-step-buttons > button:disabled:not(#_):not(#_):not(#_) { color: var(--label-secondary); opacity: .45; }
+
+/* Segmented: language, About text size, Review To Do / Done. The track is a clear glass capsule with the edge only; the
+   selected option is the thumb with edge and shadow. Each option keeps the 44 px target (R225 B6, asserted), so the track
+   is 48 px with its 2 px rim (the spec's 44 px track would leave 40 px options); radii stay concentric (24 / 22). */
+:where(.language, .access-language, .live-shell .segmented-control, .review-tabs):not(#_):not(#_):not(#_) {
+  gap: 2px; padding: 2px; border: 0; border-radius: 24px; background: var(--glass-fill); box-shadow: var(--glass-edge);
+}
+:where(.language button, .access-language button, .review-tabs button):not(#_):not(#_):not(#_),
+.live-shell .segmented-option:not(#_):not(#_):not(#_) {
+  min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 22px; background: transparent; box-shadow: none; color: var(--label); font-weight: 600;
+}
+:where(.language button[aria-pressed=true], .access-language button[aria-pressed=true], .review-tabs button[aria-selected=true]):not(#_):not(#_):not(#_),
+.live-shell .segmented-option.selected:not(#_):not(#_):not(#_) {
+  background: var(--glass-thumb); color: var(--glass-thumb-label); box-shadow: var(--glass-edge), var(--glass-shadow);
+}
+:where(.language button, .access-language button, .review-tabs button):focus-visible:not(#_):not(#_):not(#_) { outline-offset: -2px; }
+.live-shell .segmented-option:has(> input:focus-visible):not(#_):not(#_):not(#_) { outline: 3px solid var(--tint); outline-offset: -2px; }
+
+/* In More the language choice is a list row with its label (::before); the track is drawn behind the two options only. */
+.more-view .more-group > .language:not(#_):not(#_):not(#_) { position: relative; isolation: isolate; gap: 2px; padding: 4px 18px 4px 16px; border-radius: 0; background: transparent; box-shadow: none; }
+.more-view .more-group > .language::after { content: ""; position: absolute; z-index: -1; right: 16px; top: 50%; width: calc(7em + 6px); height: 48px; margin-top: -24px; border-radius: 24px; background: var(--glass-fill); box-shadow: var(--glass-edge); }
+.more-view .more-group > .language > button:not(#_):not(#_):not(#_) { display: inline-flex; align-items: center; justify-content: center; width: 3.5em; min-width: 0; padding: 0; text-align: center; }
+
+/* UX-R225-B7-03: a form's class-less submit (Review Change on New Charge, Close, Rollover, Default, Edit Loan, the
+   Management forms, Daily Cash Withdrawal) is its full-width confirm: the large primary, 50 px and 25 px radius. */
+:where(.live-shell main form button[type=submit]:where(:not([class]), [class=""])):not(#_):not(#_):not(#_) {
+  min-height: 50px; border-color: var(--tint-edge); border-radius: 25px; background-color: var(--tint-button); background-image: var(--glass-prominent-sheen);
+  color: var(--tint-on-button); box-shadow: var(--glass-prominent-edge), var(--glass-prominent-shadow);
+}
+:where(.live-shell main form button[type=submit]:where(:not([class]), [class=""])):active:not(:disabled):not(#_):not(#_):not(#_) { filter: brightness(.92); }
+:where(.live-shell main form button[type=submit]:where(:not([class]), [class=""])):disabled:not(#_):not(#_):not(#_) {
+  border-color: transparent; background-color: var(--glass-fill-disabled); background-image: none; color: var(--label-secondary);
+  box-shadow: inset 0 0 0 1px var(--glass-line); opacity: .7;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(.live-shell main form button[type=submit]:where(:not([class]), [class=""])):not(#_):not(#_):not(#_) { transition: transform .12s ease-out, filter .12s ease-out, background-color .15s, color .15s; }
+  :where(.live-shell main form button[type=submit]:where(:not([class]), [class=""])):active:not(:disabled):not(#_):not(#_):not(#_) { transform: scale(.97); }
+}
+@media (hover: hover) {
+  :where(.live-shell main form button[type=submit]:where(:not([class]), [class=""])):hover:not(:disabled):not(:active):not(#_):not(#_):not(#_) { filter: brightness(1.05); }
+}
+
+/* States (spec 3): pressed scales to .97 (no transform under reduced motion); clear variants take the pressed fill,
+   prominent ones dim. Disabled: the disabled fill, secondary label, a hairline only, no shadow or sheen, opacity .7. */
+/* L1: one transition list for press and state: transform/filter (.12 s) with the earlier background/colour fade (.15 s). :is(button, a)
+   gives the weight of style.css's `button { transition }`, which this file follows, so the merged list wins. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(.primary-button, .operation-confirm-primary, .form-sticky-actions > button, .payment-review-button, .payment-confirm-button,
+    .saved-send-button, .rebate-settle-footer > button, .collection-receive-button, .chat-send, .chat-proposal-confirm, .review-primary,
+    .secondary-button, .record-action, .borrower-direct-actions button, .loan-direct-actions button, .management-related-actions > button,
+    .offline-preparation-status > button, .load-failure > button, .theme-preview button, .expense-mark-paid, .icon-action,
+    .compact-pager button, .live-nav-collapse, .destructive-action, .review-danger-outline, .text-action,
+    .link-button, .sheet-bar-button, .access-about, .chat-proposal-open, .loan-step-buttons > button, .language button,
+    .access-language button, .review-tabs button):is(button, a) {
+    transition: transform .12s ease-out, filter .12s ease-out, background-color .15s, color .15s;
+  }
+}
+:where(.primary-button, .operation-confirm-primary, .form-sticky-actions > button[type=submit], .payment-review-button,
+  .payment-confirm-button, .saved-send-button, .rebate-settle-footer > button, .collection-receive-button, .chat-send,
+  .chat-proposal-confirm, .review-primary, .saved-discard-dialog .destructive-action):active:not(:disabled):not(#_):not(#_):not(#_) {
+  filter: brightness(.92);
+}
+:where(.secondary-button, .record-action, .borrower-direct-actions button, .loan-direct-actions button,
+  .management-related-actions > button, .offline-preparation-status > button, .load-failure > button, .theme-preview button,
+  .expense-mark-paid, .icon-action, .compact-pager button, .live-nav-collapse):where(:not(.collection-receive-button, .payment-review-button,
+  .payment-confirm-button, .destructive-action, .live-menu-toggle, .saved-discard-button,
+  .more-view :is(.more-group, .live-account-signout-group) > button)):active:not(:disabled):not(#_):not(#_):not(#_) {
+  background-color: var(--glass-fill-pressed);
+}
+:where(.destructive-action, .review-danger-outline):where(:not(.saved-discard-dialog .destructive-action, .chat-proposal-confirm, .action-sheet-destructive)):active:not(:disabled):not(#_):not(#_):not(#_) {
+  background-color: var(--glass-fill-pressed);
+}
+:where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action)):active:not(:disabled):not(#_):not(#_):not(#_) {
+  background-color: var(--glass-fill-pressed);
+}
+.loan-step-buttons > button:active:not(:disabled):not(#_):not(#_):not(#_) { background-color: var(--glass-fill-pressed); }
+:where(.primary-button, .operation-confirm-primary, .form-sticky-actions > button, .payment-review-button, .payment-confirm-button,
+  .saved-send-button, .rebate-settle-footer > button, .collection-receive-button, .chat-send, .chat-proposal-confirm, .review-primary,
+  .secondary-button, .record-action, .borrower-direct-actions button, .loan-direct-actions button, .management-related-actions > button,
+  .offline-preparation-status > button, .load-failure > button, .theme-preview button, .expense-mark-paid, .icon-action,
+  .compact-pager button, .live-nav-collapse, .destructive-action, .review-danger-outline):where(:not(.live-menu-toggle, .action-sheet-destructive,
+  .borrower-detail-chat, .saved-discard-button, .more-view :is(.more-group, .live-account-signout-group) > button)):disabled:not(#_):not(#_):not(#_) {
+  border-color: transparent; background-color: var(--glass-fill-disabled); background-image: none; color: var(--label-secondary);
+  box-shadow: inset 0 0 0 1px var(--glass-line); opacity: .7; filter: none; transform: none;
+}
+/* A busy pair (a late charge or a payment being saved) keeps its .45 dimming. */
+.loan-step-buttons.saving > button:not(#_):not(#_):not(#_), .charge-late-line > .secondary-button:disabled:not(#_):not(#_):not(#_) { opacity: .45; }
+@media (prefers-contrast: more) {
+  :where(.primary-button, .operation-confirm-primary, .secondary-button, .record-action, .icon-action, .destructive-action,
+    .form-sticky-actions > button, .payment-review-button, .payment-confirm-button, .chat-send, .review-primary):not(.live-menu-toggle):not(.more-view :is(.more-group, .live-account-signout-group) > button):not(.saved-discard-button):disabled:not(#_):not(#_):not(#_) { opacity: .5; box-shadow: inset 0 0 0 1.5px var(--label-secondary); }
+}
+/* The press scale, only where motion is welcome. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(.primary-button, .operation-confirm-primary, .form-sticky-actions > button, .payment-review-button, .payment-confirm-button,
+    .saved-send-button, .rebate-settle-footer > button, .collection-receive-button, .chat-send, .chat-proposal-confirm, .review-primary,
+    .secondary-button, .record-action, .borrower-direct-actions button, .loan-direct-actions button, .management-related-actions > button,
+    .offline-preparation-status > button, .load-failure > button, .theme-preview button, .expense-mark-paid, .icon-action,
+    .compact-pager button, .live-nav-collapse, .destructive-action, .review-danger-outline):not(.action-sheet-destructive):not(.more-view :is(.more-group, .live-account-signout-group) > button):not(.saved-discard-button):active:not(:disabled):not(#_):not(#_):not(#_) { transform: scale(.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(button) { transition: none; }
+}
+/* Pointer hover only where hover is real (a touch never sticks): clear glass takes the pressed fill, primary brightens,
+   plain text gets a clear glass capsule behind it. No lift, no shadow change. */
+@media (hover: hover) {
+  :where(.secondary-button, .record-action, .borrower-direct-actions button, .loan-direct-actions button,
+    .management-related-actions > button, .offline-preparation-status > button, .load-failure > button, .theme-preview button,
+    .expense-mark-paid, .icon-action, .compact-pager button, .live-nav-collapse, .destructive-action, .review-danger-outline):where(:not(.collection-receive-button,
+    .payment-review-button, .payment-confirm-button, .saved-discard-dialog .destructive-action, .chat-proposal-confirm, .live-menu-toggle,
+    .action-sheet-destructive, .saved-discard-button, .more-view :is(.more-group, .live-account-signout-group) > button)):hover:not(:disabled):not(#_):not(#_):not(#_) { background-color: var(--glass-fill-pressed); }
+  :where(.primary-button, .operation-confirm-primary, .form-sticky-actions > button[type=submit], .payment-review-button,
+    .payment-confirm-button, .saved-send-button, .rebate-settle-footer > button, .collection-receive-button, .chat-send,
+    .chat-proposal-confirm, .review-primary):hover:not(:disabled):not(:active):not(#_):not(#_):not(#_) { filter: brightness(1.05); }
+  :where(.text-action, .link-button, .sheet-bar-button, .access-about, .chat-proposal-open):where(:not(.cash-row-transaction .text-action)):hover:not(:disabled):not(#_):not(#_):not(#_) { background-color: var(--glass-fill); }
+}
+/* Windows High Contrast removes shadows and backgrounds: a transparent border becomes the system border colour there. */
+@media (forced-colors: active) {
+  :where(.primary-button, .secondary-button, .record-action, .icon-action, .destructive-action, .review-primary, .chat-send,
+    .form-sticky-actions > button, .payment-review-button, .payment-confirm-button, .loan-step-buttons, .language, .review-tabs,
+    .live-bottom-nav, .live-desktop-nav, dialog.sheet, .action-sheet-group) { border: 1px solid ButtonText; }
+}
+
+/* ---------- Card radius (spec 7): content cards and grouped lists take the capsule's 22 px radius. ---------- */
+.live-shell :is(.list-panel, .detail-panel, .dashboard-section, .dashboard-lead, .management-cards article, .partner-card,
+  .review-card, .expense-summary, .live-more-nav, .more-view .more-group, .more-view .live-account-signout-group,
+  .more-view .live-account-controls):not(#_):not(#_):not(#_) { border-radius: 22px; }
+@media (max-width: 1050px) {
+  .live-shell :is(.collection-compact-tile, .borrower-tile):first-child:not(#_):not(#_):not(#_) { border-top-left-radius: 22px; border-top-right-radius: 22px; }
+  .live-shell :is(.collection-compact-tile, .borrower-tile):not(:has(+ :is(.collection-compact-tile, .borrower-tile))):not(#_):not(#_):not(#_) { border-bottom-left-radius: 22px; border-bottom-right-radius: 22px; }
+}
+
+/* ---------- 3. Phone navigation layer (spec 7, 9.1) ---------- */
+
+@media (max-width: 1050px) {
+  /* The floating capsule: --bar-bg glass with blur, a hairline and the float shadow; never shrinks or minimises (owner). */
+  .live-shell .live-bottom-nav:not(#_):not(#_):not(#_) {
+    box-sizing: border-box; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: var(--tab-bar-bottom);
+    height: var(--tab-bar-capsule); padding: var(--tab-pad); border: 1px solid var(--glass-line); border-radius: calc(var(--tab-bar-capsule) / 2);
+    background: var(--bar-bg); -webkit-backdrop-filter: var(--bar-filter); backdrop-filter: var(--bar-filter);
+    box-shadow: var(--glass-float-edge), var(--glass-float-shadow);
+  }
+  .live-shell .live-bottom-nav > button:not(#_):not(#_):not(#_) { position: relative; z-index: 1; min-height: 44px; border-radius: calc(var(--tab-bar-capsule) / 2 - var(--tab-pad)); color: var(--label); }
+  .live-shell .live-bottom-nav > button[aria-current="page"]:not(#_):not(#_):not(#_) { color: var(--tint); }
+  /* The selected pill slides under the current tab (--glass-panel with the edge); the count and the index come from the
+     buttons, so it needs no markup. Hidden while no tab is current. */
+  .live-bottom-nav { --n: 1; --i: 0; --tab-pad: 4px; }
+  .live-bottom-nav:has(> button:nth-of-type(2)) { --n: 2; }
+  .live-bottom-nav:has(> button:nth-of-type(3)) { --n: 3; }
+  .live-bottom-nav:has(> button:nth-of-type(4)) { --n: 4; }
+  .live-bottom-nav:has(> button:nth-of-type(5)) { --n: 5; }
+  .live-bottom-nav:has(> button:nth-of-type(6)) { --n: 6; }
+  .live-bottom-nav:has(> button:nth-of-type(2)[aria-current="page"]) { --i: 1; }
+  .live-bottom-nav:has(> button:nth-of-type(3)[aria-current="page"]) { --i: 2; }
+  .live-bottom-nav:has(> button:nth-of-type(4)[aria-current="page"]) { --i: 3; }
+  .live-bottom-nav:has(> button:nth-of-type(5)[aria-current="page"]) { --i: 4; }
+  .live-bottom-nav:has(> button:nth-of-type(6)[aria-current="page"]) { --i: 5; }
+  .live-shell .live-bottom-nav::before {
+    content: ""; position: absolute; z-index: 0; top: var(--tab-pad); bottom: var(--tab-pad); left: var(--tab-pad); width: calc((100% - 2 * var(--tab-pad)) / var(--n));
+    box-sizing: border-box; border: 1px solid var(--glass-line); border-radius: calc(var(--tab-bar-capsule) / 2 - var(--tab-pad));
+    background: var(--glass-panel); box-shadow: var(--glass-edge), var(--glass-shadow);
+    transform: translateX(calc(var(--i) * 100%)); transition: transform .35s cubic-bezier(.3, .9, .3, 1); pointer-events: none;
+  }
+  .live-shell .live-bottom-nav:not(:has(> button[aria-current="page"]))::before { opacity: 0; }
+
+  /* The top bar is transparent: the ground fades out below it (the top scroll edge, no blur), and Back and Refresh are
+     round glass buttons in the floating layer's fill, edge and shadow. They sit on the fade's solid ground, so a blur would
+     show nothing and cost a backdrop layer each (as the spec says of the docked sidebar); the tab bar keeps the real blur.
+     The content scrolls under the capsule with no bottom fade, as glass is meant to show it. */
+  .live-shell .topbar:not(#_):not(#_):not(#_) { border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .live-shell .topbar::before {
+    content: ""; position: absolute; z-index: -1; top: 0; left: 0; right: 0; bottom: -18px;
+    background: linear-gradient(var(--bg-grouped) calc(100% - 30px), transparent); pointer-events: none;
+  }
+  .live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh):not(#_):not(#_):not(#_) {
+    display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0;
+    border: 1px solid var(--glass-line); border-radius: 50%; background: var(--bar-bg); -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: var(--glass-float-edge), var(--glass-float-shadow); color: var(--tint); font-size: var(--type-title3);
+  }
+  .live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh):active:not(:disabled):not(#_):not(#_):not(#_) { background: var(--glass-panel); }
+  .live-shell .topbar .live-menu-toggle.has-back:disabled:not(#_):not(#_):not(#_) { color: var(--label-secondary); opacity: .7; }
+}
+@media (max-width: 1050px) and (prefers-reduced-motion: no-preference) {
+  .live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh) { transition: transform .12s ease-out; }
+  .live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh):active:not(:disabled) { transform: scale(.94); }
+}
+/* Narrow phones: an 8 px inset (6 px at 380 px and below) and a 3 px rim, so five labels keep the width they had in the
+   full-width bar. */
+@media (max-width: 430px) {
+  .live-bottom-nav { --tab-pad: 3px; }
+  .live-shell .live-bottom-nav:not(#_):not(#_):not(#_) { left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); }
+  .live-shell .live-bottom-nav > button:not(#_):not(#_):not(#_) { padding: 2px 1px; }
+}
+@media (max-width: 380px) {
+  .live-shell .live-bottom-nav:not(#_):not(#_):not(#_) { left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right)); }
+  .live-shell .live-bottom-nav > button:not(#_):not(#_):not(#_) { padding: 2px 0; }
+}
+@media (prefers-reduced-motion: reduce) { .live-shell .live-bottom-nav::before { transition: none; } }
+/* iPad portrait (spec 8.1): the capsule centres at up to 560 px, 16 px above the safe area. */
+@media (min-width: 768px) and (max-width: 1050px) {
+  .live-shell .live-bottom-nav:not(#_):not(#_):not(#_):not(#_) { left: 0; right: 0; width: min(560px, 100% - 32px); margin-inline: auto; }
+}
+
+/* ---------- 4. Sheet and action sheet (spec 7, 9.1, 9.5) ---------- */
+
+/* The modal sheet is a glass panel (--sheet-bg, blurred with --sheet-filter): inset 6 px from the phone's edges with a 34 px
+   radius, concentric with the screen corners. Solid-sheet rule (owner): set --sheet-bg to var(--bg-grouped) and
+   --sheet-filter to none in tokens.css; nothing here changes. The side pane from 1051 px (not modal) stays solid. */
+dialog.sheet:modal:not(#_):not(#_):not(#_) {
+  border: 1px solid var(--glass-line); background: var(--sheet-bg); -webkit-backdrop-filter: var(--sheet-filter); backdrop-filter: var(--sheet-filter);
+  box-shadow: var(--glass-float-edge), var(--glass-float-shadow);
+}
+@media (max-width: 767px) {
+  dialog.sheet:modal:not(#_):not(#_):not(#_) {
+    inset: auto 6px 6px 6px; width: auto; height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 6px); border-radius: 34px;
+    padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 6px));
+  }
+}
+@media (min-width: 768px) { dialog.sheet:modal:not(#_):not(#_):not(#_) { border-radius: 34px; } }
+/* The sheet bar has no material of its own (--sheet-bar-bg is transparent): the panel colour fades out under it, so the
+   content scrolling up under Cancel, the title and Review stays out of their way (the scroll edge, no second blur). */
+dialog.sheet:modal .sheet-bar:not(#_):not(#_):not(#_) { border-bottom-color: transparent; background-image: linear-gradient(var(--sheet-bg) calc(100% - 10px), transparent); }
+
+/* The Sign Out action sheet: each group is a small glass panel with blur (the sheet's tokens, so the solid-sheet rule
+   covers it too), 26 px radius on the phone and 22 px as the centred alert from 768 px; plain 50 px rows, the destructive
+   row in --negative, Cancel in 600. */
+.action-sheet-group:not(#_):not(#_):not(#_) {
+  border: 1px solid var(--glass-line); border-radius: 26px; background: var(--sheet-bg);
+  -webkit-backdrop-filter: var(--sheet-filter); backdrop-filter: var(--sheet-filter); box-shadow: var(--glass-float-edge), var(--glass-float-shadow);
+}
+@media (min-width: 768px) { .action-sheet-group:not(#_):not(#_):not(#_) { border-radius: 22px; } }
+.action-sheet-message:not(#_):not(#_):not(#_) { border-bottom-color: var(--glass-line); }
+.action-sheet-button:not(#_):not(#_):not(#_) { min-height: 50px; border-radius: 0; background: transparent; box-shadow: none; }
+.action-sheet-button:active:not(#_):not(#_):not(#_) { background: var(--glass-fill-pressed); }
+.action-sheet-destructive:not(#_):not(#_):not(#_) { color: var(--negative); }
+.action-sheet-cancel:not(#_):not(#_):not(#_) { font-weight: 600; }
+@media (prefers-contrast: more) { .action-sheet-group:not(#_):not(#_):not(#_) { background: var(--bg-cell); } }
+
+/* ---------- 7. Loose ends: the payment sheet (spec 9.4) ---------- */
+
+/* Clear Draft is plain text, small, as on the forms (no box, no icon); the eraser beside Auto-assign is the small icon
+   button and Auto-assign the small secondary; Review in the sheet bar is the small primary. Small: 34 px visual with a 44 px
+   hit area. */
+.selected-payment .payment-context > .borrower-direct-actions > .record-action:not(#_):not(#_):not(#_) {
+  position: relative; min-height: 34px; height: auto; padding: 0 8px; gap: 0; border: 0; border-radius: 17px; background: transparent; box-shadow: none;
+  color: var(--tint); font-size: var(--type-subhead); font-weight: 600;
+}
+.selected-payment .payment-context > .borrower-direct-actions > .record-action > .record-action-icon:not(#_):not(#_):not(#_) { display: none; }
+.selected-payment .payment-context > .borrower-direct-actions > .record-action > .record-action-label:not(#_):not(#_):not(#_) { display: inline; font-size: var(--type-subhead); }
+.selected-payment .allocation-summary > :is(.allocation-auto-button, .icon-action):not(#_):not(#_):not(#_) { position: relative; min-height: 34px; height: 34px; margin-block: 5px; border-radius: 17px; font-size: var(--type-subhead); font-weight: 600; }
+.selected-payment .allocation-summary > .allocation-auto-button:not(#_):not(#_):not(#_) { padding: 0 14px; }
+.selected-payment .allocation-summary > .icon-action:not(#_):not(#_):not(#_) { width: 34px; min-width: 34px; padding: 0; justify-self: center; align-self: center; }
+/* Review clips its label for the ellipsis, so a hit area outside it would be clipped too: the box stays 44 px and the
+   capsule is drawn 34 px inside 5 px transparent borders (fill clipped to the padding box, inset edge only, radii 17 px). */
+.sheet-bar .payment-review-button:not(#_):not(#_):not(#_) {
+  min-height: 44px; height: 44px; padding: 0 14px; border: solid transparent; border-width: 5px 0; border-radius: 17px / 22px;
+  background-clip: padding-box; box-shadow: var(--glass-prominent-edge); font-size: var(--type-subhead);
+}
+.sheet-bar .payment-review-button:disabled:not(#_):not(#_):not(#_) { box-shadow: inset 0 0 0 1px var(--glass-line); }
+.selected-payment .payment-context > .borrower-direct-actions > .record-action:active:not(:disabled):not(#_):not(#_):not(#_) { background: var(--glass-fill-pressed); }
+:is(.selected-payment .payment-context > .borrower-direct-actions > .record-action, .selected-payment .allocation-summary > :is(.allocation-auto-button, .icon-action))::after {
+  content: ""; position: absolute; inset: -5px 0;
+}
+.selected-payment .allocation-summary > .icon-action::after { inset: -5px; }
+
+/* ---------- 6. Wide layouts, 1051 px and wider (spec 8.2-8.7) ---------- */
+
+@media (min-width: 1051px) {
+  /* Top bar (8.3, route a): the element stays, transparent on the ground with no separator; Back and Refresh are content
+     icon buttons (44 px circles, clear glass, no blur: nothing scrolls under them here). */
+  .live-shell .topbar:not(#_):not(#_):not(#_) { border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh):not(#_):not(#_):not(#_) {
+    display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0;
+    border: 0; border-radius: 50%; background: var(--glass-fill); box-shadow: var(--glass-edge), var(--glass-shadow); color: var(--tint);
+  }
+  .live-shell .topbar :is(.live-menu-toggle.has-back, .live-header-refresh):active:not(:disabled):not(#_):not(#_):not(#_) { background: var(--glass-fill-pressed); }
+
+  /* The sidebar is a floating glass panel inset 10 px from the top, left and bottom, 26 px radius: 232 px docked, a 68 px
+     rail collapsed. Docked it sits on the plain ground, so it has the glass fill, edge and shadow but no blur. */
+  .live-shell .live-desktop-nav:not(#_):not(#_):not(#_) {
+    box-sizing: border-box; margin: 10px 0 10px 10px; border: 1px solid var(--glass-line); border-radius: 26px;
+    background: var(--bar-bg); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--glass-edge), var(--glass-shadow);
+  }
+  /* The collapse row loses its own fill and separator; it stays sticky, so items scrolling up fade out under it (the
+     panel's own fill as a scroll edge, no blur). */
+  .live-shell .live-desktop-nav .live-nav-collapse-row:not(#_):not(#_):not(#_) { padding: 6px 8px 0; border-bottom: 0; background: linear-gradient(var(--bar-bg) calc(100% - 8px), transparent); }
+  .live-shell .live-desktop-nav .live-nav-collapse:not(#_):not(#_):not(#_) {
+    display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0;
+  }
+  /* Items are capsules concentric with the panel (26 - 8 px); the current one is the --glass-panel pill with the edge, its
+     label and icon in the tint (it replaces the 3 px inset bar and the soft tint fill). */
+  .live-shell .live-desktop-nav .live-vertical-nav button:not(#_):not(#_):not(#_) { min-height: 44px; border-radius: 18px; background: transparent; box-shadow: none; color: var(--label); font-weight: 500; }
+  .live-shell .live-desktop-nav .live-vertical-nav button .live-nav-icon:not(#_):not(#_):not(#_) { color: var(--label-secondary); }
+  .live-shell .live-desktop-nav .live-vertical-nav button[aria-current="page"]:not(#_):not(#_):not(#_) { background: var(--glass-panel); box-shadow: var(--glass-edge), var(--glass-shadow); color: var(--tint); font-weight: 600; }
+  .live-shell .live-desktop-nav .live-vertical-nav button[aria-current="page"] .live-nav-icon:not(#_):not(#_):not(#_) { color: var(--tint); }
+  .live-shell .live-desktop-nav .live-vertical-nav button:focus-visible:not(#_):not(#_):not(#_) { outline: 3px solid var(--tint); outline-offset: -2px; }
+  /* UX-R225-B7-04: a Thai label wraps to two lines (the default-size nowrap rule outweighed the Thai one). */
+  :lang(th) .live-shell .live-desktop-nav .live-vertical-nav button:not(#_):not(#_):not(#_) { white-space: normal; }
+  .live-shell .live-desktop-nav .live-vertical-nav .live-nav-label:not(#_):not(#_):not(#_) { min-width: 0; }
+  /* Account controls at the foot: a hairline above; Sign Out is the destructive variant (an icon circle in the rail). */
+  /* The 20 px of insets are taken back from the collapse row and the account padding, so ten items and the controls still
+     fit 1280 x 800 (W5). */
+  .live-shell .live-desktop-nav .live-account-controls:not(#_):not(#_):not(#_) { padding-top: 8px; padding-bottom: 10px; border-top: 1px solid var(--glass-line); }
+  .live-shell .live-desktop-nav .live-account-signout:not(:disabled):not(#_):not(#_):not(#_):not(#_) { background-color: var(--glass-fill-destructive); color: var(--negative); }
+  /* UX-R225-B7-01: on the dark glass panel (its fill mixes in the tint) the .16 destructive fill left the red label at 4.3:1;
+     .10 keeps it above 4.5:1 there. Elsewhere the destructive fill sits on an opaque cell and stays .16. */
+  @media (prefers-color-scheme: dark) and (prefers-contrast: no-preference) {
+    .live-shell .live-desktop-nav .live-account-signout:not(:disabled):not(#_):not(#_):not(#_):not(#_) { background-color: rgba(255, 105, 97, 0.10); }
+  }
+  .live-shell .nav-collapsed .live-desktop-nav :is(.live-account-signout, .live-account-icon, .live-account-review-saved, .live-account-sync-now, .live-account-controls > .secondary-button):not(#_):not(#_):not(#_):not(#_) {
+    width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%;
+  }
+  /* L6: the rail's spacing is tightened (items and circles stay 44 px) so the ten items and the controls fit 1280 x 800. */
+  .live-shell .nav-collapsed .live-desktop-nav .live-vertical-nav:not(#_):not(#_):not(#_):not(#_) { gap: 0; padding-block: 4px; }
+  .live-shell .nav-collapsed .live-desktop-nav .live-account-controls:not(#_):not(#_):not(#_):not(#_) { gap: 4px; padding-block: 6px 8px; }
+  .live-shell .nav-collapsed .live-desktop-nav .live-account-signout-group:not(#_):not(#_):not(#_):not(#_) { padding-top: 4px; }
+
+  /* Panes (8.4): solid cards on the ground, 14 px apart; the selected row is the tint at 12% on the cell. */
+  .live-shell .work-grid:not(#_):not(#_):not(#_) { gap: 14px; }
+  .live-shell :is(.borrower-card.selected, .borrower-tile.selected, .collection-compact-tile.selected):not(#_):not(#_):not(#_) {
+    background: var(--row-selected); box-shadow: none;
+  }
+}
+/* Docked (1200 px+): the panel is 232 px, the rail 68 px, each in a track 10 px wider for the inset. */
+@media (min-width: 1200px) {
+  .live-shell .live-body:has(.live-desktop-nav):not(.nav-collapsed):not(#_):not(#_):not(#_) { grid-template-columns: 242px minmax(0, 1fr); }
+  .live-shell .live-body.nav-collapsed:has(.live-desktop-nav):not(#_):not(#_):not(#_) { grid-template-columns: 78px minmax(0, 1fr); }
+}
+/* iPad 11" landscape (1051-1199 px): a 68 px rail in a 78 px track; expanded, the sidebar is the 250 px overlay over the
+   panes, the one state with real blur (content is behind it). It slides and resizes without animating the blur, and the
+   blur is off while a pull to refresh moves it. The page scrolls under the transparent top bar here, so the bar keeps
+   the ground's scroll-edge fade (no blur). */
+@media (min-width: 1051px) and (max-width: 1199px) {
+  .live-shell .live-body:has(.live-desktop-nav):not(#_):not(#_):not(#_) { grid-template-columns: 78px minmax(0, 1fr); }
+  .live-shell .live-desktop-nav:not(#_):not(#_):not(#_) { bottom: 0; width: 250px; height: auto; margin: 10px 0 10px 10px; padding-bottom: 0; }
+  .live-shell .live-body:not(.nav-collapsed) .live-desktop-nav:not(#_):not(#_):not(#_) {
+    -webkit-backdrop-filter: var(--bar-filter); backdrop-filter: var(--bar-filter); box-shadow: var(--glass-float-edge), var(--glass-float-shadow);
+  }
+  .live-shell[data-pull-phase] .live-body .live-desktop-nav:not(#_):not(#_):not(#_):not(#_) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bar-bg-opaque); }
+  .live-shell .nav-collapsed .live-desktop-nav:not(#_):not(#_):not(#_) { width: 68px; }
+  .live-shell .topbar::before {
+    content: ""; position: absolute; z-index: -1; top: 0; left: 0; right: 0; bottom: -10px;
+    background: linear-gradient(var(--bg-grouped) calc(100% - 20px), transparent); pointer-events: none;
+  }
+}
+/* Pointer states (8.7), only where hover is real: a sidebar item takes clear glass, a list row the faint fill. */
+@media (min-width: 1051px) and (hover: hover) {
+  .live-shell .live-desktop-nav .live-vertical-nav button:not([aria-current="page"]):hover:not(#_):not(#_):not(#_) { background: var(--glass-fill); }
+  .live-shell :is(.borrower-card, .loan-record, .collection-charge-row, .upcoming-date-row, .review-row):not(.selected):hover:not(#_):not(#_):not(#_) { background: var(--glass-fill-disabled); }
+}
+/* Increase Contrast (8.7): the sidebar is solid with a 1 px secondary-label edge and no shadow or blur in any state; the
+   current item gets a 1.5 px label edge; the selected list row a 2 px tint edge. */
+@media (min-width: 1051px) and (prefers-contrast: more) {
+  .live-shell .live-body .live-desktop-nav:not(#_):not(#_):not(#_):not(#_) {
+    border-color: var(--label-secondary); background: var(--bg-cell); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+  }
+  .live-shell .live-desktop-nav .live-nav-collapse-row:not(#_):not(#_):not(#_) { background: var(--bg-cell); }
+  .live-shell .live-desktop-nav .live-vertical-nav button[aria-current="page"]:not(#_):not(#_):not(#_) { box-shadow: inset 0 0 0 1.5px var(--label); }
+  .live-shell :is(.borrower-card.selected, .borrower-tile.selected, .collection-compact-tile.selected):not(#_):not(#_):not(#_) { box-shadow: inset 0 0 0 2px var(--tint); }
+}

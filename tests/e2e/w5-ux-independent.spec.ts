@@ -1,5 +1,5 @@
 import {test,expect,deviceClass,type Page} from './fixtures/test';
-import {chooseLanguage,openDestination,routeSyntheticPreferences,sheetSettled,paymentInSheet,leavePayment,paymentQueued} from './live-controls';
+import {chooseLanguage,labelContrast,openDestination,routeSyntheticPreferences,sheetSettled,paymentInSheet,leavePayment,paymentQueued} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 // Wave 5 UX states (APP-UX-RECEIVE-01/03/04/05/06, SETTINGS-01/02/03, NAV-02, APP-OFFLINE-05) on the live-dev shell with synthetic data.
 let server:ChildProcess,base:string;
@@ -52,8 +52,8 @@ test('W5 receiving shows a labelled Review, a hint for Auto-assign, captions in 
  const review=page.getByRole('button',{name:'Review Payment',exact:true});await expect(review).toHaveText('Review');await sheetSettled(page);const box=(await review.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(90);
  await expect(page.getByRole('button',{name:'Clear Draft',exact:true})).toHaveText('Clear Draft');
  const auto=page.getByRole('button',{name:'Auto-assign',exact:true});await expect(auto).toBeDisabled();await expect(auto).toHaveAccessibleDescription('Enter the amount received to use Auto-assign.');
- expect(await auto.evaluate(e=>({color:getComputedStyle(e).color,opacity:getComputedStyle(e).opacity}))).toEqual({color:'rgb(95, 95, 100)',opacity:'1'});
- await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await expect(auto).toBeEnabled();await expect(page.locator('#auto-assign-help')).toHaveCount(0);
+ expect(await auto.evaluate(e=>({color:getComputedStyle(e).color,opacity:getComputedStyle(e).opacity}))).toEqual({color:'rgb(95, 95, 100)',opacity:'0.7'/* R225 B7 (spec 3): a disabled glass button is the secondary label at .7 */});
+ await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await expect(auto).toBeEnabled();for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme});expect(await labelContrast(auto),'UX-R225-B7-01 Auto-assign '+scheme).toBeGreaterThanOrEqual(4.5)}await page.emulateMedia({colorScheme:'light'});await expect(page.locator('#auto-assign-help')).toHaveCount(0);
  await page.locator('.payment-allocation-row input[type=checkbox]').first().check();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('w5-A');await review.click();
  const screen=page.locator('.selected-payment');await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toBeVisible();
  // R072: Edit and the confirm action share top, bottom and height (no baseline offset on iPhone). R225 B5 (UX-R225-B4-10):
@@ -99,4 +99,6 @@ test('W5 desktop sidebar fits 1280×800 with sign-out separated from language',a
  expect(await nav.evaluate(e=>e.scrollHeight<=e.clientHeight)).toBe(true);
  const gap=await page.evaluate(()=>{const language=document.querySelector('.live-desktop-nav .language')!.getBoundingClientRect(),group=document.querySelector('.live-desktop-nav .live-account-signout-group')!,signOut=group.querySelector('.live-account-signout')!.getBoundingClientRect();return {space:signOut.top-language.bottom,border:getComputedStyle(group).borderTopStyle}});
  expect(gap.space).toBeGreaterThanOrEqual(12);expect(gap.border).toBe('solid');
+ // UX-R225-B7-01: the sidebar's secondary buttons ("Saved changes: none") read at 4.5:1 or better on the glass panel.
+ for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme});for(const button of await nav.locator('.live-account-controls .secondary-button').filter({visible:true}).all())expect(await labelContrast(button),scheme+' '+await button.textContent()).toBeGreaterThanOrEqual(4.5)}
 });

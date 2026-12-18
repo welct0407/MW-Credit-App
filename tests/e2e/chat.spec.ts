@@ -1,7 +1,7 @@
 import {test,expect,chromium,devices,touchSession,type BrowserContext,type Page} from './fixtures/test';
 import {spawnSync} from 'node:child_process';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {startCanonicalFixture,fixtureLaunchArgs,assertServed} from './fixtures/canonical-server';
-import {chooseLanguage as chooseLiveLanguage,openMore} from './live-controls';
+import {chooseLanguage as chooseLiveLanguage,labelContrast,openMore} from './live-controls';
 // These specs launch Chromium themselves (the live-dev fixture needs --host-resolver-rules), so the WebKit project would only repeat a Chromium run.
 test.skip(({browserName})=>browserName==='webkit','Launches Chromium directly; covered by the Chromium projects');
 
@@ -287,7 +287,10 @@ test('new thread: round, tool, delta and message render in order; provisional te
   if(mobile){await expect(page.locator('.live-brand h1')).toHaveText('Chat');await expect(page.locator('.chat-threads-current')).toHaveText('What is due today?')}
   else await expect(page.locator('.live-brand h1')).toHaveText('Chat · What is due today?');
   await expect(composer(page)).toBeEnabled();
-  await openThreads(page);await expect(page.locator('.chat-thread.current .chat-thread-title')).toHaveText('What is due today?');
+  // UX-R225-B7-01: the Threads button and New Chat (toolbar and list) read at 4.5:1 or better on their surfaces, light and dark.
+  const readable=async()=>{for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme});for(const button of await page.locator('.chat-threads-toggle,.chat-new').filter({visible:true}).all())expect(await labelContrast(button)).toBeGreaterThanOrEqual(4.5)}await page.emulateMedia({colorScheme:'light'})};
+  await readable();
+  await openThreads(page);await expect(page.locator('.chat-thread.current .chat-thread-title')).toHaveText('What is due today?');await readable();
  }finally{await context.close()}
 });
 

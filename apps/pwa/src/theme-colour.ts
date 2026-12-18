@@ -30,6 +30,9 @@ const DARK_TEXT='#202124',BLACK='#000000',LIGHT_TEXT='#ffffff',MINIMUM=4.5,UI_MI
  * reach 4.5:1 on the harder one (#f2f2f7 light, #2c2c2e dark); the button edge is drawn when the fill is under 3:1 on any. */
 export const LIGHT_SURFACES=['#ffffff','#f2f2f7'] as const,DARK_SURFACES=['#000000','#1c1c1e','#2c2c2e'] as const;
 const LIGHT_HARDEST='#f2f2f7',DARK_HARDEST='#2c2c2e',DARK_CELL='#1c1c1e';
+/** R225 B7 (Liquid Glass, Echo's spec 2): a secondary button's tint label sits on the clear glass fill, composited on the cell:
+ * rgba(118,118,128,.12) on #ffffff is #efeff0, rgba(118,118,128,.26) on #1c1c1e is #333337. The text grade reaches 4.5:1 there too. */
+export const GLASS_SURFACES={light:'#efeff0',dark:'#333337'} as const;
 
 export const validThemeColour=(value:unknown):value is string=>typeof value==='string'&&THEME_PATTERN.test(value);
 /** A typed custom colour: surrounding spaces and the leading # are optional and letters may be upper case; the result is the
@@ -50,10 +53,11 @@ export const luminance=(hex:string)=>{const [r,g,b]=rgb(hex).map(linear);return 
 export function contrastRatio(a:string,b:string){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05)}
 
 /** The variables for colour X (R225 B2, both appearances from one pure function; no scheme argument, no matchMedia).
- * - Text and icon grade: light --tint-l is X mixed toward black in 10% steps until it reaches 4.5:1 on #f2f2f7 and on its own
- *   soft background; dark --tint-d is X mixed toward white in 10% steps until 4.5:1 on #2c2c2e and on its own soft background
- *   (UX-R225-B2-05). Step 10 is black or white, which passes on every one of them, so every colour passes. Non-text
- *   UI (selected tab, switch, focus ring, links) uses the same tint, so it is above 3:1 by construction.
+ * - Text and icon grade: light --tint-l is X mixed toward black in 10% steps until it reaches 4.5:1 on #f2f2f7, on the glass
+ *   button fill #efeff0 (R225 B7) and on its own soft background; dark --tint-d is X mixed toward white in 10% steps until
+ *   4.5:1 on #2c2c2e, on the glass fill #333337 and on its own soft background (UX-R225-B2-05). Step 10 is black or
+ *   white, which passes on every one of them, so every colour passes. Non-text UI (selected tab, switch, focus ring,
+ *   links) uses the same tint, so it is above 3:1 by construction.
  * - Fill: --tint-fill is X itself, with --tint-on-fill: white when white reaches 4.5:1, else #202124 when it does, else
  *   whichever of white and black contrasts more (at least about 4.58:1 for every colour).
  * - Soft: 10% X in white (light), 10% X over the dark cell #1c1c1e (dark; was 16% before UX-R225-B2-05).
@@ -66,7 +70,7 @@ const edge=(hex:string,tint:string,surfaces:readonly string[])=>surfaces.some(su
 export function deriveTheme(hex:string):ThemeVariables{
  if(!validThemeColour(hex))throw Error('invalid_theme_colour');
  const softLight=mix(hex,'#ffffff',0.1),softDark=mix(hex,DARK_CELL,0.1);
- const light=toward(hex,'#000000',[LIGHT_HARDEST,softLight]),dark=toward(hex,'#ffffff',[DARK_HARDEST,softDark]),text=onFill(hex);
+ const light=toward(hex,'#000000',[LIGHT_HARDEST,GLASS_SURFACES.light,softLight]),dark=toward(hex,'#ffffff',[DARK_HARDEST,GLASS_SURFACES.dark,softDark]),text=onFill(hex);
  return {
   '--tint-l':light,
   '--tint-d':dark,

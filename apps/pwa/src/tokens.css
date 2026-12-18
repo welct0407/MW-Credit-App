@@ -63,13 +63,42 @@
   --shadow: rgba(0, 0, 0, .2);
   /* R225 B3 (UX-APPLE-NAV-01): neutral translucent bars (header and tab bar); Increase Contrast makes them opaque.
      R225 B6 (UX-R225-B6-07): the bar and sheet material is these tokens only (fill, blur and saturation, the opaque fill
-     where blur is unsupported or Increase Contrast is on), so a later material can replace it without touching components. */
-  --bar-bg: rgba(249, 249, 249, 0.88);
-  --bar-bg-opaque: #f9f9f9;
-  --bar-filter: saturate(180%) blur(20px);
+     where blur is unsupported or Increase Contrast is on), so a later material can replace it without touching components.
+     R225 B7 (Liquid Glass, Echo's spec 2 and 9.1): the floating layers (tab bar, top-bar buttons, sidebar overlay) are 70%
+     glass with a 7% tint (below, where color-mix is supported) and blur 18px; the sheet is the 90% glass panel with blur 22px.
+     The sheet bar is part of the panel, so it has no material of its own. Solid-sheet rule (owner): set --sheet-bg to
+     var(--bg-grouped) and --sheet-filter to none. */
+  --bar-bg: rgba(255, 255, 255, 0.70);
+  --bar-bg-opaque: var(--bg-cell);
+  --bar-filter: saturate(180%) blur(18px);
   --bar-separator: rgba(60, 60, 67, 0.29);
-  --sheet-bar-bg: var(--bar-bg);
-  --sheet-bar-filter: var(--bar-filter);
+  --glass-panel: rgba(248, 248, 251, 0.90);
+  --glass-panel-filter: saturate(170%) blur(22px);
+  --sheet-bg: var(--glass-panel);
+  --sheet-filter: var(--glass-panel-filter);
+  --sheet-bar-bg: transparent;
+  --sheet-bar-filter: none;
+  /* R225 B7 content buttons (spec 2, 3): clear glass on a card, no backdrop-filter; a specular top edge, a hairline and a
+     soft two-layer shadow. Prominent buttons keep the tint fill with a sheen. --glass-line is the hairline of floating
+     layers and disabled buttons; --glass-float-* the edge and shadow of floating layers. */
+  --glass-fill: rgba(118, 118, 128, 0.12);
+  --glass-fill-pressed: rgba(118, 118, 128, 0.18);
+  --glass-fill-disabled: rgba(118, 118, 128, 0.08);
+  --glass-fill-destructive: rgba(179, 38, 30, 0.10);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(0, 0, 0, 0.05);
+  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 10px rgba(0, 0, 0, 0.05);
+  /* The contact layer alone: clear glass buttons inside list rows drop the 10 px soft layer (Echo, B7 review). */
+  --glass-shadow-contact: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --glass-prominent-edge: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  --glass-prominent-sheen: linear-gradient(rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 60%);
+  --glass-prominent-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 6px 14px rgba(0, 0, 0, 0.12);
+  --glass-thumb: #ffffff;
+  --glass-thumb-label: var(--label);
+  --glass-line: rgba(0, 0, 0, 0.08);
+  --glass-float-edge: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --glass-float-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  /* The selected row of a wide list pane (spec 8.4): the tint at 12% on the cell where color-mix works (below). */
+  --row-selected: var(--tint-soft);
   /* Signals: text grade (4.5:1 on cell and ground), a soft background, an edge and a fill that carries white text. */
   --positive: #146c2e;
   --positive-soft: #e6f4ea;
@@ -134,7 +163,7 @@
   --env-fill: #e8710a;
   --env-on-fill: #222222;
   --env-tint-l: #a24f07;
-  --env-tint-d: #e8710a;
+  --env-tint-d: #ea7f22; /* R225 B7: 4.5:1 on the dark glass button fill too */
   --env-tint-fill: #e8710a;
   --env-tint-on-fill: #202124;
   --env-tint-soft-l: #fdf1e7;
@@ -179,9 +208,23 @@
     --separator: rgba(84, 84, 88, .6);
     --control-edge: #8e8e93;
     --shadow: rgba(0, 0, 0, .6);
-    --bar-bg: rgba(29, 29, 31, 0.88);
-    --bar-bg-opaque: #1d1d1f;
+    --bar-bg: rgba(40, 40, 44, 0.70);
     --bar-separator: rgba(84, 84, 88, 0.6);
+    --glass-panel: rgba(30, 30, 32, 0.90);
+    --glass-fill: rgba(118, 118, 128, 0.26);
+    --glass-fill-pressed: rgba(118, 118, 128, 0.40);
+    --glass-fill-disabled: rgba(118, 118, 128, 0.14);
+    --glass-fill-destructive: rgba(255, 105, 97, 0.16);
+    --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 10px rgba(0, 0, 0, 0.25);
+    --glass-shadow-contact: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --glass-prominent-edge: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --glass-prominent-sheen: linear-gradient(rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 60%);
+    --glass-prominent-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 6px 14px rgba(0, 0, 0, 0.12);
+    --glass-thumb: #636366;
+    --glass-line: rgba(255, 255, 255, 0.1);
+    --glass-float-edge: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    --glass-float-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
     --positive: #30d158;
     --positive-soft: #1f3927;
     --positive-edge: #256d38;
@@ -224,22 +267,55 @@
     --tint-edge: var(--tint-edge-d, var(--env-tint-edge-d));
   }
 }
+/* R225 B7: the floating bars take 7% of the tint where color-mix is supported (the plain rgba above stays the fallback). The
+   guards below come after this and win. Declared on the app shell too ([data-preview-theme], where the environment tint is
+   set), so PROD mixes its own tint, not the root's DEV default; the guards repeat --bar-bg there for the same reason. */
+@supports (color: color-mix(in srgb, red 5%, blue)) {
+  :root, [data-preview-theme] { --bar-bg: color-mix(in srgb, var(--tint) 7%, rgba(255, 255, 255, 0.70)); --row-selected: color-mix(in srgb, var(--tint) 12%, var(--bg-cell)); }
+  @media (prefers-color-scheme: dark) {
+    :root, [data-preview-theme] { --bar-bg: color-mix(in srgb, var(--tint) 7%, rgba(40, 40, 44, 0.70)); }
+  }
+}
 /* Increase Contrast (UX-APPLE-A11Y-03): secondary text becomes the label colour and separators solid. The bars become opaque
-   with the neutral bars in B3. */
+   with the neutral bars in B3. R225 B7 (spec 2): glass becomes solid surfaces with 1.5px label edges, no shadows, no sheen,
+   no blur; the segmented thumb is the label colour with the cell colour on it. */
 @media (prefers-contrast: more) {
   :root {
     --label-secondary: var(--label);
     --label-tertiary: var(--label);
     --separator: #8a8a8e;
-    --bar-bg: #f9f9f9;
+    --bar-bg: var(--bar-bg-opaque);
     --bar-filter: none;
     --bar-separator: #8a8a8e;
+    --glass-panel: var(--bg-grouped);
+    --glass-panel-filter: none;
+    --glass-fill: var(--bg-cell);
+    --glass-fill-pressed: var(--fill-quiet);
+    --glass-fill-disabled: var(--bg-cell);
+    --glass-fill-destructive: var(--bg-cell);
+    --glass-edge: inset 0 0 0 1.5px var(--label);
+    --glass-shadow: 0 0 0 0 transparent;
+    --glass-shadow-contact: 0 0 0 0 transparent;
+    --glass-prominent-edge: inset 0 0 0 1.5px var(--label);
+    --glass-prominent-sheen: none;
+    --glass-prominent-shadow: 0 0 0 0 transparent;
+    --glass-thumb: var(--label);
+    --glass-thumb-label: var(--bg-cell);
+    --glass-line: var(--label-secondary);
+    --glass-float-edge: inset 0 0 0 0 transparent;
   }
+  [data-preview-theme] { --bar-bg: var(--bar-bg-opaque); }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root { --separator: #8e8e93; --bar-bg: #1d1d1f; --bar-separator: #8e8e93; }
+  :root { --separator: #8e8e93; --bar-separator: #8e8e93; }
 }
-/* R225 B6 (UX-R225-B6-07): without backdrop blur the translucent fill would show the page through the bars; they are opaque. */
+/* R225 B7 (spec 2, 8.7): Reduce Transparency makes the bars, the sidebar overlay, the sheet and menus solid, without blur;
+   buttons keep their look (they have no blur). */
+@media (prefers-reduced-transparency: reduce) {
+  :root, [data-preview-theme] { --bar-bg: var(--bar-bg-opaque); --bar-filter: none; --glass-panel: var(--bg-grouped); --glass-panel-filter: none; }
+}
+/* R225 B6 (UX-R225-B6-07): without backdrop blur the translucent fill would show the page through the bars; they are opaque.
+   R225 B7: so is the sheet panel (a 70% bar without blur is not legible). */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root { --bar-bg: var(--bar-bg-opaque); --bar-filter: none; }
+  :root, [data-preview-theme] { --bar-bg: var(--bar-bg-opaque); --bar-filter: none; --glass-panel: var(--bg-grouped); --glass-panel-filter: none; }
 }

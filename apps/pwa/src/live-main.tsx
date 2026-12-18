@@ -62,6 +62,8 @@ import {applyTextSize,readTextSize} from './text-size';
 import './tokens.css';
 import './style.css';
 import './live-style.css';
+// R225 B7 Liquid Glass: placed after live-style.css; the material is tokens.css only.
+import './glass.css';
 import { CollectionRecords, type CollectionReadError } from './CollectionRecords';
 import { LoanRecords, type LoanRecord, type LoanPageResult, type LoanDetailResult } from './LoanRecords';
 import { useListReturn } from './list-return';

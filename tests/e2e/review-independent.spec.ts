@@ -153,7 +153,9 @@ test('a late tap gets the "already answered" banner; options start with nothing 
  await openReview(page);
  // Options: nothing preselected, Confirm disabled until a card is chosen.
  await page.locator(`.review-row[data-review-id="${OPTIONS}"]`).click();
- const confirm=page.locator('.review-actions .review-primary');await expect(confirm).toBeDisabled();await expect(confirm).toHaveText('Choose an Option');await expect(page.locator('.review-option input:checked')).toHaveCount(0);
+ const confirm=page.locator('.review-actions .review-primary');await expect(confirm).toBeDisabled();await expect(confirm).toHaveText('Choose an Option');
+ // R225 B7 D1: a disabled approve is the disabled glass (fill, secondary label, no sheen), never the green prominent.
+ await expect.poll(()=>confirm.evaluate(e=>{const probe=document.createElement('span');probe.style.color='var(--label-secondary)';probe.style.backgroundColor='var(--glass-fill-disabled)';e.parentElement!.append(probe);const p=getComputedStyle(probe),s=getComputedStyle(e);const out={fill:s.backgroundColor===p.backgroundColor,label:s.color===p.color,sheen:s.backgroundImage};probe.remove();return out})).toEqual({fill:true,label:true,sheen:'none'});await expect(page.locator('.review-option input:checked')).toHaveCount(0);
  await expect(page.locator('.review-option')).toHaveCount(2);await expect(page.getByRole('button',{name:'Recheck'})).toBeVisible();
  await page.getByRole('radio',{name:/^pay forward/}).check();await expect(confirm).toBeEnabled();await expect(confirm).toHaveText('Confirm ฿4,400: pay forward');await expect(page.locator('.review-option.chosen')).toHaveCount(1);
  // The same tap, answered on Instagram a moment earlier: a banner, no error, no actions.
@@ -263,7 +265,7 @@ test('R215 mine: my answer is green and leaves the count while it is applied, th
  await expect(page.locator(`.review-done-row[data-review-id="${'f'.repeat(64)}"] .review-pill-mine`)).toHaveCount(0);
  await done.click();await expect(page.locator('.review-mine-line')).toHaveText('You answered: approved · 14:00');await expect(page.locator('.review-status-line .review-pill-mine')).toHaveText('Yours');await expect(page.locator('.review-result')).not.toContainText('You (in the app)');
  // IMPL-02: the link reads as a link, the same colour as "Tap to enlarge" (R225 B2: the tint, --tint).
- expect(await link(page).evaluate(node=>{const style=getComputedStyle(node),like=getComputedStyle(document.querySelector('.review-receipt-open,.review-image-missing .text-action')??node);return [style.textDecorationLine,style.color,like.color===style.color||!document.querySelector('.review-receipt-open')]})).toEqual(['underline','rgb(162, 79, 7)',true]);
+ expect(await link(page).evaluate(node=>{const style=getComputedStyle(node),like=getComputedStyle(document.querySelector('.review-receipt-open,.review-image-missing .text-action')??node);return [style.textDecorationLine,style.color,like.color===style.color||!document.querySelector('.review-receipt-open')]})).toEqual(['none','rgb(162, 79, 7)',true]);/* R225 B7 (spec 5): a .text-action link is the plain variant, the tint without an underline. */
  // C-M2: my answer whose result is not confirmed keeps the amber state and no green, in the list and on its detail.
  await page.getByRole('button',{name:'Back to List'}).first().click();await page.locator(`.review-done-row[data-review-id="${'f'.repeat(64)}"]`).click();
  await expect(page.locator('.review-result')).toContainText('Not confirmed');await expect(page.locator('.review-result')).toContainText('You (in the app) approved');await expect(page.locator('.review-result')).toContainText('do not record it again');await expect(page.locator('.review-pill-mine,.review-mine-line,.review-banner-mine')).toHaveCount(0);

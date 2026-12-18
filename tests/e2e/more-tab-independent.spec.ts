@@ -158,17 +158,17 @@ test('large titles: no DEV tag beside the Dashboard title (B6), and the bar titl
 // R225 B5: iPad portrait keeps the tab bar with one centred column of at most 700 px (NAV-04); More is capped near 560 px
 // (UX-R225-B3-10) with 44 px language buttons (UX-R225-B4-11); the logo shows on top-level screens only (UX-R225-B3-07).
 // R225 B6 (owner, installed iPhone: "empty space below the bottom bar"): the bar is the iOS height, 50 px of items above the
-// home-indicator inset, its background runs to the screen edge and the labels end just above the inset (a 34 px inset is
-// simulated on Chromium; WebKit's inset is 0 here, so the bar is then exactly 50 px).
-test('the tab bar is 50 px of items above the home-indicator inset and reaches the bottom edge',async({page,browserName})=>{
+// home-indicator inset (a 34 px inset is simulated on Chromium; WebKit's inset is 0 here).
+// R225 B7 (Liquid Glass, spec 7 and 9.1): the bar floats as a glass capsule, the items plus a 6 px rim (62 px), 12 px from the
+// sides and 12 px above the screen edge or the inset less 12 px (as iOS 26 places it), the labels inside the rim; B6-06's fill
+// under the bar is gone (nothing is below it to cover).
+test('the tab bar is a floating 62 px capsule above the home-indicator inset, 12 px from the edges',async({page,browserName})=>{
  await open(page,{width:440,height:956});const inset=browserName==='chromium'?34:0;
  if(inset){const cdp=await page.context().newCDPSession(page);await cdp.send('Emulation.setSafeAreaInsetsOverride' as never,{insets:{top:62,bottom:inset,left:0,right:0}} as never)}
- const nav=bar(page);await expect.poll(()=>nav.evaluate(e=>getComputedStyle(e).paddingBottom)).toBe(inset+'px');
- const m=await nav.evaluate(e=>{const r=e.getBoundingClientRect(),labels=[...e.querySelectorAll('.live-nav-label')].map(l=>l.getBoundingClientRect().bottom);return {top:r.top,bottom:r.bottom,height:r.height,label:Math.max(...labels),buttons:[...e.querySelectorAll('button')].map(b=>b.getBoundingClientRect().height)}});
- expect(m.bottom).toBe(956);expect(Math.abs(m.height-(50+inset))).toBeLessThanOrEqual(1);
- expect(956-inset-m.label).toBeGreaterThanOrEqual(0);expect(956-inset-m.label).toBeLessThanOrEqual(6);for(const h of m.buttons)expect(h).toBeGreaterThanOrEqual(44);
- // UX-R225-B6-06: the bar's fill continues below its edge (a standalone viewport that ends early never shows the page there).
- expect(await nav.evaluate(e=>{const after=getComputedStyle(e,'::after');return {below:Math.abs(Number.parseFloat(after.top)-e.clientHeight)<=1,height:after.height,fill:after.backgroundColor===getComputedStyle(e).backgroundColor,events:after.pointerEvents}})).toEqual({below:true,height:'120px',fill:true,events:'none'});
+ const nav=bar(page),gap=Math.max(12,inset-12);await expect.poll(()=>nav.evaluate(e=>Math.round(innerHeight-e.getBoundingClientRect().bottom))).toBe(gap);
+ const m=await nav.evaluate(e=>{const r=e.getBoundingClientRect(),labels=[...e.querySelectorAll('.live-nav-label')].map(l=>l.getBoundingClientRect().bottom);return {left:r.left,right:r.right,bottom:r.bottom,height:r.height,radius:getComputedStyle(e).borderTopLeftRadius,label:Math.max(...labels),buttons:[...e.querySelectorAll('button')].map(b=>b.getBoundingClientRect().height),after:getComputedStyle(e,'::after').content}});
+ expect(Math.abs(m.height-62)).toBeLessThanOrEqual(1);expect(m.radius).toBe(m.height/2+'px');expect([m.left,440-m.right]).toEqual([12,12]);
+ expect(m.bottom-m.label).toBeGreaterThanOrEqual(5);for(const h of m.buttons)expect(h).toBeGreaterThanOrEqual(44);expect(m.after).toBe('none');
 });
 
 test('iPad portrait: a centred 700 px column, More near 560 px with 44 px language buttons, the logo on top-level screens only',async({page})=>{
@@ -288,7 +288,7 @@ test('R225 B6c: More pages open with the large title and no repeated heading; th
  for(const tab of ['Borrowers','Collection']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await expect(largeTitle).toHaveText(tab);await expect(search,tab).toHaveCount(1)}
  // UX-R225-B6-21: To Do and Done are a segmented control: one rounded track, the chosen segment raised, 44 px segments.
  await bar(page).getByRole('button',{name:/^Review/}).click();const tabs=page.getByRole('tablist',{name:'Review lists',exact:true});await expect(tabs).toBeVisible();
- expect(await tabs.evaluate(node=>{const style=getComputedStyle(node),segments=[...node.querySelectorAll('[role=tab]')].map(tab=>{const s=getComputedStyle(tab);return {selected:tab.getAttribute('aria-selected'),raised:s.boxShadow!=='none',underline:s.borderBottomWidth,tall:tab.getBoundingClientRect().height>=44}});return {radius:style.borderTopLeftRadius,segments}})).toEqual({radius:'9px',segments:[{selected:'true',raised:true,underline:'0px',tall:true},{selected:'false',raised:false,underline:'0px',tall:true}]});
+ expect(await tabs.evaluate(node=>{const style=getComputedStyle(node),segments=[...node.querySelectorAll('[role=tab]')].map(tab=>{const s=getComputedStyle(tab);return {selected:tab.getAttribute('aria-selected'),raised:s.boxShadow!=='none',underline:s.borderBottomWidth,tall:tab.getBoundingClientRect().height>=44}});return {radius:style.borderTopLeftRadius,segments}})).toEqual({radius:'24px'/* R225 B7: the glass capsule track around 44 px segments */,segments:[{selected:'true',raised:true,underline:'0px',tall:true},{selected:'false',raised:false,underline:'0px',tall:true}]});
 });
 
 // R225 B6 (UX-R225-B6-20): Sign Out asks first, in an action sheet with Cancel focused; Cancel, Escape and a tap outside keep

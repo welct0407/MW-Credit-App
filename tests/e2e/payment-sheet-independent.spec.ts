@@ -61,7 +61,7 @@ test('Receive Payment opens as a modal sheet with focus inside; Escape and Cance
  // The page behind is inert: the borrower's own Receive Payment button cannot be reached.
  await expect(sheet(page).getByRole('heading',{name:'Receive Payment',exact:true})).toBeVisible();
  if(deviceClass(info)==='tablet'){const box=(await sheet(page).boundingBox())!,width=page.viewportSize()!.width;expect(box.width).toBeLessThanOrEqual(560);expect(Math.abs(box.x+box.width/2-width/2)).toBeLessThanOrEqual(1)}
- else{const box=(await sheet(page).boundingBox())!,viewport=page.viewportSize()!;expect(Math.round(box.width)).toBe(viewport.width);expect(Math.round(box.y+box.height)).toBe(viewport.height)}
+ else{/* R225 B7 (spec 7): the phone sheet is an inset glass panel, 6 px from the sides and the bottom edge */const box=(await sheet(page).boundingBox())!,viewport=page.viewportSize()!;expect(Math.round(box.x)).toBe(6);expect(Math.round(box.width)).toBe(viewport.width-12);expect(Math.round(box.y+box.height)).toBe(viewport.height-6)}
  // Escape with an amount entered: the sheet closes, the borrower stays, and the autosaved draft brings the amount back.
  await amount(page).fill('10');await expect.poll(()=>draftAmount(page)).toBe('10');await page.keyboard.press('Escape');await expect(sheet(page)).toHaveCount(0);await expect(receive(page)).toBeVisible();
  await openSheet(page);await expect(amount(page)).toHaveValue('10');
