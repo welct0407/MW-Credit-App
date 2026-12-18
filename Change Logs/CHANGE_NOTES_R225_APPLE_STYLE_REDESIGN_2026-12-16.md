@@ -30,7 +30,7 @@ Batches (Archie's plan; one push per verified batch, one branch and pull request
 | B6c Echo's final UX items | Echo items 12 (including About's repeated "About" heading), 15, 20 and 21 | UX-R225-B6-12, 15, 20, 21 | S | `About.tsx`, `LoanClose.tsx`, `PaymentCorrectionForm.tsx`, `live-main.tsx`, `ActionSheet.tsx` | On DEV (17 December) |
 | B7 Liquid Glass | Glass tokens and buttons, floating tab bar, transparent top bar, glass sheets, glass sidebar and rail on wide layouts | Echo's B7 spec, owner scope of 17 December | L | `tokens.css`, `glass.css` (see below), `live-style.css`, `live-main.tsx`, `Sheet.tsx`, `ActionSheet.tsx`, `About.tsx` | On DEV (18 December) |
 | B8 Held ideas 1 to 4 and glass follow-ups | "+" add buttons in the top bar on 11 pages, Payments as plain rows, the loan "···" menu with Delete Loan as a red row, Collection search in place with Cancel; IG chat buttons in glass style; desktop header inset sweep; Thai ghost-title fix | UX-R225-B6-16, 17, 18, 19; UX-R225-B8-01 to 06 | M | `HeaderAction.tsx` (new), `ActionSheet.tsx`, `nav-motion.ts`, `live-main.tsx`, `live-style.css`, `tokens.css`, `glass.css` | `3d5a5538`; on DEV (18 December) |
-| B9 iOS 26 lists, floating action bars, button clean-up | Shared grouped list style with sticky headers and a Collection swipe-to-Receive pilot; transparent floating form action bars; Edit in the bar and Delete as a bottom row; Cash back swipe fixed; Management pages listed under More | UX-R225-B9-01 to 07 (08 to 10 deferred) | L | `HeaderAction.tsx`, `RecordDeleteRow.tsx`, `field-clearance.ts` (new), `collection-swipe.ts`, `swipe-back.ts`, `live-style.css`, `glass.css`, `live/MoreView.tsx`, `CollectionRecords.tsx`, `live-main.tsx` | Built, pushing |
+| B9 iOS 26 lists, floating action bars, button clean-up | Shared grouped list style with sticky headers and a Collection swipe-to-Receive pilot; transparent floating form action bars; Edit in the bar and Delete as a bottom row; Cash back swipe fixed; Management pages listed under More | UX-R225-B9-01 to 07 (08 to 10 deferred) | L | `HeaderAction.tsx`, `RecordDeleteRow.tsx`, `field-clearance.ts` (new), `collection-swipe.ts`, `swipe-back.ts`, `live-style.css`, `glass.css`, `live/MoreView.tsx`, `CollectionRecords.tsx`, `live-main.tsx` | `13795a76` (CI fixes `3010c2d4`, `13795a76`); on DEV (18 December); awaiting Will's review |
 
 Never changed in any batch: command payloads and request ids, idempotency and the offline queue, command-access gating, the review step before payment, the R224 preference save, `sw.js` behaviour, money and status calculation, the five collection status names.
 
@@ -591,4 +591,13 @@ B9 checks (Byte):
 | Chromium (mobile and desktop), real-app specs | 574 passed, 1 failed (Page12, broken by item 3, then fixed and re-run at 83 passed) |
 | Chromium harness specs | 212 passed, 0 failed |
 
-A stale dev server on port 4173 from a scratch copy of the code was avoided by running WebKit in a network namespace. DEV deployment of B9: to fill after the CI run.
+A stale dev server on port 4173 from a scratch copy of the code was avoided by running WebKit in a network namespace. DEV deployment of B9: see the record below.
+
+## DEV deployment record, B9 (Forge, 18 December 2026 UTC)
+Package `13795a76` (B9 with its CI fixes). Owner authority: the R225 instruction above (DEV only). Hosting only.
+- CI history: `4807730a` failed on five checks, all outdated tests (the e2e type check, a shadowed `scrollTo` in `list-return`, and the Review disabled-confirm fill, which B9 deliberately gives a solid `--bg-cell` in the floating bar). `3010c2d4` and `13795a76` fixed the tests. `13795a76` was green on the first run; one iPhone shard on `4807730a` was cancelled by that push.
+- Hosting `2931e192a82f9c9d` to `0ad951cf725732c5` (release `1797600067304000`), deployed 13:20:59Z to 13:21:08Z on 18 December. Public version `24da436ea90a572d5fa27b08`; entry `/assets/index-B5CKO8wX.js`; CSS `/assets/index-Cv7Vzlhd.css`.
+- Readback, identical on dev-lm, web.app and firebaseapp.com: the five served files match the build; the build marker reads `13795a7`; the manifest theme is #e8710a; the status bar style is "default".
+- Services unchanged: read `00130-9wf`, command `00148-rkk`, chat `00099-ln7`, notify `00038-6vq` and jobs `00038-sv9`; `/health` reports R224 `63e36986`.
+- Rollback: redeploy Hosting `2931e192a82f9c9d` (B8). The next batch's rollback target is `0ad951cf725732c5`. Pins are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Next step: awaiting Will's DEV review.
