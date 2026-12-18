@@ -42,7 +42,7 @@ async function swipe(page:Page,x:number,at?:number){
  *  a committed swipe ends off-screen to the right, a cancelled one springs back to 0. */
 async function recordLayers(page:Page){await page.evaluate(()=>{const w=window as any;w.__moves=[];w.__behind=null;for(const o of (w.__observers??[]) as MutationObserver[])o.disconnect();
  const moves=new MutationObserver(records=>{for(const r of records){const n=r.target as HTMLElement;if(n.dataset?.backLayer==='current')w.__moves.push(n.style.transform)}});moves.observe(document.body,{subtree:true,attributes:true,attributeFilter:['style']});
- const behind=new MutationObserver(()=>{const layer=document.querySelector('[data-back-layer="previous"]');if(layer&&w.__behind===null)w.__behind={managementList:!!layer.querySelector('.more-management-list'),moreRoot:!!layer.querySelector('.live-more-nav:not(.more-management-list)'),section:!!layer.querySelector('main[data-workspace="management"]')}});behind.observe(document.body,{childList:true});w.__observers=[moves,behind]})}
+ const behind=new MutationObserver(()=>{const layer=document.querySelector('[data-back-layer="previous"]');if(layer&&w.__behind===null)w.__behind={managementList:!!layer.querySelector('.more-group-list'),moreRoot:!!layer.querySelector('.live-more-nav:not(.more-group-list)'),section:!!layer.querySelector('main[data-workspace="management"]')}});behind.observe(document.body,{childList:true});w.__observers=[moves,behind]})}
 const layers=(page:Page)=>page.evaluate(()=>{const w=window as any;return {behind:w.__behind,last:w.__moves.at(-1) as string|undefined}});
 const bar=(page:Page)=>page.locator('nav.live-bottom-nav'),more=(page:Page)=>page.locator('section.more-view'),moreRow=(page:Page,name:string)=>more(page).locator('.live-more-nav').getByRole('button',{name,exact:true});
 async function openMore(page:Page){await bar(page).getByRole('button',{name:/^More(,|$)/}).click();await expect(more(page)).toBeVisible()}
@@ -54,7 +54,7 @@ test.describe('the back swipe on pages opened from More',()=>{
  test.beforeEach(async({page},info)=>{test.skip(!touchDevice(info)||!stacked(page),'the tab bar and More are the touch layouts up to 1050 px');await signIn(page,base);await expect(bar(page)).toBeVisible()});
 
  test('a More destination returns to More with the swipe, from the edge and from mid-screen',async({page})=>{
-  for(const [name,workspace,x] of [['Expenses','expenses',12],['Cash','cash',Math.round(page.viewportSize()!.width/2)]] as const){
+  for(const [name,workspace,x] of [['Expenses','expenses',12],['Cash Dashboard','cash',Math.round(page.viewportSize()!.width/2)]] as const){
    await openMore(page);await moreRow(page,name).click();await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();
    await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await page.waitForTimeout(300);
    await swipe(page,x);await expect(more(page)).toBeVisible();await expect(page.getByRole('button',{name:'Back to More',exact:true})).toHaveCount(0);
@@ -63,7 +63,8 @@ test.describe('the back swipe on pages opened from More',()=>{
 
  test('a Management section listed in More returns to More with the swipe, More drawn behind it',async({page})=>{
   // R225 B9 (owner): the sections are More rows of their own (no Management drill-in), so a section is one step from More.
-  await openMore(page);const sections=more(page).locator('.more-management-list').getByRole('button',{name:'Cash Accounts',exact:true});
+  // R225 B10a: in the Cash group.
+  await openMore(page);const sections=more(page).getByRole('navigation',{name:'Cash',exact:true}).getByRole('button',{name:'Cash Accounts',exact:true});
   await sections.first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await page.waitForTimeout(300);
   await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Back to Management',exact:true})).toHaveCount(0);
   await recordLayers(page);await swipe(page,12);await expect(more(page)).toBeVisible();await expect(sections.first()).toBeVisible();
@@ -86,7 +87,7 @@ test.describe('the back swipe on pages opened from More',()=>{
  // scrollers once their content is a few pixels wider, and the swipe refused every touch inside one. A scroller now holds the
  // swipe only while it is scrolled away from its left edge (scrollLeft > 1): at the left edge a rightward drag cannot scroll it.
  async function openCash(page:Page){
-  await openMore(page);await moreRow(page,'Cash').click();await expect(page.locator('main[data-workspace="cash"] .cash-transactions .cash-row-transaction').first()).toBeVisible();
+  await openMore(page);await moreRow(page,'Cash Dashboard').click();await expect(page.locator('main[data-workspace="cash"] .cash-transactions .cash-row-transaction').first()).toBeVisible();
   await expect(page.getByRole('button',{name:'Back to More',exact:true})).toBeVisible();await page.waitForTimeout(300);
  }
  // Content a little wider than the page, as a long unbroken value does: the Cash page becomes a horizontal scroller.

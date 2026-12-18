@@ -51,29 +51,33 @@ test('four tabs and More, one current at a time; every More row opens its page a
  for(const tab of ['Dashboard','Collection','Borrowers','More']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await oneCurrent(page,tab)}
  // More: the drawer's destinations first, then its account controls (no tab repeated, no menu button anywhere).
  await expect(more(page)).toBeVisible();await expect(page.getByRole('button',{name:'Open Navigation',exact:true})).toHaveCount(0);await expect(page.locator('.live-menu-dialog')).toHaveCount(0);
- const rows=await page.locator('.live-more-nav:not(.more-management-list) > button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
- expect(rows).toEqual(['Payments','Referrers','Expenses','Upcoming Charges','Cash']);
- // R225 B9 (owner): the Management sections are More rows of their own, in an inset group under the plain title "Management"
- // (no drill-in row), in the sidebar's order.
- const managementList=more(page).locator('nav.more-management-list');
- expect(await managementList.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))).toEqual(['Partners','Cash Accounts','Cash Position','Contributions','Settlements','Loan Assessments','Analytics']);
- await expect(managementList).toHaveAccessibleName('Management');await expect(more(page).getByRole('heading',{name:'Management',exact:true})).toBeVisible();
- await expect(more(page).getByRole('button',{name:'Management',exact:true})).toHaveCount(0);
+ const rows=await page.locator('.live-more-nav:not(.more-group-list) > button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+ expect(rows).toEqual(['Payments','Referrers','Expenses','Upcoming Charges']);
+ // UX-R225-B10-06: every More row is regular weight (ungrouped, grouped and account rows alike).
+ await expect.poll(()=>more(page).locator(':is(.live-more-nav, .more-group, .live-account-signout-group) > button').evaluateAll(buttons=>buttons.filter(button=>button.getClientRects().length).map(button=>(button.getAttribute('aria-label')??button.textContent)+':'+getComputedStyle(button.querySelector('.live-nav-label')??button).fontWeight).filter(text=>!text.endsWith(':400')))).toEqual([]);
+ // R225 B10a (owner, Will): the Cash page and the Management sections are More rows of their own, in three inset groups under
+ // plain section titles (no drill-in row): Cash, Partners and Others, in the sidebar's order.
+ const groups=more(page).locator('.more-nav-group');
+ expect(await groups.evaluateAll(nodes=>nodes.map(node=>[node.querySelector('h2')!.textContent,[...node.querySelectorAll('nav button')].map(button=>button.getAttribute('aria-label'))]))).toEqual([
+  ['Cash',['Cash Dashboard','Cash Accounts','Cash Movement']],['Partners',['Partners','Settlements','Contributions']],['Others',['Loan Assessments','Analytics']]]);
+ for(const name of ['Cash','Partners','Others'])await expect(more(page).getByRole('navigation',{name,exact:true})).toBeVisible();
+ const managementList=more(page).getByRole('navigation',{name:'Cash',exact:true});
+ await expect(more(page).getByRole('button',{name:'Management',exact:true})).toHaveCount(0);await expect(more(page).getByRole('heading',{name:'Management',exact:true})).toHaveCount(0);
  for(const name of [/^(?:Waiting to sync|Saved changes)/,'About','EN','ไทย','Sign Out'])await expect(more(page).getByRole('button',{name,exact:typeof name==='string'})).toBeVisible();
  // UX-R225-B4-05: Sign Out is the last row of its group.
  await expect(more(page).locator('.live-account-signout-group > button').last()).toHaveClass(/live-account-signout(?:\s|$)/);
  // Each destination row: its page, More still current, and Back to More.
- for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming Charges','upcoming'],['Cash','cash']] as const){
+ for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming Charges','upcoming'],['Cash Dashboard','cash']] as const){
   await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();
   await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();await expect(more(page)).toHaveCount(0);await oneCurrent(page,'More');
 await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
  }
  // R225 B9: each section opens as a More destination (More still current) and Back, or the More tab, returns to More.
  await expect(page.locator('.live-more-nav [aria-expanded]')).toHaveCount(0);
- for(const [index,name] of [[0,'Partners'],[1,'Cash Accounts']] as const){
-  await managementList.locator('.management-nav-item').nth(index).click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await oneCurrent(page,'More');
+ for(const [group,index,name] of [['Cash',1,'Cash Accounts'],['Partners',0,'Partners']] as const){
+  await more(page).getByRole('navigation',{name:group,exact:true}).locator('.management-nav-item').nth(index).click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await oneCurrent(page,'More');
   await expect(page.locator('.large-title-text')).toHaveText(name);await expect(page.getByRole('button',{name:'Back to Management',exact:true})).toHaveCount(0);
-  if(index===1){await page.getByRole('button',{name:'Back to More',exact:true}).click()}else await bar(page).getByRole('button',{name:'More',exact:true}).click();
+  if(group==='Cash'){await page.getByRole('button',{name:'Back to More',exact:true}).click()}else await bar(page).getByRole('button',{name:'More',exact:true}).click();
   await expect(more(page)).toBeVisible();await expect(managementList).toBeVisible();
  }
  // About and Saved changes from More come back to More too.
@@ -92,7 +96,7 @@ test('a page opened from a scrolled More starts at the top; Back to More returns
  const chevron=page.locator('.live-more-nav .more-row-chevron').first();
  expect(await chevron.evaluate(svg=>{const probe=document.createElement('span');probe.style.color='var(--label-secondary)';document.body.append(probe);const expected=getComputedStyle(probe).color;probe.remove();return getComputedStyle(svg).color===expected&&svg.querySelector('path')?.getAttribute('d')})).toBe('m9 5 7 7-7 7');
  // Scrolled so the row is in view, then tapped where it is (Playwright's own click could scroll it first).
- const cash=page.locator('.live-more-nav').getByRole('button',{name:'Cash',exact:true});
+ const cash=page.locator('.live-more-nav').getByRole('button',{name:'Cash Dashboard',exact:true});
  const scrolled=await cash.evaluate(row=>{row.scrollIntoView({block:'center'});return window.scrollY});expect(scrolled).toBeGreaterThan(50);
  await cash.evaluate(row=>(row as HTMLElement).click());await expect(page.locator('main[data-workspace="cash"]')).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
@@ -113,7 +117,7 @@ test('a read-only user sees no business tab or More row; More keeps About, langu
  expect(await labels(page)).toEqual(['Collection','Borrowers','More']);
  await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
  await expect(page.locator('.live-more-nav')).toHaveCount(0);
- for(const name of ['Payments','Referrers','Expenses','Cash','Management','Dashboard'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
+ for(const name of ['Payments','Referrers','Expenses','Cash','Cash Dashboard','Partners','Management','Dashboard'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
  for(const name of ['About','EN','ไทย','Sign Out'])await expect(more(page).getByRole('button',{name,exact:true})).toBeVisible();
 });
 
@@ -223,8 +227,9 @@ test('from 1051 px the sidebar keeps every destination and there is no More',asy
  await open(page,{width:1280,height:900,reviewer:true});
  const sidebar=page.locator('#live-desktop-navigation');await expect(sidebar).toBeVisible();await expect(bar(page)).toBeHidden();
  // Review joins once the reviewer check answers, and its count after that: poll the whole list until both have arrived.
+ // R225 B10a: Cash, Partners and Others are the groups' toggles (closed), in place of Cash and Management.
  const entries=()=>sidebar.locator('nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
- await expect.poll(entries,{timeout:10000}).toEqual(['Dashboard','Collection','Payments','Borrowers','Referrers','Expenses','Upcoming Charges','Cash','Management','Chat','Review, 1 to do']);
+ await expect.poll(entries,{timeout:10000}).toEqual(['Dashboard','Collection','Payments','Borrowers','Referrers','Expenses','Upcoming Charges','Cash','Partners','Others','Chat','Review, 1 to do']);
  await expect(page.getByRole('button',{name:/^More/}).filter({visible:true})).toHaveCount(0);await expect(more(page)).toHaveCount(0);
  for(const name of ['About','Sign Out'])await expect(sidebar.getByRole('button',{name,exact:true})).toBeVisible();
  // A phone left on More that widens past 1051 px lands on a sidebar destination.
@@ -271,9 +276,9 @@ test('with a 59 px status-bar inset no screen puts text or a control under the s
  await open(page,{signIn:false});await inset();await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeVisible();await check('sign in');
  await page.getByRole('button',{name:'Continue with Google',exact:true}).click();await expect(bar(page)).toBeVisible();
  for(const tab of ['Dashboard','Collection','Borrowers','Chat','More']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await oneCurrent(page,tab);await check(tab)}
- for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming Charges','upcoming'],['Cash','cash']]){
+ for(const [row,workspace] of [['Payments','payments'],['Referrers','referrers'],['Expenses','expenses'],['Upcoming Charges','upcoming'],['Cash Dashboard','cash']]){
   await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();await expect(page.locator(`main[data-workspace="${workspace}"]`)).toBeVisible();await check(row);await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible()}
- await page.locator('nav.more-management-list button').first().click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await check('Management section');
+ await more(page).getByRole('button',{name:'Cash Accounts',exact:true}).click();await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await check('Management section');
  await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible();
  for(const row of [/^(?:Waiting to sync|Saved changes)/,'About']){
   await more(page).getByRole('button',{name:row,exact:typeof row==='string'}).click();await expect(more(page)).toHaveCount(0);await check(String(row));await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible()}
@@ -285,15 +290,16 @@ test('with a 59 px status-bar inset no screen puts text or a control under the s
 test('R225 B9: More keeps its scroll after a Management section; Thai labels fit at 390 px',async({page})=>{
  test.skip(page.viewportSize()!.width>1050,'More is the stacked layout');
  await open(page,{width:390,height:600});await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
- const row=more(page).locator('nav.more-management-list .management-nav-item').nth(1);await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await page.waitForTimeout(150);await expect(row).toBeInViewport();
+ const row=more(page).locator('nav.more-group-list .management-nav-item').last();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await page.waitForTimeout(150);await expect(row).toBeInViewport();
  // A tap where the row is (no actionability scroll: Playwright would move the page to reveal a row under a bar first).
  const before=await page.evaluate(()=>scrollY);expect(before).toBeGreaterThan(0);
  await row.evaluate(node=>(node as HTMLElement).click());await expect(page.locator('main[data-workspace="management"]')).toBeVisible();
  await page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first().click();await expect(more(page)).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(before-2);expect(await page.evaluate(()=>scrollY)).toBeLessThan(before+2);
- await chooseLanguage(page,'ไทย');const title=more(page).locator('.more-section-title');await expect(title).toHaveText('การจัดการ');
- const lines=await more(page).locator('nav.more-management-list .live-nav-label, .more-section-title').evaluateAll(nodes=>nodes.map(node=>{const range=document.createRange();range.selectNodeContents(node);const rects=[...range.getClientRects()].map(r=>Math.round(r.top));return {text:node.textContent,lines:new Set(rects).size,overflow:node.scrollWidth>node.clientWidth+1}}));
- expect(lines.length).toBe(8);for(const line of lines)expect(line,line.text??'').toEqual({text:line.text,lines:1,overflow:false});
+ // R225 B10a: three group titles (Cash, Partners, Others) over eight rows.
+ await chooseLanguage(page,'ไทย');const title=more(page).locator('.more-section-title');await expect(title).toHaveText(['เงินสด','หุ้นส่วน','อื่น ๆ']);
+ const lines=await more(page).locator('nav.more-group-list .live-nav-label, .more-section-title').evaluateAll(nodes=>nodes.map(node=>{const range=document.createRange();range.selectNodeContents(node);const rects=[...range.getClientRects()].map(r=>Math.round(r.top));return {text:node.textContent,lines:new Set(rects).size,overflow:node.scrollWidth>node.clientWidth+1}}));
+ expect(lines.length).toBe(11);for(const line of lines)expect(line,line.text??'').toEqual({text:line.text,lines:1,overflow:false});
 });
 
 // R225 B6 (UX-R225-B6-05): after a tap on Back the opened row has focus again without a focus ring (a brief grey highlight
@@ -333,9 +339,9 @@ test('R225 B6c: More pages open with the large title and no repeated heading; th
  // The page's own heading stays for assistive technology (and as the focus target), drawn nowhere.
  expect(await shownOnce('Saved Changes')).toEqual([false]);await expect(search).toHaveCount(0);
  await toMore();await more(page).getByRole('button',{name:'About',exact:true}).click();await expect(largeTitle).toHaveText('About');expect(await shownOnce('About')).toEqual([false]);
- for(const [row,shows] of [['Payments',true],['Referrers',false],['Expenses',false],['Cash',false]] as const){
+ for(const [row,shows] of [['Payments',true],['Referrers',false],['Expenses',false],['Cash Dashboard',false]] as const){
   await toMore();await page.locator('.live-more-nav').getByRole('button',{name:row,exact:true}).click();await expect(largeTitle).toHaveText(row);await expect(search,row).toHaveCount(shows?1:0)}
- await toMore();await page.locator('nav.more-management-list button').first().click();
+ await toMore();await more(page).getByRole('button',{name:'Cash Accounts',exact:true}).click();
  await expect(page.locator('main[data-workspace="management"]')).toBeVisible();await expect(largeTitle).toBeVisible();await expect(search).toHaveCount(0);
  for(const tab of ['Borrowers','Collection']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await expect(largeTitle).toHaveText(tab);await expect(search,tab).toHaveCount(1)}
  // UX-R225-B6-21: To Do and Done are a segmented control: one rounded track, the chosen segment raised, 44 px segments.
@@ -366,8 +372,9 @@ test('R225 B6c: Sign Out asks in an action sheet; Cancel, Escape and a tap outsi
 // R225 B8 (owner, Will on Windows): the sidebar's icons, its collapse button and the Review badge stay where they are when
 // the sidebar collapses to the rail or expands; only the labels appear and go (the current pill narrows round the icon).
 const sidebarMarks=(page:Page)=>page.evaluate(()=>{
- const nav=document.querySelector('#live-desktop-navigation')!,panel=nav.getBoundingClientRect(),centre=(e:Element|null)=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round((r.left+r.right)/2*10)/10,y:Math.round((r.top+r.bottom)/2*10)/10}};
- return {panel:{left:panel.left,width:panel.width},icons:Array.from(nav.querySelectorAll('.live-vertical-nav > button .live-nav-icon')).map(icon=>({name:icon.closest('button')!.getAttribute('aria-label'),...centre(icon)!})),
+ // R225 B10a: with the three groups open the sidebar is taller than an 800 px window and scrolls; compare from its top.
+ const nav=document.querySelector('#live-desktop-navigation')!;nav.scrollTop=0;const panel=nav.getBoundingClientRect(),centre=(e:Element|null)=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round((r.left+r.right)/2*10)/10,y:Math.round((r.top+r.bottom)/2*10)/10}};
+ return {panel:{left:panel.left,width:panel.width},icons:Array.from(nav.querySelectorAll('.live-vertical-nav > button:not(.nav-group-toggle) .live-nav-icon')).map(icon=>({name:icon.closest('button')!.getAttribute('aria-label'),...centre(icon)!})),
   toggle:centre(nav.querySelector('.live-nav-collapse')),badge:centre(nav.querySelector('.live-nav-count')),
   account:Array.from(nav.querySelectorAll('.live-account-controls button')).filter(b=>b.getClientRects().length).map(b=>({name:b.getAttribute('aria-label')??b.textContent,...centre(b.querySelector('svg')??b)!}))};
 });
@@ -385,8 +392,25 @@ for(const width of [1280,1120])test(`R225 B8: at ${width} px the sidebar icons, 
  // The collapse button lines up with the icons (one column); in the rail every icon sits at the rail's centre.
  expect(Math.abs(a.toggle!.x-a.icons[0].x)).toBeLessThanOrEqual(1);
  for(const icon of b.icons)expect(Math.abs(icon.x-(b.panel.left+b.panel.width/2)),icon.name+' rail centre').toBeLessThanOrEqual(1);
- // UX-R225-B8-04: with Management open its sub-items keep one left inset in both states, so collapsing moves nothing.
- await page.locator('#live-desktop-navigation .live-vertical-nav > button[aria-label="Management"]').click();await expect(page.locator('#live-desktop-navigation .management-nav-item').first()).toBeVisible();
- const d=await expanded(),e=await collapsed(),f=await expanded(),subs=d.icons.filter(icon=>!a.icons.some(top=>top.name===icon.name));
- expect(subs.length,'Management sub-items').toBeGreaterThanOrEqual(5);still(d,e,f,'Management open');
+ // UX-R225-B10-01: expanded, a group toggle is a header (no icon, subhead semibold, secondary colour, the chevron at the trailing
+ // edge) and its rows sit 12-16 px in from the top items' icons.
+ const sidebar=page.locator('#live-desktop-navigation'),toggles=sidebar.locator('.nav-group-toggle');
+ for(const group of ['cash','partners','others'])await sidebar.locator(`.nav-group-toggle[data-group="${group}"]`).click();await expect(sidebar.locator('.management-nav-item')).toHaveCount(8);
+ await expect(toggles).toHaveCount(3);
+ for(const index of [0,1,2]){const toggle=toggles.nth(index);await expect(toggle.locator('.nav-group-icon')).toBeHidden();await expect(toggle).toHaveCSS('font-size','15px');await expect(toggle).toHaveCSS('font-weight','600');
+  const [box,chevron]=[(await toggle.boundingBox())!,(await toggle.locator('.nav-disclosure-icon').boundingBox())!];expect(box.x+box.width-(chevron.x+chevron.width)).toBeLessThanOrEqual(16)}
+ expect(await toggles.first().evaluate(node=>getComputedStyle(node).color)).toBe(await page.evaluate(()=>{const probe=document.createElement('span');probe.style.color='var(--label-secondary)';document.body.append(probe);const colour=getComputedStyle(probe).color;probe.remove();return colour}));
+ const topIcon=(await sidebar.locator('.live-vertical-nav > button:not(.nav-group-toggle):not(.management-nav-item) .live-nav-icon').first().boundingBox())!,rowIcon=(await sidebar.locator('.management-nav-item .live-nav-icon').first().boundingBox())!;
+ expect(rowIcon.x-topIcon.x).toBeGreaterThanOrEqual(12);expect(rowIcon.x-topIcon.x).toBeLessThanOrEqual(16);
+ // UX-R225-B10-02: in the rail the groups are closed, one icon each (rail-only icons, distinct from every row's), no row icons;
+ // Review stays in view at 800 px; a group's icon opens the full sidebar with that group expanded.
+ await collapsed();await expect(sidebar.locator('.management-nav-item')).toHaveCount(0);
+ for(const index of [0,1,2]){await expect(toggles.nth(index)).toHaveAttribute('aria-expanded','false');await expect(toggles.nth(index).locator('.nav-group-icon')).toBeVisible()}
+ const railIcons=await sidebar.locator('.live-vertical-nav > button svg').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-icon')));
+ const groupIcons=await toggles.locator('.nav-group-icon svg').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-icon')));
+ expect(groupIcons).toEqual(['cash-group','partners-group','management']);for(const icon of groupIcons)expect(railIcons.filter(other=>other===icon)).toHaveLength(1);
+ await expect(sidebar.getByRole('button',{name:/^Review/})).toBeInViewport({ratio:1});
+ await toggles.nth(1).click();await expect(toggle).toHaveAttribute('aria-expanded','true');await expect(toggles.nth(1)).toHaveAttribute('aria-expanded','true');
+ await expect(sidebar.locator('.management-nav-item')).toHaveText(['Partners','Settlements','Contributions'].map(name=>new RegExp(name)));
+ await expect(toggles.nth(0)).toHaveAttribute('aria-expanded','false');
 });

@@ -1,3 +1,4 @@
+import {DraftCancel} from './DraftRestored';
 import {Icon} from './Icon';
 import {HeaderBack} from './HeaderBack';
 import {OperationConfirm} from './OperationConfirm';
@@ -208,7 +209,7 @@ export function RebateSettlementForm({access,thai,detail,start,onBack,onDone}:{a
    <p className="visually-hidden" aria-live="polite">{spoken}</p>
    {/* PAY-PART-06: iOS never shows a title, so the offline reason is a visible line. */}
    {offline&&<p className="field-help rebate-settle-offline">{t('Connect to pay rebates','เชื่อมต่อเพื่อจ่ายค่าแนะนำ')}</p>}
-   <div className="form-sticky-actions rebate-settle-footer"><button type="submit" disabled={blocked} title={offline?networkTitle:undefined}>{footer}</button></div>
+   <div className="form-sticky-actions rebate-settle-footer"><button type="submit" disabled={blocked} title={offline?networkTitle:undefined}>{footer}</button><DraftCancel thai={thai} disabled={checking} discard={draft.discard} onBack={onBack} onError={setError}/></div>
   </form>}
  </section>;
 }

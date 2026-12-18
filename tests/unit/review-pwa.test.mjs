@@ -48,6 +48,28 @@ test('R225 B3/B5 visibleRoutes: every location across businessWorkspace x chat x
  }
 });
 
+test('R225 B10a navigationLayout: Cash, Partners and Others groups stand where Cash stood; empty groups are hidden; ids and titles',()=>{
+ const flags={businessWorkspace:true,chat:true,reviewer:true};
+ const shape=(location,sections,over={})=>header.navigationLayout(header.visibleRoutes(location,{...flags,...over}),sections).map(item=>item.kind==='route'?item.route.id:item.group.id+'['+item.group.entries.map(entry=>entry.kind==='route'?entry.route.id:entry.section.id).join(',')+']');
+ const full=['cash[cash,cash-accounts,cash-position]','partners[partners,settlements,contributions]','others[assessments,analytics]'];
+ assert.deepEqual(shape('more',true),['chat','payments','referrers','expenses','upcoming',...full]);
+ assert.deepEqual(shape('desktop',true),['dashboard','collection','payments','borrowers','referrers','expenses','upcoming',...full,'chat','review']);
+ // More without command access (or before the workspace is ready): only the Cash page is left, so only the Cash group shows.
+ assert.deepEqual(shape('more',false),['chat','payments','referrers','expenses','upcoming','cash[cash]']);
+ // No business workspace: neither Cash nor Management is allowed, so no group shows.
+ assert.deepEqual(shape('more',true,{businessWorkspace:false}),['chat']);assert.deepEqual(shape('desktop',true,{businessWorkspace:false}),['collection','borrowers','chat','review']);
+ // Every section of the B9 Management group is in exactly one group, with the same id.
+ const ids=header.navigationGroups.flatMap(group=>group.items).filter(id=>id!=='cash');
+ assert.deepEqual([...ids].sort(),header.managementViews.map(item=>item.id).sort());
+ assert.equal(header.navigationGroupOf('cash','partners'),'cash');assert.equal(header.navigationGroupOf('management','cash-position'),'cash');
+ assert.equal(header.navigationGroupOf('management','settlements'),'partners');assert.equal(header.navigationGroupOf('management','analytics'),'others');
+ assert.equal(header.navigationGroupOf('expenses','analytics'),null);assert.equal(header.navigationGroupOf('management','cash-holders'),null);
+ const en=(a)=>a,th=(_,b)=>b;
+ assert.equal(header.liveTitle('cash','cash-accounts',en),'Cash Dashboard');assert.equal(header.liveTitle('cash','cash-accounts',th),'ภาพรวมเงินสด');
+ assert.equal(header.liveTitle('management','cash-position',en),'Cash Movement');assert.equal(header.liveTitle('management','cash-position',th),'การเคลื่อนไหวเงินสด');
+ assert.deepEqual(header.navigationGroups.map(group=>[group.en,group.th]),[['Cash','เงินสด'],['Partners','หุ้นส่วน'],['Others','อื่น ๆ']]);
+});
+
 test('R202 reviewer check: only the marked list answer opens the page; 403 and 404 remove it; no answer decides nothing',()=>{
  assert.deepEqual(review.reviewListResult(200,{ok:true,reviewer:true,items:[item(),{id:'x'}]}),{reviewer:true,items:[item()]});
  assert.deepEqual(review.reviewListResult(200,{ok:true,reviewer:true,items:[]}),{reviewer:true,items:[]});

@@ -38,6 +38,9 @@ const paths = {
  upcoming:'M3 5h18v16H3zM7 2v6M17 2v6M3 10h18M8 14h2m4 0h2M8 17h2',
  cash:'M3 7V4h16v3M3 7h18v14H3zM16 12h5v5h-5zM18 14v1',
  management:'M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 3v6M15 9v6M6 15v6',
+ // R225 B10 (UX-R225-B10-02): the sidebar rail's group icons, distinct from every row's icon (a stack of notes; two people).
+ 'cash-group':'M2 9h16v11H2zM6 9V5h16v11h-4M12.5 14.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
+ 'partners-group':'M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M2 21v-2a6.5 6.5 0 0 1 13 0v2M15.5 3.6a3.5 3.5 0 0 1 0 6.8M18 13.5a6.5 6.5 0 0 1 4 6V21',
  partners:'M10 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M1 20v-4a6 6 0 0 1 10-4M16 10l2-2a3 3 0 0 1 4 4l-3 3M17 19l-2 2a3 3 0 0 1-4-4l3-3M14 18l5-5',
  validation:'M5 3h14v18H5zM8 8l1 1 2-2m-3 7 1 1 2-2M14 8h2m-2 6h2',
  'initialize-accounts':'m2 7 8-5 8 5zM4 10v8m6-8v8m6-8v3M2 21h11M18 14v8m-4-4h8',

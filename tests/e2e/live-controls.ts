@@ -10,8 +10,9 @@ export async function openDestination(page:Page,name:string|RegExp):Promise<'tab
   if(await tab.count()){await tab.click();return 'tab';}
   const more=bar.getByRole('button',{name:/^(More|เพิ่มเติม)(,|$)/});
   const view=page.locator('section.more-view');if(!await view.isVisible())await more.click();await expect(view).toBeVisible();
-  // R225 B9: More lists the Management sections directly (their own group), so "Management" there is the group, not a row.
-  if(typeof name==='string'&&/^(Management|การจัดการ)$/.test(name)){await expect(view.locator('nav.more-management-list')).toBeVisible();return 'more';}
+  // R225 B9/B10a: More lists the Management sections directly (in the Cash, Partners and Others groups), so "Management" there
+  // only shows them.
+  if(typeof name==='string'&&/^(Management|การจัดการ)$/.test(name)){await expect(view.locator('nav.more-group-list').first()).toBeVisible();return 'more';}
   await view.getByRole('button',{name,exact}).filter({visible:true}).first().click();return 'more';
  }
  const card=page.locator('.card-account-controls').filter({visible:true}).getByRole('button',{name,exact});
@@ -19,7 +20,13 @@ export async function openDestination(page:Page,name:string|RegExp):Promise<'tab
  const sidebar=page.locator('#live-desktop-navigation');
  const expand=sidebar.getByRole('button',{name:/^(Expand Navigation|ขยายเมนู)$/});
  if(!await sidebar.getByRole('button',{name,exact}).filter({visible:true}).count()&&await expand.count())await expand.click();
- await sidebar.getByRole('button',{name,exact}).filter({visible:true}).first().click();return 'sidebar';
+ // R225 B10a: the Cash page and the Management sections are rows of the sidebar's collapsible groups; "Management" opens them all.
+ // A row, not a group's toggle: the Partners group holds a Partners row.
+ const closed=sidebar.locator('.nav-group-toggle[aria-expanded="false"]'),management=typeof name==='string'&&/^(Management|การจัดการ)$/.test(name);
+ const row=sidebar.getByRole('button',{name,exact}).and(sidebar.locator('button:not(.nav-group-toggle)')).filter({visible:true});
+ if(management||!await row.count())while(await closed.count())await closed.first().click();
+ if(management)return 'sidebar';
+ await row.first().click();return 'sidebar';
 }
 /** Up to 1050 px a signed-in workspace shows the tab bar once the session is ready; a helper called straight after sign-in
  * waits briefly for it rather than reading a card or sidebar that is about to give way. */

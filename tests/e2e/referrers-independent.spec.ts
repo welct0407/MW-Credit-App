@@ -155,7 +155,7 @@ for(const size of sizes)test.describe(size.label,()=>{
   const boxes=group.getByRole('checkbox');await expect(boxes).toHaveCount(3);
   for(let k=0;k<3;k++)await expect(boxes.nth(k)).toBeChecked();
   for(let k=0;k<3;k++)expect((await boxes.nth(k).locator('xpath=ancestor::label').boundingBox())!.height).toBeGreaterThanOrEqual(43);
-  const footer=page.locator('.rebate-settle-footer button');await expect(footer).toHaveText('Pay ฿400 · 2 rebates');
+  const footer=page.locator('.rebate-settle-footer button[type=submit]');await expect(footer).toHaveText('Pay ฿400 · 2 rebates');
   // Defaults: today (the server's business date), Lisa's default account, Bank transfer.
   await expect(page.getByLabel('Settlement date',{exact:true})).toHaveValue('2026-11-05');
   await expect(page.getByLabel('Paying account')).toHaveValue('ca:lisa-cash');await expect(page.getByLabel('Method')).toHaveValue('Bank Transfer');
@@ -197,6 +197,17 @@ for(const size of sizes)test.describe(size.label,()=>{
   await expect.poll(()=>s.reads.filter(p=>p==='/api/referrers/R-MAI').length).toBeGreaterThan(before);
  });
 
+ // R225 B10a (owner): Pay Rebates has Cancel beside its Pay button; it deletes the form's draft and returns to the referrer.
+ test('R225 B10a: Cancel on Pay Rebates deletes its draft and returns to the referrer',async({page})=>{
+  await setup(page);await openReferrers(page);
+  const drafts=()=>page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');return (await ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'referrers-independent-owner'}).list('draft')).map((row:any)=>row.value?.domain)});
+  await page.locator('.referrer-row').filter({hasText:'Mai'}).click();await page.getByRole('button',{name:'Pay Rebates ฿400'}).click();
+  await page.getByRole('group',{name:'Unpaid Rebates'}).getByRole('checkbox').first().click();
+  await expect.poll(drafts).toEqual(['referrer']);
+  await page.locator('.rebate-settle-footer').getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(page.getByRole('heading',{name:/Pay Rebates/})).toHaveCount(0);await expect(page.getByRole('button',{name:'Pay Rebates ฿400'})).toBeVisible();
+  await expect.poll(drafts).toEqual([]);
+ });
  test('Delete settlement: history opens the settlement, the destructive confirm names the effect, Confirm sends one delete with its version',async({page})=>{
   const s=await setup(page);await openReferrers(page);
   await page.locator('.referrer-row').filter({hasText:'Mai'}).click();
@@ -234,7 +245,7 @@ test.describe('phone 390px offset',()=>{
   await page.locator('.referrer-row').filter({hasText:'Mai'}).click();
   await page.getByRole('button',{name:'Pay Rebates ฿400'}).click();
   await expect(page.getByRole('heading',{name:/Pay Rebates/})).toBeVisible();
-  const footer=page.locator('.rebate-settle-footer button');await expect(footer).toHaveText('Pay ฿400 · 2 rebates');
+  const footer=page.locator('.rebate-settle-footer button[type=submit]');await expect(footer).toHaveText('Pay ฿400 · 2 rebates');
   // Choose the offset: account, method and reference go, the date is today and locked, the amount defaults to what is due.
   await page.getByRole('radio',{name:"Offset to referrer's loan"}).check();
   await expect(page.getByLabel('Paying account')).toHaveCount(0);await expect(page.getByLabel('Method')).toHaveCount(0);await expect(page.getByLabel('Bank reference (optional)')).toHaveCount(0);
@@ -305,7 +316,7 @@ test('R218 Offset to referrer\'s loan opens Pay rebates with the offset, that re
  await expect(page.getByRole('heading',{name:/Pay Rebates/})).toBeVisible();
  await expect(page.getByRole('radio',{name:"Offset to referrer's loan"})).toBeChecked();
  await expect(page.getByLabel('Amount to offset')).toHaveValue('100');
- await expect(page.locator('.rebate-settle-footer button')).toHaveText('Offset ฿100 · 1 rebate');
+ await expect(page.locator('.rebate-settle-footer button[type=submit]')).toHaveText('Offset ฿100 · 1 rebate');
  await expect(page.locator('.field-help').filter({hasText:'Due today ฿150, capped at the ฿100 pending'})).toBeVisible();
  await expect(page.getByText('Full amount of the ticked rebates',{exact:true})).toHaveCount(0);
  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);

@@ -1,3 +1,4 @@
+import {DraftCancel} from './DraftRestored';
 import {Icon} from './Icon';
 import {HeaderBack} from './HeaderBack';
 import {OperationConfirm} from './OperationConfirm';
@@ -123,7 +124,7 @@ export function LoanRollover({access,item,sourceKey,thai,onBack,onApplied}:{acce
    {statement&&<RolloverStatementCard statement={statement} thai={thai}/>}
    {negative&&<p role="alert" className="rollover-negative-message">{negative}</p>}
    {invalid&&statement&&<p role="alert">{t('Check the new loan terms: whole baht, payments through the due date above the principal.','ตรวจสอบเงื่อนไขสินเชื่อใหม่: บาทเต็ม ยอดชำระรวมถึงวันครบกำหนดต้องมากกว่าเงินต้น')}</p>}
-   <div className="rollover-review-row">{statement&&<span>{t('Cash issued','เงินสดที่จ่าย')} <strong className={statement.negative?'rollover-negative':undefined}>{baht(statement.cashIssued)}</strong></span>}<button type="submit" disabled={!canReview}>{t('Review Rollover','ตรวจสอบการต่อสัญญา')}</button></div>
+   <div className="rollover-review-row">{statement&&<span>{t('Cash issued','เงินสดที่จ่าย')} <strong className={statement.negative?'rollover-negative':undefined}>{baht(statement.cashIssued)}</strong></span>}<button type="submit" disabled={!canReview}>{t('Review Rollover','ตรวจสอบการต่อสัญญา')}</button><DraftCancel thai={thai} disabled={busy} discard={draft.discard} onBack={onBack} onError={setError}/></div>
   </form>}
  </section>;
 }

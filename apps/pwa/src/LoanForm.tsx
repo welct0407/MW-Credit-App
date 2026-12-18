@@ -9,7 +9,7 @@ import {draftLimitMessage,loanDraftEnabled} from './draft-state';
 import {dailyRateText,loanTypes as types,loanTypeLabel,loanFormChange,loanValidation,loanInvalidField,stepMoney,stepInterval,wholeLoanSource,dailyPercentage,instalmentSchedule,termDays,dueDateHelper,dailyPaymentHelper,loanSummaryLines,type ManualFlags} from './loan-form-values';
 import {wholeNumberProps,normalizeWhole} from './whole-number-input';
 import {useDomainDraft} from './domain-draft';
-import {DraftRestored} from './DraftRestored';
+import {DraftRestored,DraftCancel} from './DraftRestored';
 import {useEffect,useId,useRef,useState} from 'react';
 import type {CommandAccess} from './SelectedCharges';
 import {beginRequest} from './request-activity';
@@ -68,5 +68,5 @@ export function LoanForm({access,borrowerId,borrowerLabel,source,recovery,savedD
  {fields.type==='ดอกเบี้ยรายวัน'&&input('scheduleAnchor','Interest Schedule Anchor Date','วันที่เริ่มรอบดอกเบี้ย','date')}
  <label><span className="field-title">{t('Loan Arrangement','ข้อตกลงการกู้ยืม')}</span><textarea value={fields.arrangement??''} disabled={busy} onChange={e=>update('arrangement',e.target.value||null)}/></label><label><span className="field-title">{t('Auto Charge Enabled','เรียกเก็บอัตโนมัติ')}</span><input type="checkbox" checked={fields.autoChargeEnabled===true} disabled={busy} onChange={e=>update('autoChargeEnabled',e.target.checked)}/></label>
  {summary.length>0&&<dl className="close-summary loan-summary" data-testid="loan-summary">{summary.map(line=>{const at=line.indexOf(' = ');return <div key={line}><dd>{at<0||line===summary[0]&&summary.length>1?line:<><span className="loan-summary-cash">{line.slice(0,at)}</span><small>{line.slice(at+1)}</small></>}</dd></div>})}</dl>}
- <button type="submit" disabled={busy}>{t('Save Loan','บันทึกสินเชื่อ')}</button></form>}</section>;
+ <div className="form-sticky-actions"><button type="submit" disabled={busy}>{t('Save Loan','บันทึกสินเชื่อ')}</button><DraftCancel thai={thai} disabled={busy} discard={draft.discard} onBack={onBack} onError={setError}/></div></form>}</section>;
 }

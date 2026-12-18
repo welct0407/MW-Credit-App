@@ -645,6 +645,10 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* The page is the scroller on phones: containers around a sticky form bar must not become scroll containers. */
 /* FORM-SAVE-02: Save and Cancel sit in one row with an 8px gap at every width; Cancel keeps the white secondary look at 44px. */
 .form-sticky-actions{display:flex;gap:8px}.form-sticky-actions>button{min-height:44px}
+/* UX-R225-B10-03: beside Cancel the primary keeps its label on one line: Cancel takes its content width and the primary fills
+   the rest ("Review Change" at 320 px, "ตรวจสอบการเปลี่ยนแปลง" at 390 px). */
+.form-sticky-actions>.draft-cancel:not(#_):not(#_):not(#_){flex:0 0 auto;padding-inline:16px;white-space:nowrap}
+.form-sticky-actions:has(>.draft-cancel)>button[type=submit]:not(#_):not(#_):not(#_){flex:1 1 0;min-width:0;padding-inline:12px;white-space:nowrap}
 @media(max-width:1050px){.borrower-record:has(>form>.form-sticky-actions){overflow:visible}.live-shell :is(.list-panel,.detail-panel,.standalone-records):has(.form-sticky-actions){overflow:clip}.form-sticky-actions{position:sticky;bottom:calc(var(--tab-bar-clearance) + 8px);z-index:3;display:flex;gap:8px;margin:12px -8px 0;padding:8px;background:var(--bg-cell);border-top:1px solid var(--separator)}.form-sticky-actions>button{flex:1;min-height:44px}}
 .close-summary{padding:12px;border:1px solid var(--separator);border-radius:8px;background:var(--fill-quiet)}
 .close-summary .close-basis{font-size:var(--type-subhead);line-height:1.5;margin:-4px 0 12px;color:var(--label-secondary)}
@@ -774,7 +778,7 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* Shared semantic artwork scales within existing accessible control targets. */
 .live-nav-icon{display:inline-flex;align-items:center;justify-content:center}
-.live-nav-label .nav-disclosure-icon{width:16px;height:16px;margin-left:4px}
+.nav-group-toggle .nav-disclosure-icon{width:16px;height:16px;margin-left:auto}
 .refresh-failure-badge .app-icon{width:12px;height:12px;stroke-width:2}
 .payment-receipt-remove .app-icon{width:24px;height:24px}
 .payment-status-symbol .app-icon,.list-meaning-legend .app-icon{width:18px;height:18px}
@@ -1214,6 +1218,11 @@ button.ph-row{cursor:pointer}button.ph-row:active{background:var(--fill-quiet)}
  .live-shell .dashboard-record>.dashboard-section:first-of-type dl:has(>div){grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 24px}
  .live-shell .dashboard-record>.dashboard-section:first-of-type dl>.dashboard-wide{grid-column:span 2}
 }
+/* R225 B10a (owner, Will): from 1200 px (four columns) Available cash pool follows Profit coverage: Total cash pool alone on the
+   first row, then Total profit of outstanding loans, Profit coverage and Available cash pool. Under 1200 px (UX-R225-B10-05,
+   1051-1199 px too) R186's order stays: the two cash pools together, then profit and coverage. */
+@media (min-width:1200px){.live-shell .dashboard-section dl>.dashboard-available-pool{order:1}}
+@media (min-width:1200px){.live-shell .dashboard-record>.dashboard-section:first-of-type dl:has(>.dashboard-available-pool)>.dashboard-wide:not(.dashboard-available-pool){grid-column:1/-1}}
 /* UXR-COLL-01: each charge row names its two amounts. */
 .collection-charge-row .charge-row-right{display:grid;justify-items:end;gap:2px}
 .charge-amount-label{font-weight:400;font-size:var(--type-footnote);color:var(--label-secondary)}
@@ -1491,8 +1500,8 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
    card clips); the data-check mark sits before it, in the row. */
 .more-view .more-group .waiting-sync-badge { position: static; display: inline; min-width: 0; height: auto; margin-left: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--label-secondary); font-size: var(--type-body); font-weight: 400; font-variant-numeric: tabular-nums; }
 .more-view .more-group .data-check-dot { position: static; flex: 0 0 auto; margin-left: auto; border: 0; }
-/* UX-R225-B3-06: Management is its own screen in More, a list of its sections (its name is the large title). */
-.live-more-nav.more-management-list .management-nav-item { padding-left: 16px; }
+/* R225 B10a: a group's rows in More start at the row inset (glass.css section 13). */
+.live-more-nav.more-group-list .management-nav-item { padding-left: 16px; }
 /* The drawer's controls on a status card (signed out, install, update, denied, offline, startup); the sidebar has them from
    1051 px. */
 .card-account-controls .live-account-controls { margin-top: 16px; padding: 16px 0 0; border-top: 1px solid var(--separator); }
@@ -1510,6 +1519,46 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .dashboard-progress-over > span:first-child { border-radius: 3px 0 0 3px; }
 .dashboard-progress-over > .dashboard-progress-recovery { flex: 1 1 0; min-width: 0; border-left: 2px solid var(--bg-cell); border-radius: 0 3px 3px 0; background: var(--positive-recovery); }
 .dashboard-lead-note { margin: 0; font-size: var(--type-footnote); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
+/* R225 B10a item 9 (owner, Will; Echo's final spec, option 3): the card is "Today" (title 3, label colour) with two parts,
+   each under a footnote-size part title: Received (owner, Will: three full-width rows, Total, Profit and Principal, the label
+   left and the 28 px figure right, hairlines between, on every width) and, after a hairline, Collection (Collected and Left to
+   collect, both 22 px, over a 10 px bar, then the percent of today's dues and the overdue line). Tabular figures; 6 px rhythm. From
+   1051 px Received is the left column and Collection the right (2:3, 32 px apart, a hairline on the right column's edge); the
+   title and the counts span both. */
+.dashboard-lead { font-variant-numeric: tabular-nums; }
+.live-shell .dashboard-lead > h2.dashboard-lead-title { margin: 0 0 4px; font-size: var(--type-title3); font-weight: 600; color: var(--label); }
+.dashboard-lead-parts { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dashboard-lead-parts > section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.live-shell .dashboard-lead .dashboard-part-title { margin: 0; font-size: var(--type-footnote); font-weight: 600; color: var(--label-secondary); }
+.live-shell .dashboard-today > dl { display: flex; flex-direction: column; margin: 0; }
+.live-shell .dashboard-today > dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 48px; padding: 6px 0; min-width: 0; }
+.live-shell .dashboard-today > dl > div + div { border-top: 0.5px solid var(--separator); }
+.live-shell .dashboard-today dt { grid-column: 1; font-size: var(--type-footnote); font-weight: 400; line-height: 1.3; color: var(--label-secondary); }
+.live-shell .dashboard-today dd { grid-column: 2; grid-row: 1; margin: 0; font-size: var(--type-title1); font-weight: 700; line-height: 1.15; color: var(--label); white-space: nowrap; text-align: right; }
+/* Profit's footnote sits under its label; the figure stays centred on both lines. */
+.live-shell .dashboard-today > dl > div:has(> .dashboard-today-note) > dd:not(.dashboard-today-note) { grid-row: 1 / span 2; }
+.live-shell .dashboard-today dd.dashboard-today-note { grid-column: 1; grid-row: 2; font-size: var(--type-caption1); font-weight: 400; line-height: 1.3; color: var(--label-secondary); white-space: normal; text-align: left; }
+.live-shell .dashboard-lead-parts > .dashboard-today + .dashboard-lead-progress { margin-top: 8px; padding-top: 10px; border-top: 0.5px solid var(--separator); }
+/* Collected (left, positive) and Left to collect (right-aligned, label colour) over the bar, bottoms aligned; they wrap as a safety net. */
+.dashboard-lead-duo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 4px 12px; }
+.dashboard-lead-duo > div { display: flex; flex-direction: column; min-width: 0; }
+.dashboard-lead-duo > .dashboard-lead-remaining { margin-left: auto; text-align: right; }
+.dashboard-lead-duo span { font-size: var(--type-footnote); color: var(--label-secondary); }
+.dashboard-lead-duo strong { font-size: var(--type-title2); font-weight: 700; line-height: 1.15; white-space: nowrap; }
+.dashboard-lead-collected-figure > strong { color: var(--positive); }
+.dashboard-lead-duo strong.dashboard-lead-figure { color: var(--label); }
+.live-shell .dashboard-lead .dashboard-progress { height: 10px; border-radius: 5px; }
+.live-shell .dashboard-lead .dashboard-progress > span { border-radius: 5px; }
+.live-shell .dashboard-lead .dashboard-progress-over > span:first-child { border-radius: 5px 0 0 5px; }
+.live-shell .dashboard-lead .dashboard-progress-over > .dashboard-progress-recovery { border-radius: 0 5px 5px 0; }
+/* The overdue line: its words subhead, regular, in the secondary colour; its amount title 3 (20 px), semibold, line-height 1,
+   in the label colour. */
+.dashboard-lead-progress > .dashboard-lead-note { font-size: var(--type-subhead); font-weight: 400; color: var(--label-secondary); }
+.dashboard-lead-progress > .dashboard-lead-note strong { font-size: var(--type-title3); font-weight: 600; line-height: 1; color: var(--label); }
+@media (min-width: 1051px) {
+  .live-shell .dashboard-lead-parts:has(> .dashboard-today) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 32px; }
+  .live-shell .dashboard-lead-parts > .dashboard-today + .dashboard-lead-progress { margin-top: 0; padding: 0 0 0 32px; border-top: 0; border-left: 0.5px solid var(--separator); }
+}
 .dashboard-lead-collected { margin: 0; font-size: var(--type-subhead); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
 .live-shell .dashboard-lead .dashboard-status-counts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0 0; padding-top: 10px; border-top: 0.5px solid var(--separator); }
 .live-shell .dashboard-status-counts > div { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: baseline; gap: 6px; min-width: 0; }

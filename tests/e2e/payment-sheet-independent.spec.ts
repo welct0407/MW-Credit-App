@@ -210,9 +210,9 @@ test('Dashboard Remaining to Collect equals the Not Paid and Partially Paid grou
  expect(digits(await page.locator('.dashboard-lead-figure').innerText())).toBe(boardRemaining);
  // Owner (Will, R225 B5): collected today is every group's collected amount (Overdue's ฿0 included); today's dues are the
  // remaining plus the Not Paid, Partially Paid and Fully Paid collected amounts (820 + 600 = 1,420), so 600 ÷ 1,420 is 42%.
- await expect(page.locator('.dashboard-lead-collected')).toHaveText('฿600 collected today · 42%');
+ // R225 B10a item 9 (owner, Will; option 3): Collected and Left to collect over the bar, then the percent of today's dues.
+ await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿600');await expect(page.locator('.dashboard-lead-collected')).toHaveText('42% of ฿1,420 due today');
  await expect(page.locator('.dashboard-progress')).toHaveAttribute('aria-hidden','true');await expect(page.locator('.dashboard-progress-over, .dashboard-lead-note')).toHaveCount(0);
- await expect(page.locator('.dashboard-lead')).not.toContainText(/ of ฿/);
 });
 
 // Owner (Will, R225 B5): money recovered from Overdue takes the line past 100%. The board below has remaining ฿200 (Not Paid and
@@ -222,7 +222,7 @@ test('Dashboard above 100%: the track fills, a 2px tick marks 100%, the recovery
  await setup(page,[row('over-B','Over synthetic not paid','not_paid','100','0','100','0'),row('over-P','Over synthetic partly paid','partially_paid','100','300','100','300'),row('over-O','Over synthetic overdue','overdue','900','600','900','600'),row('over-F','Over synthetic fully paid','fully_paid','0','400','0','400')]);
  await openDestination(page,'Dashboard');
  await expect(page.locator('.dashboard-lead-figure')).toHaveText('฿200');
- await expect(page.locator('.dashboard-lead-collected')).toHaveText('฿1,300 collected today · 144%');
+ await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿1,300');await expect(page.locator('.dashboard-lead-collected')).toHaveText('144% of ฿900 due today');
  await expect(page.locator('.dashboard-lead-note')).toHaveText('Includes ฿600 recovered from overdue');
  const bar=page.locator('.dashboard-progress.dashboard-progress-over');await expect(bar).toHaveAttribute('aria-hidden','true');
  const [track,before,after]=await bar.evaluate(node=>[node,...node.children].map(element=>{const box=element.getBoundingClientRect(),style=getComputedStyle(element);return {left:box.left,width:box.width,background:style.backgroundColor,tick:style.borderLeftWidth}}));
@@ -233,7 +233,7 @@ test('Dashboard with no dues but money recovered from overdue: no bar and no per
  await setup(page,[row('recovery-O','Recovery synthetic overdue','overdue','900','250','900','250')]);
  await openDestination(page,'Dashboard');
  await expect(page.locator('.dashboard-lead-figure')).toHaveText('฿0');
- await expect(page.locator('.dashboard-lead-collected')).toHaveText('฿250 collected today');
+ await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿250');await expect(page.locator('.dashboard-lead-collected')).toHaveCount(0);
  await expect(page.locator('.dashboard-lead-note')).toHaveText('Recovered from overdue');await expect(page.locator('.dashboard-progress')).toHaveCount(0);
 });
 
@@ -313,4 +313,23 @@ test('R225 B6: Receive Payment has focus again after a tapped Cancel, without a 
  // and draws no outline.
  const ring=await page.evaluate(()=>(window as any).__ring);expect(ring.length).toBeGreaterThan(0);for(const entry of ring)expect(entry).toEqual({quiet:true,outline:'none'});
  await page.keyboard.press('Shift');expect(await receive(page).evaluate(e=>e.hasAttribute('data-quiet-focus'))).toBe(false);
+});
+// R225 B10a (owner, DEV): after a partial receive, a back swipe on the borrower moved and then snapped back. Done reloads the
+// borrower's charges and then the board totals; with both held for 3 s (a slow DEV read), a 60 % swipe during the reload and
+// one just after it lands both go back to the board, and the late reload does not reopen the borrower.
+for(const [when,wait] of [['during the reload',200],['just after the reload',3050]] as const)test(`R225 B10a: a back swipe ${when} after a partial receive goes back and stays`,async({page},info)=>{
+ test.skip(!touchDevice(info)||!paymentInSheet(page),'a touch layout with the sheet (under 1051 px)');
+ await setup(page);await openBorrower(page);await openSheet(page);
+ await fillPayment(page,'10');await sheet(page).locator('.sheet-bar').getByRole('button',{name:'Review Payment',exact:true}).click();await sheet(page).getByRole('button',{name:'Confirm Payment',exact:true}).click();
+ await expect(sheet(page).locator('.payment-saved.is-posted')).toContainText('Payment Saved');
+ const held=async(r:import('@playwright/test').Route)=>{await new Promise(done=>setTimeout(done,3000));await r.fallback()};
+ await page.route('https://mw-credit-app-read-dev-test.run.app/api/collection/sheet-B/charges*',held);await page.route('https://mw-credit-app-read-dev-test.run.app/api/collection?*',held);
+ await sheet(page).getByRole('button',{name:'Done',exact:true}).click();await expect(sheet(page)).toHaveCount(0);await page.waitForTimeout(wait);
+ const session=await touchSession(page),w=page.viewportSize()!.width,x=Math.round(w*.3),y=400;
+ await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+ for(let i=1;i<=6;i++){await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+w*.6*i/6,y}]});await page.waitForTimeout(40)}
+ await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await session.detach();
+ await expect(page.locator('[data-back-transition]')).toHaveCount(0);
+ await expect(receive(page)).toBeHidden();await expect(page.locator('.collection-tile-main').first()).toBeVisible();
+ await page.waitForTimeout(3500);await expect(receive(page)).toBeHidden();await expect(page.locator('.collection-tile-main').first()).toBeVisible();
 });

@@ -140,3 +140,43 @@ test('10 R225 B9: draft and saved-change cards keep the page inset; the title is
   await page.evaluate(()=>(window as any).selectBackCase(null));
  }
 });
+
+// R225 B10a (owner): a draft form has Cancel beside its submit (Back keeps the draft, as before); Cancel deletes it
+// and leaves, so Saved Changes holds no draft. One form per family: loan, charge and management (settlement: referrers spec);
+// R225 B10 (L2): the expense form's own Cancel (shown from 900 px) deletes its draft too.
+for(const [family,caseName,field,value] of [['loan','loan-real-A',/^Principal Amount/,'1234'],['charge','charge-real',/^Notes/,'SYNTHETIC charge note'],['management','management-real',/^Holder Name/,'SYNTHETIC holder'],['expense','expense-real',/^Notes/,'SYNTHETIC expense note']] as const)
+test(`11 R225 B10a: Cancel on the ${family} form deletes its draft and leaves`,async({page})=>{
+ if(family==='expense')await page.setViewportSize({width:1280,height:900});
+ await harness(page);await page.evaluate(async()=>{await (window as any).__realNoteRepository.authorize()});
+ // The loan form reads its account options first (an answer without them keeps it busy).
+ await page.route('**/api/**',r=>r.fulfill({json:{ok:true,items:[],nextCursor:null,accounts:[],categories:[],holders:[],businessDate:'2026-10-10'}}));
+ const returns=()=>page.locator('#parent-state').evaluate(node=>Number(node.textContent!.split('|').at(-2)));
+ await page.evaluate(name=>(window as any).selectBackCase(name),caseName);
+ const input=page.getByRole('textbox',{name:field}).first();await expect(input).toBeVisible();await input.fill(value);
+ await expect.poll(()=>draftKeys(page)).toHaveLength(1);
+ const cancel=page.locator('main form .form-sticky-actions').getByRole('button',{name:'Cancel',exact:true});
+ // R225 B10 (L1): a double tap runs the discard and the return once.
+ await expect(cancel).toBeEnabled();await cancel.dblclick();
+ await expect.poll(returns).toBe(1);await expect.poll(()=>draftKeys(page)).toEqual([]);await page.waitForTimeout(300);expect(await returns()).toBe(1);
+ const region=await open(page);await expect(region.locator('ul.saved-drafts-list > li')).toHaveCount(0);
+});
+
+// UX-R225-B10-03: beside Cancel the primary keeps its label on one line, at most 50 px tall: Cancel takes its content width and
+// the primary the rest ("Review Change" at 320 px, "ตรวจสอบการเปลี่ยนแปลง" at 390 px), on the charge, management, contribution
+// and settlement forms.
+for(const [width,thai,label] of [[320,false,'Review Change'],[390,true,'ตรวจสอบการเปลี่ยนแปลง']] as const)
+test(`11b UX-R225-B10-03: at ${width} px "${label}" stays on one line beside Cancel`,async({page})=>{
+ test.skip(test.info().project.name!=='mobile-chromium'&&test.info().project.name!=='mobile-webkit','phone widths');
+ await page.setViewportSize({width,height:800});await harness(page);
+ await page.route('**/api/**',r=>r.fulfill({json:{ok:true,items:[],nextCursor:null,accounts:[],partners:[],businessDate:'2026-10-10'}}));
+ await page.evaluate(value=>{(window as any).__typographyThai=value},thai);
+ for(const caseName of ['charge-real','management-real','contribution-real','settlement-real']){
+  await page.evaluate(name=>(window as any).selectBackCase(name),caseName);
+  const bar=page.locator('main form .form-sticky-actions').last(),primary=bar.locator('button[type=submit]'),cancel=bar.locator('.draft-cancel');
+  await expect(primary).toHaveText(label);await expect(cancel).toBeVisible();
+  const sizes=await bar.evaluate(node=>{const submit=node.querySelector<HTMLElement>('button[type=submit]')!,other=node.querySelector<HTMLElement>('.draft-cancel')!,range=document.createRange();range.selectNodeContents(submit);
+   return {height:submit.getBoundingClientRect().height,lines:new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size,overflow:submit.scrollWidth>submit.clientWidth+1,submit:submit.getBoundingClientRect().width,cancel:other.getBoundingClientRect().width,cancelText:other.scrollWidth}});
+  expect(sizes.lines,caseName).toBe(1);expect(sizes.overflow,caseName).toBe(false);expect(sizes.height,caseName).toBeLessThanOrEqual(50);expect(sizes.submit,caseName).toBeGreaterThan(sizes.cancel);
+  await page.evaluate(()=>(window as any).selectBackCase(null));
+ }
+});

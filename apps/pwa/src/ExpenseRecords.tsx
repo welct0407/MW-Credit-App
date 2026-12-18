@@ -15,7 +15,7 @@ import {bilingualHalf} from './bilingual-text';
 import {useViewedSnapshot} from './useViewedSnapshot';
 import {useDomainDraft} from './domain-draft';
 import {draftLimitMessage} from './draft-state';
-import {DraftRestored} from './DraftRestored';
+import {DraftRestored,DraftCancel} from './DraftRestored';
 import React,{Suspense,useEffect,useRef,useState} from 'react';
 // R129: a paid rebate's settlement opens in place and Back returns to this expense (Echo NAV-1); loaded on first use.
 const ReferrerRecords=React.lazy(()=>import('./ReferrerRecords').then(module=>({default:module.ReferrerRecords})));
@@ -153,7 +153,7 @@ export function ExpenseForm({access,source,thai,readOrigin,savedDraft,markPaid,o
     {value.relatedBorrowerId&&<><label><span className="field-title">{t('Related Loan','สินเชื่อที่เกี่ยวข้อง')}</span><select value={value.relatedLoanId??''} disabled={lookupBusy} onFocus={()=>{if(value.relatedBorrowerId&&!loans.length)void loadLoans(value.relatedBorrowerId)}} onChange={e=>change('relatedLoanId',e.target.value||null)}><option value="">—</option>{source?.relatedLoanId&&!loans.some(l=>l.id===source.relatedLoanId)&&<option value={source.relatedLoanId}>{source.relatedLoanLabel}</option>}{loans.map(l=><option key={l.id} value={l.id}>{displayValue(l.loanDate)} · {wholeBaht(l.principalAmount)} · {l.loanType}</option>)}</select></label><CompactPager busy={lookupBusy} previous={loanPage>0?()=>void loadLoans(value.relatedBorrowerId,loanCursors.current[loanPage-1],loanPage-1):undefined} next={loanCursor?()=>void loadLoans(value.relatedBorrowerId,loanCursor,loanPage+1):undefined} previousLabel={t('Previous Loan Choices','ตัวเลือกสินเชื่อหน้าก่อน')} nextLabel={t('Next Loan Choices','ตัวเลือกสินเชื่อหน้าถัดไป')}/></>}
     <label><span className="field-title">{t('Notes','หมายเหตุ')}{negative&&' *'}</span><textarea ref={fieldRef('notes')} {...invalid('notes')} aria-required={negative} value={value.notes??''} disabled={busy} onChange={e=>change('notes',e.target.value||null)}/></label>{err('notes')}
    </section>
-   <div className={'form-sticky-actions expense-form-actions'+((textFocus&&keyboard)||Object.values(listsOpen).some(Boolean)?' expense-form-actions-editing':'')}><button type="submit" disabled={busy||lookupBusy||!draft.ready||(!access.offline&&(access.offlineOnly||!navigator.onLine))}>{t('Review','ตรวจสอบ')}</button><button type="button" className="text-action expense-form-cancel" onClick={onBack}>{t('Cancel','ยกเลิก')}</button></div>
+   <div className={'form-sticky-actions expense-form-actions'+((textFocus&&keyboard)||Object.values(listsOpen).some(Boolean)?' expense-form-actions-editing':'')}><button type="submit" disabled={busy||lookupBusy||!draft.ready||(!access.offline&&(access.offlineOnly||!navigator.onLine))}>{t('Review','ตรวจสอบ')}</button><DraftCancel thai={thai} className="text-action expense-form-cancel" discard={draft.discard} onBack={onBack} onError={setError}/></div>
   </form></section>;
 }
 /** R141 (owner, 11 November 2026): the list narrowed to expenses pending payment, optionally to one payee borrower (opened

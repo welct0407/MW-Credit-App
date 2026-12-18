@@ -670,8 +670,8 @@ test.describe('list return on the real pages',()=>{
    return undefined});
  };
  const section=async(page:Page,name:string)=>{
-  if(!stacked(page)){const sidebar=page.locator('#live-desktop-navigation'),item=sidebar.getByRole('button',{name,exact:true}).filter({visible:true});if(!await item.count())await menu(page,'Management');await item.first().click()}
-  else await menu(page,name);
+  // R225 B10a: a section is a row of a sidebar group or a More group; the helper opens the group when it is closed.
+  await menu(page,name);
   await navSettled(page);
  };
  test('R225 B9: partner related lists are labelled capsules on a phone; a cash holder status is the line under its name',async({page},info)=>{
