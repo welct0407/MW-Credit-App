@@ -25,11 +25,27 @@ Owner request of 19 December 2026: the business Instagram account was moved to a
 - The first poll after the install read the conversations from their stored cursors and found 0 new messages, so nothing arrived in the window.
 - No webhook delivery and no receipt job in the window; `held_receipts` 0, so no reconsideration is needed.
 
+## Second revocation (20:46 Bangkok) and version 8
+- Version 7 worked from 11:44:56 to 20:45:53. From 20:46:56 every poll failed again with `HTTP 401, code 190, subcode 0`, and the collector's `polling` went 0 (Grafana alert to the owner). The token file and secret were unchanged, so Meta revoked the token.
+- One audited read of `GET /me` with the file's token returned Meta's reason (token never printed): "The session has been invalidated because the user changed their password or Facebook has changed the session for security reasons." This is a session reset on the Meta side shortly after the account move.
+- Owner steps: a new token generated in the Meta dashboard and added as version 8 (created 14:08:45Z, 21:08:45 Bangkok).
+- Live, owner instruction: `mw-instagram-token-refresh.service` started at 21:09:03 Bangkok: `{"status": "ok", "action": "synced", "version": 8, "file_age_days": 0.0}`; file root:mwagent 0640.
+
+| Check | Result |
+| --- | --- |
+| `instagram-probe` | `authenticated` true, the expected username, 25 conversations on the page |
+| `instagram_account_id` compared with 17841432882176626 | Equal |
+| `GET <account id>/subscribed_apps` | `subscribed_fields` `messages` |
+| Polls after the install | 21:10:06 (1 new message caught up, no image), 21:11:29, 21:12:37: 0 failed conversations, no 401 |
+| `mw-resource-health` after the install | `polling` 1, `ig_token` 1, `receipts` 1, `held_receipts` 0, `unnotified_holds` 0, `stalled_jobs` 0 |
+
+Second outage window 20:45:53 to 21:09:03: one text message, picked up by the first poll from its cursor; no webhook delivery and no receipt job, so nothing to reconsider.
+
 ## Not run
 - No Meta renewal of the new token: it is due when the file is 7 days old, on the daily run of 27 December 2026.
 
 ## Recovery
-Versions 5 and 6 are revoked, so there is no rollback to them. If the new token fails, generate another in the Meta dashboard, add it as a new secret version and start `mw-instagram-token-refresh.service`.
+Versions 5 to 7 are revoked, so there is no rollback to them. If the new token fails, generate another in the Meta dashboard, add it as a new secret version and start `mw-instagram-token-refresh.service`.
 
 ## Open questions
 None.
