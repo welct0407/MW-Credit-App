@@ -19,6 +19,8 @@ import { createReadHandler } from '../api/read-handler.mjs';
 import { createEnvironmentCommandStore } from '../payment-command/store.mjs';
 import { createEnvironmentCommandHandler } from '../payment-command/handler.mjs';
 import { createProductionFoundationRuntime } from './runtime.mjs';
+import {createIgPhotoCleanup,createIgPhotoStore} from '../business/ig-photos.mjs';
+import {createMuseHandoffHandler} from '../muse/handoff.mjs';
 /** Receipt adapters for the validated environment; none unless that environment enabled receipts. */
 async function receiptAdapters(config,dependencies){
   if(config.environment==='prod'){
@@ -62,10 +64,15 @@ export async function createProductionBusinessRuntime(env,dependencies) {
       const {receiptAdapter,sourceReceiptReader}=await receiptAdapters(config,dependencies);
       const afterCommit=createPostCommitWake(loadDispatchConfig(env,config.environment),{log:completionLogger});
       const recognizer=config.receiptRecognition&&receiptAdapter?createRecognizerClient({url:config.receiptRecognition.url,...(dependencies.fetch?{fetch:dependencies.fetch}:{})}):null;
-      const store=createEnvironmentCommandStore({afterCommit,receiptAdapter,sourceReceiptReader,recognizer,pool,guardConnection,principalAllowed:membership.principalAllowed,resolveActor:membership.resolveActor,actorIssuer:config.issuer,reviewApp:config.reviewAppEnabled});
+      // R226 B11: the Instagram profile photos (private bucket) and their cleanup, only when the bucket is configured.
+      const igPhotos=config.igPhotos?createIgPhotoStore(await dependencies.createStorage(config),config.igPhotos):null;
+      const photoCleanup=igPhotos?createIgPhotoCleanup({pool,guardConnection,photos:igPhotos}):null;
+      const store=createEnvironmentCommandStore({afterCommit,receiptAdapter,sourceReceiptReader,recognizer,pool,guardConnection,principalAllowed:membership.principalAllowed,resolveActor:membership.resolveActor,actorIssuer:config.issuer,reviewApp:config.reviewAppEnabled,igPhotos,photoCleanup});
       handler=createEnvironmentCommandHandler({config,verifyPrincipal,store,completionLogger});
       if(config.notificationsEnabled)handler=notificationHandler({next:handler,enabled:true,offlineDataset:true,verifyPrincipal,origins:config.origins,publicKey:config.pushPublicKey,completionLogger,store:createNotificationStore({pool,guardConnection,resolveActor:membership.resolveActor,issuer:config.issuer})});
       handler=createAgentReceiptHandler({next:handler,policy:loadAgentReceiptPolicy(env,config.environment),pool,guardConnection,afterCommit,verifyOidc:dependencies.verifyOidc,reviewApp:config.reviewAppEnabled});
+      // R226 B11: Muse's handoff routes (/internal/muse/), 404 while MUSE_HANDOFF_ENABLED is off.
+      handler=createMuseHandoffHandler({next:handler,policy:config.museHandoff,pool,guardConnection,photos:igPhotos,cleanup:photoCleanup,verifyOidc:dependencies.verifyOidc,completionLogger});
     }
     return {enabled:true,handler,close:()=>pool.end()};
   } catch(error) {await pool.end();throw error;}

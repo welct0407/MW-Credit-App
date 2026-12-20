@@ -41,3 +41,13 @@ test('no Node-side key derivation remains',async()=>{
   assert.ok(c.calls.filter(call=>call.sql.includes('pg_advisory_xact_lock')).every(call=>!call.params.includes(name.trim().toLowerCase())||name.trim().toLowerCase()===name));
  }
 });
+// R226 B11 L5 (V170): the sync trigger's P5B04 on the PATCH path names the Instagram refusal, not the generic 422.
+for(const [message,code] of [['Instagram username invalid','instagram_username_invalid'],['Instagram account linked to another borrower','instagram_account_linked']])
+ test(`borrower create maps the sync trigger's "${message}" to 422 ${code}`,async()=>{
+  const calls=[];const c={async query(sql){calls.push(sql);
+   if(sql.startsWith('INSERT INTO public."Borrowers"'))throw Object.assign(new Error(message),{code:'P5B04'});
+   return {rowCount:0,rows:[]};}};
+  const result=await mutateBorrowerRecord(c,'create',id,{fields:{...fieldsFor('Synthetic Borrower'),instagramUsername:'Not Valid!'}},()=>{});
+  assert.deepEqual([result.ok,result.status,result.code],[false,422,code]);
+  assert.ok(calls.includes('ROLLBACK TO SAVEPOINT borrower_write'));
+ });

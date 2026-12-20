@@ -20,11 +20,13 @@ export const offlineSourceTables=Object.freeze({
  // Request" and rewrites today's analytics row, so records hashes Statistics by identity and Daily
  // Analytics by content (without the refresh time): unchanged values give an unchanged version.
  // R211: the borrower records carry today's proposed payment account from pwa_payment_account_proposals (V162).
- records:Object.freeze([...collectionTables,'Cash Holders','Cash Ledger','Cash Pool Contributions','Settlements','Partners','Business Expenses','r008_cash_account_cutover','pwa_payment_commands','Statistics#identity','Daily Analytics#content','pwa_payment_account_proposals']),
+ // R226: the borrower records and list rows carry the Instagram accounts and avatarVersion from borrower_ig_accounts (V170).
+ records:Object.freeze([...collectionTables,'Cash Holders','Cash Ledger','Cash Pool Contributions','Settlements','Partners','Business Expenses','r008_cash_account_cutover','pwa_payment_commands','Statistics#identity','Daily Analytics#content','pwa_payment_account_proposals','borrower_ig_accounts']),
  // R146: the collection list mark and detail card read pwa_group_chat_summaries (V146); records does not.
  // R149: its items also carry the reading user's chatSeenAt from pwa_group_chat_seen (V147).
  // R165: the detail carries the borrower's refresh request from pwa_group_chat_refresh_requests (V150).
- collection:Object.freeze([...collectionTables,'pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests']),
+ // R226: its items carry avatarVersion from borrower_ig_accounts (V170).
+ collection:Object.freeze([...collectionTables,'pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests','borrower_ig_accounts']),
  cash:Object.freeze(cashTables),
  // Management shows the analytics itself, so it hashes them like every other table.
  management:Object.freeze([...new Set([...cashTables,'Charges','Loan Assessment SQL Lab','Daily Analytics','Statistics'])]),
@@ -34,14 +36,16 @@ export const offlineDeterministicPages=Object.freeze({records:32,collection:2,ca
 const domainNames=Object.keys(offlineSourceTables);
 const allSources=[...new Set(Object.values(offlineSourceTables).flat())];
 // Each table's primary key; every other listed table is keyed by "Row ID".
-const primaryKeys={pwa_payment_account_proposals:'borrower_id',pwa_group_chat_summaries:'borrower_id',pwa_group_chat_seen:'borrower_id',pwa_group_chat_refresh_requests:'borrower_id',pwa_payment_commands:'request_id',r008_cash_account_cutover:'"Ref Cash Account"','Cash Statement Context':'"Ref Partner"'};
+const primaryKeys={borrower_ig_accounts:'id',pwa_payment_account_proposals:'borrower_id',pwa_group_chat_summaries:'borrower_id',pwa_group_chat_seen:'borrower_id',pwa_group_chat_refresh_requests:'borrower_id',pwa_payment_commands:'request_id',r008_cash_account_cutover:'"Ref Cash Account"','Cash Statement Context':'"Ref Partner"'};
 /** One aggregate per source, order-independent (no sort): row count plus the sum of a 64-bit
  * hash per row. (key, xmin) detects what to_jsonb(row)||xmin did: every INSERT, UPDATE or
  * DELETE creates or removes a tuple version with a fresh xmin, edit-then-revert included. */
 function sourceSql(source){
  const [table,mode]=source.split('#'),key=`s.${primaryKeys[table]??'"Row ID"'}::text`;
  const value=mode==='identity'?`${key}||':'||coalesce(s."Statistics ID"::text,'')`:mode==='content'?`(to_jsonb(s)-'Generated At')::text`:`${key}||':'||s.xmin::text`;
- const where=mode==='content'?` WHERE s."Snapshot Date">=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date-31`:'';
+ // R226: an account in state removing has left its borrower (its change was logged then, under the old borrower); the
+ // command service deleting its photo and row afterwards logs no key, so those rows are left out of the fingerprint.
+ const where=mode==='content'?` WHERE s."Snapshot Date">=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date-31`:table==='borrower_ig_accounts'?` WHERE s.state<>'removing'`:'';
  return `SELECT '${source}' AS relation,count(*)::text||':'||coalesce(sum(hashtextextended(${value},0)),0)::text AS fingerprint FROM public."${table}" s${where}`;
 }
 const queries=new Map();
@@ -55,7 +59,8 @@ const fingerprintQuery=sources=>{const key=sources.join('\n');if(!queries.has(ke
 // R165: pwa_group_chat_refresh_requests (V150) likewise (one row per borrower).
 // R211: pwa_payment_account_proposals (V162) likewise; its fingerprint key is the borrower (one row per borrower and day,
 // insert-only, so (borrower, xmin) with the row count detects every write).
-const optionalSources=Object.freeze(['pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests','pwa_payment_account_proposals']);
+// R226: borrower_ig_accounts (V170) likewise; its fingerprint key is the account id (a borrower has several rows).
+const optionalSources=Object.freeze(['pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests','pwa_payment_account_proposals','borrower_ig_accounts']);
 /** The requested sources this database has: every required one, and each optional one that exists and is readable. */
 async function availableSources(client,sources){
  const wanted=optionalSources.filter(table=>sources.includes(table));if(!wanted.length)return sources;
@@ -90,7 +95,9 @@ async function readSourceFingerprints(client,sources){
 // installed bundle walks once so a saved borrower record gains the field.
 // R219: v21, a loan's related payment rows carry paymentAmount and a payment across loans lists this loan's share as its
 // amount; every installed bundle walks once so no saved list keeps a split payment's whole amount.
-export const OFFLINE_DATASET_SHAPE='business-offline-v21';
+// R226: v22, the borrower records carry details.igAccounts, igAccountsVersion and avatarVersion and the borrower list and
+// collection items carry avatarVersion; every installed bundle walks once so a saved row gains the fields.
+export const OFFLINE_DATASET_SHAPE='business-offline-v22';
 const SHAPE_STAMP='5a9e'+Number(OFFLINE_DATASET_SHAPE.slice(OFFLINE_DATASET_SHAPE.lastIndexOf('-v')+2)).toString(16).padStart(4,'0');
 /** The 64-hex version with the current shape stamped into its last 8 digits. */
 export const shapedVersion=hash=>hash.slice(0,56)+SHAPE_STAMP;

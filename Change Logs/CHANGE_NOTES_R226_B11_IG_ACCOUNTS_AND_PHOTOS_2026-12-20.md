@@ -1,0 +1,73 @@
+# Change notes — R226 B11 Instagram accounts and profile photos (V170), 20 December 2026
+
+## Purpose
+Show a borrower's Instagram profile photo as the avatar and let one borrower have several Instagram accounts. Owner authority: Will, 20 December 2026, "Approve and start B11". Batch state: building; DEV only. R226 is the Open release.
+
+Owner design decisions of 18 to 20 December 2026:
+- Each borrower has a list of Instagram accounts; the first is the primary.
+- Daily amounts and acknowledgments go to the group; group membership is tracked per borrower, by group.
+- The avatar is the primary account's photo.
+- An unknown account is flagged for Will to confirm; it is never linked automatically.
+- Only the latest photo is kept; it is deleted on unlink or borrower removal, and after 30 days without a refresh ("30 days is fine").
+- Muse (the owner's Instagram messaging tool) fetches photos with its existing account; no new identity.
+- Slips from a secondary account stay unidentified for now (accepted for now), with no change to the integration agent.
+
+## Changes
+Approved scope: a new table `public.borrower_ig_accounts` (migration V170), a `SELECT` grant on it for `metabase_borrower_reader` (PROD only), two Muse routes on the command service, a private photo bucket, and a deploy covering SQL, services, Hosting and Terraform. No new column on an existing table and no write grant to any Muse login.
+
+Design reference (Archie's design of 19 December 2026, summarised; the working file is not a repository document):
+- Data model: one table with `id`, `borrower_id` (null only while `removing`), `username` (lower case, no `@`), `igsid`, `state` (`linked`, `pending`, `rejected`, `removing`), `position` (1 is primary, `linked` only), `source` (`migration`, `owner`, `muse`), seen and decision timestamps, and the single current photo's hash, type, size and fetch time. A username links to at most one borrower; `"Borrowers"."Instagram Username"` stays and always equals the primary's username, so the agent, Muse, the DM link and reports keep working. Existing usernames migrate as position 1; duplicate usernames across borrowers give the earliest borrower the link and the others a `pending` row for Will.
+- Reads: the borrower record carries `igAccounts`; list rows carry `avatarVersion`; `GET /api/borrowers/{id}/avatar?v=` serves the photo bytes privately (session and borrower access, `private, immutable`, fixed content type, `nosniff`); `GET /api/ig-accounts/pending` lists flagged accounts. The offline dataset moves up one version.
+- Writes by Will through the existing operation pipeline (audit, `requestId` idempotency, version conflict): `borrower.ig-account-link`, `-unlink`, `-set-primary`, `-confirm`, `-reject` (hyphenated as built). Unlinking the primary promotes the next; unlinking the last clears the username; unlink and borrower removal delete the photo.
+- Muse handoff on the command service, off by default (`MUSE_HANDOFF_ENABLED`): `POST /internal/muse/ig-accounts` for observations (an unknown account becomes `pending` once, a rejected one is ignored) and `PUT` or `DELETE /internal/muse/ig-accounts/{id}/photo` (raw bytes with `X-Content-SHA256`, JPEG or PNG by magic bytes, at most 512 KB, linked accounts only). Caller identity is Muse's existing Google service account, checked by exact email and subject held as plain Terraform environment variables; every call is logged without the bytes. The repository does not record that account, so Forge confirms it from IAM metadata before build (never the key); if it is not a Google service-account key, the fallback is a fixed token for the two routes, not a database write grant.
+- Screens (R225 patterns): the avatar in Collection and Borrowers rows and the borrower header with initials as the fallback; an "Instagram Accounts" group on the borrower detail (Make Primary, Open Chat, Unlink, Add Account); "Needs Confirmation" with Confirm and Not Theirs; a More row "Accounts to Confirm" shown above zero; Thai for every string.
+- Storage: a private bucket, one object per account, readable and writable only by the command service identity, versioning and soft delete off so a delete is final (Forge reads the existing bucket settings before choosing); refreshed daily by Muse; a photo not refreshed for 30 days is deleted at the next Muse call.
+- Outside the app: Muse reads the new table, posts observations and uploads photos; the integration agent is untouched, so a slip from a secondary account arrives as an unidentified sender, as today.
+- Risks: a face photo and an Instagram id are new personal data (private storage, latest only, deletion rules, nothing stored for unconfirmed accounts, no photo in logs, backups or the offline dataset); the official API gives `profile_pic` only for people who messaged the business directly, so many borrowers will keep initials; a wrong confirm attributes another person's messages (never automatic, one-step unlink, every link journaled); duplicate PROD usernames are counted before promotion; DEV uses synthetic accounts and images only.
+- Test plan: a disposable-cluster SQL test (`Test-BorrowerIgAccounts.sql`, migration from seeded usernames, uniqueness, operations replayed by `requestId`, the username column equals the primary, grants and the access matrix); unit tests for the operations, the avatar route and the Muse routes; PWA unit tests and one e2e spec on `mobile-webkit` and `desktop-chromium`; a DEV proof through the guarded runner with one synthetic account and image; one push, the pull request's `Development checks` as the broad run.
+
+Small items carried from R225's deferred list:
+- "Received" becomes เงินที่ได้รับ.
+- The status counts' aria-label becomes การเก็บเงิน.
+- Sign Out stays reachable in the sidebar with a group open.
+
+Build record (Byte, 20 December 2026; uncommitted, DEV only, nothing deployed):
+- Migration V170 [`borrower_ig_accounts`](../database/migrations/V170__borrower_ig_accounts.sql): the table, its helper routines, the observe and apply routines, triggers on `"Borrowers"` and the five operations in `pwa_submit_operation_v2` (other operations keep their canonical text, so recorded journals replay unchanged). The `metabase_borrower_reader` SELECT is granted in PROD only. SQL tests `scripts/database/Test-BorrowerIgAccounts-Before.sql` and `Test-BorrowerIgAccounts.sql` are wired into `Test-CI.ps1` and the access matrix; the schema digest is rebuilt.
+- Operations: `borrower.ig-account-link`, `-unlink`, `-set-primary`, `-confirm`, `-reject`. Reads: `GET /api/ig-accounts/pending` (no query string) and `GET /api/borrowers/{id}/avatar?v=` (exactly `v=<avatarVersion>`, `private, no-cache`, `nosniff`); the borrower record carries `igAccounts` and list rows `avatarVersion`. Offline data shape v22.
+- Muse routes `POST /internal/muse/ig-accounts` and `PUT` or `DELETE /internal/muse/ig-accounts/{id}/photo` in `services/muse/handoff.mjs`, off by default (`muse_handoff.enabled=false`; every path answers 404 while off); the caller is Muse's existing service account, checked by exact email and subject of a Google-signed ID token.
+- Photo storage: DEV bucket `mw-credit-app-dev-ig-photos-737787224638`, prefix `ig-profile-photos/dev/` (Terraform `infrastructure/dev/ig-photos.tf`; the PROD file `infrastructure/production/ig-photos.tf` is written, not applied). Retention: a photo is deleted after 30 days without refresh, backed by a 35-day storage lifecycle rule; Muse re-sends a still-current photo after 12 hours as a refresh.
+- PWA: avatars, the Instagram Accounts group, Needs Confirmation and the More row for accounts to confirm; the three small items above (the Received label, the status counts label, Sign Out in the sidebar with a group open).
+- Owner decisions: a slip from a secondary account stays unidentified (accepted for now); there is no integration-agent change.
+
+Fix round (after verification, uncommitted, DEV only):
+- Chase's finding D1: V170's backfill aborted the whole migration when a borrower's Instagram Username held a control character or exceeded 1024 bytes (table CHECK). Fixed: such values are skipped, a NOTICE lists only their Row IDs, and the Borrowers column keeps its value; hostile rows were added to the migration test.
+- D1 is fixed. Echo's UX-01 to UX-10 and UX-12 are fixed; UX-11 and UX-13 are deferred.
+- New desktop sidebar row "Accounts to Confirm". Pasted Instagram profile URLs are turned into usernames in the PWA.
+- API: the avatar response is `Cache-Control: private, no-cache`; pending items carry `avatarVersion`; `PATCH /api/borrower-records` may answer 422 `instagram_account_linked` or `instagram_username_invalid`.
+- V170: the backfill skips usernames that cannot be stored; new or changed usernames must match `[a-z0-9._]{1,30}` and not be only dots (unchanged legacy values allowed); pending rows for a username are retired when it becomes a primary through a link, a confirm or a rename (see the database README).
+- Behaviour notes. L3: unlink lets Muse flag the account again when it next sees it; only Not Theirs (reject) keeps it from being suggested. Intended. L7: photo cleanup runs on traffic (after borrower writes and Muse calls, 30-day refresh window); the 35-day bucket lifecycle rule is the backstop.
+
+## Checks
+| Command | Result |
+| --- | --- |
+| `npm run check:docs` | Pass at the opening of this note |
+| `npm test` (Byte) | 1666 pass, 1 skipped, 0 fail |
+| SQL lab V169 to head (Byte) | Passed |
+| ig-accounts tests (Byte) | 27 passed |
+| w5 (Byte) | Passed |
+| Chase re-verification, CI | To come |
+
+Batch results (SQL lab, service and PWA tests, CI, DEV proof): to fill as the batch lands.
+
+## Not run
+Nothing has run yet; the batch is being built.
+
+## Recovery
+Git baseline `main` `1abb0dce` (R225 closure). Nothing is deployed yet. After V170 is applied the new table is unused by older code, so the previous services and Hosting keep working with it present; a database-level rollback restores the verified backup ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
+
+## Open questions
+- Muse service account scope (open, deferred by the owner): `muse-secret-reader` holds project-wide Secret Manager `secretAccessor` and `viewer`, so it can read every secret, including the PROD database admin password, and its user-managed key (created 27 November 2026) never expires. On 20 December 2026 the owner deferred narrowing it ("Leave it for now"). Narrowing to the secrets Muse needs, or replacing the key with keyless identity, is still to decide. No key material and no subject number of the account is recorded in Git.
+- Forge confirms from IAM metadata that Muse's existing account is a Google service account (the repository does not record it) and notes its email and subject; the fallback is described above.
+
+## Remaining work
+Everything: Archie's design is approved; Byte builds, Chase verifies, Echo reviews once on the local build, Forge deploys to DEV (SQL, services, Hosting, Terraform, bucket). Owner acceptance of R225 is still pending.

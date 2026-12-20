@@ -102,3 +102,48 @@ test('W5 desktop sidebar fits 1280×800 with sign-out separated from language',a
  // UX-R225-B7-01: the sidebar's secondary buttons ("Saved changes: none") read at 4.5:1 or better on the glass panel.
  for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme});for(const button of await nav.locator('.live-account-controls .secondary-button').filter({visible:true}).all())expect(await labelContrast(button),scheme+' '+await button.textContent()).toBeGreaterThanOrEqual(4.5)}
 });
+
+// R226 B11 (owner, Will): with a navigation group open (here every group, the tallest case) and one of its pages showing, the
+// sidebar's account controls stay pinned at its bottom: Sign Out is in view and is what a tap at its centre reaches.
+// R226 B11 (Echo UX-05): with accounts flagged, the sidebar lists "Accounts to Confirm" with its count after Review; it opens
+// the list in the main pane, and Sign Out stays pinned at 1280×800 with every group open.
+test('W5 desktop sidebar: Accounts to Confirm after Review with its count; Sign Out stays pinned with every group open',async({page},info)=>{
+ test.skip(deviceClass(info)!=='computer','Desktop sidebar only');await page.setViewportSize({width:1280,height:800});await page.emulateMedia({colorScheme:'light'});await setup(page,false);
+ let pendingReads=0;
+ await page.route('https://mw-credit-app-command-dev-test.run.app/api/ig-accounts/pending',r=>{pendingReads++;return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,count:3,items:[
+  {id:'w5-p1',borrowerId:'w5-B',username:'synthetic.flagged',borrowerName:'W5 Synthetic Borrower',borrowerDescription:null,firstSeenAt:null,lastSeenAt:null,avatarVersion:null}]})})});
+ await page.getByRole('button',{name:'Continue with Google',exact:true}).click();await chooseLanguage(page,'EN');
+ const nav=page.locator('.live-desktop-nav'),row=nav.getByRole('button',{name:'Accounts to Confirm, 3',exact:true});
+ await expect(row).toBeVisible();await expect(row.locator('.live-nav-count')).toHaveText('3');
+ // After Review when the session lists it; this synthetic session is no reviewer, so the row ends the list.
+ const place=await row.evaluate(e=>({review:!!e.parentElement!.querySelector(':scope > button[aria-label^="Review"]'),previous:e.previousElementSibling?.getAttribute('aria-label')??'',last:e===e.parentElement!.lastElementChild}));
+ if(place.review)expect(place.previous,'the row follows Review').toMatch(/^Review/);else expect(place.last,'without Review the row is last').toBe(true);
+ for(const toggle of await nav.locator('.nav-group-toggle').all())if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
+ const rows=nav.locator('.live-vertical-nav');await rows.evaluate(e=>{e.scrollTop=0});
+ const signOut=nav.getByRole('button',{name:'Sign Out',exact:true});await expect(signOut).toBeVisible();
+ const reach=await signOut.evaluate(button=>{const box=button.getBoundingClientRect(),hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);return {inside:box.top>=0&&box.bottom<=innerHeight,hit:!!hit&&(hit===button||button.contains(hit))}});
+ expect(reach).toEqual({inside:true,hit:true});
+ // It opens the same list in the main pane; another sidebar row leaves it.
+ await row.scrollIntoViewIfNeeded();await row.click();await expect(row).toHaveAttribute('aria-current','page');
+ await expect(page.locator('.ig-confirm-view .ig-confirm-open strong')).toHaveText(['W5 Synthetic Borrower']);
+ expect(pendingReads).toBeGreaterThanOrEqual(2);
+ await nav.locator('.nav-group-item[aria-label="Partners"]').click();await expect(page.locator('.ig-confirm-view')).toHaveCount(0);await expect(row).not.toHaveAttribute('aria-current','page');
+});
+test('W5 desktop sidebar keeps Sign Out reachable at 1280×800 with a group open',async({page},info)=>{
+ test.skip(deviceClass(info)!=='computer','Desktop sidebar only');await page.setViewportSize({width:1280,height:800});await page.emulateMedia({colorScheme:'light'});await setup(page);
+ const nav=page.locator('.live-desktop-nav'),toggles=nav.locator('.nav-group-toggle');
+ await expect(toggles.first()).toBeVisible();
+ for(const toggle of await toggles.all())if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
+ for(const toggle of await toggles.all())await expect(toggle).toHaveAttribute('aria-expanded','true');
+ // A page inside a group shows (Partners, which renders on this shell's synthetic answers), the rows scrolled back to their top.
+ const row=nav.locator('.nav-group-item[aria-label="Partners"]');const label=await row.getAttribute('aria-label');await row.click();await expect(row).toHaveAttribute('aria-current','page');
+ const rows=nav.locator('.live-vertical-nav');
+ expect(await rows.evaluate(e=>e.scrollHeight>e.clientHeight),'the open groups overflow the rows').toBe(true);await rows.evaluate(e=>{e.scrollTop=0});
+ expect(await nav.evaluate(e=>e.scrollHeight<=e.clientHeight),'the sidebar itself does not scroll').toBe(true);
+ const signOut=nav.getByRole('button',{name:'Sign Out',exact:true});await expect(signOut).toBeVisible();
+ const reach=await signOut.evaluate(button=>{const box=button.getBoundingClientRect(),hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);return {inside:box.top>=0&&box.bottom<=innerHeight,hit:!!hit&&(hit===button||button.contains(hit))}});
+ expect(reach,label??'').toEqual({inside:true,hit:true});
+ // The rows still scroll above the pinned controls: the last row can be scrolled clear of them.
+ await rows.evaluate(e=>{e.scrollTop=e.scrollHeight});const clear=await page.evaluate(()=>{const rows=[...document.querySelectorAll('.live-desktop-nav .nav-group-item')],last=rows[rows.length-1].getBoundingClientRect(),controls=document.querySelector('.live-desktop-nav .live-account-controls')!.getBoundingClientRect();return last.bottom<=controls.top+1});
+ expect(clear).toBe(true);
+});

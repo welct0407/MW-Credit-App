@@ -4,6 +4,7 @@ import {PAYMENT_LIGHTS_READY,paymentLightsSql} from './payment-lights.mjs';
 import {BCG_CATEGORY_READY,readBcgCategoriesFenced} from './bcg-category.mjs';
 import {CLOSING_AMOUNT_READY,readClosingAmountsFenced,closingAmountOf} from './closing-amount.mjs';
 import {PROPOSED_ACCOUNT_READY,readProposedAccountsFenced,proposedAccountOf} from './proposed-account.mjs';
+import {IG_ACCOUNTS_READY,readIgAccountsFenced,igAccountsOf} from './ig-accounts.mjs';
 import {validIgGroupUrl,validIgGroupInviteLink} from '../api/collection-read-contract.mjs';
 export const borrowerFields=Object.freeze({name:'Borrower Name',description:'Description',communicationName:'Communication Name',instagramUsername:'Instagram Username',city:'City',workingLocation:'Working Location',address:'Address',hidden:'Hidden Flag',referrerId:'Ref Referrer',preferredReceivingAccountId:'Ref Preferred Receiving Cash Account',note:'Borrower Note'});
 // Optional inputs, in the canonical order after the fields (pwa_submit_operation_v2 appends each only when present).
@@ -47,14 +48,16 @@ const failure=(status,code,item)=>({ok:false,status,code,...(item?{item}:{})});
  * when not given, the record reads its own behind the fence after the privilege probe (CLOSING_AMOUNT_READY).
  * R211: details.proposedPaymentAccount (proposed-account.mjs) the same way. options.proposedAccount: a Map from
  * readProposedAccounts (no entry: no proposal today, null) or null (the field left out); when not given, the record reads
- * its own behind the fence after the privilege probe (PROPOSED_ACCOUNT_READY). */
+ * its own behind the fence after the privilege probe (PROPOSED_ACCOUNT_READY).
+ * R226: details.igAccounts, igAccountsVersion and avatarVersion (ig-accounts.mjs) the same way. options.igAccounts: a Map
+ * from readIgAccounts (no entry: no account) or null (the fields left out). */
 export async function readBorrowerRecord(client,id,lock=false,options={}){
- const row=(await client.query(`SELECT b."Row ID" AS id,${columns},${PAYMENT_LIGHTS_READY} AS "lightsReady",${Object.hasOwn(options,'bcgCategory')?'':`${BCG_CATEGORY_READY} AS "bcgReady",`}${Object.hasOwn(options,'closingAmount')?'':`${CLOSING_AMOUNT_READY} AS "closingReady",`}${Object.hasOwn(options,'proposedAccount')?'':`${PROPOSED_ACCOUNT_READY} AS "proposalReady",`}b."Creation Date"::text AS "createdDate",b."AI Collection Enabled" AS "aiCollectionEnabled",to_jsonb(b)?'Referral Rebate Rate' AS "termsPresent",(to_jsonb(b)->>'Referral Rebate Rate')::float8 AS "referralRebateRate",(to_jsonb(b)->>'Referral Rebate Cap')::float8 AS "referralRebateCap",to_jsonb(b)?'IG Group URL' AS "igPresent",to_jsonb(b)?'IG Group Invite Link' AS "invitePresent",to_jsonb(b)->>'IG Group URL' AS "igGroupUrl",to_jsonb(b)->>'IG Group Invite Link' AS "igGroupInviteLink",to_jsonb(b)?'AI Messages Enabled' AS "messagesPresent",(to_jsonb(b)->'AI Messages Enabled')='true'::jsonb AS "aiMessagesEnabled",${versionSql} AS version FROM public."Borrowers" b WHERE b."Row ID"=$1${lock?' FOR UPDATE':''}`,[id])).rows[0];
+ const row=(await client.query(`SELECT b."Row ID" AS id,${columns},${PAYMENT_LIGHTS_READY} AS "lightsReady",${Object.hasOwn(options,'bcgCategory')?'':`${BCG_CATEGORY_READY} AS "bcgReady",`}${Object.hasOwn(options,'closingAmount')?'':`${CLOSING_AMOUNT_READY} AS "closingReady",`}${Object.hasOwn(options,'proposedAccount')?'':`${PROPOSED_ACCOUNT_READY} AS "proposalReady",`}${Object.hasOwn(options,'igAccounts')?'':`${IG_ACCOUNTS_READY} AS "igAccountsReady",`}b."Creation Date"::text AS "createdDate",b."AI Collection Enabled" AS "aiCollectionEnabled",to_jsonb(b)?'Referral Rebate Rate' AS "termsPresent",(to_jsonb(b)->>'Referral Rebate Rate')::float8 AS "referralRebateRate",(to_jsonb(b)->>'Referral Rebate Cap')::float8 AS "referralRebateCap",to_jsonb(b)?'IG Group URL' AS "igPresent",to_jsonb(b)?'IG Group Invite Link' AS "invitePresent",to_jsonb(b)->>'IG Group URL' AS "igGroupUrl",to_jsonb(b)->>'IG Group Invite Link' AS "igGroupInviteLink",to_jsonb(b)?'AI Messages Enabled' AS "messagesPresent",(to_jsonb(b)->'AI Messages Enabled')='true'::jsonb AS "aiMessagesEnabled",${versionSql} AS version FROM public."Borrowers" b WHERE b."Row ID"=$1${lock?' FOR UPDATE':''}`,[id])).rows[0];
  if(!row)return null;
  // R120: before V135 the record has no terms (absent, not null), so a client never sends a term it could not show.
  // R153: the same for the group chat link before V148, so an edit never clears a link it could not show.
  // R210: and the AI Messages flag before V161, so an edit never sends a flag it could not show.
- const {termsPresent,igPresent,invitePresent,messagesPresent,lightsReady,bcgReady,closingReady,proposalReady,...record}=row;if(!termsPresent){delete record.referralRebateRate;delete record.referralRebateCap;}if(!igPresent)delete record.igGroupUrl;if(!invitePresent)delete record.igGroupInviteLink;if(!messagesPresent)delete record.aiMessagesEnabled;
+ const {termsPresent,igPresent,invitePresent,messagesPresent,lightsReady,bcgReady,closingReady,proposalReady,igAccountsReady,...record}=row;if(!termsPresent){delete record.referralRebateRate;delete record.referralRebateCap;}if(!igPresent)delete record.igGroupUrl;if(!invitePresent)delete record.igGroupInviteLink;if(!messagesPresent)delete record.aiMessagesEnabled;
  const terms=termsPresent&&await hasTermsFunction(client);
 
  // R140 (V143): expensesOwedAmount and expensesOwedCount, the manual expenses pending payment whose payee is this borrower
@@ -95,6 +98,10 @@ export async function readBorrowerRecord(client,id,lock=false,options={}){
  Object.assign(details,closingAmountOf(amounts,id));
  const proposals=Object.hasOwn(options,'proposedAccount')?options.proposedAccount:proposalReady===true?await readProposedAccountsFenced(client,[id]):null;
  Object.assign(details,proposedAccountOf(proposals,id));
+ // R226 (V170): igAccounts (linked by position, the first the primary, then pending), igAccountsVersion (the expected
+ // version of the account operations) and avatarVersion, the same way; left out when the accounts cannot be read.
+ const accounts=Object.hasOwn(options,'igAccounts')?options.igAccounts:igAccountsReady===true?await readIgAccountsFenced(client,[id]):null;
+ Object.assign(details,igAccountsOf(accounts,id));
  return {...record,details};
 }
 /** Owner rule (W5): every borrower has a name (create/update input, checked before any write) and a loan is created
@@ -118,7 +125,7 @@ export async function mutateBorrowerRecord(client,operation,id,input,markAttempt
  // keeps them: its replay answers with this read, which must be the same body as the original create's answer.
  // R206: never the BCG category in this path (bcgCategory:null, the field left out): no view read or savepoint in a write.
  // R208: nor the closing amount (closingAmount:null). R211: nor the proposed account (proposedAccount:null).
- const current=await readBorrowerRecord(client,id,true,operation==='create'?{bcgCategory:null,closingAmount:null,proposedAccount:null}:{paymentLights:null,bcgCategory:null,closingAmount:null,proposedAccount:null});
+ const current=await readBorrowerRecord(client,id,true,operation==='create'?{bcgCategory:null,closingAmount:null,proposedAccount:null,igAccounts:null}:{paymentLights:null,bcgCategory:null,closingAmount:null,proposedAccount:null,igAccounts:null});
  if(operation==='create'&&current){const matches=Object.keys(fields).every(key=>current[key]===fields[key]);return matches?{ok:true,value:{item:current}}:failure(409,'record_conflict',current);}
  if(operation!=='create'&&!current)return failure(404,'not_found');
  if(current&&current.version!==input.expectedVersion)return failure(409,'record_conflict',current);
@@ -140,6 +147,6 @@ export async function mutateBorrowerRecord(client,operation,id,input,markAttempt
   else if(operation==='create')await client.query(`INSERT INTO public."Borrowers" ("Row ID",${writeColumns.map(column=>`"${column}"`).join(',')},"Creation Date") VALUES ($1,${writeKeys.map((_,i)=>'$'+(i+2)).join(',')},(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date)`,[id,...writeKeys.map(key=>fields[key])]);
   else await client.query(`UPDATE public."Borrowers" SET ${writeColumns.map((column,i)=>`"${column}"=$${i+2}`).join(',')} WHERE "Row ID"=$1`,[id,...writeKeys.map(key=>fields[key])]);
   await client.query('RELEASE SAVEPOINT borrower_write');
- }catch(error){await client.query('ROLLBACK TO SAVEPOINT borrower_write');if(['23503','23514','23502'].includes(error.code))return failure(422,'record_requires_reconciliation');throw error;}
- return {ok:true,value:operation==='delete'?{deleted:true,id}:{item:await readBorrowerRecord(client,id,false,{bcgCategory:null,closingAmount:null,proposedAccount:null})}};
+ }catch(error){await client.query('ROLLBACK TO SAVEPOINT borrower_write');if(['23503','23514','23502'].includes(error.code))return failure(422,'record_requires_reconciliation');/* R226 (V170): the sync trigger refuses a username linked to another borrower, or a new or changed one outside the link rule */if(error.code==='P5B04')return failure(422,error.message==='Instagram username invalid'?'instagram_username_invalid':'instagram_account_linked');throw error;}
+ return {ok:true,value:operation==='delete'?{deleted:true,id}:{item:await readBorrowerRecord(client,id,false,{bcgCategory:null,closingAmount:null,proposedAccount:null,igAccounts:null})}};
 }

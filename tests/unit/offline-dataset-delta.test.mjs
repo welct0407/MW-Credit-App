@@ -118,6 +118,10 @@ function syntheticRecordsClient({fingerprint='stable',onQuery,versions=null}={})
   // (pwa_payment_account_proposals, V162); this fixture has neither the table nor a proposal.
   if(sql.startsWith("SELECT CASE WHEN to_regclass('public.pwa_payment_account_proposals')"))return {rows:[{ready:false}]};
   if(sql.startsWith('SELECT name FROM unnest($1::text[]) name WHERE COALESCE(has_table_privilege('))return {rows:[]};
+  // R226: the Instagram accounts probe (readIgAccounts) and the avatar column guard (markAvatarVersions); this fixture has
+  // no borrower_ig_accounts table.
+  if(sql.startsWith("SELECT CASE WHEN to_regclass('public.borrower_ig_accounts')"))return {rows:[{ready:false}]};
+  if(sql.includes("to_regclass('public.borrower_ig_accounts')::oid AS oid"))return {rows:[{allowed:false}]};
   throw Error('Unexpected SQL: '+sql.slice(0,120));
  }};
 }
@@ -170,20 +174,21 @@ test('per-domain source sets keep every table a domain reads and leave out analy
  const has=(domain,source)=>offlineSourceTables[domain].includes(source);
  for(const domain of ['records','collection','cash','management'])for(const source of ['Cash Account Daily Analytics','r005_cash_cutover_sources'])assert.equal(has(domain,source),false,domain+' '+source);
  // The records dashboard reads olap_portfolio_summary: Statistics by row identity, Daily Analytics by content.
- for(const source of ['Borrowers','Loans','Charges','Payments','Payment Allocations','Repayments','Business Expenses','Cash Accounts','Cash Holders','Cash Ledger','Cash Pool Contributions','Settlements','Partners','r008_cash_account_cutover','pwa_payment_commands','Statistics#identity','Daily Analytics#content','pwa_payment_account_proposals'])assert.ok(has('records',source),source); // R211: the proposals (V162)
+ for(const source of ['Borrowers','Loans','Charges','Payments','Payment Allocations','Repayments','Business Expenses','Cash Accounts','Cash Holders','Cash Ledger','Cash Pool Contributions','Settlements','Partners','r008_cash_account_cutover','pwa_payment_commands','Statistics#identity','Daily Analytics#content','pwa_payment_account_proposals','borrower_ig_accounts'])assert.ok(has('records',source),source); // R211: the proposals (V162); R226: the Instagram accounts (V170)
  assert.equal(has('records','Statistics'),false);assert.equal(has('records','Daily Analytics'),false);
- assert.deepEqual([...offlineSourceTables.collection].sort(),['Borrowers','Cash Accounts','Charges','Loans','Payment Allocations','Payments','Repayments','pwa_group_chat_refresh_requests','pwa_group_chat_seen','pwa_group_chat_summaries']); // R146: the group chat summaries (V146); R149: the seen values (V147); R165: the refresh requests (V150)
+ assert.deepEqual([...offlineSourceTables.collection].sort(),['Borrowers','Cash Accounts','Charges','Loans','Payment Allocations','Payments','Repayments','borrower_ig_accounts','pwa_group_chat_refresh_requests','pwa_group_chat_seen','pwa_group_chat_summaries']); // R146: the group chat summaries (V146); R149: the seen values (V147); R165: the refresh requests (V150); R226: the Instagram accounts (V170)
  for(const source of ['Cash Statement Context','Borrowers','Cash Ledger','r008_cash_account_cutover'])assert.ok(has('cash',source),source);
  for(const source of ['Daily Analytics','Statistics','Loan Assessment SQL Lab','Charges',...offlineSourceTables.cash])assert.ok(has('management',source),source);
  for(const domain of ['collection','cash'])for(const source of ['Daily Analytics','Statistics','pwa_payment_commands'])assert.equal(offlineSourceTables[domain].some(item=>item.startsWith(source)),false,domain+' '+source);
 });
 test('fingerprint SQL keys each table by its primary key, aggregates without a sort and runs once for all domains',async()=>{
- const sql=[];const client={query:async query=>{if(query.includes('has_table_privilege(to_regclass'))return {rows:[{name:'pwa_group_chat_summaries'},{name:'pwa_group_chat_seen'},{name:'pwa_group_chat_refresh_requests'},{name:'pwa_payment_account_proposals'}]};sql.push(query);return {rows:query.split(' UNION ALL ').map(part=>({relation:/^SELECT '([^']+)'/.exec(part)[1],fingerprint:'1:42'}))}}};
+ const sql=[];const client={query:async query=>{if(query.includes('has_table_privilege(to_regclass'))return {rows:[{name:'pwa_group_chat_summaries'},{name:'pwa_group_chat_seen'},{name:'pwa_group_chat_refresh_requests'},{name:'pwa_payment_account_proposals'},{name:'borrower_ig_accounts'}]};sql.push(query);return {rows:query.split(' UNION ALL ').map(part=>({relation:/^SELECT '([^']+)'/.exec(part)[1],fingerprint:'1:42'}))}}};
  const versions=await readOfflineSourceVersions(client,actor,stamp.businessDate);
  assert.equal(sql.length,1);const query=sql[0];
  assert.doesNotMatch(query,/ORDER BY|string_agg|to_jsonb\(s\)::text\|\|/);assert.match(query,/hashtextextended\(s\."Row ID"::text\|\|':'\|\|s\.xmin::text,0\)/);
  assert.match(query,/s\.request_id::text\|\|':'\|\|s\.xmin::text[\s\S]*FROM public\."pwa_payment_commands" s/);
  assert.match(query,/s\.borrower_id::text\|\|':'\|\|s\.xmin::text[\s\S]*FROM public\."pwa_group_chat_refresh_requests" s/,'R165: keyed by its borrower');
+ assert.match(query,/'borrower_ig_accounts' AS relation[^\n]*s\.id::text\|\|':'\|\|s\.xmin::text[\s\S]*FROM public\."borrower_ig_accounts" s WHERE s\.state<>'removing'/,'R226: keyed by the account, without the rows leaving');
  assert.match(query,/s\."Ref Cash Account"::text\|\|':'\|\|s\.xmin::text[\s\S]*FROM public\."r008_cash_account_cutover" s/);
  assert.match(query,/s\."Ref Partner"::text\|\|':'\|\|s\.xmin::text[\s\S]*FROM public\."Cash Statement Context" s/);
  assert.match(query,/'Statistics#identity'[\s\S]*coalesce\(s\."Statistics ID"::text,''\)[\s\S]*FROM public\."Statistics" s(?! WHERE)/);
@@ -271,7 +276,8 @@ test('an absent or unreadable optional source is left out of the fingerprint; th
  for(const domain of ['records','cash','management'])assert.equal(withTable.versions[domain],withBoth.versions[domain],domain+' does not depend on the seen table');
  assert.match(withTable.statements[0],/s\.borrower_id::text\|\|':'\|\|s\.xmin::text[\s\S]*FROM public\."pwa_group_chat_summaries" s/);
  // The guard names only the optional tables a read wants: the chat tables for collection, R211's proposals for records.
- assert.deepEqual(without.guards,[[['pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests','pwa_payment_account_proposals']],[['pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests']],[['pwa_payment_account_proposals']]]);assert.equal(without.statements.length,3);
+ // R226: and the Instagram accounts (V170) for both.
+ assert.deepEqual(without.guards,[[['pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests','pwa_payment_account_proposals','borrower_ig_accounts']],[['pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests','borrower_ig_accounts']],[['pwa_payment_account_proposals','borrower_ig_accounts']]]);assert.equal(without.statements.length,3);
  assert.equal(without.versions.collection,without.collection);assert.equal(withTable.versions.collection,withTable.collection);
  assert.notEqual(without.collection,withTable.collection,'collection walks once when the table appears');
  for(const domain of ['records','cash','management'])assert.equal(without.versions[domain],withTable.versions[domain],domain+' does not depend on the table');
@@ -283,14 +289,21 @@ test('an absent or unreadable optional source is left out of the fingerprint; th
  assert.match(proposals.statements[0],/s\.borrower_id::text\|\|':'\|\|s\.xmin::text[\s\S]*FROM public\."pwa_payment_account_proposals" s/);
  assert.notEqual(without.records,proposals.records);assert.equal(proposals.versions.records,proposals.records);
  for(const domain of ['collection','cash','management'])assert.equal(without.versions[domain],proposals.versions[domain],domain+' does not depend on the proposals');
+ // R226: a database before V170 is fingerprinted without the Instagram accounts; records and collection walk once when the
+ // table appears, cash and management do not depend on it.
+ const accounts=await run(['borrower_ig_accounts']);
+ for(const statement of without.statements)assert.doesNotMatch(statement,/borrower_ig_accounts/);
+ assert.match(accounts.statements[0],/s\.id::text\|\|':'\|\|s\.xmin::text[\s\S]*FROM public\."borrower_ig_accounts" s WHERE s\.state<>'removing'/);
+ for(const domain of ['records','collection'])assert.notEqual(without.versions[domain],accounts.versions[domain],domain+' walks once when the accounts appear');
+ for(const domain of ['cash','management'])assert.equal(without.versions[domain],accounts.versions[domain],domain+' does not depend on the accounts');
 });
 // R158: v12. The collection items carry the group links (chatUrl, chatInviteUrl) and the summary rows carry none, so every
 // installed bundle walks once (the R155 shape stamp makes every device take it, row changes or not).
 test('R158 the dataset version is v12 and the offline group chat rows carry no links (projected without a read)',async()=>{
  const {projectGroupChatRows}=await import('../../services/business/offline-dataset-chunks.mjs');
  const fingerprints={query:async query=>{if(query.includes('has_table_privilege(to_regclass'))return {rows:[]};return {rows:query.split(' UNION ALL ').map(part=>({relation:/^SELECT '([^']+)'/.exec(part)[1],fingerprint:'1:42'}))}}};
- const rows=[...offlineSourceTables.records].filter(relation=>!relation.startsWith('pwa_group_chat_')&&relation!=='pwa_payment_account_proposals').sort((a,b)=>a<b?-1:a>b?1:0).map(relation=>({relation,fingerprint:'1:42'}));
- assert.equal(await readOfflineSourceVersion(fingerprints,actor,'records',stamp.businessDate),shapedVersion(deltaValueHash(['business-offline-v21',actor.issuer,actor.subject,actor.partnerId,'records',stamp.businessDate,rows])));
+ const rows=[...offlineSourceTables.records].filter(relation=>!relation.startsWith('pwa_group_chat_')&&relation!=='pwa_payment_account_proposals'&&relation!=='borrower_ig_accounts').sort((a,b)=>a<b?-1:a>b?1:0).map(relation=>({relation,fingerprint:'1:42'}));
+ assert.equal(await readOfflineSourceVersion(fingerprints,actor,'records',stamp.businessDate),shapedVersion(deltaValueHash(['business-offline-v22',actor.issuer,actor.subject,actor.partnerId,'records',stamp.businessDate,rows])));
  const stored=id=>({borrower_id:id,shared_group:false,headline_th:'สรุป',headline_en:'Summary',points:[],last_speaker_role:'partner',last_speaker_borrower_id:null,message_count:2,last_message_at:'2026-11-12T07:05:00.000Z',generated_at:'2026-11-12T07:32:00.000Z'});
  const value=projectGroupChatRows([stored('A'),stored('B'),{...stored('D'),points:'x'}]);
  assert.deepEqual(value.map(row=>row.borrowerId),['A','B'],'a bad row is dropped');
@@ -316,10 +329,10 @@ test('R153 a Borrowers-only change (the link) scopes the collection row delta to
 // case: a records bundle walked before V149 (no igGroupInviteLink on its borrower records), then any row change since
 // its cursor; the old server answered a records delta with the new version and the unchanged borrowers kept the old shape.
 test('R154 hotfix: versions carry the shape stamp; a client version of an earlier shape gets a walk, not a delta',async()=>{
- assert.equal(OFFLINE_DATASET_SHAPE,'business-offline-v21');
- const stamped=shapedVersion('c'.repeat(64));assert.match(stamped,/^c{56}5a9e0015$/);assert.equal(acceptsRowDelta(stamped),true);
- // R165: v13; a v12 bundle (5a9e000c) walks once to get groupChatRefreshByBorrower. R199: v16; a v15 bundle (5a9e000f) walks once. R206: v17; a v16 bundle (5a9e0010) walks once. R208: v18; a v17 bundle (5a9e0011) walks once. R210: v19; a v18 bundle (5a9e0012) walks once. R211: v20; a v19 bundle (5a9e0013) walks once. R219: v21; a v20 bundle (5a9e0014) walks once.
- for(const old of ['c'.repeat(64),'0'.repeat(56)+'5a9e000b','0'.repeat(56)+'5a9e000c','0'.repeat(56)+'5a9e000e','0'.repeat(56)+'5a9e000f','0'.repeat(56)+'5a9e0010','0'.repeat(56)+'5a9e0011','0'.repeat(56)+'5a9e0012','0'.repeat(56)+'5a9e0013','0'.repeat(56)+'5a9e0014','5a9e0014'])assert.equal(acceptsRowDelta(old),false,old);
+ assert.equal(OFFLINE_DATASET_SHAPE,'business-offline-v22');
+ const stamped=shapedVersion('c'.repeat(64));assert.match(stamped,/^c{56}5a9e0016$/);assert.equal(acceptsRowDelta(stamped),true);
+ // R165: v13; a v12 bundle (5a9e000c) walks once to get groupChatRefreshByBorrower. R199: v16; a v15 bundle (5a9e000f) walks once. R206: v17; a v16 bundle (5a9e0010) walks once. R208: v18; a v17 bundle (5a9e0011) walks once. R210: v19; a v18 bundle (5a9e0012) walks once. R211: v20; a v19 bundle (5a9e0013) walks once. R219: v21; a v20 bundle (5a9e0014) walks once. R226: v22; a v21 bundle (5a9e0015) walks once.
+ for(const old of ['c'.repeat(64),'0'.repeat(56)+'5a9e000b','0'.repeat(56)+'5a9e000c','0'.repeat(56)+'5a9e000e','0'.repeat(56)+'5a9e000f','0'.repeat(56)+'5a9e0010','0'.repeat(56)+'5a9e0011','0'.repeat(56)+'5a9e0012','0'.repeat(56)+'5a9e0013','0'.repeat(56)+'5a9e0014','0'.repeat(56)+'5a9e0015','5a9e0014'])assert.equal(acceptsRowDelta(old),false,old);
  assert.equal(acceptsRowDelta(null),true,'own writes applied locally keep their delta (a reconciliation heals them)');
  const fingerprints={query:async query=>{if(query.includes('has_table_privilege(to_regclass'))return {rows:[]};return {rows:query.split(' UNION ALL ').map(part=>({relation:/^SELECT '([^']+)'/.exec(part)[1],fingerprint:'1:42'}))}}};
  for(const domain of ['records','collection','cash','management'])assert.equal(acceptsRowDelta(await readOfflineSourceVersion(fingerprints,actor,domain,stamp.businessDate)),true,domain);

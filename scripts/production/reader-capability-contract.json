@@ -88,6 +88,12 @@
       "completed_at",
       "outcome"
     ],
+    "borrower_ig_accounts": [
+      "borrower_id",
+      "state",
+      "position",
+      "photo_sha256"
+    ],
     "oltp_upcoming_charge_summary_v2": [
       "Row ID",
       "Ref Borrower",

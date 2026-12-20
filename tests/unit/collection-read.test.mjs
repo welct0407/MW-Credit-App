@@ -249,6 +249,8 @@ test('R161 chatDmUrl rides the read service\'s collection items and borrower lis
   if(sql===igUsernameAllowedSql)return userAllowed==='missing'?{rows:[]}:{rows:[{allowed:userAllowed}]};
   if(sql===igGroupUrlSql)return {rows:args[0].filter(id=>borrowers[id]?.url).map(id=>({id,url:borrowers[id].url}))};
   if(sql===igDmSql)return {rows:args[0].filter(id=>borrowers[id]?.flag===true).map(id=>({id,username:borrowers[id].username}))};
+  // R226: the avatar column guard (markAvatarVersions); this reader has no account columns.
+  if(sql.includes("to_regclass('public.borrower_ig_accounts')"))return {rows:[{allowed:false}]};
   throw Error('unexpected '+sql.slice(0,60));}}};
  const items=Object.keys(borrowers).map(id=>({id}));
  const marked=await markGroupLinks(client(),items,{dm:true});
@@ -283,7 +285,7 @@ test('R161 chatDmUrl rides the read service\'s collection items and borrower lis
  const item=await store.getBorrower('synthetic@example.invalid','a');assert.equal(item.ok,true,JSON.stringify(item));assert.equal(item.item.chatDmUrl,'https://ig.me/m/invented.a');
 });
 test('R161 the offline dataset added no DM link (v12; R165 made it v13 for the refresh rows)',async()=>{
- const {OFFLINE_DATASET_SHAPE}=await import('../../services/business/offline-dataset-delta.mjs');assert.equal(OFFLINE_DATASET_SHAPE,'business-offline-v21');
+ const {OFFLINE_DATASET_SHAPE}=await import('../../services/business/offline-dataset-delta.mjs');assert.equal(OFFLINE_DATASET_SHAPE,'business-offline-v22');
 });
 // R183 (owner, 23 November 2026, "align with long overdue"): the overdue group sorts by the days its tile shows. R190: any
 // count from 0, the sentinel 2147483647 for a row without one; the board cursor is v7 and a v5 or v6 cursor is refused.

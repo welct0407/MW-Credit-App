@@ -21,6 +21,9 @@ function fixture(answers,{online=true}={}){
 test('classification: rebate settlements are online only; other operations are not',()=>{
  const f=fixture([]);for(const op of ['rebate-settlement.create','rebate-settlement.delete'])assert.equal(f.onlineOnly(op),true);
  for(const op of ['expense.create','loan.close','payment.delete',null])assert.equal(f.onlineOnly(op),false);
+ // R226 B11: the five Instagram account operations are never queued.
+ for(const op of ['borrower.ig-account-link','borrower.ig-account-unlink','borrower.ig-account-set-primary','borrower.ig-account-confirm','borrower.ig-account-reject'])assert.equal(f.onlineOnly(op),true);
+ for(const op of ['borrower.update','borrower.create','borrower.delete'])assert.equal(f.onlineOnly(op),false);
 });
 test('applied, rejected and busy answers; offline sends nothing',async()=>{
  assert.equal((await fixture([{status:200,body:recorded('applied')}]).send()).kind,'synced');
@@ -47,4 +50,21 @@ test('OperationConfirm sends an online-only operation directly and saves only ot
  assert.match(text,/if\(onlineOnly&&!saved\)\{await send\(\);return;\}/,'an online-only Confirm returns before savePending');
  assert.match(text,/sendOnlineOnly\(access,payload\.current,\{check:attempted\.current\}\)/,'Check again reads the status first');
  assert.ok(text.indexOf('if(onlineOnly&&!saved)')<text.indexOf('savePending('),'the online-only branch comes before the queue');
+});
+test('R226 B11 (V170, Chase 7b): a borrower change refused invalid_reference names its Instagram username only when it wrote one',()=>{
+ const source=ts.transpileModule(readFileSync(new URL('offline-sync.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const exports={};runInNewContext(source,{exports,require:()=>({commandOriginAllowed:()=>true}),navigator:{onLine:true},location:{origin:'https://synthetic.invalid'},window:new EventTarget(),crypto,URL,Response,Blob,AbortController,CustomEvent,setTimeout,clearTimeout});
+ const linked='This Instagram account is already linked to another borrower.',invalid=/^This Instagram username is not valid\./,generic='A related record is missing or invalid.';
+ const create=name=>({command:{operation:'borrower.create',inputs:{instagramUsername:name}}});
+ const update=(name,base)=>({command:{operation:'borrower.update',inputs:{instagramUsername:name}},...(base===undefined?{}:{instagramBase:base})});
+ const reason=(saved,thai=false)=>exports.rejectionReason('invalid_reference',thai,saved.command.operation,saved);
+ assert.equal(reason(create('@Taken.Account')),linked);
+ assert.equal(reason(create('@Taken.Account'),true),'บัญชี Instagram นี้เชื่อมกับผู้กู้รายอื่นแล้ว');
+ assert.match(reason(create('not valid!')),invalid);
+ assert.equal(reason(create(null)),generic,'no username: the referrer or receiving account');
+ assert.equal(reason(update('taken.account','old.name')),linked,'a changed username');
+ assert.equal(reason(update('@Old.Name','old.name')),generic,'an unchanged username is never the reason');
+ assert.equal(reason(update('taken.account')),generic,'an edit saved without its starting username stays generic');
+ assert.equal(exports.rejectionReason('invalid_reference',false,'loan.create',create('taken')),generic);
+ assert.equal(exports.savedRejectionMessage({code:'invalid_reference'},false,'borrower.update',update('taken.account',null)),'Could not apply: '+linked+' (invalid_reference)');
 });

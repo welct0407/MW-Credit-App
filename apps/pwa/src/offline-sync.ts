@@ -8,7 +8,8 @@ const uploaded=new Map<string,OwnReceipt['descriptor']>();
 /** R129 (V137): operations that are never queued: a rebate settlement is a cash payout, so it is sent only while connected
  * and never stored in the offline queue (sendOnlineOnly). */
 // R136 (V138): a loan rollover is online only too (its statement is a live quote, like Loan Close).
-export const onlineOnlyOperation=(operation:unknown)=>typeof operation==='string'&&(operation.startsWith('rebate-settlement.')||operation==='loan.rollover');
+// R226 B11 (V170): the five Instagram account operations too (their expected version is the live account list).
+export const onlineOnlyOperation=(operation:unknown)=>typeof operation==='string'&&(operation.startsWith('rebate-settlement.')||operation==='loan.rollover'||operation.startsWith('borrower.ig-account-'));
 export type OnlineOnlyResult={kind:'synced'|'blocked'|'busy'|'unknown'|'offline';data?:any;status?:number;code?:string};
 /**
  * R129: send one online-only operation directly (POST /api/operations), never through the offline queue. An unknown outcome
@@ -82,14 +83,31 @@ const REJECTION_MESSAGES:Record<string,[string,string]>={
  };
 /** R136 (V139): the cash pool refusal of a new loan (loan.create only; the shared code's text stays neutral). */
 export const LOAN_CASH_POOL_REFUSAL:[string,string]=['Not enough cash in the cash pool. Lower the amount or add contributed capital.','เงินกองกลางไม่พอ ลดจำนวนเงินหรือเพิ่มเงินสมทบกองกลาง'];
-/** The plain reason of a rejection code, or null for an unknown code; loan.create names the cash pool for insufficient_funds. */
-export function rejectionReason(code:string,thai:boolean,operation?:string|null):string|null{
- const entry=operation==='loan.create'&&code==='insufficient_funds'?LOAN_CASH_POOL_REFUSAL:REJECTION_MESSAGES[code];return entry?entry[thai?1:0]:null;
+/** R226 B11 (V170; Chase L5 and 7b): the Instagram username a borrower.create or borrower.update wrote was refused (the
+ * sync trigger's invalid_reference): linked to another borrower, or a new or changed value outside the link rule. */
+export const IG_USERNAME_LINKED:[string,string]=['This Instagram account is already linked to another borrower.','บัญชี Instagram นี้เชื่อมกับผู้กู้รายอื่นแล้ว'];
+export const IG_USERNAME_INVALID:[string,string]=['This Instagram username is not valid. Use 1 to 30 letters, numbers, periods or underscores.','ชื่อผู้ใช้ Instagram นี้ไม่ถูกต้อง ใช้ตัวอักษร ตัวเลข จุด หรือขีดล่าง 1 ถึง 30 ตัว'];
+/** The saved change behind a rejection: its command, and for a borrower edit the Instagram Username it started from
+ * (instagramBase, BorrowerRecord) so an unchanged username is never named as the reason. */
+export type SavedRejectionContext={command?:{operation?:string;inputs?:any}|null;instagramBase?:string|null}|null|undefined;
+const igName=(value:unknown)=>typeof value==='string'?value.trim().replace(/^@+/,'').toLowerCase():'';
+/** The Instagram reason of an invalid_reference for borrower.create (a username given) or borrower.update (a username
+ * changed from instagramBase); null when the refusal cannot be the username's (the referrer or receiving account). */
+export function igUsernameRefusal(code:string,operation:string|null|undefined,saved:SavedRejectionContext):[string,string]|null{
+ if(code!=='invalid_reference'||(operation!=='borrower.create'&&operation!=='borrower.update'))return null;
+ const name=igName(saved?.command?.inputs?.instagramUsername);
+ if(!name||operation==='borrower.update'&&(!saved||!Object.hasOwn(saved,'instagramBase')||igName(saved.instagramBase)===name))return null;
+ return /^[a-z0-9._]{1,30}$/.test(name)&&!/^\.+$/.test(name)?IG_USERNAME_LINKED:IG_USERNAME_INVALID;
+}
+/** The plain reason of a rejection code, or null for an unknown code; loan.create names the cash pool for insufficient_funds;
+ * a borrower change whose Instagram username was refused names it (igUsernameRefusal). */
+export function rejectionReason(code:string,thai:boolean,operation?:string|null,saved?:SavedRejectionContext):string|null{
+ const entry=operation==='loan.create'&&code==='insufficient_funds'?LOAN_CASH_POOL_REFUSAL:igUsernameRefusal(code,operation,saved)??REJECTION_MESSAGES[code];return entry?entry[thai?1:0]:null;
 }
 /** Stable reason codes are retained for unknown server rejections; never display arbitrary server text. */
-export function savedRejectionMessage(result:{code?:string;data?:any},thai:boolean,operation?:string|null):string{
+export function savedRejectionMessage(result:{code?:string;data?:any},thai:boolean,operation?:string|null,saved?:SavedRejectionContext):string{
  const code=result.code??result.data?.originalOutcome?.code??result.data?.code??'request_rejected';
- const reason=rejectionReason(code,thai,operation)??(thai?'คำขอนี้ไม่สามารถดำเนินการได้':'This request could not be applied.');
+ const reason=rejectionReason(code,thai,operation,saved)??(thai?'คำขอนี้ไม่สามารถดำเนินการได้':'This request could not be applied.');
  const reference=typeof code==='string'&&/^[a-z][a-z0-9_]{0,79}$/.test(code)?' ('+code+')':'';
  return (thai?'ไม่สำเร็จ: ':'Could not apply: ')+reason+reference;
 }

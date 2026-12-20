@@ -32,7 +32,9 @@ const COMMENT_LIMIT=200;
 // excluded by prefix).
 // R211: the payment account proposals (V162), read by the application role only (its routine is a pwa_ writer, excluded
 // by prefix).
-const EXCLUDED_RELATIONS=/^public\.(?:pwa_chat_|pwa_job_runs$|pwa_group_chat_summaries$|pwa_group_chat_seen$|pwa_group_chat_refresh_requests$|pwa_review_items$|pwa_payment_account_proposals$)/;
+// R226: the borrowers' Instagram accounts and photo digests (V170), read by the application role only (its routines are
+// pwa_ writers, excluded by prefix).
+const EXCLUDED_RELATIONS=/^public\.(?:pwa_chat_|pwa_job_runs$|pwa_group_chat_summaries$|pwa_group_chat_seen$|pwa_group_chat_refresh_requests$|pwa_review_items$|pwa_payment_account_proposals$|borrower_ig_accounts$)/;
 
 // Owner (R085), Archie's classification, verbatim from the agent builder.
 export const ALLOWED=new Map([

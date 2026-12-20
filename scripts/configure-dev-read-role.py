@@ -22,6 +22,7 @@ COLUMNS = {
     'pwa_group_chat_summaries': ['borrower_id', 'shared_group', 'headline_th', 'headline_en', 'points', 'last_speaker_role', 'last_speaker_borrower_id', 'message_count', 'last_message_at', 'generated_at'],
     'pwa_group_chat_seen': ['borrower_id', 'partner_id', 'seen_last_message_at'],
     'pwa_group_chat_refresh_requests': ['borrower_id', 'requested_at', 'completed_at', 'outcome'],
+    'borrower_ig_accounts': ['borrower_id', 'state', 'position', 'photo_sha256'],
 }
 VIEW_COLUMNS = {
     'oltp_upcoming_charge_summary_v2': ['Row ID', 'Ref Borrower', 'Due Date', 'Total Charge', 'As Of Date'],
