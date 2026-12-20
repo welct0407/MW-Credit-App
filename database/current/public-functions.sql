@@ -5313,7 +5313,7 @@ END $$;
 -- Name: FUNCTION pwa_ig_borrower_delete_v1(); Type: COMMENT
 --
 
-COMMENT ON FUNCTION public.pwa_ig_borrower_delete_v1() IS 'R226: BEFORE DELETE on "Borrowers": the borrower''s Instagram accounts leave with it (rows with a photo become removing for the command service to delete the object and the row; the others are deleted). The migration runner''s definer, so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
+COMMENT ON FUNCTION public.pwa_ig_borrower_delete_v1() IS 'R226: BEFORE DELETE on "Borrowers": the borrower''s Instagram accounts leave with it (rows with a photo become removing for the command service to delete the object and the row; the others are deleted). The migration runner''s definer (V171), so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
 
 
 --
@@ -5493,7 +5493,7 @@ END $_$;
 -- Name: FUNCTION pwa_ig_sync_borrower_v1(); Type: COMMENT
 --
 
-COMMENT ON FUNCTION public.pwa_ig_sync_borrower_v1() IS 'R226: AFTER INSERT OR UPDATE OF "Instagram Username" on "Borrowers": the username becomes the primary Instagram account (a secondary is promoted, a new one replaces the old primary and retires the pending rows of its username, blank removes it); a username linked to another borrower, or a new or changed one that fails ^[a-z0-9._]{1,30}$ (not dots only), raises P5B04. The migration runner''s definer, so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
+COMMENT ON FUNCTION public.pwa_ig_sync_borrower_v1() IS 'R226: AFTER INSERT OR UPDATE OF "Instagram Username" on "Borrowers": the username becomes the primary Instagram account (a secondary is promoted, a new one replaces the old primary and retires the pending rows of its username, blank removes it; an insert without a username touches nothing); a username linked to another borrower, or a new or changed one that fails ^[a-z0-9._]{1,30}$ (not dots only), raises P5B04. The migration runner''s definer (V171), so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
 
 
 --

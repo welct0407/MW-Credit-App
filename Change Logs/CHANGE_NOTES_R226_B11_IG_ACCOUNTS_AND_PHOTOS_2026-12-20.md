@@ -59,11 +59,14 @@ Fix round (after verification, uncommitted, DEV only):
 | First Development checks on PR #477 (`23e1b9cb`) | Failed: migrations and phase8 groups (table and function counts not updated for V170; `Test-RowChanges` exposed the trigger defect below), e2e R215 Review count, R105 whole-baht alert, iPad landscape sidebar scroll |
 | CI database groups run locally as postgres (Byte, after the fix round) | migrations (17 steps), receiving, phase5, phase8: all pass |
 | `npm test` (Byte, after the fix round) | 1667 pass, 1 skipped, 0 fail |
-| Second Development checks | To come |
+| Second Development checks on `3036e02e` | `guards` failed: V170 had been edited after its first push (`23e1b9cb`); shared migrations are immutable |
+| CI database groups locally after V171 (Byte) | migrations (17 steps, head 171, 169→head lab) and phase8 pass; `npm test` 1667 pass, 1 skipped, 0 fail |
+| Third Development checks | To come |
 
 Batch results (SQL lab, service and PWA tests, CI, DEV proof): to fill as the batch lands.
 
 CI fix round (20 December 2026):
+- V171 `borrower_ig_trigger_rights` (same owner approval of 20 December 2026): V170 was already pushed and is immutable, so it is restored byte-for-byte to its `23e1b9cb` content and the fix to the "Borrowers" Instagram triggers moves to V171. `pwa_ig_sync_borrower_v1` (with an early return, so an insert without a username touches nothing) and `pwa_ig_borrower_delete_v1` become the migration runner's SECURITY DEFINER functions, with the pinned search_path, owner unchanged and no EXECUTE grant. Every writer of "Borrowers", including the reviewer DML role that has no right on `borrower_ig_accounts`, keeps the mirror. No table, column, row or grant change; no owner window beyond V170's. The edited V170 of `3036e02e` was never applied anywhere. DEV and PROD apply V170 and V171 together (head 171); PROD needs a verified backup at V169.
 - V170 defect: the `"Borrowers"` sync trigger ran as the caller and read `borrower_ig_accounts` before checking for a username, so any writer of `"Borrowers"` without rights on the new table (such as the reviewer role) could no longer add a borrower. Fixed: an insert without a username returns at once, and both `"Borrowers"` triggers are the migration runner's SECURITY DEFINER functions with a pinned search_path and no EXECUTE grant; a reviewer-shaped writer test was added.
 - Tests updated for V170: lock-key function count 18, tracked tables and ALWAYS triggers 24, row-change, trigger-order, access-matrix and late-charge trigger snapshots.
 - R215: while a Review list is shown, a saved copy served after a failed read no longer overwrites the current count.

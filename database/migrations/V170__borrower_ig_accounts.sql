@@ -35,9 +35,7 @@
 --     removes the primary; a username linked to another borrower raises P5B04, and so does a new or changed username that
 --     fails the link rule ^[a-z0-9._]{1,30}$ (not dots only), while a stored value that is not written again is left alone;
 --     a new primary retires the pending rows of its username) and BEFORE DELETE (pwa_ig_borrower_delete_v1: rows with a
---     photo become removing, the others are deleted). Both are the migration runner's SECURITY DEFINER functions with the
---     pinned search_path and no EXECUTE grant (as pwa_track_row_change), so the mirror holds for every writer of
---     "Borrowers" (the reviewer DML role has no right on the table); an insert without a username touches nothing.
+--     photo become removing, the others are deleted).
 --  8. pwa_submit_operation_v2 (the canonical gate): the five operations, inputs {username} (^[a-z0-9._]{1,30}$, not dots
 --     only) for link and {accountId} for the others, dispatched to pwa_apply_ig_account_v1. Commands of every other
 --     operation keep their canonical text, so recorded journals replay exactly.
@@ -221,12 +219,10 @@ INSERT INTO public.borrower_ig_accounts(id,borrower_id,username,state,position,s
 
 -- 7. "Borrowers" keeps the primary: the field of borrower.create and borrower.update sets or replaces it.
 CREATE FUNCTION public.pwa_ig_sync_borrower_v1() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $function$
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $function$
 DECLARE new_u text:=public.pwa_ig_username_v1(NEW."Instagram Username"); head public.borrower_ig_accounts%ROWTYPE; other public.borrower_ig_accounts%ROWTYPE;
  next_position integer; new_id text; first text;
 BEGIN
- -- A borrower created without a username has no account to mirror.
- IF TG_OP='INSERT' AND new_u IS NULL THEN RETURN NULL; END IF;
  IF TG_OP='UPDATE' AND new_u IS NOT DISTINCT FROM public.pwa_ig_username_v1(OLD."Instagram Username") THEN RETURN NULL; END IF;
  SELECT * INTO head FROM public.borrower_ig_accounts t WHERE t.borrower_id=NEW."Row ID" AND t.state='linked' AND t.position=1 FOR UPDATE;
  -- Already the primary (also the write-back of the V170 routines): nothing to do.
@@ -264,16 +260,16 @@ BEGIN
  IF new_u IS NULL AND first IS NOT NULL THEN UPDATE public."Borrowers" SET "Instagram Username"=first WHERE "Row ID"=NEW."Row ID"; END IF;
  RETURN NULL;
 END $function$;
-COMMENT ON FUNCTION public.pwa_ig_sync_borrower_v1() IS 'R226: AFTER INSERT OR UPDATE OF "Instagram Username" on "Borrowers": the username becomes the primary Instagram account (a secondary is promoted, a new one replaces the old primary and retires the pending rows of its username, blank removes it); a username linked to another borrower, or a new or changed one that fails ^[a-z0-9._]{1,30}$ (not dots only), raises P5B04. The migration runner''s definer, so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
+COMMENT ON FUNCTION public.pwa_ig_sync_borrower_v1() IS 'R226: AFTER INSERT OR UPDATE OF "Instagram Username" on "Borrowers": the username becomes the primary Instagram account (a secondary is promoted, a new one replaces the old primary and retires the pending rows of its username, blank removes it); a username linked to another borrower, or a new or changed one that fails ^[a-z0-9._]{1,30}$ (not dots only), raises P5B04. Invoker rights.';
 
 CREATE FUNCTION public.pwa_ig_borrower_delete_v1() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $function$
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $function$
 BEGIN
  UPDATE public.borrower_ig_accounts t SET state='removing',borrower_id=NULL,position=NULL,updated_at=clock_timestamp() WHERE t.borrower_id=OLD."Row ID" AND t.photo_sha256 IS NOT NULL;
  DELETE FROM public.borrower_ig_accounts t WHERE t.borrower_id=OLD."Row ID";
  RETURN OLD;
 END $function$;
-COMMENT ON FUNCTION public.pwa_ig_borrower_delete_v1() IS 'R226: BEFORE DELETE on "Borrowers": the borrower''s Instagram accounts leave with it (rows with a photo become removing for the command service to delete the object and the row; the others are deleted). The migration runner''s definer, so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
+COMMENT ON FUNCTION public.pwa_ig_borrower_delete_v1() IS 'R226: BEFORE DELETE on "Borrowers": the borrower''s Instagram accounts leave with it (rows with a photo become removing for the command service to delete the object and the row; the others are deleted). Invoker rights.';
 
 CREATE TRIGGER zz_ig_accounts_sync AFTER INSERT OR UPDATE OF "Instagram Username" ON public."Borrowers" FOR EACH ROW EXECUTE FUNCTION public.pwa_ig_sync_borrower_v1();
 CREATE TRIGGER zz_ig_accounts_delete BEFORE DELETE ON public."Borrowers" FOR EACH ROW EXECUTE FUNCTION public.pwa_ig_borrower_delete_v1();
@@ -486,7 +482,7 @@ BEGIN
  IF (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid='public."Borrowers"'::regclass AND NOT t.tgisinternal AND t.tgenabled='O'
    AND ((t.tgname='zz_ig_accounts_sync' AND t.tgfoid='public.pwa_ig_sync_borrower_v1()'::regprocedure) OR (t.tgname='zz_ig_accounts_delete' AND t.tgfoid='public.pwa_ig_borrower_delete_v1()'::regprocedure)))<>2 THEN
   RAISE EXCEPTION 'V170: the "Borrowers" triggers differ'; END IF;
- -- The new routines: owned by the runner, invoker rights (the two "Borrowers" triggers: definers), pinned search_path, exact grants.
+ -- The new routines: owned by the runner, invoker rights, pinned search_path, exact grants.
  FOR fn,expected IN SELECT x.fn::regprocedure,x.grants FROM (VALUES
    ('public.pwa_ig_username_v1(text)',ARRAY[app||':EXECUTE']),('public.pwa_ig_accounts_version_v1(text)',ARRAY[app||':EXECUTE']),
    ('public.pwa_ig_renumber_v1(text,text)',ARRAY[app||':EXECUTE']),('public.pwa_ig_remove_v1(text)',ARRAY[app||':EXECUTE']),
@@ -494,10 +490,8 @@ BEGIN
    ('public.pwa_ig_sync_borrower_v1()',NULL::text[]),('public.pwa_ig_borrower_delete_v1()',NULL::text[])) x(fn,grants) LOOP
   IF (SELECT p.proowner FROM pg_proc p WHERE p.oid=fn) IS DISTINCT FROM (SELECT c.relowner FROM pg_class c WHERE c.oid='public.borrower_ig_accounts'::regclass) THEN
    RAISE EXCEPTION 'V170: % must be owned by the migration runner',fn; END IF;
-  -- The two "Borrowers" triggers are definers (every writer of "Borrowers" keeps the mirror); the others run as the caller.
-  IF (SELECT p.prosecdef IS DISTINCT FROM (fn IN ('public.pwa_ig_sync_borrower_v1()'::regprocedure,'public.pwa_ig_borrower_delete_v1()'::regprocedure))
-    OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, public'] FROM pg_proc p WHERE p.oid=fn) THEN
-   RAISE EXCEPTION 'V170: % has the wrong security mode or search_path',fn; END IF;
+  IF (SELECT p.prosecdef OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, public'] FROM pg_proc p WHERE p.oid=fn) THEN
+   RAISE EXCEPTION 'V170: % must be an invoker-rights function with a pinned search_path',fn; END IF;
   SELECT array_agg(CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END||':'||a.privilege_type) INTO got
    FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=fn AND a.grantee<>p.proowner;
   IF got IS DISTINCT FROM expected THEN RAISE EXCEPTION 'V170: grants of % are %',fn,got; END IF;

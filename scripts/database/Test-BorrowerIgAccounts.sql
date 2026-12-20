@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP on
--- V170 Instagram accounts at the head (disposable cluster only; synthetic rows; everything rolls back). Runs after
+-- V170 and V171 Instagram accounts at the head (disposable cluster only; synthetic rows; everything rolls back). Runs after
 -- Test-BorrowerIgAccounts-Before.sql at V169. The account operations run as the DEV command IAM user through
 -- pwa_submit_operation_v2 with the canonical text of services/contracts/operation-command.mjs; setup and checks run as
 -- postgres.
@@ -18,7 +18,7 @@
 --     a username that becomes linked (link, confirm, borrower.create, a rename) retires its pending rows; a replay with
 --     the same request id and other inputs is a conflict.
 --  6. Access: the command login runs the gate and the observe function, not the apply.
---  7. Every writer of "Borrowers" keeps the mirror (the two triggers are definers): a synthetic role shaped as the reviewer
+--  7. Every writer of "Borrowers" keeps the mirror (V171: the two triggers are definers): a synthetic role shaped as the reviewer
 --     DML role (table reads, "Borrowers" DML, nothing on borrower_ig_accounts) creates a borrower without a username (no
 --     account) and one with a valid username (its linked primary), and deletes both; it still has no right on the table.
 BEGIN;
@@ -258,7 +258,7 @@ BEGIN
  PERFORM pg_temp.ig_assert(public.pwa_ig_accounts_version_v1('IG-V0') IS NULL,'5: no version for a missing borrower');
 END $$;
 -- 7. A writer shaped as the reviewer DML role (SELECT on the tables that "Borrowers"' own derived-value triggers read, DML on
--- "Borrowers" only, nothing on borrower_ig_accounts): the definer triggers keep the mirror for it.
+-- "Borrowers" only, nothing on borrower_ig_accounts): the definer triggers (V171) keep the mirror for it.
 CREATE ROLE ig_borrowers_writer NOLOGIN;
 GRANT USAGE ON SCHEMA public TO ig_borrowers_writer;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO ig_borrowers_writer;

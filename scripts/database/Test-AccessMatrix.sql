@@ -637,13 +637,13 @@ DO $$ BEGIN
   OR has_table_privilege('mw_jobs_owner_dev','public."Repayments"','SELECT') THEN
   RAISE EXCEPTION 'V165: the jobs owner reads "Repayments"."Row ID" and "Ref Payment" by column only'; END IF;
 END $$;
--- V170 (R226): the account routines run with the caller's rights, the two "Borrowers" triggers as postgres's definers
+-- V170 (R226): the account routines run with the caller's rights, the two "Borrowers" triggers as postgres's definers (V171)
 -- (owner postgres, pinned search_path, no PUBLIC execution); the command login reaches the table, the helpers and the observe function through mw_app_dev, the apply only
 -- through the canonical gate; the reader, the chat roles, the agent and the closed owners hold nothing.
 DO $$ DECLARE fn text; BEGIN
  FOREACH fn IN ARRAY ARRAY['public.pwa_ig_username_v1(text)','public.pwa_ig_accounts_version_v1(text)','public.pwa_ig_renumber_v1(text,text)','public.pwa_ig_remove_v1(text)',
    'public.pwa_ig_observe_v1(jsonb)','public.pwa_apply_ig_account_v1(text)','public.pwa_ig_sync_borrower_v1()','public.pwa_ig_borrower_delete_v1()'] LOOP
-  -- The two "Borrowers" triggers are postgres's definers (every writer of "Borrowers" keeps the mirror); the others run as the caller.
+  -- The two "Borrowers" triggers are postgres's definers since V171 (every writer of "Borrowers" keeps the mirror); the others run as the caller.
   IF NOT (SELECT prosecdef=(fn IN ('public.pwa_ig_sync_borrower_v1()','public.pwa_ig_borrower_delete_v1()')) AND pg_get_userbyid(proowner)='postgres' AND 'search_path=pg_catalog, public'=ANY(proconfig) FROM pg_proc WHERE oid=fn::regprocedure) THEN
    RAISE EXCEPTION 'V170: % must be postgres''s function with its security mode and pinned search_path',fn; END IF;
   IF has_function_privilege('mw-credit-app-command-dev@clever-oasis-508610-n7.iam',fn,'EXECUTE')<>(fn NOT IN ('public.pwa_apply_ig_account_v1(text)','public.pwa_ig_sync_borrower_v1()','public.pwa_ig_borrower_delete_v1()')) THEN
