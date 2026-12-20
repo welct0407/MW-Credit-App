@@ -69,4 +69,4 @@ This fixes a missing acknowledgment. Some booked payments could not get an autom
 None.
 
 ## Remaining work
-- Deploy to the Debian host with R227. The PROD configuration key and the deployment record are added with the release.
+Done: deployed with R227 on 20 December 2026; the promotion record, pins and rollback are in the [R227 PROD promotion record](../../Change%20Logs/CHANGE_NOTES_R227_B1_COLLECTION_CARD_2026-12-20.md#prod-promotion-record-forge-20-december-2026-utc). Still open: owner acceptance of R227.

@@ -1,7 +1,7 @@
 # Change notes — R227 B2 close all loans from the options request, 20 December 2026
 
 ## Purpose
-Bell2's slip of ฿12,500 equalled "Closing amount today" for her six open loans, but the Instagram options request offered no choice that closed them all. Two of the loans were left on "record in the app". Owner authority: "complete all 3 together in one batch and push all the way to prod" (R227, 20 December 2026). Batch state: built; uncommitted, nothing deployed.
+Bell2's slip of ฿12,500 equalled "Closing amount today" for her six open loans, but the Instagram options request offered no choice that closed them all. Two of the loans were left on "record in the app". Owner authority: "complete all 3 together in one batch and push all the way to prod" (R227, 20 December 2026). Batch state: Released to PROD on 20 December 2026.
 
 Cause (Forge's PROD read; Archie's revised spec):
 - The close choices considered only the first five loan options in loan-id order (`[:MAX_PRINCIPAL_OPTIONS]`), so the 12 Oct loan was dropped.
@@ -64,5 +64,4 @@ All results come from the uncommitted working tree on `55a0ab85` (Byte), Python 
 None.
 
 ## Remaining work
-- Commit, push and deploy with the R227 batch (orchestrator and Forge).
-- Dewey: [PARTNER_REVIEW.md](../docs/PARTNER_REVIEW.md#closing-loans-from-the-options-request-r181-21-november-2026) still says "up to three close choices", and [RECEIPTS.md](../docs/RECEIPTS.md) describes the close choices.
+Done: deployed with R227 on 20 December 2026; the promotion record, pins and rollback are in the [R227 PROD promotion record](../../Change%20Logs/CHANGE_NOTES_R227_B1_COLLECTION_CARD_2026-12-20.md#prod-promotion-record-forge-20-december-2026-utc). Still open: owner acceptance of R227.
