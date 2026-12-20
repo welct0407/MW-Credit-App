@@ -41,6 +41,7 @@ Owner design decisions (Archie's spec):
   - [`tests/unit/colour-tokens.test.mjs`](../tests/unit/colour-tokens.test.mjs): the `--positive-recovery` contrast test is removed together with the token.
   - [`tests/e2e/payment-sheet-independent.spec.ts`](../tests/e2e/payment-sheet-independent.spec.ts): the three Dashboard tests now cover the new definition (42% of ฿1,420), "recovery is separate" (Collected ฿700 in green, 77% of ฿900, bar width 77%, recovery row ฿600) and no dues ("Nothing due today", Collected ฿0 in the label colour, no bar, recovery row ฿250).
   - [`tests/e2e/phase5-final-ui-independent.spec.ts`](../tests/e2e/phase5-final-ui-independent.spec.ts): the card's region name is now "Today's Dues".
+  - [`tests/e2e/phase5-borrower-independent.spec.ts`](../tests/e2e/phase5-borrower-independent.spec.ts): the F11 Dashboard heading list now expects "Today's Dues" in place of "Collection".
 
 ## Checks
 All results come from the working tree on `55a0ab85`, uncommitted (Byte).
@@ -56,6 +57,7 @@ All results come from the working tree on `55a0ab85`, uncommitted (Byte).
 | `npx playwright test tests/e2e/payment-sheet-independent.spec.ts --project=mobile-webkit -g "<the three Dashboard tests>"` | 3 passed |
 | After the UX-R227-B1-02 fix: `npm run lint`, `npx tsc --noEmit -p .`, `-p tsconfig.e2e.json` | Pass (lint: the same existing warning and info) |
 | After the fix: the three Dashboard tests on `desktop-chromium` and `mobile-webkit` | 3 passed on each |
+| PR #481 CI on `b69f7b9e`: `phase5-borrower-independent.spec.ts` F11 Dashboard test still expected the old card title `Collection` (e2e shard 1 and iPad landscape shard l2). Expectation changed to `Today's Dues`; `npx playwright test tests/e2e/phase5-borrower-independent.spec.ts -g "F11 UI Dashboard" --project=desktop-chromium` | 1 passed |
 
 ## Not run
 - The wide Playwright suite. It is left to the pull request's `Development checks` run, under the lean check routine.
