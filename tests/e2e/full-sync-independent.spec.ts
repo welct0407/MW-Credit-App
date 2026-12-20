@@ -15,14 +15,14 @@ const identity={issuer:'https://securetoken.google.com/clever-oasis-508610-n7',u
 const seedPending=(page:Page)=>page.evaluate(async({identity,id}:{identity:{issuer:string;uid:string};id:string})=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository(identity);await repo.authorize();await repo.savePending(id,{domain:'borrower',command:{requestId:id,operation:'borrower.update',targetId:'synthetic-target',expectedVersion:'a'.repeat(64),predecessorRequestId:null,receiptId:null,inputs:{note:'unsynced'}}})},{identity,id});
 async function account(page:Page){await openMore(page)}
 test('Full sync on the Saved changes page confirms, sends saved changes first, then walks every domain without a source version; offline it is disabled',async({page,context})=>{
- const log:string[]=[];let applied=false,hold=false,release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);
+ const log:string[]=[],domains=new Set<string>();let applied=false,hold=false,release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);
  await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:auth}));
  await page.route('https://mw-credit-app-read-dev-test.run.app/**',r=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({ok:true,source:'dev',items:[],nextCursor:null,asOf:'2026-10-15T05:00:00Z'})}));
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{const url=new URL(r.request().url()),path=url.pathname,method=r.request().method();
   // The saved change stays queued (503) until Full sync is tapped, so its sending is observed after the tap.
   if(path==='/api/operations'&&method==='POST'){log.push('saved-change');return applied?r.fulfill({contentType:'application/json',body:'{"ok":true,"kind":"recorded","originalOutcome":{"status":"applied","code":null}}'}):r.fulfill({status:503,contentType:'application/json',body:'{"ok":false,"code":"command_unavailable"}'})}
   if(path==='/api/operations/'+id)return r.fulfill({contentType:'application/json',body:'{"ok":true,"kind":"unresolved","safeToUseNewRequestId":false}'});
-  if(path.endsWith('offline-dataset')){const body=method==='POST'?r.request().postDataJSON():{};log.push('dataset:'+(url.searchParams.get('domain')??'notifications')+':'+(body.sourceVersion===null||body.sourceVersion===undefined?'walk':'check'));if(hold)await held;const domain=url.searchParams.get('domain')??'notifications',version='a'.repeat(64);
+  if(path.endsWith('offline-dataset')){const body=method==='POST'?r.request().postDataJSON():{};domains.add(url.searchParams.get('domain')??'notifications');log.push('dataset:'+(url.searchParams.get('domain')??'notifications')+':'+(body.sourceVersion===null||body.sourceVersion===undefined?'walk':'check'));if(hold)await held;const domain=url.searchParams.get('domain')??'notifications',version='a'.repeat(64);
    const chunk={schemaVersion:2,domain,generation:'g-'+domain,startedAt:'2026-10-15T05:00:00.000Z',asOf:'2026-10-15T05:00:00.000Z',businessDate:'2026-10-15',sourceVersion:version,patches:domain==='records'?[{key:'dashboard',mode:'replace',value:dashboard}]:[],complete:true,nextCursor:null,progress:{completed:1,total:1}};
    if(method!=='POST')return r.fulfill({json:chunk});
    if(body.sourceVersion===version&&!body.need?.length)return r.fulfill({json:{...chunk,schemaVersion:3,patches:[],values:{},unchanged:true}});
@@ -47,17 +47,23 @@ test('Full sync on the Saved changes page confirms, sends saved changes first, t
  await expect(async()=>{const before=log.length;await page.waitForTimeout(700);expect(log.length).toBe(before)}).toPass({timeout:10000});await expect(full).toBeEnabled();
  // UX-FULL-02/06: one confirmation; saved changes go first, then every domain walks (no source version). R156 D5: with a
  // saved change waiting, the confirmation is a dialog whose default choice (Send) is this same order.
+ // The applied saved change is an own write, so the app confirms it by checking the domains it touches (R078 item 6) after
+ // a 200 ms settle delay. When the full sync event follows that write by more than the delay (a slow WebKit runner), such a
+ // confirming check starts first and the full sync walks its domain once the check ends: a check is allowed only if the
+ // same domain walks after it, and every domain ends on a walk.
  const dialogs:string[]=[];page.on('dialog',dialog=>{dialogs.push(dialog.message());void dialog.accept()});
  log.length=0;hold=true;applied=true;await full.click();
  const choice=page.getByRole('dialog',{name:'1 saved change is not synced'});await expect(choice).toBeVisible();
  await choice.getByRole('button',{name:'Send Saved Changes, Then Re-download',exact:true}).click();expect(dialogs).toEqual([]);
  await expect.poll(()=>log.filter(entry=>entry.startsWith('dataset:')).length).toBeGreaterThanOrEqual(1);
- expect(log[0]).toBe('saved-change');expect(log.filter(entry=>entry.startsWith('dataset:')).every(entry=>entry.endsWith(':walk'))).toBe(true);
+ expect(log[0]).toBe('saved-change');expect(log.filter(entry=>entry.startsWith('dataset:')).every(entry=>entry.endsWith(':walk')||entry.endsWith(':check'))).toBe(true);
  // UX-FULL-03: while it runs the button is disabled and busy, the page stays open and the header progress shows.
  await expect(full).toBeDisabled();await expect(full).toHaveAttribute('aria-busy','true');
  await expect(page.locator('.header-load-progress').filter({visible:true})).toHaveCount(1);await expect(savedPage).toBeVisible();
  hold=false;release();
  // The completion text; with nothing saved any more the section still shows and Full sync is ready again.
  await expect(page.locator('.sync-announcement')).toContainText('Full sync complete',{timeout:15000});
+ // Every domain walked from the start after the tap; a confirming check of the saved change (above) came before its walk.
+ for(const domain of domains){const entries=log.filter(entry=>entry.startsWith('dataset:'+domain+':'));expect(entries.at(-1),domain).toBe('dataset:'+domain+':walk');expect(entries.filter(entry=>entry.endsWith(':check')).length,domain).toBeLessThanOrEqual(1);}
  await expect(savedPage.getByText('No unsynced changes.')).toBeVisible();await expect(full).toBeEnabled();await expect(full).not.toHaveAttribute('aria-busy');
 });
