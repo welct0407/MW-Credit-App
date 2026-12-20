@@ -1,7 +1,7 @@
 # Change notes — R228 B1 the app icon badge follows a push while the app is closed, 20 December 2026
 
 ## Purpose
-Since R225 B10a the app icon badge shows the Review count only while the app is open. With the app closed it kept the last value until the next open. Now each push to a reviewer carries that reviewer's Review count, and the service worker sets the badge from it. Owner authority: "start R228. push all the way to prod" (20 December 2026), relayed by the orchestrator with the specification. Batch state: built; uncommitted on `a24c348f`, nothing deployed.
+Since R225 B10a the app icon badge shows the Review count only while the app is open. With the app closed it kept the last value until the next open. Now each push to a reviewer carries that reviewer's Review count, and the service worker sets the badge from it. Owner authority: "start R228. push all the way to prod" (20 December 2026), relayed by the orchestrator with the specification. Batch state: Released to DEV and PROD on 20 December 2026 with B2, B3 and B4.
 
 ## Changes
 - [`database/migrations/V172__notify_badge.sql`](../database/migrations/V172__notify_badge.sql) (V172 was the next free number on main) adds `pwa_notify_badge_v1(delivery uuid, generation bigint) RETURNS integer`.
@@ -92,6 +92,32 @@ All results come from the uncommitted working tree on `a24c348f` (Byte).
 None.
 
 ## Remaining work
-- Dewey: done in the R228 records (Release tracker, Development changes, Solution_Design, the pwa dictionary `notifications-jobs.yaml` and `application.yaml`, the Review page design). The PostgreSQL dictionary export is captured from PROD after promotion, so `pwa_notify_badge_v1` is added there then.
-- Forge: the owner window for `mw_notify_owner_<env>` when V172 is applied to DEV and PROD; deploy the notification worker and the PWA.
-- Chase's verification.
+Done: Released on 20 December 2026 (records below). Still open: the badge is not verified on a real device (no real notification has gone out since the deploy; the owner will check on the next one); push delivery counts are not read; owner acceptance of R228. The PostgreSQL dictionary now has an entry for `pwa_notify_badge_v1` (source-described, from V172).
+
+## DEV deployment (Forge, 20 December 2026 UTC)
+- Backup `dev-refresh-daca386461dc4e2b9f6d76efbc66aa4b`; V172 applied inside the six-owner window.
+- Image build `35e46c87`, digest `b27bf395…`. Revisions: read `00133-zbz`, command `00151-d7f`, chat `00102-vtf`, notify `00039-xv5`, jobs `00039-7jl`.
+- Hosting `b45ffb00d4891ed2` (release `1797791056357000`).
+- Rollback: `dev.activation.before-r228.tfvars` (read, command and chat `3f9bef8e…`, notify and jobs `47ffed16…`); Hosting `088b257311f83e8d`.
+
+## PROD promotion record (Forge, 20 December 2026 UTC)
+Owner authority: "start R228. push all the way to prod" (20 December 2026). R228 is B1 (this note), [B2](CHANGE_NOTES_R228_B2_INSTANT_DUES_BAR_2026-12-20.md), [B3](CHANGE_NOTES_R228_B3_SIDEBAR_ORDER_2026-12-20.md) and [B4](CHANGE_NOTES_R228_B4_DRAFT_CANCEL_2026-12-20.md). The agent is unchanged (R227 `5872079`). No payment, forced notification or job run. Pins live in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Freeze: `main` `5166d43941e20eff5338e14c69c534f9c1e5b7f0` (PR #483, head `a3973cd6`); baseline R227 `5872079`; schema 171 to 172.
+- CI evidence: Development checks 50655233763 attempt 2 (shard 2 was re-run once: the apt install-deps step took 14 minutes and the job hit its 25-minute limit with no test failed); Database migrations 50649004433 on `ceac7439` (`database/` identical at the merge); terraform 50605995539; Agent tests 50655233776. The first CI run 50649031423 failed on header-activity: the cause was in the test, and a real R133 flicker was also fixed (both in the B2 note).
+- Backup: `prod-promotion-9ae076f4b05544cd8b6f54451b5f3335` at V171, dump sha256 `c05d9a21…`, restore verified.
+- Migration: owner window `mw_notify_owner_prod` 18:28:59Z to 18:30:22Z; `Invoke-CloudFlyway` with manifest `release-r228-v172-5166d43.json`; schema 172, V172 checksum -1327848076. The function owner is `mw_notify_owner_prod`; EXECUTE is held by `mw_notify_dispatch_prod` only.
+- Services: Cloud Build `2c933da2`, image `api@sha256:3d3b2a7d0c1dd5de9234286d92a76d025662c187ef891b1a68de3db1bff224d4`, applied 18:33:00Z; revisions read `00100-tvc`, command `00106-6w4`, chat `00084-fwv`, notify `00037-j6j`, jobs `00037-v2l`.
+- Hosting PROD (generic-v1, runtime-workers-frontend): `a9ae0f67fe5f6a46` to `554d822763974ea4` (release `1797791682610000`; public version `ab9bddd4d0bce76debd23b48`; 19 files; package sha256 `10f28632…`).
+- Rollback: `production.activation.before-r228.tfvars` (read, command and chat `53965f97…`, notify and jobs `a0171d05…`); Hosting `a9ae0f67fe5f6a46` (release `1797772655169000`); V172 needs no rollback.
+- Verification (read-only): build-version reports R228 on lm.mw-credit.com and web.app; `/health` reports R228 on read, command and chat; notify dispatch completed every minute after the deploy with no errors; cpu-throttling is true on command and chat; drift showed only the R228 components until the tag existed.
+- Not verified: the badge on a real device; push delivery counts (the read login cannot call the notify ops-health function and the admin login was not used, so the evidence is logs only).
+- Evidence (private, by path only): `gs://mw-credit-operator-private-737787224638/promotion-packages/r228p/`.
+
+## Tag record (Dewey, 20 December 2026)
+Tag `R228` (annotated, object `fa5374388f063f859b55be6aabd9ce1b2a602df0`) on `5166d43941e20eff5338e14c69c534f9c1e5b7f0`, created by the Release tag workflow [run 50664157602](https://github.com/welct0407/MW-Credit-App/actions/runs/50664157602) at 18:37:07Z. The tag message says "verified 2026-12-20T18:40Z".
+
+## Closure records (Dewey)
+- Component versions (`derive --release R228 --commit 5166d439`): PWA frontend, API read, API command, notification worker, jobs worker, chat service and the database schema R228 (V172); the integration agent R227 (revision 51); Metabase reports R221; Grafana dashboards R204. `render --write` ok.
+- Release tracker: R228 Released, R229 Open, next unused R230. Environment inventory: the R228 DEV and PROD Hosting, Cloud Run and database rows, the component versions block and the header line.
+- Follow-ups carried to the R229 row: the other seven DraftCancel forms (New Loan, expense and so on) still discard without the Keep or Discard question (owner decision); UX-R228-B2-02 and B4-05 deferred.
+- Prune (20 December 2026): deleted `Change Logs/CHANGE_NOTES_R225_APPLE_STYLE_REDESIGN_2026-12-16.md` (R225 fell out of the three most recent Released releases R228, R227 and R226); its links point to commit `5166d439`.

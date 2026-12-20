@@ -1,7 +1,7 @@
 # Change notes — R228 B2 Today's Dues bar shows at once, 20 December 2026
 
 ## Purpose
-The rest of the Dashboard paints its saved copy at once, but the Today's Dues bar showed "Loading…" until every /api/collection page had come back from the network. Owner authority: "start R228. push all the way to prod" (20 December 2026). Batch state: built; uncommitted on `a24c348f`, nothing deployed.
+The rest of the Dashboard paints its saved copy at once, but the Today's Dues bar showed "Loading…" until every /api/collection page had come back from the network. Owner authority: "start R228. push all the way to prod" (20 December 2026). Batch state: Released to DEV and PROD on 20 December 2026.
 
 ## Changes
 - [`apps/pwa/src/read-cache.ts`](../apps/pwa/src/read-cache.ts): new read policy `'cache-only'`.
@@ -113,5 +113,4 @@ None.
 | `npm run lint`; `tsc` on `.`, e2e and services | Pass (the existing 1 warning and 1 info) |
 
 ## Remaining work
-- Commit, push and deploy with R228 (orchestrator and Forge).
-- Chase's verification.
+Done: Released with R228 on 20 December 2026; the promotion record, pins and rollback are in the [R228 PROD promotion record](CHANGE_NOTES_R228_B1_CLOSED_APP_BADGE_2026-12-20.md#prod-promotion-record-forge-20-december-2026-utc). Still open: owner acceptance of R228.

@@ -1,7 +1,7 @@
 # Change notes — R228 B3 sidebar order matches the iPhone, 20 December 2026
 
 ## Purpose
-From 1051 px the sidebar listed Payments second and Chat and Review last, while the iPhone tab bar and More list them in a different order. Owner authority: "start R228. push all the way to prod" (20 December 2026). Orchestrator decision in Archie's spec: the sidebar follows the iPhone order exactly, so Payments moves below Chat and Review. Batch state: built; uncommitted on `a24c348f`, nothing deployed.
+From 1051 px the sidebar listed Payments second and Chat and Review last, while the iPhone tab bar and More list them in a different order. Owner authority: "start R228. push all the way to prod" (20 December 2026). Orchestrator decision in Archie's spec: the sidebar follows the iPhone order exactly, so Payments moves below Chat and Review. Batch state: Released to DEV and PROD on 20 December 2026.
 
 ## Changes
 - [`apps/pwa/src/live/LiveHeader.tsx`](../apps/pwa/src/live/LiveHeader.tsx): `visibleRoutes('desktop')` is now the `'mobile-bottom'` list without More, followed by the `'more'` list, from this one source. The access rules (business workspace, chat origin, reviewer) are unchanged. The new order is:
@@ -53,5 +53,4 @@ All results come from the uncommitted working tree on `a24c348f` (Byte).
 None.
 
 ## Remaining work
-- Commit, push and deploy with R228 (orchestrator and Forge).
-- Chase's and Echo's verification.
+Done: Released with R228 on 20 December 2026; the promotion record, pins and rollback are in the [R228 PROD promotion record](CHANGE_NOTES_R228_B1_CLOSED_APP_BADGE_2026-12-20.md#prod-promotion-record-forge-20-december-2026-utc). Still open: owner acceptance of R228.
