@@ -1,0 +1,50 @@
+{
+  "about": "R228 B1: one shared fixture for the closed-app badge. tests/unit/review-badge-parity.test.mjs checks each case against todoCount (apps/pwa/src/review-items.ts) on the reviewer read's decision shape; scripts/database/Test-NotifyBadge.sql embeds this same JSON (the unit test compares the two) and checks pwa_notify_badge_v1 (V172). An item is a pwa_review_items row: state, the slot's actor (null = free slot) and outcome (null = still with the agent). count repeats the item. expected: the badge per partner, null when no badge.",
+  "partners": [
+    {"id": "RB-A", "aiReviewer": true, "igEnabled": true},
+    {"id": "RB-B", "aiReviewer": true, "igEnabled": true},
+    {"id": "RB-N", "aiReviewer": false, "igEnabled": true},
+    {"id": "RB-I", "aiReviewer": true, "igEnabled": false}
+  ],
+  "cases": [
+    {
+      "name": "three open, one my waiting answer, closed excluded",
+      "items": [
+        {"state": "open", "actor": null, "outcome": null},
+        {"state": "open", "actor": "RB-A", "outcome": null},
+        {"state": "open", "actor": null, "outcome": null},
+        {"state": "closed", "actor": "RB-A", "outcome": null},
+        {"state": "closed", "actor": null, "outcome": null},
+        {"state": "closed", "actor": "RB-B", "outcome": "accepted"}
+      ],
+      "expected": {"RB-A": 2, "RB-B": 3, "RB-N": null, "RB-I": null}
+    },
+    {
+      "name": "slot states: accepted counts as waiting, refused counts again",
+      "items": [
+        {"state": "open", "actor": "RB-A", "outcome": "accepted"},
+        {"state": "open", "actor": "RB-A", "outcome": "refused:STALE_REQUEST"},
+        {"state": "open", "actor": "RB-B", "outcome": null},
+        {"state": "open", "actor": "RB-B", "outcome": "accepted"},
+        {"state": "open", "actor": "RB-B", "outcome": "refused:ANSWERED_ELSEWHERE"},
+        {"state": "open", "actor": null, "outcome": null, "kind": "hold"}
+      ],
+      "expected": {"RB-A": 5, "RB-B": 4, "RB-N": null, "RB-I": null}
+    },
+    {
+      "name": "nothing open",
+      "items": [
+        {"state": "closed", "actor": "RB-A", "outcome": "accepted"}
+      ],
+      "expected": {"RB-A": 0, "RB-B": 0, "RB-N": null, "RB-I": null}
+    },
+    {
+      "name": "capped at 99",
+      "items": [
+        {"state": "open", "actor": null, "outcome": null, "count": 101},
+        {"state": "open", "actor": "RB-A", "outcome": null, "count": 3}
+      ],
+      "expected": {"RB-A": 99, "RB-B": 99, "RB-N": null, "RB-I": null}
+    }
+  ]
+}

@@ -7,7 +7,10 @@ import type {OwnerOfflineRepository,CachedResponse} from './owner-offline';
 
 type Access={origin:string;offline?:OwnerOfflineRepository;offlineOnly?:boolean;awaitStartup?:()=>Promise<void>;token:()=>Promise<string>;authFailure:(status:number)=>void};
 /** wakeMs: the X-MW-Wake-Deadline offset (15 s by default; the chat service expects 250 s, design R090 §3.4). */
-type Options<T>={origin?:string;signal?:AbortSignal;onCached?:(data:T)=>void;policy?:'cache-first'|'network-only';wakeMs?:number;
+/** policy 'cache-only' (R228 B2): the saved copy alone, with the same checks the cache-first paint uses (the cached response,
+ * else the offline dataset, whose cursor pages come from the local bundle); no network request, no save, no header activity
+ * and no failure mark. It rejects when nothing valid is saved. */
+type Options<T>={origin?:string;signal?:AbortSignal;onCached?:(data:T)=>void;policy?:'cache-first'|'network-only'|'cache-only';wakeMs?:number;
  /** R225 B4: a secondary read (the Dashboard's collection figure) that shows its own Unavailable state: it reads saved data but
   * never saves over the page's own entry (the board keeps what it read), and has no header activity and
   * no refresh-failure mark. */
@@ -125,6 +128,11 @@ async function read<T>(access:Access,path:string,options:Options<T>,format:'json
   }
   return value;
  }).catch(()=>null):Promise.resolve(null);
+ if(options.policy==='cache-only'){
+  // `cached` is set only when the saved copy passed every check above (scope, revisions, not cancelled).
+  try{await cachedRead;requireCurrent();if(cached)return savedResult<T>(cached);throw Error('No saved copy')}
+  finally{settled=true;options.signal?.removeEventListener('abort',abort)}
+ }
  let done=()=>{},deadline=0,timer:ReturnType<typeof setTimeout>|undefined;
  try{
   if(!navigator.onLine||access.offlineOnly)throw Error('Offline');

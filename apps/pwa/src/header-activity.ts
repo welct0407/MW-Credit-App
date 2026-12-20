@@ -36,8 +36,11 @@ export type ActivitySettle={shown:HeaderActivity|null;startedAt:number|null;show
 export const ACTIVITY_SETTLE_IDLE:ActivitySettle=Object.freeze({shown:null,startedAt:null,shownAt:null});
 /** Anti-flicker (pure): the label appears only once a spin has lasted `delay` ms and stays at least `hold` ms; a change of
  * kind while it shows swaps the text without a new delay; when the spin ends after the hold the cell returns straight to
- * the time (no "Done"). wakeAt: when to call again with the same input (null: nothing is due). */
-export function settleActivity(state:ActivitySettle,next:HeaderActivity|null,now:number,{delay=200,hold=600}:{delay?:number;hold?:number}={}):{state:ActivitySettle;wakeAt:number|null}{
+ * the time (no "Done"). wakeAt: when to call again with the same input (null: nothing is due).
+ * covered: the sync progress bar shows in the cell instead (it wins over any label). Nothing is shown or held then, so a held
+ * label hidden by the bar never lets a later spin skip its delay, and a spin still running when the bar ends waits the delay. */
+export function settleActivity(state:ActivitySettle,next:HeaderActivity|null,now:number,{delay=200,hold=600,covered=false}:{delay?:number;hold?:number;covered?:boolean}={}):{state:ActivitySettle;wakeAt:number|null}{
+ if(covered)return {state:ACTIVITY_SETTLE_IDLE,wakeAt:null};
  if(next!==null){
   if(state.shown!==null)return {state:{shown:next,startedAt:state.startedAt??now,shownAt:state.shownAt??now},wakeAt:null};
   const startedAt=state.startedAt??now;

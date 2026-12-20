@@ -108,10 +108,14 @@ export async function openPayments(page:Page) {
 }
 /** R225 B4 (decision 8): under 1051 px Receive Payment opens as a sheet (a modal dialog); from 1051 px it is the pane. */
 export const paymentInSheet=(page:Page)=>page.viewportSize()!.width<1051;
-/** Leaves Receive Payment the way a person would: the sheet's Cancel, or the pane's header Back. Both run the same onBack. */
+/** Leaves Receive Payment the way a person would, keeping any draft: the sheet's Cancel (R228 B4: with input it asks first,
+ * and Keep Draft leaves), or the pane's header Back. Both run the same onBack. */
 export async function leavePayment(page:Page){
- if(paymentInSheet(page))await page.locator('dialog.payment-sheet').getByRole('button',{name:'Cancel',exact:true}).click();
- else await page.getByRole('button',{name:'Back to Collection',exact:true}).click();
+ if(!paymentInSheet(page)){await page.getByRole('button',{name:'Back to Collection',exact:true}).click();return}
+ const sheet=page.locator('dialog.payment-sheet'),keep=page.locator('dialog.action-sheet').getByRole('button',{name:/^(Keep Draft|เก็บร่างไว้)$/});
+ await sheet.locator('.sheet-bar-leading > button.sheet-bar-button',{hasText:/^(Cancel|ยกเลิก)$/}).click();
+ await expect.poll(async()=>await keep.isVisible()||!await sheet.isVisible()).toBe(true);
+ if(await keep.isVisible())await keep.click();
 }
 /** R225 B5 (UX-R225-B4-10): from Review back to the entry: the sheet bar's Back (the sheet's Review has no Edit), or the pane's Edit. */
 export async function editPayment(page:Page){

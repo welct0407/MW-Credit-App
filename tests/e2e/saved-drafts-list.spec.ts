@@ -142,7 +142,7 @@ test('10 R225 B9: draft and saved-change cards keep the page inset; the title is
 });
 
 // R225 B10a (owner): a draft form has Cancel beside its submit (Back keeps the draft, as before); Cancel deletes it
-// and leaves, so Saved Changes holds no draft. One form per family: loan, charge and management (settlement: referrers spec);
+// and leaves, so Saved Changes holds no draft (R228 B4: the charge form asks Keep or Discard first). One form per family: loan, charge and management (settlement: referrers spec);
 // R225 B10 (L2): the expense form's own Cancel (shown from 900 px) deletes its draft too.
 for(const [family,caseName,field,value] of [['loan','loan-real-A',/^Principal Amount/,'1234'],['charge','charge-real',/^Notes/,'SYNTHETIC charge note'],['management','management-real',/^Holder Name/,'SYNTHETIC holder'],['expense','expense-real',/^Notes/,'SYNTHETIC expense note']] as const)
 test(`11 R225 B10a: Cancel on the ${family} form deletes its draft and leaves`,async({page})=>{
@@ -155,8 +155,11 @@ test(`11 R225 B10a: Cancel on the ${family} form deletes its draft and leaves`,a
  const input=page.getByRole('textbox',{name:field}).first();await expect(input).toBeVisible();await input.fill(value);
  await expect.poll(()=>draftKeys(page)).toHaveLength(1);
  const cancel=page.locator('main form .form-sticky-actions').getByRole('button',{name:'Cancel',exact:true});
- // R225 B10 (L1): a double tap runs the discard and the return once.
- await expect(cancel).toBeEnabled();await cancel.dblclick();
+ // R225 B10 (L1): a double tap runs the discard and the return once. R228 B4 (UX-R228-B4-04): the charge form with input asks
+ // first (Keep Draft or Discard Draft); its Discard Draft is the press that deletes, and a double tap on it acts once too.
+ await expect(cancel).toBeEnabled();
+ if(family==='charge'){await cancel.click();await page.locator('dialog.action-sheet').getByRole('button',{name:'Discard Draft',exact:true}).dblclick()}
+ else await cancel.dblclick();
  await expect.poll(returns).toBe(1);await expect.poll(()=>draftKeys(page)).toEqual([]);await page.waitForTimeout(300);expect(await returns()).toBe(1);
  const region=await open(page);await expect(region.locator('ul.saved-drafts-list > li')).toHaveCount(0);
 });

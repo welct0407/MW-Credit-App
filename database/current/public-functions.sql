@@ -5953,6 +5953,37 @@ COMMENT ON FUNCTION public.pwa_notify_actor_v1(actor jsonb) IS 'mw-access:govern
 
 
 --
+-- Name: pwa_notify_badge_v1(uuid, bigint); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_notify_badge_v1(delivery uuid, generation bigint) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE partner text;
+BEGIN
+ PERFORM public.pwa_worker_guard_v1('dispatch');
+ -- The lease fence of pwa_notify_content_v5: no matching lease, no badge.
+ SELECT d.recipient_partner_id INTO partner FROM public.pwa_notification_deliveries d
+  WHERE d.delivery_id=$1 AND d.lease_generation=$2 AND d.state='leased' AND d.lease_expires_at>clock_timestamp();
+ -- A current reviewer only (pwa_review_items_v1's rule); anyone else gets no badge.
+ IF partner IS NULL OR NOT EXISTS(SELECT 1 FROM public."Partners" p WHERE p."Row ID"=partner AND p."AI Reviewer" IS TRUE AND p."IG Integration Enabled" IS TRUE) THEN
+  RETURN NULL; END IF;
+ -- todoCount: open items except mine-waiting (my answer in the slot, outcome none yet or accepted).
+ RETURN (SELECT least(count(*),99)::integer FROM public.pwa_review_items t
+  WHERE t.state='open'
+   AND NOT coalesce(t.decision_actor=partner AND t.decision_request_id IS NOT NULL AND (t.decision_outcome IS NULL OR t.decision_outcome='accepted'),false));
+END $_$;
+
+
+--
+-- Name: FUNCTION pwa_notify_badge_v1(delivery uuid, generation bigint); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_notify_badge_v1(delivery uuid, generation bigint) IS 'mw-access:governance fixed notification boundary; explicit capability only';
+
+
+--
 -- Name: pwa_notify_candidates_v1(integer); Type: FUNCTION
 --
 

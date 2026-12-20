@@ -65,3 +65,29 @@ export async function readCollectionProgress(read:(path:string)=>Promise<Collect
  }
  return {remaining:null,dueCollected:null,dues:null,fraction:null,recovered:null,statuses:0};
 }
+
+// R228 B2 (owner, 20 December 2026: the bar shows at once from saved data): two passes over the same pages, a session memory
+// and an error rule. Pure (no imports, no React), so the unit test drives them with stub readers.
+export type PageReader=(path:string)=>Promise<CollectionPage>;
+/** Reads the progress twice at once: `saved` (the saved pages only, read-cache policy 'cache-only') and `network` (the live
+ * read). The saved figure is shown only while nothing is shown yet (the session memory may already show a figure) and the
+ * network has not answered; `answered` is checked right before showing, so saved data never paints over a network answer
+ * (read-cache's settled guard). The network figure always replaces what is shown. A network failure keeps any figure on
+ * screen; only with nothing shown and nothing saved is the figure unavailable (`fail`). `live` is false once the load was
+ * replaced or cancelled. */
+export async function readProgressTwice(o:{saved:PageReader;network:PageReader;live:()=>boolean;shown:()=>boolean;show:(value:CollectionProgress)=>void;fail:()=>void}){
+ let answered=false;
+ const saved=readCollectionProgress(o.saved).then(value=>{if(o.live()&&!answered&&!o.shown())o.show(value);return value},()=>null);
+ try{const value=await readCollectionProgress(o.network);if(!o.live())return;answered=true;o.show(value)}
+ catch{await saved;if(o.live()&&!answered&&!o.shown())o.fail()}
+}
+/** The Bangkok business day (YYYY-MM-DD), as read-cache keys the Collection board. */
+export const bangkokDay=(now:Date=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+/** The last progress computed in this signed-in session, for one scope (the offline owner namespace and the read origin) and
+ * one business day: going back to the Dashboard shows it at once. Another scope or day reads nothing (a new day never shows
+ * yesterday's figure); one entry, replaced by the next figure; forgotten on sign-out (live-main.tsx). Memory only. */
+let remembered:{key:string;value:CollectionProgress}|null=null;
+const memoryKey=(scope:string,day:string)=>scope+'\u0000'+day;
+export function rememberCollectionProgress(scope:string,day:string,value:CollectionProgress){remembered={key:memoryKey(scope,day),value}}
+export function rememberedCollectionProgress(scope:string,day:string):CollectionProgress|null{return remembered?.key===memoryKey(scope,day)?remembered.value:null}
+export function forgetCollectionProgress(){remembered=null}

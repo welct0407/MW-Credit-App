@@ -14,12 +14,15 @@ export const workspaceViews = [{id:'dashboard',en:'Dashboard',th:'ภาพร�
 export const moreRoute={id:'more',en:'More',th:'เพิ่มเติม',icon:'more',frequent:true} as const;
 export type NavigationRoute=typeof workspaceViews[number]|typeof moreRoute;
 /** R202: the routes one navigation place shows. Business pages need the business workspace, Chat a chat origin, and Review a
- * reviewer. Desktop (sidebar) shows every allowed route. R225 B3/B5: the phone tab bar shows the frequent routes, Chat only when
- * the user is not also a reviewer (Review takes the tab), then More; More lists the rest, Chat first when it left the tab bar. */
+ * reviewer. R225 B3/B5: the phone tab bar shows the frequent routes, Chat only when the user is not also a reviewer (Review
+ * takes the tab), then More; More lists the rest, Chat first when it left the tab bar. R228 B3 (owner, 20 December 2026: the
+ * sidebar follows the iPhone order exactly): Desktop (the sidebar) is the tab bar without More, then More's list, from this one
+ * source, so the two orders cannot drift. */
 const BUSINESS_ROUTES:readonly string[]=['expenses','referrers','cash','dashboard','upcoming','loans','payments','management'];
 export function visibleRoutes(location:'desktop'|'mobile-bottom'|'more',{businessWorkspace,chat,reviewer}:{businessWorkspace:boolean;chat:boolean;reviewer:boolean}):NavigationRoute[]{
+ const options={businessWorkspace,chat,reviewer};
+ if(location==='desktop')return [...visibleRoutes('mobile-bottom',options).filter(route=>route.id!=='more'),...visibleRoutes('more',options)];
  const allowed=workspaceViews.filter(route=>(!BUSINESS_ROUTES.includes(route.id)||businessWorkspace)&&(route.id!=='chat'||chat)&&(route.id!=='review'||reviewer));
- if(location==='desktop')return allowed;
  const chatInMore=chat&&reviewer;
  if(location==='mobile-bottom')return [...allowed.filter(route=>route.frequent&&!(chatInMore&&route.id==='chat')),moreRoute];
  return [...allowed.filter(route=>chatInMore&&route.id==='chat'),...allowed.filter(route=>!route.frequent)];
@@ -49,6 +52,16 @@ export function navigationLayout(routes:readonly NavigationRoute[],sections:bool
   if(!placed)items.push(...groups.map(group=>({kind:'group' as const,group})));placed=true;
  }
  return items;
+}
+/** R228 B3 (Echo UX-R228-B3-01): the sidebar's "Accounts to Confirm" row stands where More has it, after Upcoming Charges and
+ * before the Cash group, for reviewers and everyone else. Returns the index of the item it follows: Upcoming Charges, else the
+ * last route before the groups (without the business workspace); -1 when there is none. The row's own access rule is the
+ * caller's. */
+export function accountsToConfirmAfter(items:readonly NavigationItem[]):number{
+ const upcoming=items.findIndex(item=>item.kind==='route'&&item.route.id==='upcoming');if(upcoming>=0)return upcoming;
+ const group=items.findIndex(item=>item.kind==='group');
+ for(let index=(group<0?items.length:group)-1;index>=0;index--)if(items[index].kind==='route')return index;
+ return -1;
 }
 /** The group that holds the current page (the Cash page or a Management section), if any: the sidebar opens it. */
 export function navigationGroupOf(view:LiveView,managementSection:ManagementSection):NavigationGroupId|null{

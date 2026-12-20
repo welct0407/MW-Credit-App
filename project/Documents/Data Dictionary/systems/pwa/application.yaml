@@ -195,7 +195,7 @@
     "unfinished_forms": "Restore contextually in original forms; wait for restored draft before defaults/server data; no submission\
       \ until explicit Save/Confirm. Exact-key restoration preserves payload.id; only actual recoverNew fallback rebinds it\
       \ to the new form context. Loan Close and payment-correction initial preview reads wait for draft.ready and skip restored\
-      \ state, so fast network responses cannot suppress IndexedDB restoration."
+      \ state, so fast network responses cannot suppress IndexedDB restoration. R228 B4 (in development, owner instruction of 20 December 2026): Receive Payment, Close Loan, payment correction, rollover and the new Charge form start a draft only on the first input (a field change, slip attach or removal, allocation edit or stepper), not when they open and fill their own values; Cancel deletes the draft on Close Loan, payment correction and the receive-payment sheet; swipe-down, Escape and Back keep it. R228 B3: the desktop and iPad sidebar follows the iPhone order (Dashboard, Collection, Borrowers, Chat or Review, Chat for a reviewer, Payments, Referrers, Expenses, Upcoming Charges, Accounts to Confirm, then the Cash, Partners and Others groups). R228 B2: the Today's Dues bar paints at once from the saved copy."
     "sync": "DEV and owner-authorized PROD startup/reconnect/foreground and queue events reconcile GET status before same-UUID\
       \ retry. Focus/pageshow/visible wake recovers missed online events; authenticated preferences renew expired local authorization\
       \ before draining, while purged repositories cannot renew. Retry delays 1/2/5/10/30 seconds while eligible queued changes\

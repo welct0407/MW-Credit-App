@@ -24,7 +24,7 @@ function mount(repository){
  let hook=null;
  const render=props=>{cursor=ref=effect=0;queue=[];hook=sandbox.exports.useDomainDraft({repository,domain:'loan',label:'Rollover',enabled:true,restore:()=>{},...props});for(const entry of queue)entry.cleanup();for(const entry of queue)entry.run();return hook};
  const unmount=()=>{for(const entry of effects)entry?.cleanup?.()};
- return {render,unmount,saved,hook:()=>hook};
+ return {render,unmount,saved,hook:()=>hook,offline:()=>window.dispatchEvent(new Event('offline'))};
 }
 function repository({authorized=true}={}){
  const saves=[],removed=[];
@@ -95,4 +95,44 @@ test('R172 Chase: when the key and the value change together, the old key gets i
  // An old key closed without an edit writes nothing, whatever the new key holds.
  const clean=repository(),other=await ready(clean);
  other.render({id:'R-other',value:{principal:'500'}});await settle();assert.deepEqual(clean.saves,[]);
+});
+
+// R228 B4: a form that fills its own value on open (a close preview, a correction's fields, a rollover prefill, a new charge's
+// date) passes edited:false until the first input, so opening and leaving it makes no draft. The gate covers the 400 ms
+// autosave, the save on the offline event and the R172 flush; a restored draft counts as edited.
+const wait=async ms=>{await new Promise(resolve=>setTimeout(resolve,ms));await settle()};
+test('R228 B4 with the gate off a changed value is never saved: not after 400 ms, not on offline, not on unmount',async()=>{
+ const repo=repository(),form=await ready(repo,{edited:false});
+ form.render({id:'R-loan',edited:false,value:{principal:'11000'}});await wait(450);
+ assert.deepEqual(repo.saves,[],'autosave');
+ assert.equal(form.saved.length,0);
+ form.render({id:'R-loan',edited:false,value:{principal:'12000'}});
+ form.offline();await wait(20);assert.deepEqual(repo.saves,[],'offline');
+ form.unmount();await settle();assert.deepEqual(repo.saves,[],'unmount');
+});
+test('R228 B4 after the first input the draft saves: the 400 ms autosave, the offline save and the R172 flush',async()=>{
+ const repo=repository(),form=await ready(repo,{edited:false});
+ form.render({id:'R-loan',edited:false,value:{principal:'11000'}});await wait(50);assert.deepEqual(repo.saves,[]);
+ // The touch itself (the same value the form filled on open) starts the autosave.
+ form.render({id:'R-loan',edited:true,value:{principal:'11000'}});await wait(450);
+ assert.deepEqual(repo.saves.map(([key,value])=>[key,value.draft]),[['loan:R-loan',{principal:'11000'}]]);
+ form.render({id:'R-loan',edited:true,value:{principal:'12000'}});form.offline();await wait(20);
+ assert.deepEqual(repo.saves.map(([,value])=>value.draft.principal),['11000','12000'],'offline');
+ form.render({id:'R-loan',edited:true,value:{principal:'13000'}});form.unmount();await settle();
+ assert.deepEqual(repo.saves.map(([,value])=>value.draft.principal),['11000','12000','13000'],'flush');
+});
+test('R228 B4 a restored draft counts as edited: its next change saves with the gate off',async()=>{
+ const repo=repository();repo.draft=async key=>key==='loan:R-loan'?{key:'draft:loan:R-loan',savedAt:1,value:{domain:'loan',label:'Rollover',draft:{principal:'9000'}}}:null;
+ let restored=null;const form=mount(repo),props={id:'R-loan',edited:false,restore:value=>{restored=value}};
+ form.render({...props,value:{principal:'10000'}});await settle();assert.equal(restored?.principal,'9000');
+ form.render({...props,value:{principal:'9000'}});assert.equal(form.hook().restored,true);
+ form.render({...props,value:{principal:'9500'}});await wait(450);
+ assert.deepEqual(repo.saves.map(([key,value])=>[key,value.draft]),[['loan:R-loan',{principal:'9500'}]]);
+ form.render({...props,value:{principal:'9600'}});form.unmount();await settle();
+ assert.deepEqual(repo.saves.map(([,value])=>value.draft.principal),['9500','9600'],'flush');
+});
+test('R228 B4 left out, the gate is open (every other form saves as before)',async()=>{
+ const repo=repository(),form=await ready(repo);
+ form.render({id:'R-loan',value:{principal:'11000'}});form.offline();await wait(20);
+ assert.deepEqual(repo.saves.map(([,value])=>value.draft.principal),['11000']);
 });

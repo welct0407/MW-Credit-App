@@ -180,10 +180,10 @@ const composer=(page:Page)=>page.getByRole('textbox',{name:/^(Message|ข้อ�
 async function openThreads(page:Page){if(page.viewportSize()!.width<=1050){await page.getByRole('button',{name:/^(Threads|รายการแชท): /}).click();await expect(page.locator('.chat-pane')).toBeVisible()}}
 async function closeThreads(page:Page){if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:/^(Close Threads|ปิดรายการแชท)$/}).click()}
 
-test('Chat is the fourth bottom item, before More (R188, R225 B3), and last in the desktop sidebar',async()=>{
+test('Chat is the fourth bottom item, before More (R188, R225 B3), and follows Borrowers in the desktop sidebar (R228 B3)',async()=>{
  const {context,page}=await launch();
  try{
-  if(!mobile){const labels=await page.locator('#live-desktop-navigation nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));expect(labels.at(-1)).toBe('Chat');expect(labels.slice(0,4)).toEqual(['Dashboard','Collection','Payments','Borrowers']);await page.setViewportSize({width:320,height:800})}
+  if(!mobile){const labels=await page.locator('#live-desktop-navigation nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));/* R228 B3: the iPhone order; Chat is this user's tab, so it follows Borrowers. */expect(labels.slice(0,5)).toEqual(['Dashboard','Collection','Borrowers','Chat','Payments']);await page.setViewportSize({width:320,height:800})}
   const nav=page.locator('.live-bottom-nav');
   for(const language of ['EN','ไทย'] as const){
    await chooseLanguage(page,language);

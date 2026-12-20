@@ -105,9 +105,10 @@ test('W5 desktop sidebar fits 1280×800 with sign-out separated from language',a
 
 // R226 B11 (owner, Will): with a navigation group open (here every group, the tallest case) and one of its pages showing, the
 // sidebar's account controls stay pinned at its bottom: Sign Out is in view and is what a tap at its centre reaches.
-// R226 B11 (Echo UX-05): with accounts flagged, the sidebar lists "Accounts to Confirm" with its count after Review; it opens
-// the list in the main pane, and Sign Out stays pinned at 1280×800 with every group open.
-test('W5 desktop sidebar: Accounts to Confirm after Review with its count; Sign Out stays pinned with every group open',async({page},info)=>{
+// R226 B11 (Echo UX-05): with accounts flagged, the sidebar lists "Accounts to Confirm" with its count; it opens the list in
+// the main pane, and Sign Out stays pinned at 1280×800 with every group open. R228 B3 (Echo UX-R228-B3-01): the row stands
+// where More has it, after Upcoming Charges and before the Cash group, for a reviewer or not (it was after Review, or last).
+test('W5 desktop sidebar: Accounts to Confirm after Upcoming Charges with its count; Sign Out stays pinned with every group open',async({page},info)=>{
  test.skip(deviceClass(info)!=='computer','Desktop sidebar only');await page.setViewportSize({width:1280,height:800});await page.emulateMedia({colorScheme:'light'});await setup(page,false);
  let pendingReads=0;
  await page.route('https://mw-credit-app-command-dev-test.run.app/api/ig-accounts/pending',r=>{pendingReads++;return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,count:3,items:[
@@ -115,9 +116,8 @@ test('W5 desktop sidebar: Accounts to Confirm after Review with its count; Sign 
  await page.getByRole('button',{name:'Continue with Google',exact:true}).click();await chooseLanguage(page,'EN');
  const nav=page.locator('.live-desktop-nav'),row=nav.getByRole('button',{name:'Accounts to Confirm, 3',exact:true});
  await expect(row).toBeVisible();await expect(row.locator('.live-nav-count')).toHaveText('3');
- // After Review when the session lists it; this synthetic session is no reviewer, so the row ends the list.
- const place=await row.evaluate(e=>({review:!!e.parentElement!.querySelector(':scope > button[aria-label^="Review"]'),previous:e.previousElementSibling?.getAttribute('aria-label')??'',last:e===e.parentElement!.lastElementChild}));
- if(place.review)expect(place.previous,'the row follows Review').toMatch(/^Review/);else expect(place.last,'without Review the row is last').toBe(true);
+ const place=await row.evaluate(e=>({previous:e.previousElementSibling?.getAttribute('aria-label')??'',next:e.nextElementSibling?.getAttribute('data-group')??''}));
+ expect(place).toEqual({previous:'Upcoming Charges',next:'cash'});
  for(const toggle of await nav.locator('.nav-group-toggle').all())if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
  const rows=nav.locator('.live-vertical-nav');await rows.evaluate(e=>{e.scrollTop=0});
  const signOut=nav.getByRole('button',{name:'Sign Out',exact:true});await expect(signOut).toBeVisible();

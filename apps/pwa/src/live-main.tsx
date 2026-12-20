@@ -5,6 +5,7 @@ import {usePreferenceSave} from './preference-save';
 import {Icon} from './Icon';
 import {BorrowerLead} from './ListLead';
 import {clearAvatarPhotos} from './avatar-photos';
+import {forgetCollectionProgress} from './collection-progress';
 import {IgAccountsToConfirm,IgConfirmRow,useIgPendingCount} from './IgAccountsToConfirm';
 import {chatDevice,chatPurpose,chooseChat,rowChatLinks} from './ig-group-url';
 import {useHeldChatLinks} from './held-chat-links';
@@ -30,7 +31,7 @@ import {useSwipeBack,replaceBackTransition,swipeBackCommitting} from './swipe-ba
 import {TITLE_INK_MARGIN,finishNavMotion,pushRecord,runNavMotion} from './nav-motion';
 import {focusQuietly} from './quiet-focus';
 import type {ManagementSection} from './ManagementWorkspace';
-import {managementViews,workspaceViews,visibleRoutes,liveTitle,LiveBrand,navigationLayout,navigationGroupOf,type NavigationRoute,type NavigationGroup,type NavigationGroupId,type NavigationEntry} from './live/LiveHeader';
+import {managementViews,workspaceViews,visibleRoutes,liveTitle,LiveBrand,navigationLayout,navigationGroupOf,accountsToConfirmAfter,type NavigationRoute,type NavigationGroup,type NavigationGroupId,type NavigationEntry} from './live/LiveHeader';
 import {MoreView} from './live/MoreView';
 import {REVIEW_PATH,countBadge,navLabel,reviewListResult,todoCount} from './review-items';
 import {StartupStatus} from './live/StartupStatus';
@@ -637,12 +638,13 @@ function App() {
     const groupOpen=(group:NavigationGroup)=>!navigationCollapsed&&openGroups.includes(group.id);
     const toggle=(group:NavigationGroup)=>{const opening=!groupOpen(group);if(opening&&group.entries.some(entry=>entry.kind==='section'))void loadManagement().catch(()=>{});if(navigationCollapsed){setNavigationCollapsed(false);setOpenGroups([group.id]);return}setOpenGroups(value=>opening?value.includes(group.id)?value:[...value,group.id]:value.filter(id=>id!==group.id))};
     if (!items.length) return null;
-    // R226 B11 (Echo UX-05): from 1051 px "Accounts to Confirm" is a sidebar row after Review, with its count, only above zero;
-    // it opens the same list in the main pane (igConfirm), as More's row does on a phone.
+    // R226 B11 (Echo UX-05): from 1051 px "Accounts to Confirm" is a sidebar row with its count, only above zero; it opens the
+    // same list in the main pane (igConfirm), as More's row does on a phone. R228 B3 (Echo UX-R228-B3-01): it stands where More
+    // has it, after Upcoming Charges and before the Cash group (accountsToConfirmAfter), no longer after Review or at the end.
     const igLabel=t('Accounts to Confirm','บัญชีที่รอยืนยัน');
     const igRow=location==='desktop'&&commandAccess&&igPendingCount!==null&&igPendingCount>0?<button type="button" key="ig-confirm" className="ig-confirm-nav" aria-label={igLabel+', '+igPendingCount} title={igLabel} aria-current={igConfirm?'page':undefined} onClick={()=>{collapseTabletNavigation();setIgConfirm(true)}}><span className="live-nav-icon" aria-hidden="true"><Icon name="borrowers"/><span className="live-nav-count">{countBadge(igPendingCount)}</span></span><span className="live-nav-label">{igLabel}</span></button>:null;
-    const reviewIndex=items.findIndex(item=>item.kind==='route'&&item.route.id==='review');
-    return <nav className={location === 'mobile-bottom' ? 'live-bottom-nav' : location==='more' ? 'live-more-nav' : 'live-vertical-nav'} aria-label={location==='more'?t('More destinations','รายการเพิ่มเติม'):t('Workspace navigation', 'เมนูพื้นที่ทำงาน')}>{items.map((item,index)=>item.kind==='route'?<React.Fragment key={item.route.id}><button type="button" key={item.route.id} aria-label={routeName(item.route)} title={routeName(item.route)} aria-current={current(item.route) ? 'page' : undefined} onClick={() => open(item.route)}><span className="live-nav-icon" aria-hidden="true"><Icon name={item.route.icon}/>{count(item.route)&&<span className="live-nav-count">{countBadge(review.count)}</span>}</span><span className="live-nav-label">{t(item.route.en, item.route.th)}</span>{location==='more'&&<Icon className="more-row-chevron" name="next"/>}</button>{index===reviewIndex&&igRow}</React.Fragment>:<React.Fragment key={'group-'+item.group.id}><button type="button" className="nav-group-toggle" data-group={item.group.id} aria-label={t(item.group.en,item.group.th)} title={t(item.group.en,item.group.th)} aria-expanded={groupOpen(item.group)} onClick={()=>toggle(item.group)}>{/* UX-R225-B10-01: expanded, the toggle is a group header (no icon, grey, chevron at the end); the icon is the rail's only. */}<span className="live-nav-icon nav-group-icon" aria-hidden="true"><Icon name={item.group.icon}/></span><span className="live-nav-label">{t(item.group.en,item.group.th)}</span><Icon className="nav-disclosure-icon" name={groupOpen(item.group)?'up':'down'}/></button>{groupOpen(item.group)&&item.group.entries.map(entry=>groupEntry(entry,'desktop'))}</React.Fragment>)}{reviewIndex<0&&igRow}</nav>;
+    const igIndex=accountsToConfirmAfter(items);
+    return <nav className={location === 'mobile-bottom' ? 'live-bottom-nav' : location==='more' ? 'live-more-nav' : 'live-vertical-nav'} aria-label={location==='more'?t('More destinations','รายการเพิ่มเติม'):t('Workspace navigation', 'เมนูพื้นที่ทำงาน')}>{items.map((item,index)=>item.kind==='route'?<React.Fragment key={item.route.id}><button type="button" key={item.route.id} aria-label={routeName(item.route)} title={routeName(item.route)} aria-current={current(item.route) ? 'page' : undefined} onClick={() => open(item.route)}><span className="live-nav-icon" aria-hidden="true"><Icon name={item.route.icon}/>{count(item.route)&&<span className="live-nav-count">{countBadge(review.count)}</span>}</span><span className="live-nav-label">{t(item.route.en, item.route.th)}</span>{location==='more'&&<Icon className="more-row-chevron" name="next"/>}</button>{index===igIndex&&igRow}</React.Fragment>:<React.Fragment key={'group-'+item.group.id}><button type="button" className="nav-group-toggle" data-group={item.group.id} aria-label={t(item.group.en,item.group.th)} title={t(item.group.en,item.group.th)} aria-expanded={groupOpen(item.group)} onClick={()=>toggle(item.group)}>{/* UX-R225-B10-01: expanded, the toggle is a group header (no icon, grey, chevron at the end); the icon is the rail's only. */}<span className="live-nav-icon nav-group-icon" aria-hidden="true"><Icon name={item.group.icon}/></span><span className="live-nav-label">{t(item.group.en,item.group.th)}</span><Icon className="nav-disclosure-icon" name={groupOpen(item.group)?'up':'down'}/></button>{groupOpen(item.group)&&item.group.entries.map(entry=>groupEntry(entry,'desktop'))}</React.Fragment>)}{igIndex<0&&igRow}</nav>;
   };
   // One row of a navigation group. A section opens Management on it; from More it is a More destination (push) and its Back
   // returns to More with More's scroll position; the Cash page opens as its route does.
@@ -754,8 +756,9 @@ function App() {
   // R226 B11: the count of accounts Muse flagged, read while More's list shows (its row is hidden at zero).
   // From 1051 px the sidebar row is always there (read again each time the list closes); on a phone, while More's list shows.
   const igPendingCount=useIgPendingCount(commandAccess,status==='ready'&&(wide||view==='more'&&!igConfirm&&!savedPayments),wide&&igConfirm);
-  // R226 B11: the avatar photos (blob URLs in memory) leave with the signed-in user.
-  useEffect(()=>{if(!user)clearAvatarPhotos()},[user]);
+  // R226 B11: the avatar photos (blob URLs in memory) leave with the signed-in user; R228 B2: so does the Dashboard's
+  // remembered Today's Dues figure (another user's scope never matches it either).
+  useEffect(()=>{if(!user){clearAvatarPhotos();forgetCollectionProgress()}},[user]);
   const troubleshootingContext=()=>({pwa,status,rootError,signInErrorCode:signInError?.code??null,uid:user?.uid??null,hasCommandAccess:!!commandAccess,repository:offlineRepository,preparation:offlineRepository?offlinePreparation:null});
   // biome-ignore lint/correctness/useExhaustiveDependencies: borrower list and detail subscriptions keyed by the repository and the narrow selections (selected?.id, selectedLoan?.id); commandAccess, selected and selectedLoan are recreated every render and must not resubscribe on each one
   useEffect(()=>{
