@@ -6,7 +6,7 @@
 -- V146 (R146) adds pwa_group_chat_summaries (key borrower_id) as the twentieth tracked table; V147 (R149) adds
 -- pwa_group_chat_seen (first key column borrower_id) as the twenty-first; V150 (R165) adds pwa_group_chat_refresh_requests
 -- (key borrower_id) as the twenty-second; V162 (R211) adds pwa_payment_account_proposals (first key column borrower_id) as
--- the twenty-third.
+-- the twenty-third; V170 (R226) adds borrower_ig_accounts (logged under borrower_id, not its key id) as the twenty-fourth.
 \set ON_ERROR_STOP on
 BEGIN;
 GRANT USAGE ON SCHEMA public TO mw_app_dev; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO mw_app_dev; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO mw_app_dev;
@@ -153,6 +153,17 @@ TRUNCATE public.pwa_payment_account_proposals;
 DO $$ DECLARE got text; BEGIN
  SELECT string_agg(table_name||':'||row_key,' ' ORDER BY seq) INTO got FROM public.pwa_row_changes WHERE seq>(SELECT seq FROM rc_mark_p) AND table_name='pwa_payment_account_proposals';
  IF got IS DISTINCT FROM 'pwa_payment_account_proposals:RC-P pwa_payment_account_proposals:RC-P pwa_payment_account_proposals:*' THEN RAISE EXCEPTION 'Change log for the payment account proposal differs: %',got; END IF;
+END $$;
+
+-- V170 (R226): an Instagram account is tracked under its borrower (the insert from the borrower's Instagram Username and
+-- the delete that follows the borrower), and its TRUNCATE leaves the marker row. Invented rows.
+CREATE TEMP TABLE rc_mark_i ON COMMIT DROP AS SELECT coalesce(max(seq),0) AS seq FROM public.pwa_row_changes;
+INSERT INTO "Borrowers"("Row ID","Borrower Name","Instagram Username") VALUES('RC-I','Synthetic Instagram borrower','rc.invented');
+DELETE FROM "Borrowers" WHERE "Row ID"='RC-I';
+TRUNCATE public.borrower_ig_accounts;
+DO $$ DECLARE got text; BEGIN
+ SELECT string_agg(table_name||':'||row_key,' ' ORDER BY seq) INTO got FROM public.pwa_row_changes WHERE seq>(SELECT seq FROM rc_mark_i) AND table_name='borrower_ig_accounts';
+ IF got IS DISTINCT FROM 'borrower_ig_accounts:RC-I borrower_ig_accounts:RC-I borrower_ig_accounts:*' THEN RAISE EXCEPTION 'Change log for the Instagram account differs: %',got; END IF;
 END $$;
 
 -- G. Paths that skip ordinary triggers: under session_replication_role=replica the ALWAYS trigger still logs

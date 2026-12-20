@@ -37,6 +37,10 @@ resource "google_cloud_run_v2_service" "command_api" {
       error_message = "Owner enrollment requires the enrolled workers and the reviewed public key."
     }
     precondition {
+      condition     = !var.muse_handoff.enabled || (var.muse_handoff.caller_email != null && var.muse_handoff.caller_subject != null)
+      error_message = "R226: Muse's handoff routes need Muse's service account email and subject (private activation tfvars)."
+    }
+    precondition {
       condition     = var.command_infrastructure_enabled && var.capability_policy_version != null && var.capability_policy_sha256 != null
       error_message = "Command runtime requires its separate identity and the reviewed numeric DEV capability policy pin and evidence hash."
     }
@@ -82,7 +86,13 @@ resource "google_cloud_run_v2_service" "command_api" {
           RECEIPT_SQL_PREFIX             = "manual-receipts/dev/pwa/"
           RECEIPT_OBJECT_PREFIX          = "appsheet/data/MW_OLTP_DEV_20260919_578763613/manual_receipts/dev/pwa/"
           RECEIPT_COMPATIBILITY_EVIDENCE = "r052-4f:receipt-compatibility-4f.json:generated-png-appsheet-render"
-          }, var.workers.command_notification_enabled ? {
+          IG_PHOTO_BUCKET                = local.ig_photo_bucket
+          IG_PHOTO_PREFIX                = local.ig_photo_prefix
+          }, var.muse_handoff.enabled ? {
+          MUSE_HANDOFF_ENABLED = "true"
+          MUSE_CALLER_EMAIL    = var.muse_handoff.caller_email
+          MUSE_CALLER_SUBJECT  = var.muse_handoff.caller_subject
+          } : {}, var.workers.command_notification_enabled ? {
           PWA_NOTIFICATIONS   = "enabled"
           WEB_PUSH_PUBLIC_KEY = var.workers.web_push_public_key
           } : {}, var.workers.command_dispatch_enabled ? {
@@ -147,7 +157,7 @@ resource "google_cloud_run_v2_service" "command_api" {
       }
     }
   }
-  depends_on = [google_project_iam_member.command_sql, google_project_iam_member.command_auth_user, google_secret_manager_secret_iam_member.command_capability_policy, google_secret_manager_secret_iam_member.command_native_receipt_catalog, google_storage_bucket_iam_member.command_receipts, google_secret_manager_secret_iam_member.command_agent_receipt_policy]
+  depends_on = [google_project_iam_member.command_sql, google_project_iam_member.command_auth_user, google_secret_manager_secret_iam_member.command_capability_policy, google_secret_manager_secret_iam_member.command_native_receipt_catalog, google_storage_bucket_iam_member.command_receipts, google_secret_manager_secret_iam_member.command_agent_receipt_policy, google_storage_bucket_iam_member.command_ig_photos]
 }
 # ALL-ARCH-01: DEV commands run the shared business runtime with the DEV capability policy.
 # Browser business routes use Firebase auth plus policy membership; no shared/public bucket or

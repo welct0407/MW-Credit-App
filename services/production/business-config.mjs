@@ -57,6 +57,20 @@ export function loadBusinessConfig(env) {
   if(env.PWA_NOTIFICATIONS==='enabled'&&(!/^[A-Za-z0-9_-]{87}$/.test(env.WEB_PUSH_PUBLIC_KEY??'')||env.FOUNDATION_ROLE!=='command'))fail();
   // R202: the Review page (V158) is off unless REVIEW_APP_ENABLED is exactly 'true', and only the command service carries it.
   if(env.REVIEW_APP_ENABLED!==undefined&&!['false','true'].includes(env.REVIEW_APP_ENABLED)||env.REVIEW_APP_ENABLED==='true'&&serviceRole!=='command')fail();
+  // R226 B11: the private Instagram profile photo bucket and prefix (both or neither, command service only, this
+  // environment's exact names) and Muse's handoff routes (off unless MUSE_HANDOFF_ENABLED is exactly 'true'; then the photo
+  // bucket, Muse's service-account email in this project and its 21-digit subject are required; off, they are refused).
+  let igPhotos=null,museHandoff=null;
+  if((env.IG_PHOTO_BUCKET===undefined)!==(env.IG_PHOTO_PREFIX===undefined))fail();
+  if(env.IG_PHOTO_BUCKET!==undefined){
+   if(serviceRole!=='command'||env.IG_PHOTO_BUCKET!==`mw-credit-app-${environment}-ig-photos-${PROJECT_NUMBER}`||env.IG_PHOTO_PREFIX!==`ig-profile-photos/${environment}/`)fail();
+   igPhotos=Object.freeze({bucket:env.IG_PHOTO_BUCKET,prefix:env.IG_PHOTO_PREFIX});
+  }
+  if(env.MUSE_HANDOFF_ENABLED!==undefined&&!['false','true'].includes(env.MUSE_HANDOFF_ENABLED))fail();
+  if(env.MUSE_HANDOFF_ENABLED==='true'){
+   if(serviceRole!=='command'||!igPhotos||!new RegExp(`^[a-z0-9-]+@${PROJECT_ID}\\.iam\\.gserviceaccount\\.com$`).test(env.MUSE_CALLER_EMAIL??'')||!/^[0-9]{21}$/.test(env.MUSE_CALLER_SUBJECT??''))fail();
+   museHandoff=Object.freeze({environment,audience:runUrl(`mw-credit-app-command-${environment}`),callerEmail:env.MUSE_CALLER_EMAIL,callerSubject:env.MUSE_CALLER_SUBJECT});
+  }else if(env.MUSE_CALLER_EMAIL!==undefined||env.MUSE_CALLER_SUBJECT!==undefined)fail();
   const site=env.HOSTING_SITE_ID;
   if(site!==profile.hostingSite)fail();
   let origins;try{origins=JSON.parse(env.ALLOWED_WEB_ORIGINS);}catch{fail();}
@@ -94,7 +108,7 @@ export function loadBusinessConfig(env) {
   if(prefixed('SQL_APPLICATION_ROLE')!==applicationRole||prefixed('SQL_JOURNAL_OWNER_ROLE')!==journalOwnerRole)fail();
   let registeredCreators;try{registeredCreators=JSON.parse(prefixed('SQL_REGISTERED_CREATORS'));}catch{fail();}
   if(!Array.isArray(registeredCreators)||!registeredCreators.length||registeredCreators.length>50||new Set(registeredCreators).size!==registeredCreators.length||registeredCreators.some(v=>typeof v!=='string'||!v||v.length>63||/[\u0000-\u001f]/.test(v)))fail();
-  return Object.freeze({chat,chatRelay,chatCommandUrl,receiptCatalog,receiptCompatibility,nativeReceiptDescriptors,receiptRecognition,notificationsEnabled:env.PWA_NOTIFICATIONS==='enabled',reviewAppEnabled:env.REVIEW_APP_ENABLED==='true',pushPublicKey:env.WEB_PUSH_PUBLIC_KEY,environment,mode:'business-candidate',serviceRole,projectId:PROJECT_ID,issuer:`https://securetoken.google.com/${PROJECT_ID}`,database:env.DB_NAME,instance:env.INSTANCE_CONNECTION_NAME,dbUser,origins:Object.freeze(origins),canonicalOrigin:profile.canonicalOrigin,hostingSite:site,policy,registeredCreators:Object.freeze(registeredCreators),applicationRole,journalOwnerRole});
+  return Object.freeze({chat,chatRelay,chatCommandUrl,igPhotos,museHandoff,receiptCatalog,receiptCompatibility,nativeReceiptDescriptors,receiptRecognition,notificationsEnabled:env.PWA_NOTIFICATIONS==='enabled',reviewAppEnabled:env.REVIEW_APP_ENABLED==='true',pushPublicKey:env.WEB_PUSH_PUBLIC_KEY,environment,mode:'business-candidate',serviceRole,projectId:PROJECT_ID,issuer:`https://securetoken.google.com/${PROJECT_ID}`,database:env.DB_NAME,instance:env.INSTANCE_CONNECTION_NAME,dbUser,origins:Object.freeze(origins),canonicalOrigin:profile.canonicalOrigin,hostingSite:site,policy,registeredCreators:Object.freeze(registeredCreators),applicationRole,journalOwnerRole});
 }
 /** Retained name for existing build smoke checks and promotion tooling. */
 export const loadProductionBusinessConfig=loadBusinessConfig;

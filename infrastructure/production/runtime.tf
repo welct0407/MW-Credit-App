@@ -88,6 +88,10 @@ resource "google_cloud_run_v2_service" "foundation" {
       error_message = "Receipt recognition requires the business runtime command service."
     }
     precondition {
+      condition     = !var.muse_handoff.enabled || (var.business_runtime_authorized && var.muse_handoff.caller_email != null && var.muse_handoff.caller_subject != null)
+      error_message = "R226: Muse's handoff routes need the business runtime and Muse's service account email and subject (private activation tfvars)."
+    }
+    precondition {
       condition     = var.foundation_authorized && var.foundation_image != null && var.owner_secret_version != null
       error_message = "Runtime requires the reviewed foundation, tested immutable image and actual enrolled owner version."
     }
@@ -171,6 +175,13 @@ resource "google_cloud_run_v2_service" "foundation" {
             sqlPrefix         = "manual-receipts/prod/pwa/"
             objectPrefix      = "${local.native_receipt_root}pwa/"
           })
+          } : {}, var.business_runtime_authorized && each.key == "command" ? {
+          IG_PHOTO_BUCKET = local.ig_photo_bucket
+          IG_PHOTO_PREFIX = local.ig_photo_prefix
+          } : {}, var.business_runtime_authorized && each.key == "command" && var.muse_handoff.enabled ? {
+          MUSE_HANDOFF_ENABLED = "true"
+          MUSE_CALLER_EMAIL    = var.muse_handoff.caller_email
+          MUSE_CALLER_SUBJECT  = var.muse_handoff.caller_subject
           } : {}, each.key == "command" && var.workers.command_notification_enabled ? {
           WEB_PUSH_PUBLIC_KEY = var.workers.web_push_public_key
           } : {}, each.key == "command" && var.workers.command_dispatch_enabled ? {
@@ -228,5 +239,5 @@ resource "google_cloud_run_v2_service" "foundation" {
       }
     }
   }
-  depends_on = [google_project_iam_member.runtime_auth, google_secret_manager_secret_iam_member.runtime_owner, google_project_iam_member.business_sql, google_sql_user.business_runtime_ssd, google_secret_manager_secret_iam_member.business_policy, google_secret_manager_secret_iam_member.business_catalog, google_storage_bucket_iam_member.business_receipt, google_secret_manager_secret_iam_member.command_agent_receipt_policy]
+  depends_on = [google_project_iam_member.runtime_auth, google_secret_manager_secret_iam_member.runtime_owner, google_project_iam_member.business_sql, google_sql_user.business_runtime_ssd, google_secret_manager_secret_iam_member.business_policy, google_secret_manager_secret_iam_member.business_catalog, google_storage_bucket_iam_member.business_receipt, google_secret_manager_secret_iam_member.command_agent_receipt_policy, google_storage_bucket_iam_member.command_ig_photos]
 }

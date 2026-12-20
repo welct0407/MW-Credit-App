@@ -392,6 +392,16 @@ dialog.sheet:modal .sheet-bar:not(#_):not(#_):not(#_) { border-bottom-color: tra
   /* The 20 px of insets are taken back from the collapse row and the account padding, so ten items and the controls still
      fit 1280 x 800 (W5). */
   .live-shell .live-desktop-nav .live-account-controls:not(#_):not(#_):not(#_) { padding-top: 8px; padding-bottom: 10px; border-top: 1px solid var(--glass-line); }
+  /* R226 B11 (owner, Will): the account controls are pinned at the sidebar's foot: the navigation rows scroll on their own
+     between the collapse row and the controls, so an open group never pushes Sign Out out of view at 1280 x 800 (W5). The
+     controls keep the panel's fill (no second layer, so their labels keep the UX-R225-B7-01 contrast). */
+  .live-shell .live-desktop-nav:not(#_):not(#_):not(#_) { overflow: hidden; }
+  .live-shell .live-desktop-nav > .live-vertical-nav:not(#_):not(#_):not(#_) { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+  .live-shell .live-desktop-nav > .live-account-controls:not(#_):not(#_):not(#_) { flex: 0 0 auto; margin-top: auto; }
+  /* The rail (collapsed) is not pinned: its controls stack as a column of icons, so pinned they would clip the rows and hide
+     Review at 800 px (UX-R225-B10-02); the panel scrolls as one, as before, and the rows start at its top on collapse. */
+  .live-shell .nav-collapsed .live-desktop-nav:not(#_):not(#_):not(#_) { overflow-x: hidden; overflow-y: auto; }
+  .live-shell .nav-collapsed .live-desktop-nav > .live-vertical-nav:not(#_):not(#_):not(#_) { flex: 0 0 auto; overflow: visible; }
   .live-shell .live-desktop-nav .live-account-signout:not(:disabled):not(#_):not(#_):not(#_):not(#_) { background-color: var(--glass-fill-destructive); color: var(--negative); }
   /* UX-R225-B7-01: on the dark glass panel (its fill mixes in the tint) the .16 destructive fill left the red label at 4.3:1;
      .10 keeps it above 4.5:1 there. Elsewhere the destructive fill sits on an opaque cell and stays .16. */
@@ -620,6 +630,10 @@ dialog.sheet:modal .sheet-bar:not(#_):not(#_):not(#_) { border-bottom-color: tra
    unchanged; only the markup around them gained the leading element and the classes. */
 .live-shell .list-lead { box-sizing: border-box; flex: 0 0 36px; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--fill-muted); color: var(--label-secondary); font-size: var(--type-subhead); font-weight: 600; line-height: 1; font-variant-numeric: normal; }
 .live-shell .list-lead-initial::before { content: attr(data-initial); }
+/* R226 B11: the primary Instagram account's photo covers the circle (inside a status ring); the initial stays under it. */
+.live-shell .list-lead-photo { position: relative; overflow: hidden; }
+.live-shell .list-lead-photo > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.live-shell .borrower-record-heading h2 > .list-lead { vertical-align: middle; margin-inline-end: 10px; }
 .live-shell .list-lead-icon { border-radius: 9px; }
 .live-shell .list-lead-icon svg { width: 20px; height: 20px; }
 .live-shell .inactive .list-lead { background: var(--bg-cell); }
@@ -894,3 +908,57 @@ dialog.sheet:modal .sheet-bar:not(#_):not(#_):not(#_) { border-bottom-color: tra
 }
 /* B9 list rows keep the muted ground of an inactive borrower or a closed loan (live-style.css). */
 .live-shell :is(.borrower-card.inactive, .loan-record.closed).list-row:not(#_):not(#_):not(#_):not(#_) { background: var(--fill-muted); }
+
+/* ---------- R226 B11: a borrower's Instagram accounts and More's Accounts to Confirm (Archie's design, section 3) ---------- */
+/* An inset group under a plain section title, as the record's other groups: rows of 44 px or more, the ··· menu trailing. */
+.live-shell .borrower-record form > .ig-accounts { grid-column: 1 / -1; }
+.live-shell .ig-accounts:not(#_):not(#_) { margin: 16px 0; }
+.live-shell .ig-accounts-title:not(#_):not(#_):not(#_) { margin: 0 0 6px; padding: 0 16px; color: var(--label-secondary); font-size: var(--type-subhead); font-weight: 600; line-height: 1.3; }
+/* UX-10: the groups take More's (and spec 7's) 22 px radius. */
+.live-shell .ig-accounts-group:not(#_):not(#_):not(#_), .live-shell .ig-confirm-list:not(#_):not(#_):not(#_) { margin: 0 0 16px; padding: 0; list-style: none; border-radius: 22px; overflow: hidden; background: var(--bg-cell); }
+/* UX-01: a row is one line at every width (320 px in Thai included): the username ellipsizes, Primary, ··· and the two
+   capsules never wrap. */
+.live-shell .ig-account-row:not(#_):not(#_):not(#_) { box-sizing: border-box; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 44px; margin: 0; padding: 4px 4px 4px 16px; border-bottom: 0.5px solid var(--separator); color: var(--label); font-size: var(--type-body); }
+.live-shell .ig-account-row:last-child:not(#_):not(#_):not(#_), .live-shell .ig-confirm-borrower:last-child > .ig-confirm-open:not(#_):not(#_):not(#_) { border-bottom: 0; }
+.live-shell .ig-account-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .ig-account-primary { flex: 0 0 auto; color: var(--label-secondary); font-size: var(--type-subhead); white-space: nowrap; }
+.live-shell .ig-account-row > .ig-account-more:not(#_):not(#_):not(#_) { flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 22px; background: transparent; box-shadow: none; color: var(--tint); }
+.live-shell .ig-account-row > .ig-account-more svg { width: 22px; height: 22px; }
+.live-shell .ig-account-add-row:not(#_):not(#_):not(#_) { padding: 0; }
+.live-shell .ig-account-add-row > .ig-account-add:not(#_):not(#_):not(#_) { width: 100%; min-height: 44px; margin: 0; padding: 10px 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--tint); font-size: var(--type-body); font-weight: 400; text-align: left; }
+.live-shell .ig-account-decide { display: flex; flex: 0 0 auto; flex-wrap: nowrap; gap: 8px; margin-left: auto; }
+/* UX-02: the B9 labelled capsules (44 px, 22 px radius, subhead): Confirm is the tinted one (the tint on its own soft fill,
+   4.5:1 or better for every theme colour, theme-colour.ts), Not Theirs the quiet glass one with the red text token
+   (#b3261e on the light glass 5.7:1; dark: #ff6961 needs the lighter .18 fill, 4.9:1, where the .26 one gives 4.46:1). */
+.live-shell .ig-account-decide > button:not(#_):not(#_):not(#_) { flex: 0 0 auto; min-height: 44px; margin: 0; padding: 0 14px; border-radius: 22px; font-size: var(--type-subhead); white-space: nowrap; }
+.live-shell .ig-account-decide > .ig-account-confirm:not(:disabled):not(#_):not(#_):not(#_) { background-color: var(--tint-soft); color: var(--tint); }
+.live-shell .ig-account-decide > .ig-account-reject:not(:disabled):not(#_):not(#_):not(#_) { color: var(--negative); }
+@media (prefers-color-scheme: dark) and (prefers-contrast: no-preference) {
+  .live-shell .ig-account-decide > .ig-account-reject:not(:disabled):not(#_):not(#_):not(#_) { background-color: rgba(118, 118, 128, 0.18); }
+}
+@media (max-width: 400px) {
+  .live-shell .ig-account-decide { gap: 6px; }
+  .live-shell .ig-account-decide > button:not(#_):not(#_):not(#_) { padding: 0 10px; }
+}
+.live-shell :is(.ig-account-more, .ig-account-add, .ig-account-decide > button):active:not(:disabled):not(#_):not(#_):not(#_) { background: var(--fill-pressed); }
+.live-shell :is(.ig-account-more, .ig-account-add):disabled:not(#_):not(#_):not(#_) { color: var(--label-secondary); }
+.live-shell .ig-accounts-note:not(#_):not(#_) { margin: -8px 16px 16px; }
+.live-shell .ig-accounts-title[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+/* UX-04: Needs Confirmation scrolled to clears the header (as the record's fields, live-style.css). */
+.live-shell .ig-accounts-title[tabindex="-1"] { scroll-margin-top: calc(var(--live-header-height, 60px) + 12px); }
+/* UX-12: the Add sheet's help line is secondary text. */
+.ig-account-sheet .ig-account-help:not(#_):not(#_) { color: var(--label-secondary); }
+.ig-account-sheet .ig-account-form { padding: 0 16px 24px; }
+/* One field: under 768 px the sheet rises only as high as its content needs. */
+@media (max-width: 767px) { dialog.sheet.ig-account-sheet:modal:not(#_):not(#_):not(#_) { height: auto; min-height: 45dvh; } }
+.ig-account-sheet .ig-account-form > label { display: block; margin: 12px 0 4px; color: var(--label-secondary); font-size: var(--type-subhead); }
+.ig-account-sheet .ig-account-form input { box-sizing: border-box; display: block; width: 100%; min-height: 44px; margin-top: 6px; color: var(--label); font-size: var(--type-body); }
+/* More: the row's count is its trailing value; the list shows each borrower once with the flagged usernames under the name. */
+.live-more-nav .ig-confirm-row > .live-nav-label { flex: 1 1 auto; text-align: left; }
+.live-more-nav .ig-confirm-count { margin-left: auto; color: var(--label-secondary); font-variant-numeric: tabular-nums; }
+.live-shell .ig-confirm-view .ig-confirm-help:not(#_):not(#_) { margin: 0 16px 12px; }
+.live-shell .ig-confirm-borrower { margin: 0; }
+.live-shell .ig-confirm-borrower > .ig-confirm-open:not(#_):not(#_):not(#_) { box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; margin: 0; padding: 8px 12px 8px 16px; border: 0; border-bottom: 0.5px solid var(--separator); border-radius: 0; background: transparent; box-shadow: none; color: var(--label); font-size: var(--type-body); text-align: left; }
+.live-shell .ig-confirm-open > span:not(.list-lead) { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.live-shell .ig-confirm-open > span:not(.list-lead) > strong { font-weight: 600; }
+.live-shell .ig-confirm-open:active:not(#_):not(#_):not(#_) { background: var(--fill-pressed); }

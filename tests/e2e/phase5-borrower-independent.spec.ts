@@ -259,7 +259,7 @@ test('R161 borrower details: the DM button left of New loan, hidden while editin
  await page.getByRole('button',{name:'Edit Borrower',exact:true}).click();await expect(region.locator('a.borrower-detail-chat')).toHaveCount(0);
  const next='https://www.instagram.com/invented_next/';s.onWrite=body=>{s.borrowerItem={...s.borrowerItem,...body.inputs,version:'b'.repeat(64)}};
  await region.getByRole('textbox',{name:'Instagram Username',exact:true}).fill(next);await page.getByRole('button',{name:'Save Borrower',exact:true}).click();
- await expect.poll(()=>s.writes.length).toBe(1);expect(s.writes[0].body.inputs.instagramUsername).toBe(next);
+ await expect.poll(()=>s.writes.length).toBe(1);expect(s.writes[0].body.inputs.instagramUsername).toBe('invented_next');/* B11 follow-up: a pasted profile link is sent as its username */
  await expect(region.getByRole('link',{name:'Open Instagram Direct Message',exact:true})).toHaveAttribute('href','https://ig.me/m/invented_next');
 });
 test('R161 borrower details: a group link wins over the DM',async({page})=>{

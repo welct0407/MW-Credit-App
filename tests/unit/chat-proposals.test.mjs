@@ -1,6 +1,7 @@
 // R106 D2/D4/D8: the command catalogue, the host fill, canonical validation and the server-built card
 // (services/chat/proposals.mjs, assets/command-catalogue.json), and one proposal per turn in the tool bridge.
 // A fake command service answers the screens' reads; synthetic ids and amounts only.
+import {IG_ACCOUNT_OPERATIONS} from '../../services/business/ig-accounts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -45,6 +46,8 @@ test('catalogue: every sample canonicalizes and the list matches the command con
  // R136: the chat cannot post a loan rollover in this release (design 4.2); it is not in the catalogue either.
  const notChat=['rebate-settlement.create','rebate-settlement.delete','loan.rollover'];
  for(const operation of notChat)assert.ok(contract.has(operation)&&!catalogue.entries.has(operation)&&!Object.hasOwn(catalogue.excluded,operation),operation);
+ // R226 (V170): nor the Instagram account operations (Will's screens only); canonicalOperation takes them, the catalogue does not.
+ for(const operation of IG_ACCOUNT_OPERATIONS)assert.ok(!literal.includes(operation)&&!catalogue.entries.has(operation)&&!Object.hasOwn(catalogue.excluded,operation),operation);
  const operations=[...catalogue.entries.values()].filter(e=>e.kind==='operation').map(e=>e.operation).sort();
  assert.deepEqual(operations,[...contract].filter(op=>!excluded.includes(op)&&!notChat.includes(op)).sort());
  assert.ok(catalogue.entries.has('payment.record'));

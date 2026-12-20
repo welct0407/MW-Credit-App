@@ -90,6 +90,8 @@ BEGIN
     AND NOT (a.relation='Business Expenses' AND b.relation='Business Expenses' AND a.trigger_name='zz_cash_source' AND b.trigger_name='zz_cash_source'
      AND (a.trigger_type,a.enabled,a.is_deferrable,a.is_initially_deferred)=(b.trigger_type,b.enabled,b.is_deferrable,b.is_initially_deferred)
      AND a.definition=replace(b.definition,'"Ref Paid By Cash Account" ON','"Ref Paid By Cash Account", "Paid Date" ON'))
+    -- R226 (V170): "Borrowers" gains the Instagram account mirror's two triggers (zz_ig_accounts_sync, zz_ig_accounts_delete).
+    AND NOT (b.trigger_name IS NULL AND a.relation='Borrowers' AND a.trigger_name IN ('zz_ig_accounts_sync','zz_ig_accounts_delete'))
     AND (a.trigger_name IS NULL OR b.trigger_name IS NULL OR (a.trigger_type,a.enabled,a.is_deferrable,a.is_initially_deferred,a.definition) IS DISTINCT FROM (b.trigger_type,b.enabled,b.is_deferrable,b.is_initially_deferred,b.definition))) THEN
   RAISE EXCEPTION 'FAILED: a user trigger changed'; END IF;
 END $$;

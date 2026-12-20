@@ -87,7 +87,9 @@ export function ReviewWorkspace({access,thai,owner,selectedId,onSelect,onSummary
    if(!result.reviewer){summary.current({reviewer:false});return true}setItems(result.items);setListError(false);summary.current({reviewer:true,count:todoCount(result.items)});return true};
   // R217 (PR #456, iPad): the saved copy paints only while no list is shown. It can arrive after an answer's own update
   // (settle) when the network read never settles (a 503), and would put the answered row and the old count back.
-  try{const {response,data}=await readCachedJson<any>(reviewAccess(access),REVIEW_PATH,{onCached:data=>{if(itemsNow.current===null)apply(data)}});if(!apply(data,response.status))throw Error()}
+  // PR #477 (iPhone WebKit): a failed read (5xx) also falls back to the saved copy; with a list shown it is the same stale
+  // copy, so it is not applied either (it put the answered row and the old count back after settle): the read failed.
+  try{const {response,data,fromCache}=await readCachedJson<any>(reviewAccess(access),REVIEW_PATH,{onCached:data=>{if(itemsNow.current===null)apply(data)}});if(fromCache&&itemsNow.current!==null||!apply(data,response.status))throw Error()}
   catch(caught){if(!mounted.current||current!==listGeneration.current)return;if(caught instanceof Error&&caught.message==='Read authorization denied')summary.current({reviewer:false});else setListError(true)}}
  async function loadItem(id:string){const current=++itemGeneration.current;
   const apply=(data:any)=>{if(mounted.current&&current===itemGeneration.current&&isReviewItem(data?.item)&&data.item.id===id){setDetail(data.item);setMissing(false);return true}return false};

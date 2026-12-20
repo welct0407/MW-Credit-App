@@ -3246,6 +3246,70 @@ END $$;
 
 
 --
+-- Name: pwa_apply_ig_account_v1(text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_apply_ig_account_v1(canonical text) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE e jsonb:=canonical::jsonb; i jsonb:=e#>'{command,inputs}'; op text:=e#>>'{command,operation}'; target text:=e#>>'{command,targetId}';
+ actor text:=e#>>'{actor,partnerId}'; now_at timestamptz:=clock_timestamp(); account public.borrower_ig_accounts%ROWTYPE; next_position integer; first text; u text;
+BEGIN
+ IF (current_database() NOT IN ('loan_manager_dev','payment_rehearsal','loan_manager_prod') OR current_user<>CASE current_database() WHEN 'loan_manager_prod' THEN 'mw_app_prod_journal_owner' ELSE 'mw_app_dev_journal_owner' END)
+   OR op IS NULL OR op NOT IN ('borrower.ig-account-link','borrower.ig-account-unlink','borrower.ig-account-set-primary','borrower.ig-account-confirm','borrower.ig-account-reject') THEN
+  RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Governed operation required'; END IF;
+ PERFORM pg_advisory_xact_lock(public.pwa_lock_key_v1('borrower',target));
+ PERFORM 1 FROM public."Borrowers" WHERE "Row ID"=target FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='P5B02'; END IF;
+ IF public.pwa_ig_accounts_version_v1(target) IS DISTINCT FROM e#>>'{command,expectedVersion}' THEN RAISE EXCEPTION USING ERRCODE='P5B01'; END IF;
+ IF op='borrower.ig-account-link' THEN
+  u:=i->>'username';
+  PERFORM pg_advisory_xact_lock(public.pwa_lock_key_v1('ig-username',u));
+  SELECT * INTO account FROM public.borrower_ig_accounts t WHERE t.username=u AND t.state='linked' FOR UPDATE;
+  IF FOUND AND account.borrower_id<>target THEN RAISE EXCEPTION USING ERRCODE='P5B04'; END IF;
+  IF NOT FOUND THEN
+   SELECT coalesce(max(t.position),0)+1 INTO next_position FROM public.borrower_ig_accounts t WHERE t.borrower_id=target AND t.state='linked';
+   UPDATE public.borrower_ig_accounts t SET state='linked',position=next_position,decided_by=actor,decided_at=now_at,updated_at=now_at
+    WHERE t.borrower_id=target AND t.username=u AND t.state IN ('pending','rejected') RETURNING * INTO account;
+   IF NOT FOUND THEN
+    INSERT INTO public.borrower_ig_accounts(id,borrower_id,username,state,position,source,decided_by,decided_at,created_at,updated_at)
+     VALUES(gen_random_uuid()::text,target,u,'linked',next_position,'owner',actor,now_at,now_at,now_at);
+   END IF;
+   -- Linked now: the pending flags of this username (other borrowers) are retired.
+   DELETE FROM public.borrower_ig_accounts t WHERE t.username=u AND t.state='pending';
+  END IF;
+ ELSE
+  SELECT * INTO account FROM public.borrower_ig_accounts t WHERE t.id=i->>'accountId' AND t.borrower_id=target FOR UPDATE;
+  IF NOT FOUND OR account.state<>(CASE WHEN op IN ('borrower.ig-account-unlink','borrower.ig-account-set-primary') THEN 'linked' ELSE 'pending' END) THEN
+   RAISE EXCEPTION USING ERRCODE='P5B02'; END IF;
+  IF op='borrower.ig-account-unlink' THEN PERFORM public.pwa_ig_remove_v1(account.id);
+  ELSIF op='borrower.ig-account-set-primary' THEN PERFORM public.pwa_ig_renumber_v1(target,account.id);
+  ELSIF op='borrower.ig-account-reject' THEN
+   UPDATE public.borrower_ig_accounts t SET state='rejected',decided_by=actor,decided_at=now_at,updated_at=now_at WHERE t.id=account.id;
+  ELSE
+   PERFORM pg_advisory_xact_lock(public.pwa_lock_key_v1('ig-username',account.username));
+   IF EXISTS(SELECT 1 FROM public.borrower_ig_accounts t WHERE t.username=account.username AND t.state='linked') THEN RAISE EXCEPTION USING ERRCODE='P5B04'; END IF;
+   SELECT coalesce(max(t.position),0)+1 INTO next_position FROM public.borrower_ig_accounts t WHERE t.borrower_id=target AND t.state='linked';
+   UPDATE public.borrower_ig_accounts t SET state='linked',position=next_position,decided_by=actor,decided_at=now_at,updated_at=now_at WHERE t.id=account.id;
+   DELETE FROM public.borrower_ig_accounts t WHERE t.username=account.username AND t.state='pending';
+  END IF;
+ END IF;
+ first:=public.pwa_ig_renumber_v1(target,NULL);
+ -- "Instagram Username" follows the primary (null after the last unlink); the sync trigger sees its own primary and stops.
+ UPDATE public."Borrowers" SET "Instagram Username"=first WHERE "Row ID"=target AND public.pwa_ig_username_v1("Instagram Username") IS DISTINCT FROM first;
+ RETURN jsonb_build_object('operation',op,'targetType','borrower','targetId',target,'paymentId',NULL,'plan',NULL,'predecessorRequestId',NULL);
+END $$;
+
+
+--
+-- Name: FUNCTION pwa_apply_ig_account_v1(canonical text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_apply_ig_account_v1(canonical text) IS 'mw-access:governance R226 borrower.ig-account-link, -unlink, -set-primary, -confirm and -reject for pwa_submit_operation_v2: under the borrower lock, P5B02 for a missing borrower or account, P5B01 for a stale pwa_ig_accounts_version_v1, P5B04 for a username linked to another borrower; a username linked by link or confirm retires its pending rows; "Instagram Username" follows the primary. Journal owner only; invoker rights.';
+
+
+--
 -- Name: pwa_apply_loan_close_v2(text); Type: FUNCTION
 --
 
@@ -5207,6 +5271,248 @@ CREATE FUNCTION public.pwa_expense_version_v2(id text) RETURNS text
     AS $_$
  SELECT encode(sha256(convert_to(jsonb_build_object('source',to_jsonb(e),'ledger',coalesce((SELECT jsonb_agg(to_jsonb(c) ORDER BY c."Row ID" COLLATE "C") FROM public."Cash Ledger" c WHERE c."Ref Business Expense"=e."Row ID"),'[]'))::text,'UTF8')),'hex') FROM public."Business Expenses" e WHERE e."Row ID"=$1;
 $_$;
+
+
+--
+-- Name: pwa_ig_accounts_version_v1(text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_ig_accounts_version_v1(borrower text) RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM public."Borrowers" b WHERE b."Row ID"=borrower) THEN
+  encode(sha256(convert_to('ig-accounts-v1'||coalesce((SELECT string_agg(E'\n'||t.id||':'||t.username||':'||t.state||':'||coalesce(t.position::text,''),'' ORDER BY t.state COLLATE "C",t.position NULLS LAST,t.username COLLATE "C",t.id COLLATE "C")
+   FROM public.borrower_ig_accounts t WHERE t.borrower_id=borrower AND t.state IN ('linked','pending')),''),'UTF8')),'hex') END
+$$;
+
+
+--
+-- Name: FUNCTION pwa_ig_accounts_version_v1(borrower text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_ig_accounts_version_v1(borrower text) IS 'R226: sha256 of the borrower''s linked and pending Instagram accounts (see V170; services/business/ig-accounts.mjs computes the same); null for a missing borrower. Invoker rights.';
+
+
+--
+-- Name: pwa_ig_borrower_delete_v1(); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_ig_borrower_delete_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+ UPDATE public.borrower_ig_accounts t SET state='removing',borrower_id=NULL,position=NULL,updated_at=clock_timestamp() WHERE t.borrower_id=OLD."Row ID" AND t.photo_sha256 IS NOT NULL;
+ DELETE FROM public.borrower_ig_accounts t WHERE t.borrower_id=OLD."Row ID";
+ RETURN OLD;
+END $$;
+
+
+--
+-- Name: FUNCTION pwa_ig_borrower_delete_v1(); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_ig_borrower_delete_v1() IS 'R226: BEFORE DELETE on "Borrowers": the borrower''s Instagram accounts leave with it (rows with a photo become removing for the command service to delete the object and the row; the others are deleted). The migration runner''s definer (V171), so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
+
+
+--
+-- Name: pwa_ig_observe_v1(jsonb); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_ig_observe_v1(observations jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE o jsonb; u text; sid text; seen timestamptz; now_at timestamptz:=clock_timestamp(); matches integer; borrower text; account public.borrower_ig_accounts%ROWTYPE;
+ new_name text; new_sid text; updated integer:=0; flagged integer:=0; unchanged integer:=0; skipped integer:=0; n integer;
+BEGIN
+ IF observations IS NULL OR jsonb_typeof(observations) IS DISTINCT FROM 'array' OR jsonb_array_length(observations)>500 THEN
+  RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+ FOR o IN SELECT x.value FROM jsonb_array_elements(observations) WITH ORDINALITY x(value,k) ORDER BY x.k LOOP
+  -- Shape: igsid (digits or null), username, groupUrl and observedAt (an ISO time); a malformed one raises 22023.
+  IF jsonb_typeof(o) IS DISTINCT FROM 'object' OR (SELECT array_agg(key ORDER BY key COLLATE "C") FROM jsonb_object_keys(o) key) IS DISTINCT FROM ARRAY['groupUrl','igsid','observedAt','username']
+    OR (o->'igsid'<>'null'::jsonb AND (jsonb_typeof(o->'igsid') IS DISTINCT FROM 'string' OR o->>'igsid'!~'^[0-9]{1,32}$'))
+    OR jsonb_typeof(o->'username') IS DISTINCT FROM 'string' OR jsonb_typeof(o->'groupUrl') IS DISTINCT FROM 'string' OR octet_length(o->>'groupUrl')>1024
+    OR jsonb_typeof(o->'observedAt') IS DISTINCT FROM 'string' OR o->>'observedAt'!~'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$' THEN
+   RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END IF;
+  u:=public.pwa_ig_username_v1(o->>'username'); sid:=o->>'igsid';
+  BEGIN seen:=least((o->>'observedAt')::timestamptz,now_at); EXCEPTION WHEN data_exception THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE='22023'; END;
+  -- Not an Instagram username, or a Partner's own account (Will, Lisa, Muse's page): never an account of a borrower.
+  IF u IS NULL OR u!~'^[a-z0-9._]{1,30}$' OR u~'^[.]+$' OR EXISTS(SELECT 1 FROM public."Partners" p WHERE public.pwa_ig_username_v1(p."Instagram Username")=u) THEN
+   skipped:=skipped+1; CONTINUE; END IF;
+  PERFORM pg_advisory_xact_lock(public.pwa_lock_key_v1('ig-username',u));
+  account:=NULL;
+  IF sid IS NOT NULL THEN SELECT * INTO account FROM public.borrower_ig_accounts t WHERE t.igsid=sid AND t.state='linked' FOR UPDATE; END IF;
+  IF account.id IS NULL THEN SELECT * INTO account FROM public.borrower_ig_accounts t WHERE t.username=u AND t.state='linked' FOR UPDATE; END IF;
+  IF account.id IS NOT NULL THEN
+   -- A linked account (of any borrower): its igsid, its sighting and, when matched by igsid, a free new username.
+   new_name:=CASE WHEN account.username<>u AND sid IS NOT NULL AND account.igsid=sid AND NOT EXISTS(SELECT 1 FROM public.borrower_ig_accounts t WHERE t.username=u AND t.state='linked') THEN u ELSE account.username END;
+   new_sid:=CASE WHEN account.igsid IS NULL AND sid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.borrower_ig_accounts t WHERE t.igsid=sid AND t.state='linked') THEN sid ELSE account.igsid END;
+   UPDATE public.borrower_ig_accounts t SET username=new_name,igsid=new_sid,first_seen_at=coalesce(t.first_seen_at,seen),last_seen_at=greatest(t.last_seen_at,seen),updated_at=now_at
+    WHERE t.id=account.id AND (t.username,t.igsid,t.first_seen_at,t.last_seen_at) IS DISTINCT FROM (new_name,new_sid,coalesce(t.first_seen_at,seen),greatest(t.last_seen_at,seen));
+   GET DIAGNOSTICS n=ROW_COUNT;
+   IF n>0 THEN updated:=updated+1; ELSE unchanged:=unchanged+1; END IF;
+   -- A rename links the new username: its pending flags (this borrower's included) are retired.
+   IF new_name<>account.username THEN DELETE FROM public.borrower_ig_accounts t WHERE t.username=new_name AND t.state='pending'; END IF;
+   IF new_name<>account.username AND account.position=1 THEN
+    UPDATE public."Borrowers" SET "Instagram Username"=new_name WHERE "Row ID"=account.borrower_id;
+   END IF;
+   CONTINUE;
+  END IF;
+  SELECT count(*),min(b."Row ID") INTO matches,borrower FROM public."Borrowers" b WHERE b."IG Group URL"=o->>'groupUrl';
+  IF matches<>1 THEN skipped:=skipped+1; CONTINUE; END IF;
+  -- Linked nowhere: pending once for the group's borrower; a pending or rejected row only records the sighting.
+  UPDATE public.borrower_ig_accounts t SET igsid=CASE WHEN t.state='pending' THEN coalesce(sid,t.igsid) ELSE t.igsid END,
+    first_seen_at=coalesce(t.first_seen_at,seen),last_seen_at=greatest(t.last_seen_at,seen),updated_at=now_at
+   WHERE t.borrower_id=borrower AND t.username=u AND t.state IN ('pending','rejected')
+    AND (t.igsid,t.first_seen_at,t.last_seen_at) IS DISTINCT FROM (CASE WHEN t.state='pending' THEN coalesce(sid,t.igsid) ELSE t.igsid END,coalesce(t.first_seen_at,seen),greatest(t.last_seen_at,seen));
+  GET DIAGNOSTICS n=ROW_COUNT;
+  IF n>0 THEN updated:=updated+1;
+  ELSIF EXISTS(SELECT 1 FROM public.borrower_ig_accounts t WHERE t.borrower_id=borrower AND t.username=u AND t.state IN ('pending','rejected')) THEN unchanged:=unchanged+1;
+  ELSE
+   INSERT INTO public.borrower_ig_accounts(id,borrower_id,username,igsid,state,source,first_seen_at,last_seen_at,created_at,updated_at)
+    VALUES(gen_random_uuid()::text,borrower,u,sid,'pending','muse',seen,seen,now_at,now_at);
+   flagged:=flagged+1;
+  END IF;
+ END LOOP;
+ RETURN jsonb_build_object('updated',updated,'flagged',flagged,'unchanged',unchanged,'skipped',skipped);
+END $_$;
+
+
+--
+-- Name: FUNCTION pwa_ig_observe_v1(observations jsonb); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_ig_observe_v1(observations jsonb) IS 'R226: Muse''s observations [{igsid, username, groupUrl, observedAt}] (at most 500; 22023 when malformed): a linked account gets its igsid, sighting and (matched by igsid) a free new username, which retires the pending rows of that username; an account linked nowhere becomes pending once for the borrower whose "IG Group URL" is groupUrl; pending and rejected rows only record the sighting; Partner usernames and unknown groups are skipped. Returns {updated, flagged, unchanged, skipped}. Invoker rights.';
+
+
+--
+-- Name: pwa_ig_remove_v1(text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_ig_remove_v1(p_id text) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+ -- A photo object outlives the row only as state removing: the command service deletes the object, then the row.
+ UPDATE public.borrower_ig_accounts t SET state='removing',borrower_id=NULL,position=NULL,updated_at=clock_timestamp() WHERE t.id=p_id AND t.photo_sha256 IS NOT NULL;
+ IF NOT FOUND THEN DELETE FROM public.borrower_ig_accounts t WHERE t.id=p_id; END IF;
+END $$;
+
+
+--
+-- Name: FUNCTION pwa_ig_remove_v1(p_id text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_ig_remove_v1(p_id text) IS 'R226: an Instagram account leaves its borrower: with a photo the row becomes removing (borrower and position cleared) for the command service to delete the object and then the row; without one it is deleted. Internal to the V170 routines. Invoker rights.';
+
+
+--
+-- Name: pwa_ig_renumber_v1(text, text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_ig_renumber_v1(p_borrower text, p_first text) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM (SELECT t.position,row_number() OVER (ORDER BY (t.id=p_first) IS NOT TRUE,t.position,t.id COLLATE "C") AS n
+   FROM public.borrower_ig_accounts t WHERE t.borrower_id=p_borrower AND t.state='linked') x WHERE x.position<>x.n) THEN
+  -- Two steps, so the per-borrower unique position never sees two rows at one position.
+  UPDATE public.borrower_ig_accounts t SET position=t.position+100000 WHERE t.borrower_id=p_borrower AND t.state='linked';
+  UPDATE public.borrower_ig_accounts t SET position=x.n,updated_at=clock_timestamp()
+   FROM (SELECT s.id,row_number() OVER (ORDER BY (s.id=p_first) IS NOT TRUE,s.position,s.id COLLATE "C") AS n FROM public.borrower_ig_accounts s WHERE s.borrower_id=p_borrower AND s.state='linked') x
+   WHERE t.id=x.id;
+ END IF;
+ RETURN (SELECT t.username FROM public.borrower_ig_accounts t WHERE t.borrower_id=p_borrower AND t.state='linked' AND t.position=1);
+END $$;
+
+
+--
+-- Name: FUNCTION pwa_ig_renumber_v1(p_borrower text, p_first text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_ig_renumber_v1(p_borrower text, p_first text) IS 'R226: renumbers the borrower''s linked Instagram accounts 1..n (p_first first when given) and returns the primary''s username. Internal to the V170 routines. Invoker rights.';
+
+
+--
+-- Name: pwa_ig_sync_borrower_v1(); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_ig_sync_borrower_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE new_u text:=public.pwa_ig_username_v1(NEW."Instagram Username"); head public.borrower_ig_accounts%ROWTYPE; other public.borrower_ig_accounts%ROWTYPE;
+ next_position integer; new_id text; first text;
+BEGIN
+ -- A borrower created without a username has no account to mirror.
+ IF TG_OP='INSERT' AND new_u IS NULL THEN RETURN NULL; END IF;
+ IF TG_OP='UPDATE' AND new_u IS NOT DISTINCT FROM public.pwa_ig_username_v1(OLD."Instagram Username") THEN RETURN NULL; END IF;
+ SELECT * INTO head FROM public.borrower_ig_accounts t WHERE t.borrower_id=NEW."Row ID" AND t.state='linked' AND t.position=1 FOR UPDATE;
+ -- Already the primary (also the write-back of the V170 routines): nothing to do.
+ IF new_u IS NOT DISTINCT FROM head.username THEN RETURN NULL; END IF;
+ -- A new or changed username follows the link rule (a stored value that is not written again is never checked).
+ IF new_u IS NOT NULL AND (new_u!~'^[a-z0-9._]{1,30}$' OR new_u~'^[.]+$') THEN
+  RAISE EXCEPTION USING ERRCODE='P5B04',MESSAGE='Instagram username invalid';
+ END IF;
+ IF new_u IS NULL THEN
+  PERFORM public.pwa_ig_remove_v1(head.id);
+ ELSE
+  PERFORM pg_advisory_xact_lock(public.pwa_lock_key_v1('ig-username',new_u));
+  SELECT * INTO other FROM public.borrower_ig_accounts t WHERE t.username=new_u AND t.state='linked' FOR UPDATE;
+  IF FOUND AND other.borrower_id<>NEW."Row ID" THEN
+   RAISE EXCEPTION USING ERRCODE='P5B04',MESSAGE='Instagram account linked to another borrower';
+  ELSIF FOUND THEN
+   -- A secondary account of this borrower becomes the primary.
+   PERFORM public.pwa_ig_renumber_v1(NEW."Row ID",other.id);
+  ELSE
+   -- A new primary replaces the old one.
+   IF head.id IS NOT NULL THEN PERFORM public.pwa_ig_remove_v1(head.id); END IF;
+   SELECT coalesce(max(t.position),0)+1 INTO next_position FROM public.borrower_ig_accounts t WHERE t.borrower_id=NEW."Row ID" AND t.state='linked';
+   UPDATE public.borrower_ig_accounts t SET state='linked',position=next_position,updated_at=clock_timestamp()
+    WHERE t.borrower_id=NEW."Row ID" AND t.username=new_u AND t.state IN ('pending','rejected') RETURNING t.id INTO new_id;
+   IF new_id IS NULL THEN
+    INSERT INTO public.borrower_ig_accounts(id,borrower_id,username,state,position,source) VALUES(gen_random_uuid()::text,NEW."Row ID",new_u,'linked',next_position,'owner') RETURNING id INTO new_id;
+   END IF;
+   -- The username is linked now: a pending flag of it (any borrower) could only fail, so it is retired.
+   DELETE FROM public.borrower_ig_accounts t WHERE t.username=new_u AND t.state='pending';
+   PERFORM public.pwa_ig_renumber_v1(NEW."Row ID",new_id);
+  END IF;
+ END IF;
+ first:=public.pwa_ig_renumber_v1(NEW."Row ID",NULL);
+ -- Blank with a secondary left: the secondary is now the primary, and the column says so.
+ IF new_u IS NULL AND first IS NOT NULL THEN UPDATE public."Borrowers" SET "Instagram Username"=first WHERE "Row ID"=NEW."Row ID"; END IF;
+ RETURN NULL;
+END $_$;
+
+
+--
+-- Name: FUNCTION pwa_ig_sync_borrower_v1(); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_ig_sync_borrower_v1() IS 'R226: AFTER INSERT OR UPDATE OF "Instagram Username" on "Borrowers": the username becomes the primary Instagram account (a secondary is promoted, a new one replaces the old primary and retires the pending rows of its username, blank removes it; an insert without a username touches nothing); a username linked to another borrower, or a new or changed one that fails ^[a-z0-9._]{1,30}$ (not dots only), raises P5B04. The migration runner''s definer (V171), so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
+
+
+--
+-- Name: pwa_ig_username_v1(text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.pwa_ig_username_v1(value text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+ SELECT nullif(lower(ltrim(btrim(value,E' \t\n\r\f'||chr(11)),'@')),'')
+$$;
+
+
+--
+-- Name: FUNCTION pwa_ig_username_v1(value text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.pwa_ig_username_v1(value text) IS 'R226: the Instagram username rule of the integration agent (strip whitespace, strip leading "@", lower case); null when blank.';
 
 
 --
@@ -7971,7 +8277,7 @@ BEGIN
  IF jsonb_typeof(c) IS DISTINCT FROM 'object' OR (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(c) key) IS DISTINCT FROM ARRAY['expectedVersion','inputs','operation','predecessorRequestId','schemaVersion','targetId','targetType'] OR c->'schemaVersion'<>'1'::jsonb OR c->>'targetType' IS DISTINCT FROM split_part(c->>'operation','.',1) THEN RAISE EXCEPTION 'command';END IF;
  IF e->>'requestId' !~ '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$' THEN RAISE EXCEPTION 'id';END IF;request:=(e->>'requestId')::uuid;
  target:=c->>'targetId';op:=c->>'operation';expected:=c->>'expectedVersion';
- IF jsonb_typeof(c->'targetId') IS DISTINCT FROM 'string' OR octet_length(target) NOT BETWEEN 1 AND 256 OR target~'[[:cntrl:]]' OR op NOT IN('borrower.create','borrower.update','borrower.delete','loan.create','loan.update','loan.delete','loan.default','loan.undo-default','loan.generate-charge','loan.book-projected-charge','loan.close','loan.rollover','charge.create','charge.update','charge.delete','payment.correct','payment.delete','payment.move-interest','expense.create','expense.update','expense.delete','preference.update','cash-holder.create','cash-holder.update','cash-holder.delete','cash-account.create','cash-account.update','cash-account.delete','partner.create','partner.update','partner.delete','capital-contribution.create','capital-contribution.update','capital-contribution.delete','settlement.create','settlement.update','settlement.complete','settlement.reverse','settlement.cancel','settlement.settle-all','cash-movement.create','cash-movement.update','cash-movement.delete','cash-withdrawal.create','cash-openings.initialize','assessment.create','assessment.update','assessment.refresh','assessment.delete','analytics.refresh','rebate-settlement.create','rebate-settlement.delete') THEN RAISE EXCEPTION 'target';END IF;
+ IF jsonb_typeof(c->'targetId') IS DISTINCT FROM 'string' OR octet_length(target) NOT BETWEEN 1 AND 256 OR target~'[[:cntrl:]]' OR op NOT IN('borrower.create','borrower.update','borrower.delete','loan.create','loan.update','loan.delete','loan.default','loan.undo-default','loan.generate-charge','loan.book-projected-charge','loan.close','loan.rollover','charge.create','charge.update','charge.delete','payment.correct','payment.delete','payment.move-interest','expense.create','expense.update','expense.delete','preference.update','cash-holder.create','cash-holder.update','cash-holder.delete','cash-account.create','cash-account.update','cash-account.delete','partner.create','partner.update','partner.delete','capital-contribution.create','capital-contribution.update','capital-contribution.delete','settlement.create','settlement.update','settlement.complete','settlement.reverse','settlement.cancel','settlement.settle-all','cash-movement.create','cash-movement.update','cash-movement.delete','cash-withdrawal.create','cash-openings.initialize','assessment.create','assessment.update','assessment.refresh','assessment.delete','analytics.refresh','rebate-settlement.create','rebate-settlement.delete','borrower.ig-account-link','borrower.ig-account-unlink','borrower.ig-account-set-primary','borrower.ig-account-confirm','borrower.ig-account-reject') THEN RAISE EXCEPTION 'target';END IF;
  IF split_part(op,'.',1)='payment' THEN IF c->'predecessorRequestId'<>'null'::jsonb AND (jsonb_typeof(c->'predecessorRequestId') IS DISTINCT FROM 'string' OR c->>'predecessorRequestId'!~'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$') THEN RAISE EXCEPTION 'predecessor';END IF;ELSIF c->'predecessorRequestId'<>'null'::jsonb THEN RAISE EXCEPTION 'predecessor';END IF;
  IF op IN('borrower.create','loan.create','loan.rollover','charge.create','expense.create','cash-holder.create','cash-account.create','partner.create','capital-contribution.create','settlement.create','settlement.settle-all','cash-movement.create','cash-withdrawal.create','assessment.create','rebate-settlement.create') THEN IF c->'expectedVersion'<>'null'::jsonb OR target !~ '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$' THEN RAISE EXCEPTION 'create';END IF;
  ELSE IF jsonb_typeof(c->'expectedVersion') IS DISTINCT FROM 'string' OR expected !~ '^[a-f0-9]{64}$' THEN RAISE EXCEPTION 'version';END IF;END IF;
@@ -8110,6 +8416,12 @@ BEGIN
  IF (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(i) key) IS DISTINCT FROM ARRAY['chargeDate','interestDue','principalDue'] OR jsonb_typeof(i->'chargeDate') IS DISTINCT FROM 'string' OR jsonb_typeof(i->'principalDue') IS DISTINCT FROM 'string' OR jsonb_typeof(i->'interestDue') IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'projected charge keys';END IF;
  IF i->>'chargeDate'!~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR ((i->>'chargeDate')::date)::text<>i->>'chargeDate' OR i->>'principalDue'!~'^(0|[1-9][0-9]{0,16})$' OR i->>'interestDue'!~'^(0|[1-9][0-9]{0,16})$' OR (i->>'principalDue')::numeric>92233720368547758 OR (i->>'interestDue')::numeric>92233720368547758 OR (i->>'principalDue')::numeric+(i->>'interestDue')::numeric<=0 THEN RAISE EXCEPTION 'projected charge input';END IF;
  input_text:='{"chargeDate":'||to_json(i->>'chargeDate')::text||',"principalDue":'||to_json(i->>'principalDue')::text||',"interestDue":'||to_json(i->>'interestDue')::text||'}';
+ ELSIF op='borrower.ig-account-link' THEN /* V170: one normalized Instagram username */
+ IF (SELECT array_agg(key ORDER BY key COLLATE "C") FROM jsonb_object_keys(i) key) IS DISTINCT FROM ARRAY['username'] OR jsonb_typeof(i->'username') IS DISTINCT FROM 'string' OR i->>'username'!~'^[a-z0-9._]{1,30}$' OR i->>'username'~'^[.]+$' THEN RAISE EXCEPTION 'ig account';END IF;
+ input_text:='{"username":'||to_json(i->>'username')::text||'}';
+ ELSIF op IN('borrower.ig-account-unlink','borrower.ig-account-set-primary','borrower.ig-account-confirm','borrower.ig-account-reject') THEN /* V170: one account of the borrower */
+ IF (SELECT array_agg(key ORDER BY key COLLATE "C") FROM jsonb_object_keys(i) key) IS DISTINCT FROM ARRAY['accountId'] OR jsonb_typeof(i->'accountId') IS DISTINCT FROM 'string' OR i->>'accountId'!~'^[A-Za-z0-9-]{1,64}$' THEN RAISE EXCEPTION 'ig account';END IF;
+ input_text:='{"accountId":'||to_json(i->>'accountId')::text||'}';
  ELSIF op IN('borrower.delete','loan.delete','loan.undo-default','charge.delete','payment.delete','expense.delete','rebate-settlement.delete') THEN IF i<>'{}'::jsonb THEN RAISE EXCEPTION 'delete';END IF;input_text:='{}';
  ELSE
  IF (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(i-'aiCollectionEnabled'-'referralRebateRate'-'referralRebateCap'-'igGroupUrl'-'igGroupInviteLink'-'aiMessagesEnabled') key) IS DISTINCT FROM ARRAY['address','city','communicationName','description','hidden','instagramUsername','name','note','preferredReceivingAccountId','referrerId','workingLocation'] THEN RAISE EXCEPTION 'inputs';END IF;
@@ -8140,7 +8452,7 @@ BEGIN
   RETURN public.pwa_operation_status_v2(request,a->>'issuer',a->>'subject');
  END IF;
  BEGIN
- IF split_part(op,'.',1)='analytics' THEN result_value:=public.pwa_apply_analytics_v2($1);ELSIF split_part(op,'.',1)='cash-openings' THEN result_value:=public.pwa_apply_cash_opening_v2($1);ELSIF split_part(op,'.',1)='assessment' THEN result_value:=public.pwa_apply_assessment_v2($1);ELSIF split_part(op,'.',1) IN('capital-contribution','settlement','cash-movement','cash-withdrawal') THEN result_value:=public.pwa_apply_management_financial_v2($1);ELSIF split_part(op,'.',1) IN('cash-holder','cash-account','partner') THEN result_value:=public.pwa_apply_management_v2($1);ELSIF op='preference.update' THEN result_value:=public.pwa_apply_preference_v2($1);ELSIF split_part(op,'.',1)='rebate-settlement' THEN result_value:=public.pwa_apply_rebate_settlement_v1($1);ELSIF split_part(op,'.',1)='expense' THEN result_value:=public.pwa_apply_expense_v2($1);ELSIF split_part(op,'.',1)='payment' THEN result_value:=public.pwa_apply_payment_v2($1);ELSIF op='loan.create' THEN result_value:=public.pwa_apply_loan_create_v2($1);ELSIF op='loan.close' THEN result_value:=public.pwa_apply_loan_close_v2($1);ELSIF op='loan.rollover' THEN result_value:=public.pwa_apply_loan_rollover_v1($1);ELSIF split_part(op,'.',1)='loan' THEN result_value:=public.pwa_apply_loan_source_v2($1);ELSIF split_part(op,'.',1)='charge' THEN result_value:=public.pwa_apply_charge_v2($1);ELSE
+ IF split_part(op,'.',1)='analytics' THEN result_value:=public.pwa_apply_analytics_v2($1);ELSIF split_part(op,'.',1)='cash-openings' THEN result_value:=public.pwa_apply_cash_opening_v2($1);ELSIF split_part(op,'.',1)='assessment' THEN result_value:=public.pwa_apply_assessment_v2($1);ELSIF split_part(op,'.',1) IN('capital-contribution','settlement','cash-movement','cash-withdrawal') THEN result_value:=public.pwa_apply_management_financial_v2($1);ELSIF split_part(op,'.',1) IN('cash-holder','cash-account','partner') THEN result_value:=public.pwa_apply_management_v2($1);ELSIF op='preference.update' THEN result_value:=public.pwa_apply_preference_v2($1);ELSIF split_part(op,'.',1)='rebate-settlement' THEN result_value:=public.pwa_apply_rebate_settlement_v1($1);ELSIF split_part(op,'.',1)='expense' THEN result_value:=public.pwa_apply_expense_v2($1);ELSIF split_part(op,'.',1)='payment' THEN result_value:=public.pwa_apply_payment_v2($1);ELSIF op='loan.create' THEN result_value:=public.pwa_apply_loan_create_v2($1);ELSIF op='loan.close' THEN result_value:=public.pwa_apply_loan_close_v2($1);ELSIF op='loan.rollover' THEN result_value:=public.pwa_apply_loan_rollover_v1($1);ELSIF split_part(op,'.',1)='loan' THEN result_value:=public.pwa_apply_loan_source_v2($1);ELSIF split_part(op,'.',1)='charge' THEN result_value:=public.pwa_apply_charge_v2($1);ELSIF op LIKE 'borrower.ig-account-%' THEN result_value:=public.pwa_apply_ig_account_v1($1); /* V170 */ELSE
  PERFORM pg_advisory_xact_lock(public.pwa_lock_key_v1('borrower',target));
  PERFORM 1 FROM public."Borrowers" WHERE "Row ID"=target FOR UPDATE;
  source_version:=public.pwa_borrower_version_v2(target);

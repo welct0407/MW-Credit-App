@@ -32,12 +32,22 @@ export function clearFieldOfBar(field:HTMLElement):number{
  return distance;
 }
 
+// PR #477 (R105 on iPad portrait WebKit): a failed Save scrolls its message into view and focuses the failing field without
+// scrolling (UX-NUM-05); the clearance then scrolled that field clear of the bar two frames later and took the message out
+// of view on a short screen. Such a focus is not a tap: it keeps the view the form placed.
+let inPlace:HTMLElement|null=null;
+/** Focuses `field` (preventScroll) and skips the clearance scroll for that focus: the caller has placed the view itself. */
+export function focusInPlace(field:HTMLElement|null|undefined){
+ if(!field)return;inPlace=field;
+ try{field.focus({preventScroll:true})}finally{inPlace=null}
+}
+
 let installed=false;
 export function installFieldClearance(){
  if(installed||typeof window==='undefined'||typeof document==='undefined')return;installed=true;
  document.addEventListener('focusin',event=>{
   const target=event.target;
-  if(!(target instanceof HTMLElement)||!target.matches(FIELD)||!matchMedia('(max-width: 1050px)').matches)return;
+  if(!(target instanceof HTMLElement)||target===inPlace||!target.matches(FIELD)||!matchMedia('(max-width: 1050px)').matches)return;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{if(document.activeElement===target)clearFieldOfBar(target)}));
  },true);
 }

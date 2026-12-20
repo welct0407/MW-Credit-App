@@ -47,6 +47,8 @@ if (-not $IsWindows -and (Test-Selected 'migrations')) {
     if ($LASTEXITCODE) { throw 'V168 principal returned restatement checks failed' }
     & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 168 --pre-sql scripts/database/Test-ThemeColour-Before.sql --sql scripts/database/Test-ThemeColour.sql --sql-only
     if ($LASTEXITCODE) { throw 'V169 theme colour checks failed' }
+    & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 169 --pre-sql scripts/database/Test-BorrowerIgAccounts-Before.sql --sql scripts/database/Test-BorrowerIgAccounts.sql --sql-only
+    if ($LASTEXITCODE) { throw 'V170 and V171 Instagram accounts checks failed' }
 }
 
 if ($IsWindows -and (Test-Selected 'migrations')) {
@@ -86,6 +88,8 @@ if ($IsWindows -and (Test-Selected 'migrations')) {
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 167 -PreMigrationSqlFile scripts/database/Test-PrincipalReturned-Before.sql -TestSqlFile scripts/database/Test-PrincipalReturned.sql
 
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 168 -PreMigrationSqlFile scripts/database/Test-ThemeColour-Before.sql -TestSqlFile scripts/database/Test-ThemeColour.sql
+
+& "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 169 -PreMigrationSqlFile scripts/database/Test-BorrowerIgAccounts-Before.sql -TestSqlFile scripts/database/Test-BorrowerIgAccounts.sql
 }
 
 if (Test-Selected 'receiving') {

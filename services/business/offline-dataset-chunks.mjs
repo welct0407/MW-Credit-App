@@ -5,6 +5,7 @@ import {readPaymentLights} from './payment-lights.mjs';
 import {readBcgCategories} from './bcg-category.mjs';
 import {readClosingAmounts} from './closing-amount.mjs';
 import {readProposedAccounts} from './proposed-account.mjs';
+import {readIgAccounts,markAvatarVersions} from './ig-accounts.mjs';
 import {readLoanRecord} from './loans.mjs';
 import {readChargeRecord} from './charges.mjs';
 import {readPaymentRecord} from './payments.mjs';
@@ -130,17 +131,19 @@ const walkBcgCategories=(c,stamp)=>memoized(stamp,'bcgCategories',()=>readBcgCat
 const walkClosingAmounts=(c,stamp)=>memoized(stamp,'closingAmounts',()=>readClosingAmounts(c));
 /** R211: today's proposed payment accounts of every borrower the same way (one read of the day's rows, behind its fence). */
 const walkProposedAccounts=(c,stamp)=>memoized(stamp,'proposedAccounts',()=>readProposedAccounts(c));
+/** R226: the Instagram accounts of every borrower the same way (one read of the linked and pending rows, behind its fence). */
+const walkIgAccounts=(c,stamp)=>memoized(stamp,'igAccounts',()=>readIgAccounts(c));
 /** The options of one borrower read: the lights (unless the reader reads its own), the BCG categories, the closing
- * amounts and (R211) the proposed payment accounts. */
-const borrowerOptions=(lights,bcg,closing,proposal)=>({...(lights!==undefined?{paymentLights:lights}:{}),bcgCategory:bcg,closingAmount:closing,proposedAccount:proposal});
+ * amounts, (R211) the proposed payment accounts and (R226) the Instagram accounts. */
+const borrowerOptions=(lights,bcg,closing,proposal,accounts)=>({...(lights!==undefined?{paymentLights:lights}:{}),bcgCategory:bcg,closingAmount:closing,proposedAccount:proposal,igAccounts:accounts});
 function details(key,table,read,limit=64){return async(c,_a,stamp,state)=>{
  const rows=await idRows(c,table,text(state),limit),batch=bulkReadClient(c);
  // R198: the versions of this page's payments and of the following pages this request may still pack (never more
  // than PAYMENT_VERSIONS_AHEAD ids), in one statement.
  const ahead=key==='payments'?Math.max(limit,Math.min(PAYMENT_VERSIONS_AHEAD,(offlineRequestMemo(stamp).get('pagesLeft')??1)*limit)):0;
  const version=key==='payments'?await paymentVersions(c,stamp,rows.slice(0,limit).map(row=>row.id),ahead>limit?async()=>(await idRows(c,table,text(state),ahead)).slice(0,ahead).map(row=>row.id):null):null;
- const lights=key==='borrowers'?await walkPaymentLights(c,stamp):undefined,bcg=key==='borrowers'?await walkBcgCategories(c,stamp):undefined,closing=key==='borrowers'?await walkClosingAmounts(c,stamp):undefined,proposal=key==='borrowers'?await walkProposedAccounts(c,stamp):undefined;
- const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):key==='borrowers'?read(batch,row.id,false,borrowerOptions(lights,bcg,closing,proposal)):read(batch,row.id)));
+ const lights=key==='borrowers'?await walkPaymentLights(c,stamp):undefined,bcg=key==='borrowers'?await walkBcgCategories(c,stamp):undefined,closing=key==='borrowers'?await walkClosingAmounts(c,stamp):undefined,proposal=key==='borrowers'?await walkProposedAccounts(c,stamp):undefined,accounts=key==='borrowers'?await walkIgAccounts(c,stamp):undefined;
+ const values=await Promise.all(rows.slice(0,limit).map(row=>version?read(batch,row.id,{version}):key==='borrowers'?read(batch,row.id,false,borrowerOptions(lights,bcg,closing,proposal,accounts)):read(batch,row.id)));
  // Orphaned legacy records may be absent from the owning joined detail read.
  // Retain its unavailable result without poisoning unrelated source records.
  const items=values.filter(Boolean).map(item=>({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})}));
@@ -179,7 +182,7 @@ const paymentMonthGroups=filter=>`SELECT "Ref Borrower" AS "borrowerId",to_char(
 const paymentHistorySelect=`SELECT p."Ref Borrower" AS "borrowerId",(SELECT j.request_id::text FROM public.pwa_payment_commands j WHERE j.payment_id=p."Row ID" AND j.actor_issuer=$1 AND j.actor_subject=$2 AND j.actor_partner_id=$3 LIMIT 1) AS "requestId",p."Row ID" id,p."Status" status,p."Payment Date"::text AS "paymentDate",p."Amount Received"::numeric::text AS "amountReceived",p."Posted Amount"::text AS "postedAmount",p."Notes" notes,CASE WHEN nullif(btrim(p."Uploaded Receipt"),'') IS NULL THEN NULL ELSE 'attached' END AS "receiptReference",p."Uploaded Receipt At"::text AS "receiptAt",a."Account Label" AS "accountLabel" FROM public."Payments" p LEFT JOIN public."Cash Accounts" a ON a."Row ID"=p."Ref Received By Cash Account"`;
 const recordPhases=[
  details('borrowers','Borrowers',readBorrowerRecord),details('loans','Loans',readLoanRecord),details('charges','Charges',readChargeRecord),details('payments','Payments',readPaymentRecord,32),details('expenses','Business Expenses',readExpenseRecord),
- async(c,_a,_stamp,state)=>{const rows=(await c.query(`SELECT ${borrowerListColumns} FROM public."Borrowers" WHERE "Hidden Flag" IS NOT TRUE AND ($1::text IS NULL OR "Row ID" COLLATE "C">$1 COLLATE "C") ORDER BY "Row ID" COLLATE "C" LIMIT 129`,[text(state)])).rows;return result([append('borrowerList',rows.slice(0,128))],rows.length>128?rows[127].id:null)},
+ async(c,_a,_stamp,state)=>{const rows=(await c.query(`SELECT ${borrowerListColumns} FROM public."Borrowers" WHERE "Hidden Flag" IS NOT TRUE AND ($1::text IS NULL OR "Row ID" COLLATE "C">$1 COLLATE "C") ORDER BY "Row ID" COLLATE "C" LIMIT 129`,[text(state)])).rows;return result([append('borrowerList',await markAvatarVersions(c,rows.slice(0,128)))],rows.length>128?rows[127].id:null)},
  async(c,_a,_stamp,state)=>{const rows=(await c.query(`SELECT ${loanColumns} FROM public."Loans" l JOIN public."Borrowers" b ON b."Row ID"=l."Ref Borrowers" WHERE b."Hidden Flag" IS NOT TRUE AND ($1::text IS NULL OR l."Row ID" COLLATE "C">$1 COLLATE "C") ORDER BY l."Row ID" COLLATE "C" LIMIT 129`,[text(state)])).rows;return result([append('borrowerLoans',rows.slice(0,128).map(row=>projectLoan(row,row.borrowerId)))],rows.length>128?rows[127].id:null)},
  page('loanList',(c,cursor)=>readRecordList(c,'loans',{limit:100,cursor})),relation('charges'),relation('payments'),draft('due'),draft('future'),draft('all'),
  async(c,_a,_stamp,state)=>{const after=state??{borrower:'',month:''};if(typeof after.borrower!=='string'||typeof after.month!=='string')throw Error('invalid_request');const rows=(await c.query(`WITH groups AS (${paymentMonthGroups('')}) SELECT * FROM groups WHERE ($3::boolean OR (coalesce("borrowerId",'') COLLATE "C",coalesce(month,'') COLLATE "C")>($1 COLLATE "C",$2 COLLATE "C")) ORDER BY coalesce("borrowerId",'') COLLATE "C",coalesce(month,'') COLLATE "C" LIMIT 129`,[after.borrower,after.month,state===null])).rows;return result([append('paymentMonths',rows.slice(0,128))],rows.length>128?{borrower:rows[127].borrowerId??'',month:rows[127].month??''}:null)},
@@ -488,6 +491,9 @@ export async function resolveRecordsScope(client,changes,refuse=noRefusal){
   // outcome through that link (readPaymentRecord).
   // R211 (V162): a payment account proposal is logged under its borrower (the change-log key); a gone borrower walks.
   pwa_payment_account_proposals:`${row('"Row ID"','"Row ID"')} FROM public."Borrowers" WHERE "Row ID"=ANY($1::text[])`,
+  // R226 (V170): an Instagram account row is logged under its borrower (an account leaving logs its old borrower); a gone
+  // borrower walks.
+  borrower_ig_accounts:`${row('"Row ID"','"Row ID"')} FROM public."Borrowers" WHERE "Row ID"=ANY($1::text[])`,
   pwa_payment_commands:`${row('j.request_id::text','p."Ref Borrower"','p."Row ID"','NULL::text',orphan)} FROM public.pwa_payment_commands j ${paymentJoin}ANY(ARRAY[j.payment_id,j.result_json->>'paymentId',j.result_json#>>'{settlement,paymentId}',j.canonical_json::jsonb#>>'{command,targetId}']) WHERE j.request_id::text=ANY($1::text[])`,
  };
  for(const [table,set] of keys){
@@ -515,7 +521,9 @@ async function detailRows(client,stamp,key,read,ids,check=null){
  const closing=key==='borrowers'&&ids.length?await readClosingAmounts(client,ids):null;
  // R211: and their proposed payment accounts, once, behind the fence, before any batch.
  const proposal=key==='borrowers'&&ids.length?await readProposedAccounts(client,ids):null;
- for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):key==='borrowers'?read(batch,id,false,borrowerOptions(lights,bcg,closing,proposal)):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
+ // R226: and their Instagram accounts, once, behind the fence, before any batch.
+ const accounts=key==='borrowers'&&ids.length?await readIgAccounts(client,ids):null;
+ for(let offset=0;offset<ids.length;offset+=64){const slice=ids.slice(offset,offset+64),batch=bulkReadClient(client),values=await Promise.all(slice.map(id=>version?read(batch,id,{version}):key==='borrowers'?read(batch,id,false,borrowerOptions(lights,bcg,closing,proposal,accounts)):read(batch,id)));values.forEach((item,index)=>{if(item)items.push({...item,...stamp,...(key==='payments'?{receiptReference:item.receiptReference?'attached':null}:{})});else missing.push(slice[index])});check?.(items.length)}
  return [...(items.length?[upsert(key,items,undefined,'id')]:[]),...(missing.length?[removeRows(key,missing)]:[])];
 }
 async function allPages(read){const items=[];let cursor=null,first=null;for(let page=0;page<200;page++){const value=await read(cursor);first??=value;items.push(...(value.items??[]));cursor=value.nextCursor??null;if(!cursor)return {first,items}}throw Error('source_unavailable')}
@@ -576,7 +584,8 @@ export async function readRecordsTargeted(client,actor,stamp,{borrowers,payments
  const details=async(key,read,list)=>detailRows(client,stamp,key,read,list,count=>within(values+count>cap?Number.POSITIVE_INFINITY:0,0));
  patches.push(...await details('borrowers',readBorrowerRecord,borrowerIds),...await details('loans',readLoanRecord,loans),...await details('charges',readChargeRecord,charges),...await details('payments',readPaymentRecord,paymentIds),...await details('expenses',readExpenseRecord,expenseIds));
  if(B.length){
-  const list=(await client.query(`SELECT ${borrowerListColumns} FROM public."Borrowers" WHERE "Hidden Flag" IS NOT TRUE AND "Row ID"=ANY($1::text[]) ORDER BY "Row ID" COLLATE "C"`,[B])).rows;
+  // R226: the rows carry avatarVersion (the primary account's photo), as the walk's.
+  const list=await markAvatarVersions(client,(await client.query(`SELECT ${borrowerListColumns} FROM public."Borrowers" WHERE "Hidden Flag" IS NOT TRUE AND "Row ID"=ANY($1::text[]) ORDER BY "Row ID" COLLATE "C"`,[B])).rows);
   patches.push(removeRows('borrowerList',B.filter(id=>!list.some(row=>row.id===id))),upsert('borrowerList',list,undefined,'id'));
   const shown=(await client.query(`SELECT ${loanColumns} FROM public."Loans" l JOIN public."Borrowers" b ON b."Row ID"=l."Ref Borrowers" WHERE b."Hidden Flag" IS NOT TRUE AND l."Row ID"=ANY($1::text[]) ORDER BY l."Row ID" COLLATE "C"`,[loans])).rows.map(row=>projectLoan(row,row.borrowerId));
   patches.push(removeRows('borrowerLoans',loans.filter(id=>!shown.some(row=>row.id===id))),upsert('borrowerLoans',shown,undefined,'id'));
@@ -622,7 +631,7 @@ function rowBudget(deadlineAt=Number.POSITIVE_INFINITY){
  if(started>=deadlineAt)throw Error('targeted_time');
  return {list,push(...items){list.push(...items);if(rowPatchValues(list)>4*MAX_CHUNK_VALUES)throw Error('targeted_limit');if(Date.now()-started>TARGETED_LIMITS.milliseconds||Date.now()>=deadlineAt)throw Error('targeted_time')}};
 }
-const collectionRowTables=['Borrowers','Loans','Charges','Payments','Payment Allocations','Repayments','Cash Ledger','pwa_payment_commands','pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests'];
+const collectionRowTables=['Borrowers','Loans','Charges','Payments','Payment Allocations','Repayments','Cash Ledger','pwa_payment_commands','pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests','borrower_ig_accounts'];
 // R146/R149: tables whose change-log key is the borrower itself (the summary row; a user's seen row, first key column).
 // R165: the borrower's refresh request (V150) too.
 const borrowerKeyedChatTables=['pwa_group_chat_summaries','pwa_group_chat_seen','pwa_group_chat_refresh_requests'];

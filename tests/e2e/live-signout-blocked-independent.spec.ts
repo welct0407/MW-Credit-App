@@ -111,10 +111,11 @@ test('the header refresh also wakes the saved-change sync while changes are save
 });
 // IPAD-NAV-05: from 1051 to 1199px (iPad landscape) the expanded sidebar is scrolled down to reach Review saved changes;
 // Review collapses it, and the icon rail comes back at its top, not at the expanded scroll position that hid the first icons.
+// R226 B11: with Sign Out pinned at the foot, the navigation rows scroll inside the panel, so the rows' list is what scrolls.
 test('iPad landscape: Review saved changes collapses the sidebar and the icon rail starts at its top',async({page})=>{
  await setup(page);await seedPending(page);await emitSyntheticUser(page);
  test.skip(layout(page)!=='compact','The overlaying sidebar of 1051-1199px');
- await account(page);const rail=page.locator('#live-desktop-navigation'),review=page.getByRole('button',{name:'Review Saved Changes',exact:true}).filter({visible:true});
+ await account(page);const rail=page.locator('#live-desktop-navigation > .live-vertical-nav'),review=page.getByRole('button',{name:'Review Saved Changes',exact:true}).filter({visible:true});
  await expect(review).toBeVisible();await rail.evaluate(e=>{e.scrollTop=e.scrollHeight});expect(await rail.evaluate(e=>e.scrollTop),'the expanded sidebar scrolls').toBeGreaterThan(0);
  await review.click();await expect(page.getByRole('region',{name:'Saved unsynced changes',exact:true})).toBeVisible();
  await expect(page.locator('.live-body')).toHaveClass(/nav-collapsed/);await expect.poll(()=>rail.evaluate(e=>e.scrollTop)).toBe(0);

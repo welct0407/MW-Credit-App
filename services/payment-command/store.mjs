@@ -36,6 +36,8 @@ import { PROJECT_ID, OWNER_EMAIL } from '../lib/identity.mjs';
 import { UUID_V4_ANY_CASE as uuid } from '../lib/ids.mjs';
 import { statementTimeoutSql, lockTimeoutSql } from '../lib/budget.mjs';
 import { REVIEW_ITEM_ID, REVIEW_CODE } from '../agent-receipts/contract.mjs';
+import {readPendingIgAccounts,avatarVersionOf,IG_ACCOUNTS_READY} from '../business/ig-accounts.mjs';
+import {sha256Hex} from '../business/ig-photos.mjs';
 const issuer = `https://securetoken.google.com/${PROJECT_ID}`;
 const failure = (status, code) => ({ ok: false, status, code });
 const borrowerOptionLimit = 1000;
@@ -170,9 +172,12 @@ export const commandBusy = error => ['55P03','40P01','57014'].includes(error?.co
 
 /** DISPOSABLE candidate only. No ambient connection/config, service launcher or live permission. */
 /**
- * @param {{pool:any,guardConnection:any,resolveReceipt?:any,fixture?:any,receiptAdapter?:any,sourceReceiptReader?:any,afterCommit?:any,ownerTesting?:boolean,reviewApp?:boolean,draftMode?:string,principalAllowed?:(principal:any)=>boolean,resolveActor?:any,actorIssuer?:string,recognizer?:any,now?:()=>number}} options
+ * @param {{pool:any,guardConnection:any,resolveReceipt?:any,fixture?:any,receiptAdapter?:any,sourceReceiptReader?:any,afterCommit?:any,ownerTesting?:boolean,reviewApp?:boolean,draftMode?:string,principalAllowed?:(principal:any)=>boolean,resolveActor?:any,actorIssuer?:string,recognizer?:any,now?:()=>number,igPhotos?:any,photoCleanup?:any}} options
  */
-function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAdapter, sourceReceiptReader, afterCommit, ownerTesting=false, reviewApp=false, draftMode='dev-owner-testing', principalAllowed=principal=>principal?.ok&&principal.email===OWNER_EMAIL&&typeof principal.subject==='string'&&!!principal.subject, resolveActor, actorIssuer=issuer, recognizer=null, now=Date.now }) {
+function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAdapter, sourceReceiptReader, afterCommit, ownerTesting=false, reviewApp=false, draftMode='dev-owner-testing', principalAllowed=principal=>principal?.ok&&principal.email===OWNER_EMAIL&&typeof principal.subject==='string'&&!!principal.subject, resolveActor, actorIssuer=issuer, recognizer=null, now=Date.now, igPhotos=null, photoCleanup=null }) {
+  // R226 B11: one bounded photo cleanup pass after a borrower write that may have left an account (unlink, reject, delete,
+  // a changed username); a failure leaves the rows for the next pass (Muse's calls run one too).
+  const sweepPhotos=async result=>{if(photoCleanup&&result?.ok){try{await photoCleanup({deadline:Date.now()+2000});}catch{/* The next pass retries. */}}return result;};
   /** @type {Map<string,{actorKey:string,expires:number,provider:string,model:string,result:any}>} */
   const recognitionCache = new Map();
   async function run(principal, operation, readonly = false, capability, wake = true) {
@@ -275,7 +280,8 @@ function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAda
         if(!existing&&borrowerNameMissing(command))return failure(422,'borrower_name_required');
         markAttempted();const value=(await client.query('SELECT public.pwa_submit_operation_v2($1) AS result',[identity.canonicalJson])).rows[0].result;
         if(!existing&&value?.originalOutcome?.status==='applied'&&await loanBorrowerNameMissing(client,command))return failure(422,'borrower_name_required');
-        return {ok:true,value}}).then(result=>result.code==='command_outcome_unknown'?{...result,code:'operation_outcome_unknown'}:result);
+        return {ok:true,value}}).then(result=>result.code==='command_outcome_unknown'?{...result,code:'operation_outcome_unknown'}:result)
+        .then(result=>command.operation.startsWith('borrower.')&&command.operation!=='borrower.create'?sweepPhotos(result):result);
     },
     async operationStatus(principal,id){
       if(!ownerTesting)return failure(403,'access_denied');
@@ -491,7 +497,41 @@ function buildStore({ pool, guardConnection, resolveReceipt, fixture, receiptAda
       return run(principal,async(client,_actor,markAttempted)=>{
         if(operation==='read'){const item=await readBorrowerRecord(client,id);return item?{ok:true,value:{item}}:failure(404,'not_found');}
         return mutateBorrowerRecord(client,operation,id,input,markAttempted);
-      },operation==='read').then(result=>result.code==='command_outcome_unknown'?{...result,code:'record_outcome_unknown'}:result);
+      },operation==='read').then(result=>result.code==='command_outcome_unknown'?{...result,code:'record_outcome_unknown'}:result)
+        .then(result=>['edit','delete'].includes(operation)?sweepPhotos(result):result);
+    },
+    /** R226 B11: the accounts Muse flagged, across borrowers, for Will's "Accounts to Confirm" (V170). */
+    async pendingIgAccounts(principal){
+      if(!ownerTesting)return failure(403,'access_denied');
+      return run(principal,async client=>({ok:true,value:await readPendingIgAccounts(client)}),true);
+    },
+    /** R226 B11: the primary account's profile photo of a borrower, in the three phases of reviewImage: the account and its
+     *  digest (the version asked must be the current one), the download outside any transaction (bytes checked against
+     *  the digest), then the same actor and digest again. 404 without a photo; the object name never reaches the PWA. */
+    async borrowerAvatar(principal,id,version){
+      if(!ownerTesting)return failure(403,'access_denied');
+      if(!validBorrowerId(id)||typeof version!=='string'||!/^[0-9a-f]{16}$/.test(version))return failure(400,'invalid_request');
+      const read=async client=>{
+        if((await client.query(`SELECT ${IG_ACCOUNTS_READY} AS ready`)).rows[0]?.ready!==true)return null;
+        return (await client.query(`SELECT t.id,t.photo_sha256 AS sha,t.photo_content_type AS "mimeType" FROM public.borrower_ig_accounts t
+          WHERE t.borrower_id=$1 AND t.state='linked' AND t.position=1 AND t.photo_sha256 IS NOT NULL`,[id])).rows[0]??null;
+      };
+      const first=await run(principal,async(client,actor)=>{
+        const row=await read(client);
+        if(!row||avatarVersionOf(row.sha)!==version||!['image/jpeg','image/png'].includes(row.mimeType))return failure(404,'not_found');
+        if(!igPhotos)return failure(503,'command_unavailable');
+        return {ok:true,value:{row,actor}};
+      },true);
+      if(!first.ok)return first;
+      const {row,actor}=first;let bytes;
+      try{bytes=await igPhotos.get(row.id);}catch(error){logUnavailable('ig_photo_unavailable',error);return failure(503,'command_unavailable');}
+      if(!Buffer.isBuffer(bytes)||sha256Hex(bytes)!==row.sha)return failure(404,'not_found');
+      return run(principal,async(client,freshActor)=>{
+        const current=await read(client);
+        if(JSON.stringify(freshActor)!==JSON.stringify(actor))return failure(403,'access_denied');
+        if(current?.id!==row.id||current.sha!==row.sha)return failure(404,'not_found');
+        return {ok:true,value:{bytes,mimeType:row.mimeType}};
+      },true);
     },
     async borrowerOptions(principal,query=""){
       if(!ownerTesting)return failure(403,'access_denied');
@@ -763,9 +803,9 @@ export function createApplicationRoleCommandStore({pool,targetAttestation,resolv
 }
 
 /** Internal composition seam: callers must supply verified identity and transaction membership policies. */
-/** @param {{pool:any,guardConnection:any,principalAllowed:(principal:any)=>boolean,resolveActor:any,actorIssuer:string,receiptAdapter?:any,sourceReceiptReader?:any,afterCommit?:any,recognizer?:any,reviewApp?:boolean,now?:()=>number}} options */
-export function createEnvironmentCommandStore({pool,guardConnection,principalAllowed,resolveActor,actorIssuer,receiptAdapter,sourceReceiptReader,afterCommit,recognizer=null,reviewApp=false,now}) {
+/** @param {{pool:any,guardConnection:any,principalAllowed:(principal:any)=>boolean,resolveActor:any,actorIssuer:string,receiptAdapter?:any,sourceReceiptReader?:any,afterCommit?:any,recognizer?:any,reviewApp?:boolean,now?:()=>number,igPhotos?:any,photoCleanup?:any}} options */
+export function createEnvironmentCommandStore({pool,guardConnection,principalAllowed,resolveActor,actorIssuer,receiptAdapter,sourceReceiptReader,afterCommit,recognizer=null,reviewApp=false,now,igPhotos=null,photoCleanup=null}) {
  if(!pool||[guardConnection,principalAllowed,resolveActor].some(value=>typeof value!=='function')||typeof actorIssuer!=='string')throw Error('Explicit application policies required');
  if(recognizer!==null&&typeof recognizer?.recognize!=='function')throw Error('Receipt recognizer must expose recognize()');
- return buildStore({pool,afterCommit,guardConnection,principalAllowed,resolveActor,actorIssuer,ownerTesting:true,reviewApp:reviewApp===true,draftMode:'production-business',receiptAdapter,sourceReceiptReader,recognizer,...(now?{now}:{}),resolveReceipt:receiptAdapter?input=>receiptAdapter.resolveReceipt(input):undefined});
+ return buildStore({pool,afterCommit,guardConnection,principalAllowed,resolveActor,actorIssuer,ownerTesting:true,reviewApp:reviewApp===true,draftMode:'production-business',receiptAdapter,sourceReceiptReader,recognizer,igPhotos,photoCleanup,...(now?{now}:{}),resolveReceipt:receiptAdapter?input=>receiptAdapter.resolveReceipt(input):undefined});
 }

@@ -1,3 +1,4 @@
+import { markAvatarVersions } from '../business/ig-accounts.mjs';
 import { BUSINESS_TZ } from '../lib/business-date.mjs';
 import { lateChargeSchema } from '../lib/late-charge-schema.mjs';
 import { searchQueryHash } from './search-query.mjs';
@@ -285,7 +286,9 @@ export async function readIgGroupLinks(client, ids, { dm = false } = {}) {
 export async function markGroupLinks(client, items, { dm = false } = {}) {
   if (!items.length) return items;
   const links = await readIgGroupLinks(client, items.map(item => item.id), { dm });
-  return items.map(item => {
+  // R226 (V170): every collection item and borrower list row also carries avatarVersion (the primary Instagram account's
+  // photo, served by the command service), when the reader may read the account columns.
+  return (await markAvatarVersions(client, items)).map(item => {
     const link = links.get(item.id);
     return link ? { ...item, ...(link.url ? { chatUrl: link.url } : {}), ...(link.inviteUrl ? { chatInviteUrl: link.inviteUrl } : {}), ...(link.dmUrl ? { chatDmUrl: link.dmUrl } : {}) } : item;
   });

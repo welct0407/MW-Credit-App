@@ -49,7 +49,7 @@ export function Dashboard({access,thai,readOrigin}:{access:CommandAccess;thai:bo
  // (recovered). With no dues but money collected (recoveryOnly) there is no line and no percent, only "Recovered from
  // overdue". The bar is aria-hidden; the text carries the meaning.
  const counts=(source:any)=>{if(!source)return null;const entries=[['notPaid','Not Paid','ยังไม่ชำระ'],['partiallyPaid','Partially Paid','ชำระบางส่วน'],['overdue','Overdue','เกินกำหนด'],['longOverdue','Long Overdue','เกินกำหนดนาน'],['fullyPaid','Fully Paid','ชำระครบ']].filter(([key])=>source?.[key]!==0&&!(key==='longOverdue'&&source?.[key]===undefined));
-  return entries.length>0&&<dl className="dashboard-status-counts" aria-label={t('Collection','งานติดตาม')}>{entries.map(([key,en,th])=><div key={key}><dt><span className="status-dot" aria-hidden="true" style={{background:STATUS_COLOURS[key]}}/>{t(en,th)}</dt><dd style={{color:Number(source[key])>0?STATUS_COLOURS[key]:'var(--label)'}}>{numeric(source[key])}</dd></div>)}</dl>};
+  return entries.length>0&&<dl className="dashboard-status-counts" aria-label={t('Collection','การเก็บเงิน')}>{entries.map(([key,en,th])=><div key={key}><dt><span className="status-dot" aria-hidden="true" style={{background:STATUS_COLOURS[key]}}/>{t(en,th)}</dt><dd style={{color:Number(source[key])>0?STATUS_COLOURS[key]:'var(--label)'}}>{numeric(source[key])}</dd></div>)}</dl>};
  const ready=progress!==null&&progress!=='error'?progress:null;
  // The whole percent, rounded down so 100% means all of today's dues are in (a tiny epsilon keeps 0.29 × 100 at 29).
  const floorPercent=(fraction:number)=>Math.floor(fraction*100+1e-9),wholePercent=(fraction:number)=>new Intl.NumberFormat(thai?'th-TH':'en-US',{maximumFractionDigits:0}).format(floorPercent(fraction))+'%';
@@ -66,7 +66,7 @@ export function Dashboard({access,thai,readOrigin}:{access:CommandAccess;thai:bo
  // R225 B10 D1 (decided): the card's Profit is gross (interest plus late charge), so Total = Profit + Principal: the read's
  // todayProfitGross and yesterdayProfitGross when present (they come with Total and Principal), else the older fields.
  const gross=data?.todayProfitGross!==undefined,profitToday=gross?data.todayProfitGross:data?.todayProfit,profitYesterday=data?.yesterdayProfitGross!==undefined?data.yesterdayProfitGross:data?.yesterdayProfit;
- const received=data&&[data.todayTotal,profitToday,data.todayPrincipal].some(value=>value!==undefined)&&<section className="dashboard-today" aria-labelledby="dashboard-received-title"><h3 id="dashboard-received-title" className="dashboard-part-title">{t('Received','รับเงิน')}</h3><dl>
+ const received=data&&[data.todayTotal,profitToday,data.todayPrincipal].some(value=>value!==undefined)&&<section className="dashboard-today" aria-labelledby="dashboard-received-title"><h3 id="dashboard-received-title" className="dashboard-part-title">{t('Received','เงินที่ได้รับ')}</h3><dl>
   {todayFigure('total','Total','รวม',data.todayTotal)}
   {todayFigure('profit','Profit','กำไร',profitToday,profitYesterday!==undefined&&profitYesterday!==null&&<dd className="dashboard-today-note">{t('Yesterday','เมื่อวาน')} {wholeBaht(profitYesterday)}</dd>)}
   {todayFigure('principal','Principal','เงินต้น',data.todayPrincipal)}</dl></section>;

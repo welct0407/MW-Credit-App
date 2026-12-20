@@ -59,6 +59,9 @@ INSERT INTO am_expected_tables VALUES
   -- V162 (R211): the application role reads the payment account proposals (the borrower record); only the jobs owner's
   -- definer writes them.
   ('mw_app_dev','public.pwa_payment_account_proposals','SELECT'),
+  -- V170 (R226): the application role reads and writes the Instagram accounts (the account routines run with its rights;
+  -- the journal owner inherits them for the governed apply). metabase_borrower_reader's SELECT is PROD only.
+  ('mw_app_dev','public.borrower_ig_accounts','DELETE,INSERT,SELECT,UPDATE'),
   ('mw_business_audit_owner','agent_audit.exports','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
   ('mw_business_audit_owner','agent_audit.row_changes','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
   ('mw_jobs_owner_dev','public.pwa_job_runs','DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
@@ -129,6 +132,14 @@ INSERT INTO am_expected_routines VALUES
   ('mw_jobs_owner_dev','pwa_propose_payment_accounts_v1(date)'),
   -- V167 (R220): the payment account proposal v2, which generate_due_charges calls now (v1 stays for rollback).
   ('mw_jobs_owner_dev','pwa_propose_payment_accounts_v2(date)'),
+  -- V170 (R226): the Instagram account username rule, list version, helpers and Muse's observations; the governed apply
+  -- for the journal owner only.
+  ('mw_app_dev','pwa_ig_username_v1(text)'),
+  ('mw_app_dev','pwa_ig_accounts_version_v1(text)'),
+  ('mw_app_dev','pwa_ig_renumber_v1(text,text)'),
+  ('mw_app_dev','pwa_ig_remove_v1(text)'),
+  ('mw_app_dev','pwa_ig_observe_v1(jsonb)'),
+  ('mw_app_dev_journal_owner','pwa_apply_ig_account_v1(text)'),
   -- V137 (R129): the rebate state reads and the settlement version.
   ('mw_app_dev','pwa_rebate_pending_v1(text)'),
   ('mw_app_dev','pwa_rebates_owed_v1(text)'),
@@ -625,6 +636,31 @@ DO $$ BEGIN
  IF NOT (has_column_privilege('mw_jobs_owner_dev','public."Repayments"','Row ID','SELECT') AND has_column_privilege('mw_jobs_owner_dev','public."Repayments"','Ref Payment','SELECT'))
   OR has_table_privilege('mw_jobs_owner_dev','public."Repayments"','SELECT') THEN
   RAISE EXCEPTION 'V165: the jobs owner reads "Repayments"."Row ID" and "Ref Payment" by column only'; END IF;
+END $$;
+-- V170 (R226): the account routines run with the caller's rights, the two "Borrowers" triggers as postgres's definers (V171)
+-- (owner postgres, pinned search_path, no PUBLIC execution); the command login reaches the table, the helpers and the observe function through mw_app_dev, the apply only
+-- through the canonical gate; the reader, the chat roles, the agent and the closed owners hold nothing.
+DO $$ DECLARE fn text; BEGIN
+ FOREACH fn IN ARRAY ARRAY['public.pwa_ig_username_v1(text)','public.pwa_ig_accounts_version_v1(text)','public.pwa_ig_renumber_v1(text,text)','public.pwa_ig_remove_v1(text)',
+   'public.pwa_ig_observe_v1(jsonb)','public.pwa_apply_ig_account_v1(text)','public.pwa_ig_sync_borrower_v1()','public.pwa_ig_borrower_delete_v1()'] LOOP
+  -- The two "Borrowers" triggers are postgres's definers since V171 (every writer of "Borrowers" keeps the mirror); the others run as the caller.
+  IF NOT (SELECT prosecdef=(fn IN ('public.pwa_ig_sync_borrower_v1()','public.pwa_ig_borrower_delete_v1()')) AND pg_get_userbyid(proowner)='postgres' AND 'search_path=pg_catalog, public'=ANY(proconfig) FROM pg_proc WHERE oid=fn::regprocedure) THEN
+   RAISE EXCEPTION 'V170: % must be postgres''s function with its security mode and pinned search_path',fn; END IF;
+  IF has_function_privilege('mw-credit-app-command-dev@clever-oasis-508610-n7.iam',fn,'EXECUTE')<>(fn NOT IN ('public.pwa_apply_ig_account_v1(text)','public.pwa_ig_sync_borrower_v1()','public.pwa_ig_borrower_delete_v1()')) THEN
+   RAISE EXCEPTION 'V170: unexpected command login access to %',fn; END IF;
+ END LOOP;
+ IF (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='public.borrower_ig_accounts'::regclass)<>'postgres'
+  OR NOT has_table_privilege('mw-credit-app-command-dev@clever-oasis-508610-n7.iam','public.borrower_ig_accounts','INSERT')
+  OR NOT has_table_privilege('mw_app_dev_journal_owner','public.borrower_ig_accounts','UPDATE') THEN RAISE EXCEPTION 'V170: postgres''s table, written by the command login and the journal owner through mw_app_dev'; END IF;
+ IF EXISTS(SELECT 1 FROM unnest(ARRAY['mw-credit-app-read-dev@clever-oasis-508610-n7.iam','mw-credit-app-chat-dev@clever-oasis-508610-n7.iam','mw_chat_read_dev','mw_chat_api_dev','mw_reviewer_dml',
+    'mw_jobs_owner_dev','mw_notify_owner_dev','mw_ledger_owner_dev','mw_changes_owner_dev']) r
+   WHERE has_function_privilege(r,'public.pwa_ig_observe_v1(jsonb)','EXECUTE') OR has_function_privilege(r,'public.pwa_apply_ig_account_v1(text)','EXECUTE')
+    OR has_function_privilege(r,'public.pwa_ig_sync_borrower_v1()','EXECUTE') OR has_function_privilege(r,'public.pwa_ig_borrower_delete_v1()','EXECUTE')
+    OR has_any_column_privilege(r,'public.borrower_ig_accounts','SELECT')
+    OR EXISTS(SELECT 1 FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p WHERE has_table_privilege(r,'public.borrower_ig_accounts',p))) THEN
+  RAISE EXCEPTION 'V170: no migration-owned Instagram account access outside the application role'; END IF;
+ IF has_table_privilege('mw_app_dev','public.borrower_ig_accounts','TRUNCATE') THEN RAISE EXCEPTION 'V170: the application role must not truncate the Instagram accounts'; END IF;
+ IF to_regrole('mw_integration_agent') IS NOT NULL AND has_table_privilege('mw_integration_agent','public.borrower_ig_accounts','SELECT') THEN RAISE EXCEPTION 'V170: the agent must not read the Instagram accounts'; END IF;
 END $$;
 -- The refresh as the jobs owner, with the reviewed R053 dependencies (table SELECT on its other sources, column SELECT on
 -- "Repayments", INSERT and UPDATE on the two snapshot tables), over a date with a df10: loss pair: it runs and writes the
