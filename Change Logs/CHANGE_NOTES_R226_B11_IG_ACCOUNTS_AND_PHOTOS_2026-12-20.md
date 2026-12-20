@@ -86,10 +86,14 @@ Git baseline `main` `1abb0dce` (R225 closure). B11 is on DEV (see DEV deployment
 ## Open questions
 - Photo bucket access (open, before PROD): the new bucket also carries Google's default project-level grants (project viewers can read objects, editors and owners can manage them), while the design intends command-only access. Tighten it with an authoritative bucket policy before PROD. No photos exist yet.
 - Muse service account scope (open, deferred by the owner): `muse-secret-reader` holds project-wide Secret Manager `secretAccessor` and `viewer`, so it can read every secret, including the PROD database admin password, and its user-managed key (created 27 November 2026) never expires. On 20 December 2026 the owner deferred narrowing it ("Leave it for now"). Narrowing to the secrets Muse needs, or replacing the key with keyless identity, is still to decide. No key material and no subject number of the account is recorded in Git.
-- Forge confirms from IAM metadata that Muse's existing account is a Google service account (the repository does not record it) and notes its email and subject; the fallback is described above.
+- Muse's caller account: Forge confirmed it is a Google service account and configured the PROD handoff by its exact email and subject; neither is recorded in Git.
+- Photo bucket access (open): the PROD bucket also carries Google's default project-level bindings (a known limit); an authoritative bucket policy is still to do.
+- Flaky WebKit tests (open follow-ups): the two forced `main` CI runs failed only on WebKit flakes, `list-return-independent:303` on iPad landscape and `back-consumers-independent:320` (a timeout and a hung worker) on iPhone. The terraform run 50605995539 succeeded on attempt 2 after the iPhone WebKit shard w1 was re-run. Stabilise or quarantine them.
 
 ## Remaining work
-Everything: Archie's design is approved; Byte builds, Chase verifies, Echo reviews once on the local build, Forge deploys to DEV (SQL, services, Hosting, Terraform, bucket). Owner acceptance of R225 is still pending.
+- Owner acceptance of R226 and of R225 (both pending); the first real photos from Muse in PROD are not observed yet.
+- The three open items above (Muse service-account scope, photo bucket policy, the WebKit flakes).
+- Echo's deferred UX-11 and UX-13.
 
 ## DEV deployment (Forge, 20 December 2026; DEV only, nothing in PROD)
 - Commit `ffccc385`. CI: Development checks run 50592263993 and Database migrations dispatch run 50592266715, both success.
@@ -102,3 +106,26 @@ Everything: Archie's design is approved; Byte builds, Chase verifies, Echo revie
 - Hosting: version 0b0227c4a0cea375, release 1797750644135000, public version d441c5098701fcb16a5cbf7e.
 - Smoke checks: /health reports R226 at ffccc385; avatar and pending answer 401 unauthenticated; the Muse routes answer 404.
 - Rollback: Hosting 91e81415dd88dbc0 (release 1797623578653000); `dev.activation.before-r226-b11.tfvars` (read 00131-nsv, command 00149-jvp, chat 00100-7g2); the database backup above, since the migrations are forward-only.
+
+## PROD promotion record (Forge, 20 December 2026 UTC)
+Owner authority: the owner's instruction to promote R226 (B11) to PROD, including the tested V170 and V171 migrations, a backup and the Muse handoff switched on. No forced notification, job run, payment or financial write. Pins live in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Freeze: package source `6734259bf3ec133a17038c00497bc4dd4930953e` (the merge of PR #477); delivery tooling `fcdee18e` (PR #478); package sha256 `e799af15…`; baseline R225 `a005899a`; schema 169 to 171.
+- CI evidence: check and e2e run 50592263993 on `ffccc385`; terraform run 50605995539 attempt 2 (success after a re-run of the flaky iPhone WebKit shard w1); database rebuild run 50592266715; guards run 50599729066. The two forced `main` runs failed only on WebKit flakes (see Open questions).
+- Backup: `prod-promotion-a6a2f30841b7404d956ab3d0aacf86f4` at V169, restore-verified, 45 tables matched. CONNECT preflight `c3360b83…` passed.
+- Migration: owner window on `mw_app_prod_journal_owner` and `mw_changes_owner_prod`, 09:53:13Z to 09:55:10Z. Flyway 169 to 171, grouped, 09:53:17Z to 09:54:55Z, 0 violations; V170 checksum 547807565, V171 checksum 872790580. Backfill: 44 linked, 1 pending.
+- Grants: `metabase_borrower_reader` SELECT on `borrower_ig_accounts`; `mw-credit-app-read-prod` column SELECT on `borrower_id`, `state`, `position` and `photo_sha256`.
+- Terraform: plan `65b7f5fe…` (2 add, 3 change), applied 09:56:44Z to 09:57:22Z, re-plan clean; activation generation `1797760653879849` (previous `1797631161048033`).
+- Services: read `00099-cmf`, command `00105-zwp`, chat `00083-nvz` on image `53965f97…`; notify `00036-qbc` and jobs `00036-rzd` unchanged (R221 image).
+- Hosting PROD: `c79ad7a156945701` to `119aa5a8acdd29a8` (release `1797760761191000`).
+- Muse handoff is ON in PROD: the POST and PUT or DELETE routes answer 401 without a token. Photo bucket `mw-credit-app-prod-ig-photos-737787224638`: the command service account holds objectUser, the 35-day delete rule is in place, and the default project bindings are a known limit. Review stays enabled. DEV: the Muse handoff is still off.
+- Drift (`component-versions.mjs drift --env prod`): 0 mismatches, 7 match, 4 unverified.
+- Rollback: services read `00098-67g`, command `00104-z86`, chat `00082-8g4` through the activation file `production.activation.before-r226.tfvars`; Hosting `c79ad7a156945701`; the database only from the backup above (the migrations are forward-only).
+
+## Tag record (Dewey, 20 December 2026)
+Tag `R226` (annotated, object `417e346124041826a998557cb64c103c639040fe`) on `6734259bf3ec133a17038c00497bc4dd4930953e`, created by the Release tag workflow [run 50610653831](https://github.com/welct0407/MW-Credit-App/actions/runs/50610653831) at 10:00:42Z. The tag message says "verified 2026-12-20T10:00Z".
+
+## Closure records (Dewey)
+- Component versions (`derive --release R226 --commit 6734259b`): PWA frontend, API read, API command and chat service R226; database schema R226 (V171); notify, jobs and Metabase reports R221; integration agent R218 (revision 51); Grafana dashboards R204. `render --write` ok.
+- Release tracker: R226 Released, R227 Open. Environment inventory: the R226 PROD and DEV Hosting, Cloud Run and database rows, the component versions block and the header line.
+- Coverage of affected documents: the B11 records (database README V170, Data Model Overview, Solution_Design, Development_Read_Service, pwa `human-api.yaml`) were updated in the batch and now say Released; the PostgreSQL dictionary export is captured from PROD and is not refreshed here.
+- Prune (20 December 2026): deleted `Change Logs/CHANGE_NOTES_R223_SAVED_CHANGES_SCROLL_REMOVE_ALL_2026-12-16.md` (R223 fell out of the three most recent Released releases, R226, R225 and R224); its links point to commit `9e6546cc`.
