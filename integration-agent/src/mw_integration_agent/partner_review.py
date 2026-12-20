@@ -477,13 +477,23 @@ def close_rest(choice,thai):
     return (f" ส่วนที่เหลือ {baht(choice['rest'])}: ชำระล่วงหน้า{days}" if thai else f"; rest {baht(choice['rest'])}: pay forward{days}")
 
 
-def close_line(choice,labels,thai):
-    """R181 (Echo UX-R181-03): 'close loan ฿1,000 (15 Nov, 10%)' or 'close both loans: A + B' / 'close all 3 loans: ...'."""
+def settleable_loans(options):
+    """R227 B2: the ids of the loans the remainder can settle: every loan a close choice names and the blocked 'settles' loans."""
+    ids={str(l['loanId']) for c in (options or {}).get('close') or [] for l in c.get('loans') or []}
+    return ids|{str(b.get('loanId')) for b in (options or {}).get('blocked') or [] if isinstance(b,dict) and b.get('reason')=='settles'}
+
+
+def close_line(choice,labels,thai,settleable=None):
+    """R181 (Echo UX-R181-03): 'close loan ฿1,000 (15 Nov, 10%)' or 'close both loans: A + B' / 'close all 3 loans: ...'.
+    R227 B2: a set of more than 2 loans that leaves a settle-able loan out (settleable: settleable_loans of the options)
+    reads 'close 4 loans: ...' (ปิด 4 สัญญา: ...); without settleable the wording is as before."""
     names=[labels.get(str(l['loanId'])) or str(l.get('loanKey') or l['loanId']) for l in choice['loans']]
     if len(names)==1:text=(f'ปิดสัญญา {names[0]}' if thai else f'close loan {names[0]}')
     else:
         joined=' + '.join(names);n=len(names)
-        text=(f'ปิดทั้ง {n} สัญญา: {joined}' if thai else (f'close both loans: {joined}' if n==2 else f'close all {n} loans: {joined}'))
+        if n>2 and settleable is not None and not set(settleable)<={str(l['loanId']) for l in choice['loans']}:
+            text=(f'ปิด {n} สัญญา: {joined}' if thai else f'close {n} loans: {joined}')
+        else:text=(f'ปิดทั้ง {n} สัญญา: {joined}' if thai else (f'close both loans: {joined}' if n==2 else f'close all {n} loans: {joined}'))
     return text+close_rest(choice,thai)
 
 
@@ -546,9 +556,9 @@ def options_text(proposal,thai,unclear=False,unidentified=False,corrected=False,
     offered_close={str(l['loanId']) for c in close for l in c['loans']}
     if close:
         shown=list(zip(codes,close))[-1:] if squeeze>=2 else list(zip(codes,close))
-        close_named=close_labels(o,thai)
+        close_named=close_labels(o,thai);settleable=settleable_loans(o)
         for code,choice in shown:
-            lines.append(f'{code} = '+close_line(choice,close_named,thai))
+            lines.append(f'{code} = '+close_line(choice,close_named,thai,settleable))
             note=close_rebate_note(code,choice,thai)
             if note:notes.append(note)
         if squeeze>=1 and notes:notes=['มีค่าแนะนำ ดูในผลการบันทึก' if thai else 'Referral rebates apply; see the result.']

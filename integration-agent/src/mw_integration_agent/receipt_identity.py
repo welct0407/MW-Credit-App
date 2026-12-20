@@ -25,6 +25,7 @@ and only while the column still equals `before`), unless it is unreadable, the r
 already matches another enabled borrower's line (designated_learning).
 """
 import json
+import math
 import sqlite3
 from .config import cutoff_ts
 from .payer_name import MAX_LINES, best, hint_key, joined, learn, lines, readable
@@ -133,6 +134,69 @@ def webhook_job(job):
         return json.loads(field(job, 'source') or '{}').get('kind') == 'webhook'
     except (TypeError, ValueError, AttributeError):
         return False
+
+
+# R227 B3 (owner, 20 December 2026): the forwarder often sends one slip twice within seconds, to the business account
+# by direct message (the webhook, C5, no group) and into the borrower's group (the poll, FORWARDED or CANDIDATES, with
+# the group linkage). Whichever job ran first won and the other became DUPLICATE, so a webhook winner left the review
+# without its group origin and the acknowledgement origin check stopped it for manual approval. With
+# `receipt_forwarder_dm_twin_wait_seconds` above 0, a forwarder-DM job waits that long for the group copy and then
+# yields to it; the acknowledgement rule itself is unchanged.
+TWIN_WINDOW = 120   # seconds between the direct message and the forwarder's group copy of the same slip
+TWIN_RECHECK = 20   # seconds between looks while waiting (the receipt cycle runs about every 20 s)
+TWIN_MAX_FACTOR = 4  # a group copy still being processed is awaited up to four times the wait
+TWIN_WAIT_LIMIT = 600  # the configured wait is capped at ten minutes
+# A group copy that was itself ignored or a duplicate is no reason to drop the direct message (Chase R227 L1).
+TWIN_UNUSABLE = ('PENDING', 'IGNORED', 'DUPLICATE')
+
+
+def twin_wait(config):
+    value = config.get('receipt_forwarder_dm_twin_wait_seconds') if isinstance(config, dict) else None
+    if isinstance(value, bool):
+        return 0.0
+    try:
+        value = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    # Chase R227 L2: a finite wait of at most TWIN_WAIT_LIMIT seconds; anything else is off.
+    return min(value, TWIN_WAIT_LIMIT) if math.isfinite(value) and value > 0 else 0.0
+
+
+def group_twin(config, journal, job, now):
+    """R227 B3: for a forwarder-DM webhook job, 'WAIT' (the group copy may still come or is still being processed),
+    'DUPLICATE' (a poll job of the same sender, sent within TWIN_WINDOW, holds the same image) or None (proceed as
+    before). The group copy is matched by sender and time to decide waiting, and only by image hash to yield."""
+    wait = twin_wait(config)
+    if not wait or not webhook_job(job):
+        return None
+    try:
+        sent = json.loads(field(job, 'source') or '{}').get('sent_at')
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if not isinstance(sent, (int, float)) or isinstance(sent, bool) or not math.isfinite(sent) or sent > now + 60:
+        return None
+    rows = journal.db.execute('SELECT status,image_hash,source FROM receipt_jobs WHERE sender_id=? AND id<>? AND created_at>=?',
+                              (job['sender_id'], job['id'], sent - TWIN_WINDOW - 60)).fetchall()
+    twins = []
+    for row in rows:
+        # By index: the PostgreSQL journal's Row is a dict whose iteration yields column names (Chase R227 D1).
+        status, digest, raw = row[0], row[1], row[2]
+        try:
+            source = json.loads(raw or '{}')
+        except (TypeError, ValueError):
+            continue
+        stamp = source.get('sent_at') if isinstance(source, dict) else None
+        if source.get('kind') == 'poll' and isinstance(stamp, (int, float)) and abs(stamp - sent) <= TWIN_WINDOW:
+            twins.append((status, digest))
+    own = field(job, 'image_hash')
+    if own and any(digest == own and status not in TWIN_UNUSABLE for status, digest in twins):
+        return 'DUPLICATE'
+    age = now - sent
+    if not twins and age < wait:
+        return 'WAIT'
+    if any(status == 'PENDING' for status, _ in twins) and age < wait * TWIN_MAX_FACTOR:
+        return 'WAIT'
+    return None
 
 
 def poll_row(journal, message_id):

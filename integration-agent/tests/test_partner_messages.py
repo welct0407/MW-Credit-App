@@ -309,6 +309,13 @@ class OptionsReplyGrammarTests(unittest.TestCase):
         for n, (text, outcome) in enumerate(cases):
             with self.subTest(text=text):self.assertEqual(self.decide(SCREENSHOT, text, n), outcome)
 
+    def test_six_close_choices_accept_4_6_and_refuse_4_7(self):
+        # R227 B2: Bell2's five single loans and the choice closing all six (codes 4 1 to 4 6); 4 7 and 4 alone ask again.
+        from test_review_settle import bell2
+        proposal = bell2()
+        for n, (text, outcome) in enumerate((('4 7', 'OPTIONS_REQUIRED'), ('4', 'OPTIONS_REQUIRED'), ('4 6', 'APPROVED'))):
+            with self.subTest(text=text):self.assertEqual(self.decide(proposal, text, 200 + n), outcome)
+
     def test_plain_replies(self):
         cases = [('Yes', 'APPROVED'), ('APPROVE', 'APPROVED'), (' approved ', 'APPROVED'), ('อนุมัติ', 'APPROVED'), ('reject', 'REJECTED'),
                  ('Rejected', 'REJECTED'), ('NO', 'REJECTED'), ('ปฏิเสธ', 'REJECTED'), ('ok', 'OPTIONS_REQUIRED'), ('ไม่', 'OPTIONS_REQUIRED'),
@@ -320,6 +327,30 @@ class OptionsReplyGrammarTests(unittest.TestCase):
                     row = self.db.execute("SELECT state FROM partner_reviews WHERE job_id=?", (f'job{100 + n}',)).fetchone()
                     self.assertEqual(row['state'], 'PENDING')
                     self.assertEqual(self.db.execute('SELECT outcome FROM partner_review_replies WHERE message_id=?', (f'm{100 + n}',)).fetchone()[0], 'OPTIONS_REQUIRED')
+
+
+class SeveralLoanCloseLineTests(unittest.TestCase):
+    """R227 B2: 'close N loans: ...' for an exact set of more than 2 loans that leaves a settle-able loan out."""
+    LABELS = {'A': 'A', 'B': 'B', 'C': 'C', 'D': 'D'}
+
+    def line(self, ids, settleable, thai=False):
+        from mw_integration_agent.partner_review import close_line
+        return close_line({'loans': [{'loanId': i} for i in ids], 'forward': False, 'rest': '0'}, self.LABELS, thai, settleable)
+
+    def test_wording(self):
+        self.assertEqual(self.line(['A', 'B', 'C'], {'A', 'B', 'C', 'D'}), 'close 3 loans: A + B + C')
+        self.assertEqual(self.line(['A', 'B', 'C'], {'A', 'B', 'C', 'D'}, True), 'ปิด 3 สัญญา: A + B + C')
+        self.assertEqual(self.line(['A', 'B', 'C'], {'A', 'B', 'C'}), 'close all 3 loans: A + B + C')
+        self.assertEqual(self.line(['A', 'B', 'C'], {'A', 'B', 'C'}, True), 'ปิดทั้ง 3 สัญญา: A + B + C')
+        self.assertEqual(self.line(['A', 'B'], {'A', 'B', 'C', 'D'}), 'close both loans: A + B')
+        self.assertEqual(self.line(['A', 'B', 'C'], None), 'close all 3 loans: A + B + C', 'callers without the set keep the old wording')
+
+    def test_settleable_loans_are_the_singles_and_the_blocked_settles(self):
+        from mw_integration_agent.partner_review import settleable_loans
+        options = {'close': [{'loans': [{'loanId': 'A'}]}, {'loans': [{'loanId': 'A'}, {'loanId': 'B'}]}],
+                   'blocked': [{'loanId': 'C', 'reason': 'settles'}, {'loanId': 'D', 'reason': 'interest'}]}
+        self.assertEqual(settleable_loans(options), {'A', 'B', 'C'})
+        self.assertEqual(settleable_loans({}), set())
 
 
 class ResultTests(unittest.TestCase):

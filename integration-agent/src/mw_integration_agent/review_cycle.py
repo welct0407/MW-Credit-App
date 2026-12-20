@@ -628,9 +628,9 @@ def result_text(review,proposal,partner,live,now=None):
         closed=chosen_close(proposal.get('options'),approved_purpose(review)) if proposal.get('action')==OPTIONS else None
         if closed:
             # R181 (Echo UX-R181-09): an approved close choice that did not post (the switch was turned off) names the choice.
-            from .partner_review import close_labels,close_line
+            from .partner_review import close_labels,close_line,settleable_loans
             lines[1]=close_not_done(len(closed['loans']),thai,False)
-            choice=close_line(closed,close_labels(proposal.get('options') or {},thai),thai)
+            choice=close_line(closed,close_labels(proposal.get('options') or {},thai),thai,settleable_loans(proposal.get('options')))
         else:
             choice=chosen_purpose_line(proposal,detail,thai) if proposal.get('action')==OPTIONS else approval_action(proposal,thai,recorded_only=True)
         if choice and review.get('decision_message'):

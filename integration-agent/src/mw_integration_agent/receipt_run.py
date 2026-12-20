@@ -9,7 +9,7 @@ from .instagram import Instagram
 from .receipt_image import download,extract
 from .receipt_journal import ReceiptJournal
 from .receipt_master import masters
-from .receipt_identity import PayerHeld,provenance as job_provenance,receipt_context,resolve_payer
+from .receipt_identity import TWIN_RECHECK,PayerHeld,group_twin,provenance as job_provenance,receipt_context,resolve_payer
 from .payment_match import check as check_existing_payment
 from .receipt_rules import ReceiptInvalid,SenderUnbound,borrower_for,outgoing_transfer,recipients,summary,validate_receipt,username
 from .statement_delivery import resolve_recipient
@@ -178,6 +178,17 @@ def process(job,journal,config,master,fetch=download,extractor=extract,identity_
             data,digest=fetch(job['url'])
             journal.image(job['id'],data,digest)
             job.update(image=data,image_hash=digest)
+        # R227 B3: a forwarder DM yields to its group copy (receipt_identity.group_twin); waiting spends no attempt.
+        if context['kind']=='forwarder_dm':
+            import time
+            twin=group_twin(config,journal,job,time.time())
+            if twin=='WAIT':
+                with journal.db:
+                    journal.db.execute('UPDATE receipt_jobs SET attempts=?,retry_after=?,detail=? WHERE id=?',
+                        (job['attempts'],time.time()+TWIN_RECHECK,'RECEIPT_GROUP_TWIN_WAIT',job['id']))
+                return
+            if twin=='DUPLICATE':
+                journal.mark(job['id'],'DUPLICATE','RECEIPT_GROUP_TWIN'); return
         if journal.duplicate(job['image_hash']):
             journal.mark(job['id'],'DUPLICATE','RECEIPT_ALREADY_PROCESSED'); return
         saved=json.loads(job.get('result') or '{}')

@@ -208,33 +208,39 @@ test('Dashboard Remaining to Collect equals the Not Paid and Partially Paid grou
  await openDestination(page,'Dashboard');
  await expect(page.locator('.dashboard-lead-figure')).toHaveText(/^฿/);
  expect(digits(await page.locator('.dashboard-lead-figure').innerText())).toBe(boardRemaining);
- // Owner (Will, R225 B5): collected today is every group's collected amount (Overdue's ฿0 included); today's dues are the
- // remaining plus the Not Paid, Partially Paid and Fully Paid collected amounts (820 + 600 = 1,420), so 600 ÷ 1,420 is 42%.
- // R225 B10a item 9 (owner, Will; option 3): Collected and Left to collect over the bar, then the percent of today's dues.
+ // R227 B1 (owner, 20 December 2026; Archie's spec): Collected is the Not Paid, Partially Paid and Fully Paid collected amounts
+ // (600; Overdue's ฿0 is recovery, not dues); today's dues are the remaining plus that (820 + 600 = 1,420), so 600 ÷ 1,420 is
+ // 42%. Collected and Left to collect over the bar, then the percent of today's dues; nothing recovered, so no recovery row.
+ await expect(page.getByRole('region',{name:"Today's Dues",exact:true})).toBeVisible();
  await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿600');await expect(page.locator('.dashboard-lead-collected')).toHaveText('42% of ฿1,420 due today');
- await expect(page.locator('.dashboard-progress')).toHaveAttribute('aria-hidden','true');await expect(page.locator('.dashboard-progress-over, .dashboard-lead-note')).toHaveCount(0);
+ await expect(page.locator('.dashboard-progress')).toHaveAttribute('aria-hidden','true');await expect(page.locator('.dashboard-progress-over, .dashboard-lead-recovered')).toHaveCount(0);
 });
 
-// Owner (Will, R225 B5): money recovered from Overdue takes the line past 100%. The board below has remaining ฿200 (Not Paid and
-// Partially Paid), collected ฿1,300 (every group) and dues ฿900 (200 + 0 + 300 + 400): 144%; ฿600 recovered from Overdue (the
-// note names that amount, not collected − dues, which would net the ฿200 still remaining). Synthetic rows.
-test('Dashboard above 100%: the track fills, a 2px tick marks 100%, the recovery tone follows, and the text says what was recovered',async({page})=>{
+// R227 B1 (owner, 20 December 2026; Archie's spec): money recovered from Overdue is apart from today's dues. The board below has
+// remaining ฿200 (Not Paid and Partially Paid), collected against the dues ฿700 (Not Paid 0, Partially Paid 300, Fully
+// Paid 400) and dues ฿900 (200 + 700): 77%, the bar 77% wide; the ฿600 collected from Overdue is its own row and never
+// moves the bar. Synthetic rows.
+test('Dashboard recovery is separate: the bar and percent are today\'s dues only, and the money recovered from overdue has its own row',async({page})=>{
  await setup(page,[row('over-B','Over synthetic not paid','not_paid','100','0','100','0'),row('over-P','Over synthetic partly paid','partially_paid','100','300','100','300'),row('over-O','Over synthetic overdue','overdue','900','600','900','600'),row('over-F','Over synthetic fully paid','fully_paid','0','400','0','400')]);
  await openDestination(page,'Dashboard');
  await expect(page.locator('.dashboard-lead-figure')).toHaveText('฿200');
- await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿1,300');await expect(page.locator('.dashboard-lead-collected')).toHaveText('144% of ฿900 due today');
- await expect(page.locator('.dashboard-lead-note')).toHaveText('Includes ฿600 recovered from overdue');
- const bar=page.locator('.dashboard-progress.dashboard-progress-over');await expect(bar).toHaveAttribute('aria-hidden','true');
- const [track,before,after]=await bar.evaluate(node=>[node,...node.children].map(element=>{const box=element.getBoundingClientRect(),style=getComputedStyle(element);return {left:box.left,width:box.width,background:style.backgroundColor,tick:style.borderLeftWidth}}));
- expect(Math.abs(before.width-track.width*900/1300)).toBeLessThan(1);expect(Math.abs(before.width+after.width-track.width)).toBeLessThan(0.5);expect(after.tick).toBe('2px');
- expect(before.background).toBe('rgb(20, 108, 46)');expect(after.background).toBe('rgb(58, 138, 82)');
+ await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿700');await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveCSS('color','rgb(20, 108, 46)');await expect(page.locator('.dashboard-lead-collected')).toHaveText('77% of ฿900 due today');
+ const bar=page.locator('.dashboard-progress');await expect(bar).toHaveAttribute('aria-hidden','true');await expect(page.locator('.dashboard-progress-over')).toHaveCount(0);
+ const [track,fill,count]=await bar.evaluate(node=>{const span=node.firstElementChild as HTMLElement;return [node.getBoundingClientRect().width,span.getBoundingClientRect().width,node.children.length]});
+ expect(count).toBe(1);expect(Math.abs(fill-track*0.77)).toBeLessThan(1);
+ const recovered=page.locator('.dashboard-lead-recovered');await expect(recovered.locator('span')).toHaveText('Recovered from overdue');await expect(recovered.locator('strong')).toHaveText('฿600');
+ await expect(page.locator('.dashboard-lead-note')).toHaveCount(0);
 });
-test('Dashboard with no dues but money recovered from overdue: no bar and no percent, only what was recovered',async({page})=>{
+test('Dashboard with no dues but money recovered from overdue: nothing due today, no bar, and the recovery row',async({page})=>{
  await setup(page,[row('recovery-O','Recovery synthetic overdue','overdue','900','250','900','250')]);
  await openDestination(page,'Dashboard');
  await expect(page.locator('.dashboard-lead-figure')).toHaveText('฿0');
- await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿250');await expect(page.locator('.dashboard-lead-collected')).toHaveCount(0);
- await expect(page.locator('.dashboard-lead-note')).toHaveText('Recovered from overdue');await expect(page.locator('.dashboard-progress')).toHaveCount(0);
+ await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿0');await expect(page.locator('.dashboard-lead-collected')).toHaveText('Nothing due today');
+ // Echo UX-R227-B1-02: ฿0 collected is in the label colour, not the positive green (above ฿0 it stays green).
+ const tone=(selector:string)=>page.locator(selector).evaluate(node=>getComputedStyle(node).color);
+ expect(await tone('.dashboard-lead-collected-figure strong')).toBe(await tone('.dashboard-lead-figure'));expect(await tone('.dashboard-lead-collected-figure strong')).not.toBe('rgb(20, 108, 46)');
+ await expect(page.locator('.dashboard-progress')).toHaveCount(0);
+ const recovered=page.locator('.dashboard-lead-recovered');await expect(recovered.locator('span')).toHaveText('Recovered from overdue');await expect(recovered.locator('strong')).toHaveText('฿250');
 });
 
 test('A posted result whose body is not the result shape shows the error text, not a blank app',async({page})=>{

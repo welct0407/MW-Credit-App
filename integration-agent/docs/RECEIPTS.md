@@ -78,7 +78,7 @@ With the Review page switches on, an answer given in the app reaches the same de
 
 ## Closing loans from the options request (R181)
 
-With `loan_settle_options_enabled` the options request can offer closing one or several loans (including the combined payoff of several loans), on the Reviewer's approval, as one payment through the agent command schemaVersion 11. Rules are in [Partner review](PARTNER_REVIEW.md#closing-loans-from-the-options-request-r181-21-november-2026).
+With `loan_settle_options_enabled` the options request can offer closing one or several loans (including the combined payoff of several loans, and from R227 B2 a "close all N loans" choice, up to six close choices in all), on the Reviewer's approval, as one payment through the agent command schemaVersion 11. Rules are in [Partner review](PARTNER_REVIEW.md#closing-loans-from-the-options-request-r181-21-november-2026).
 
 ## Naming the borrower on a hold (R179)
 

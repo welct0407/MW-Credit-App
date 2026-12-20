@@ -8,6 +8,9 @@ import {usePartnerWithdrawLabels} from './partner-names';
 import {readCollectionProgress,type CollectionProgress} from './collection-progress';
 import {PROFIT_SIGNAL,profitSignalColour} from './dashboard-colours';
 const STATUS_COLOURS:Record<string,string>={notPaid:'var(--status-not-paid)',partiallyPaid:'var(--status-partial)',overdue:'var(--status-overdue)',longOverdue:'var(--status-long-overdue)',fullyPaid:'var(--status-paid)'};
+// R227 B1: the Thai wording of Today's Dues (Echo's final strings; the percent line and the recovered label are shortened so
+// each stays on one line at 320 px).
+const TODAYS_DUES_TH={title:'ยอดครบกำหนดวันนี้',nothingDue:'วันนี้ไม่มียอดครบกำหนด',percentOf:(percent:string,dues:string)=>percent+' ของยอดวันนี้ '+dues,recovered:'ได้คืนจากยอดค้าง'} as const;
 export function Dashboard({access,thai,readOrigin}:{access:CommandAccess;thai:boolean;readOrigin?:string}){
  const partners=usePartnerWithdrawLabels(access,thai);
  const t=(en:string,th:string)=>thai?th:en,[data,setData]=useState<any>(null),[error,setError]=useState(false),generation=useRef(0),abortRef=useRef<AbortController|null>(null);
@@ -42,12 +45,10 @@ export function Dashboard({access,thai,readOrigin}:{access:CommandAccess;thai:bo
  // is present, ฿0 included and an explicit null as Unavailable; only a cached pre-R116 response without the field hides it.
  const rows=(source:any,entries:string[][],counts=false)=><dl>{entries.filter(([key])=>!(key==='principalLoss'&&(source[key]===undefined||source[key]===null||Number(source[key])===0))&&!((key==='principalWriteOffsMtd'||key==='lastMonthRealizedProfit'||key==='netProfit'||key==='lifetimePrincipalLoss')&&source[key]===undefined)).filter(([key])=>!counts||(source[key]!==0&&!(key==='longOverdue'&&source[key]===undefined))).map(([key,en,th])=><div key={key} className={key==='availableCashPool'?'dashboard-wide dashboard-available-pool':key==='totalCashPool'?'dashboard-wide':undefined}><dt>{t(en,th)}</dt><dd style={{color:color(key,source[key])}}>{source[key]===null||source[key]===undefined?t('Unavailable','ไม่มีข้อมูล'):key==='profitCoverageRatio'?new Intl.NumberFormat(thai?'th-TH':'en-US',{style:'percent',maximumFractionDigits:2}).format(Number(source[key])):counts?numeric(source[key],counts):key==='expensesMtd'?costBaht(costAmount(source[key])):wholeBaht(source[key])}</dd></div>)}</dl>;
  // R225 B4 (UX-APPLE-LAYOUT-02, decision 10): the Dashboard leads with Remaining to Collect Today, the collected amount and a
- // line, then the status counts (hidden at zero, R102). R225 B5 (owner, Will): the line is collected ÷ today's dues
- // (collection-progress.ts), in the positive colour up to 100%; above 100% (overdue money recovered) the whole track fills, a
- // 2px tick marks 100% at 100/fraction of the width and the part after it is the recovery tone. The whole percent follows the
- // collected amount, and whenever money came back from Overdue or Long overdue today a quiet line names that amount
- // (recovered). With no dues but money collected (recoveryOnly) there is no line and no percent, only "Recovered from
- // overdue". The bar is aria-hidden; the text carries the meaning.
+ // line, then the status counts (hidden at zero, R102). R227 B1 (owner, 20 December 2026; Archie's spec): the line is today's
+ // dues progress only, dueCollected ÷ dues (collection-progress.ts), clamped to 0..1 in the positive colour; the whole percent
+ // follows it. Money recovered from Overdue or Long overdue today never moves the bar; it has its own row when there is any.
+ // The bar is aria-hidden; the text carries the meaning.
  const counts=(source:any)=>{if(!source)return null;const entries=[['notPaid','Not Paid','ยังไม่ชำระ'],['partiallyPaid','Partially Paid','ชำระบางส่วน'],['overdue','Overdue','เกินกำหนด'],['longOverdue','Long Overdue','เกินกำหนดนาน'],['fullyPaid','Fully Paid','ชำระครบ']].filter(([key])=>source?.[key]!==0&&!(key==='longOverdue'&&source?.[key]===undefined));
   return entries.length>0&&<dl className="dashboard-status-counts" aria-label={t('Collection','การเก็บเงิน')}>{entries.map(([key,en,th])=><div key={key}><dt><span className="status-dot" aria-hidden="true" style={{background:STATUS_COLOURS[key]}}/>{t(en,th)}</dt><dd style={{color:Number(source[key])>0?STATUS_COLOURS[key]:'var(--label)'}}>{numeric(source[key])}</dd></div>)}</dl>};
  const ready=progress!==null&&progress!=='error'?progress:null;
@@ -59,9 +60,12 @@ export function Dashboard({access,thai,readOrigin}:{access:CommandAccess;thai:bo
  // Profit (gross, todayProfitGross, in the profit colour, with yesterday's as a footnote) and Principal (todayPrincipal), all of the
  // payments dated today without write-off pairs, so Total is Profit plus Principal; ฿0 before any payment. Total and Principal
  // are optional fields: an older API without them shows Profit alone. From ฿1,000,000 the three values drop one size.
- // Collection: Collected (every group's collected today) and Left to collect (Remaining to Collect Today) over the bar, then
- // "y% of ฿dues due today" and the overdue line. From 1051 px Received is the left column and Collection the right (2:3);
- // the counts run under both. Today's and Yesterday's profit left Key Figures for it.
+ // Today's Dues (R227 B1, owner, 20 December 2026; Archie's spec): Collected (dueCollected, against today's dues) and Left to
+ // collect (Remaining to Collect Today) over the bar (dueCollected ÷ dues, 0..1), then "y% of ฿dues due today" ("Nothing due
+ // today" without dues, no bar), then its own row for the money recovered from overdue when there is any. Collected is green above ฿0 and in the label
+ // colour at ฿0, as the Dashboard's other zeros (Echo UX-R227-B1-02). From 1051 px
+ // Received is the left column and Today's Dues the right (2:3); the counts run under both. Today's and Yesterday's profit
+ // left Key Figures for it.
  const todayFigure=(key:string,en:string,th:string,value:unknown,note?:React.ReactNode)=>value===undefined?null:<div key={key} className={'dashboard-today-'+key}><dt>{t(en,th)}</dt><dd style={{color:key==='profit'?color('todayProfit',value):undefined}}>{value===null?t('Unavailable','ไม่มีข้อมูล'):wholeBaht(value)}</dd>{note}</div>;
  // R225 B10 D1 (decided): the card's Profit is gross (interest plus late charge), so Total = Profit + Principal: the read's
  // todayProfitGross and yesterdayProfitGross when present (they come with Total and Principal), else the older fields.
@@ -71,12 +75,13 @@ export function Dashboard({access,thai,readOrigin}:{access:CommandAccess;thai:bo
   {todayFigure('profit','Profit','กำไร',profitToday,profitYesterday!==undefined&&profitYesterday!==null&&<dd className="dashboard-today-note">{t('Yesterday','เมื่อวาน')} {wholeBaht(profitYesterday)}</dd>)}
   {todayFigure('principal','Principal','เงินต้น',data.todayPrincipal)}</dl></section>;
  const unavailable=t('Unavailable','ไม่มีข้อมูล'),pending=progress===null?t('Loading…','กำลังโหลด…'):null;
- const collection=<section className="dashboard-lead-progress" aria-labelledby="dashboard-collection-title"><h3 id="dashboard-collection-title" className="dashboard-part-title">{t('Collection','การเก็บเงิน')}</h3>
-  <div className="dashboard-lead-duo"><div className="dashboard-lead-collected-figure"><span>{t('Collected','เก็บแล้ว')}</span><strong>{pending??(ready?.collected==null?unavailable:wholeBaht(ready.collected))}</strong></div>
+ const collection=<section className="dashboard-lead-progress" aria-labelledby="dashboard-collection-title"><h3 id="dashboard-collection-title" className="dashboard-part-title">{t("Today's Dues",TODAYS_DUES_TH.title)}</h3>
+  <div className="dashboard-lead-duo"><div className="dashboard-lead-collected-figure"><span>{t('Collected','เก็บแล้ว')}</span><strong className={!pending&&ready?.dueCollected!=null&&Number(ready.dueCollected)===0?'dashboard-lead-zero':undefined}>{pending??(ready?.dueCollected==null?unavailable:wholeBaht(ready.dueCollected))}</strong></div>
    <div className="dashboard-lead-remaining"><span>{t('Left to collect','เหลือต้องเก็บ')}</span><strong className="dashboard-lead-figure">{pending??(ready?.remaining==null?unavailable:wholeBaht(ready.remaining))}</strong></div></div>
-  {ready?.fraction!=null&&(ready.fraction>1?<div className="dashboard-progress dashboard-progress-over" aria-hidden="true"><span style={{width:(100/ready.fraction).toFixed(2)+'%'}}/><span className="dashboard-progress-recovery"/></div>:<div className="dashboard-progress" aria-hidden="true"><span style={{width:barPercent(ready.fraction)+'%'}}/></div>)}
-  {ready?.fraction!=null&&ready.dues!=null&&<p className="dashboard-lead-collected">{thai?wholePercent(ready.fraction)+' ของยอดครบกำหนดวันนี้ '+wholeBaht(ready.dues):wholePercent(ready.fraction)+' of '+wholeBaht(ready.dues)+' due today'}</p>}
-  {ready?.collected!=null&&(ready.recoveryOnly?<p className="dashboard-lead-note">{t('Recovered from overdue','ได้คืนจากยอดค้างชำระ')}</p>:ready.recovered!=null&&Number(ready.recovered)>0&&<p className="dashboard-lead-note">{thai?<>รวมเงินที่ได้คืนจากยอดค้างชำระ <strong>{wholeBaht(ready.recovered)}</strong></>:<>Includes <strong>{wholeBaht(ready.recovered)}</strong> recovered from overdue</>}</p>)}</section>;
+  {ready?.fraction!=null&&<div className="dashboard-progress" aria-hidden="true"><span style={{width:barPercent(ready.fraction)+'%'}}/></div>}
+  {ready?.fraction!=null&&ready.dues!=null&&<p className="dashboard-lead-collected">{thai?TODAYS_DUES_TH.percentOf(wholePercent(ready.fraction),wholeBaht(ready.dues)):wholePercent(ready.fraction)+' of '+wholeBaht(ready.dues)+' due today'}</p>}
+  {ready?.dues!=null&&ready.fraction==null&&<p className="dashboard-lead-collected">{t('Nothing due today',TODAYS_DUES_TH.nothingDue)}</p>}
+  {ready?.recovered!=null&&Number(ready.recovered)>0&&<div className="dashboard-lead-recovered"><span>{t('Recovered from overdue',TODAYS_DUES_TH.recovered)}</span><strong>{wholeBaht(ready.recovered)}</strong></div>}</section>;
  const lead=<div className="dashboard-lead"><h2 id="dashboard-lead-title" className="dashboard-lead-title">{t('Today','วันนี้')}</h2><div className="dashboard-lead-parts">{received}{collection}</div>{counts(data?.collection)}</div>;
  return <section className="borrower-record dashboard-record" aria-label={t('Dashboard','ภาพรวม')}>{error&&<p role="alert">{t('Dashboard unavailable.','ไม่สามารถโหลดภาพรวม')}<button type="button" onClick={()=>void load()}>{t('Retry Dashboard','ลองโหลดภาพรวมอีกครั้ง')}</button></p>}{data&&<>{lead}<section className="dashboard-section"><h2>{t('Key Figures','ตัวเลขสำคัญ')}</h2>{/* R187 (owner): the KPI row held Today's, Yesterday's, this month's and last month's Realized Profit (before write-offs);
    Net Profit and Principal Loss Recognized left it (/api/dashboard still returns them, as Pending Payment Amount since R186). *//* R225 B10a items 4 and 9 (owner, Will): Today's and Yesterday's profit moved to the card's Received today strip; Realized
