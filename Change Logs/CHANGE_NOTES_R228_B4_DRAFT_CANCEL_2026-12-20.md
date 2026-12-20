@@ -1,7 +1,7 @@
 # Change notes — R228 B4 drafts start at the first input, and Cancel deletes them, 20 December 2026
 
 ## Purpose
-Receive payment, Close Loan, payment correction and rollover saved a draft as soon as they opened, because each fills its own values on open (the receiving account, the close preview, the correction's fields, the rollover prefill). Opening and leaving left a draft behind, and Close Loan, payment correction and the receive-payment sheet had no Cancel that deleted it. Owner authority: "start R228. push all the way to prod" (20 December 2026). Orchestrator decisions: first, the receive-payment Cancel deletes without a confirmation, like DraftCancel elsewhere; then, after Echo's review (UX-R228-B4-04), a Cancel on a form with input or a restored draft asks Keep Draft or Discard Draft. Batch state: built; uncommitted on `a24c348f`, nothing deployed.
+Receive payment, Close Loan, payment correction and rollover saved a draft as soon as they opened, because each fills its own values on open (the receiving account, the close preview, the correction's fields, the rollover prefill). Opening and leaving left a draft behind, and Close Loan, payment correction and the receive-payment sheet had no Cancel that deleted it. Owner authority: "start R228. push all the way to prod" (20 December 2026). Orchestrator decisions: first, the receive-payment Cancel deletes without a confirmation, like DraftCancel elsewhere; then, after Echo's review (UX-R228-B4-04), a Cancel on a form with input or a restored draft asks Keep Draft or Discard Draft. Batch state: Released to DEV and PROD on 20 December 2026.
 
 ## Changes
 - [`apps/pwa/src/domain-draft.ts`](../apps/pwa/src/domain-draft.ts): `useDomainDraft` takes an optional `edited` flag.
@@ -103,6 +103,4 @@ After Echo's findings (same tree):
 None.
 
 ## Remaining work
-- Commit, push and deploy with R228 (orchestrator and Forge).
-- Chase's and Echo's verification, including the action sheet over the receive-payment sheet on an iPhone.
-- UX-R228-B4-05: a Cancel for the desktop payment pane, if wanted later.
+Done: Released with R228 on 20 December 2026; the promotion record, pins and rollback are in the [R228 PROD promotion record](CHANGE_NOTES_R228_B1_CLOSED_APP_BADGE_2026-12-20.md#prod-promotion-record-forge-20-december-2026-utc). Still open: owner acceptance of R228. Deferred: UX-R228-B4-05 (a Cancel for the desktop payment pane); the other seven DraftCancel forms still discard without the Keep or Discard question (owner decision).
