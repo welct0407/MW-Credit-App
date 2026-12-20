@@ -373,7 +373,8 @@ test('R225 B6c: Sign Out asks in an action sheet; Cancel, Escape and a tap outsi
 // the sidebar collapses to the rail or expands; only the labels appear and go (the current pill narrows round the icon).
 const sidebarMarks=(page:Page)=>page.evaluate(()=>{
  // R225 B10a: with the three groups open the sidebar is taller than an 800 px window and scrolls; compare from its top.
- const nav=document.querySelector('#live-desktop-navigation')!;nav.scrollTop=0;const panel=nav.getBoundingClientRect(),centre=(e:Element|null)=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round((r.left+r.right)/2*10)/10,y:Math.round((r.top+r.bottom)/2*10)/10}};
+ // R226 B11: the rows scroll inside the panel (Sign Out pinned at its foot), so both start at the top.
+ const nav=document.querySelector('#live-desktop-navigation')!;nav.scrollTop=0;const rows=nav.querySelector(':scope > .live-vertical-nav');if(rows)rows.scrollTop=0;const panel=nav.getBoundingClientRect(),centre=(e:Element|null)=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round((r.left+r.right)/2*10)/10,y:Math.round((r.top+r.bottom)/2*10)/10}};
  return {panel:{left:panel.left,width:panel.width},icons:Array.from(nav.querySelectorAll('.live-vertical-nav > button:not(.nav-group-toggle) .live-nav-icon')).map(icon=>({name:icon.closest('button')!.getAttribute('aria-label'),...centre(icon)!})),
   toggle:centre(nav.querySelector('.live-nav-collapse')),badge:centre(nav.querySelector('.live-nav-count')),
   account:Array.from(nav.querySelectorAll('.live-account-controls button')).filter(b=>b.getClientRects().length).map(b=>({name:b.getAttribute('aria-label')??b.textContent,...centre(b.querySelector('svg')??b)!}))};

@@ -18,6 +18,9 @@
 --     a username that becomes linked (link, confirm, borrower.create, a rename) retires its pending rows; a replay with
 --     the same request id and other inputs is a conflict.
 --  6. Access: the command login runs the gate and the observe function, not the apply.
+--  7. Every writer of "Borrowers" keeps the mirror (the two triggers are definers): a synthetic role shaped as the reviewer
+--     DML role (table reads, "Borrowers" DML, nothing on borrower_ig_accounts) creates a borrower without a username (no
+--     account) and one with a valid username (its linked primary), and deletes both; it still has no right on the table.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'loan_manager_dev' OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet THEN RAISE EXCEPTION 'Disposable loopback database required'; END IF;
@@ -253,5 +256,34 @@ BEGIN
   ('acc-2','IG-V1','second','linked',2,'owner'),('acc-3','IG-V1','flagged','pending',NULL,'muse'),('acc-1','IG-V1','first','linked',1,'owner'),('acc-4','IG-V1','gone','rejected',NULL,'muse');
  PERFORM pg_temp.ig_assert(public.pwa_ig_accounts_version_v1('IG-V1')='a5e81e1636b8d8ae0cfbc70bdb55b2b0f4d5cf7adfea189d85a3519d3df8985d','5: the version matches the service mirror');
  PERFORM pg_temp.ig_assert(public.pwa_ig_accounts_version_v1('IG-V0') IS NULL,'5: no version for a missing borrower');
+END $$;
+-- 7. A writer shaped as the reviewer DML role (SELECT on the tables that "Borrowers"' own derived-value triggers read, DML on
+-- "Borrowers" only, nothing on borrower_ig_accounts): the definer triggers keep the mirror for it.
+CREATE ROLE ig_borrowers_writer NOLOGIN;
+GRANT USAGE ON SCHEMA public TO ig_borrowers_writer;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO ig_borrowers_writer;
+REVOKE ALL ON public.borrower_ig_accounts FROM ig_borrowers_writer;
+GRANT INSERT,UPDATE,DELETE ON public."Borrowers" TO ig_borrowers_writer;
+SET LOCAL ROLE ig_borrowers_writer;
+INSERT INTO public."Borrowers"("Row ID","Borrower Name") VALUES('IG-W1','Synthetic writer, no username');
+INSERT INTO public."Borrowers"("Row ID","Borrower Name","Instagram Username") VALUES('IG-W2','Synthetic writer, username','@Writer.Two');
+DO $$ BEGIN
+ BEGIN PERFORM 1 FROM public.borrower_ig_accounts LIMIT 1; RAISE EXCEPTION 'FAILED: 7: the writer reads borrower_ig_accounts'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+ PERFORM pg_temp.ig_assert(pg_temp.ig_list('IG-W1')='','7: a borrower without a username has no account');
+ PERFORM pg_temp.ig_assert(pg_temp.ig_list('IG-W2')='writer.two:linked:1','7: the writer''s username is the linked primary');
+ PERFORM pg_temp.ig_assert(NOT has_any_column_privilege('ig_borrowers_writer','public.borrower_ig_accounts','SELECT')
+  AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p WHERE has_table_privilege('ig_borrowers_writer','public.borrower_ig_accounts',p))
+  AND NOT has_function_privilege('ig_borrowers_writer','public.pwa_ig_sync_borrower_v1()','EXECUTE')
+  AND NOT has_function_privilege('ig_borrowers_writer','public.pwa_ig_borrower_delete_v1()','EXECUTE'),'7: the writer has no right on the accounts or the triggers');
+END $$;
+SET LOCAL ROLE ig_borrowers_writer;
+DELETE FROM public."Borrowers" WHERE "Row ID" IN ('IG-W1','IG-W2');
+RESET ROLE;
+DO $$ BEGIN
+ PERFORM pg_temp.ig_assert(NOT EXISTS(SELECT 1 FROM public."Borrowers" WHERE "Row ID" IN ('IG-W1','IG-W2'))
+  AND NOT EXISTS(SELECT 1 FROM public.borrower_ig_accounts WHERE username='writer.two'),'7: the writer deletes the borrowers and the account leaves with them');
 END $$;
 ROLLBACK;

@@ -398,6 +398,10 @@ dialog.sheet:modal .sheet-bar:not(#_):not(#_):not(#_) { border-bottom-color: tra
   .live-shell .live-desktop-nav:not(#_):not(#_):not(#_) { overflow: hidden; }
   .live-shell .live-desktop-nav > .live-vertical-nav:not(#_):not(#_):not(#_) { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
   .live-shell .live-desktop-nav > .live-account-controls:not(#_):not(#_):not(#_) { flex: 0 0 auto; margin-top: auto; }
+  /* The rail (collapsed) is not pinned: its controls stack as a column of icons, so pinned they would clip the rows and hide
+     Review at 800 px (UX-R225-B10-02); the panel scrolls as one, as before, and the rows start at its top on collapse. */
+  .live-shell .nav-collapsed .live-desktop-nav:not(#_):not(#_):not(#_) { overflow-x: hidden; overflow-y: auto; }
+  .live-shell .nav-collapsed .live-desktop-nav > .live-vertical-nav:not(#_):not(#_):not(#_) { flex: 0 0 auto; overflow: visible; }
   .live-shell .live-desktop-nav .live-account-signout:not(:disabled):not(#_):not(#_):not(#_):not(#_) { background-color: var(--glass-fill-destructive); color: var(--negative); }
   /* UX-R225-B7-01: on the dark glass panel (its fill mixes in the tint) the .16 destructive fill left the red label at 4.3:1;
      .10 keeps it above 4.5:1 there. Elsewhere the destructive fill sits on an opaque cell and stays .16. */

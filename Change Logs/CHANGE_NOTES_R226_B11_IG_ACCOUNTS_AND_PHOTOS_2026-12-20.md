@@ -55,9 +55,20 @@ Fix round (after verification, uncommitted, DEV only):
 | SQL lab V169 to head (Byte) | Passed |
 | ig-accounts tests (Byte) | 27 passed |
 | w5 (Byte) | Passed |
-| Chase re-verification, CI | To come |
+| Chase re-verification | Pass on all seven points (hostile backfill, legacy edits, pending retirement, reviewer sidebar, UX-04, sync message, R105 pre-existing locally) |
+| First Development checks on PR #477 (`23e1b9cb`) | Failed: migrations and phase8 groups (table and function counts not updated for V170; `Test-RowChanges` exposed the trigger defect below), e2e R215 Review count, R105 whole-baht alert, iPad landscape sidebar scroll |
+| CI database groups run locally as postgres (Byte, after the fix round) | migrations (17 steps), receiving, phase5, phase8: all pass |
+| `npm test` (Byte, after the fix round) | 1667 pass, 1 skipped, 0 fail |
+| Second Development checks | To come |
 
 Batch results (SQL lab, service and PWA tests, CI, DEV proof): to fill as the batch lands.
+
+CI fix round (20 December 2026):
+- V170 defect: the `"Borrowers"` sync trigger ran as the caller and read `borrower_ig_accounts` before checking for a username, so any writer of `"Borrowers"` without rights on the new table (such as the reviewer role) could no longer add a borrower. Fixed: an insert without a username returns at once, and both `"Borrowers"` triggers are the migration runner's SECURITY DEFINER functions with a pinned search_path and no EXECUTE grant; a reviewer-shaped writer test was added.
+- Tests updated for V170: lock-key function count 18, tracked tables and ALWAYS triggers 24, row-change, trigger-order, access-matrix and late-charge trigger snapshots.
+- R215: while a Review list is shown, a saved copy served after a failed read no longer overwrites the current count.
+- R105: a failure focus on the loan form (`focusInPlace`) skips the field clearance, so the whole-baht message stays in view.
+- Sidebar: the inner navigation list resets to its top on collapse; the collapsed icon rail scrolls as one panel, and only the expanded sidebar keeps Sign Out pinned.
 
 ## Not run
 Nothing has run yet; the batch is being built.

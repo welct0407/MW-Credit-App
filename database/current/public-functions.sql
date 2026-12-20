@@ -5299,7 +5299,7 @@ COMMENT ON FUNCTION public.pwa_ig_accounts_version_v1(borrower text) IS 'R226: s
 --
 
 CREATE FUNCTION public.pwa_ig_borrower_delete_v1() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public'
     AS $$
 BEGIN
@@ -5313,7 +5313,7 @@ END $$;
 -- Name: FUNCTION pwa_ig_borrower_delete_v1(); Type: COMMENT
 --
 
-COMMENT ON FUNCTION public.pwa_ig_borrower_delete_v1() IS 'R226: BEFORE DELETE on "Borrowers": the borrower''s Instagram accounts leave with it (rows with a photo become removing for the command service to delete the object and the row; the others are deleted). Invoker rights.';
+COMMENT ON FUNCTION public.pwa_ig_borrower_delete_v1() IS 'R226: BEFORE DELETE on "Borrowers": the borrower''s Instagram accounts leave with it (rows with a photo become removing for the command service to delete the object and the row; the others are deleted). The migration runner''s definer, so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
 
 
 --
@@ -5442,12 +5442,14 @@ COMMENT ON FUNCTION public.pwa_ig_renumber_v1(p_borrower text, p_first text) IS 
 --
 
 CREATE FUNCTION public.pwa_ig_sync_borrower_v1() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public'
     AS $_$
 DECLARE new_u text:=public.pwa_ig_username_v1(NEW."Instagram Username"); head public.borrower_ig_accounts%ROWTYPE; other public.borrower_ig_accounts%ROWTYPE;
  next_position integer; new_id text; first text;
 BEGIN
+ -- A borrower created without a username has no account to mirror.
+ IF TG_OP='INSERT' AND new_u IS NULL THEN RETURN NULL; END IF;
  IF TG_OP='UPDATE' AND new_u IS NOT DISTINCT FROM public.pwa_ig_username_v1(OLD."Instagram Username") THEN RETURN NULL; END IF;
  SELECT * INTO head FROM public.borrower_ig_accounts t WHERE t.borrower_id=NEW."Row ID" AND t.state='linked' AND t.position=1 FOR UPDATE;
  -- Already the primary (also the write-back of the V170 routines): nothing to do.
@@ -5491,7 +5493,7 @@ END $_$;
 -- Name: FUNCTION pwa_ig_sync_borrower_v1(); Type: COMMENT
 --
 
-COMMENT ON FUNCTION public.pwa_ig_sync_borrower_v1() IS 'R226: AFTER INSERT OR UPDATE OF "Instagram Username" on "Borrowers": the username becomes the primary Instagram account (a secondary is promoted, a new one replaces the old primary and retires the pending rows of its username, blank removes it); a username linked to another borrower, or a new or changed one that fails ^[a-z0-9._]{1,30}$ (not dots only), raises P5B04. Invoker rights.';
+COMMENT ON FUNCTION public.pwa_ig_sync_borrower_v1() IS 'R226: AFTER INSERT OR UPDATE OF "Instagram Username" on "Borrowers": the username becomes the primary Instagram account (a secondary is promoted, a new one replaces the old primary and retires the pending rows of its username, blank removes it); a username linked to another borrower, or a new or changed one that fails ^[a-z0-9._]{1,30}$ (not dots only), raises P5B04. The migration runner''s definer, so every writer of "Borrowers" keeps the mirror; no EXECUTE grant.';
 
 
 --
