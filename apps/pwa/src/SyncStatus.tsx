@@ -16,7 +16,6 @@ const clock=(thai:boolean,at:number)=>new Intl.DateTimeFormat(thai?'th-TH':'en-G
  * incomplete download and the time. The activity also shows before the session is ready (visible false), where the time
  * and failures of an earlier scope never do. It is text, not a control. */
 export function SyncStatus({preparation,thai,visible,activity=null}:{preparation:OfflinePreparation;thai:boolean;visible:boolean;activity?:HeaderActivity|null}){
- const shownActivity=useSettledActivity(activity);
  const [,tick]=useState(0),[requestedAt,setRequestedAt]=useState<number|null>(null),seenPending=useRef(false);
  const [announcement,setAnnouncement]=useState(''),wasSyncing=useRef(false),fullSync=useRef(false),texts=useRef({start:'',outcome:''}),clearTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
  useEffect(()=>{const timer=setInterval(()=>tick(value=>value+1),30000);return()=>clearInterval(timer)},[]);
@@ -36,6 +35,8 @@ export function SyncStatus({preparation,thai,visible,activity=null}:{preparation
  const t=(en:string,th:string)=>thai?th:en,at=preparation.lastChecked;
  // UX-HOLD-07: the first download ends with the data domains; receipts that still download (or retry) do not hold the bar.
  const firstDownload=preparation.syncActive&&(!preparation.dataReady||preparation.foreground),syncing=firstDownload||requestedAt!==null&&navigator.onLine;
+ // The bar covers the label only where it shows (the session is ready or a sync runs); a covered label is not held.
+ const shownActivity=useSettledActivity(activity,visible&&syncing);
  const failed=preparation.updateFailed?preparation.failedDomains.split(',').filter(Boolean):[],names=pausedSections(preparation.failedDomains,thai),short=failed.length?shortSectionName(failed[0],thai):'';
  // HDR-SYNC-04: one failed section shows its short name; the hidden detail then carries only the advice, several sections list the full names.
  const failedText=failed.length>1?t('Update failed','อัปเดตไม่สำเร็จ'):t(short+' not updated','ยังไม่อัปเดต '+short),failedDetail=failed.length>1?t('Not updated: '+names+'. Saved data is still available; refresh to try again.','ยังไม่อัปเดต: '+names+' ข้อมูลที่บันทึกยังใช้ได้ รีเฟรชเพื่อลองอีกครั้ง'):t('Saved data is still available; refresh to try again.','ข้อมูลที่บันทึกยังใช้ได้ รีเฟรชเพื่อลองอีกครั้ง');
@@ -64,14 +65,15 @@ export function SyncStatus({preparation,thai,visible,activity=null}:{preparation
  if(at===null)return region;
  return <>{region}<span className={'live-sync-status'+(stale?' stale':'')}>{timeText}</span></>;
 }
-/** R133: the activity as settleActivity shows it (200 ms delay, 600 ms hold); the layout effect swaps it before paint. */
-function useSettledActivity(activity:HeaderActivity|null){
+/** R133: the activity as settleActivity shows it (200 ms delay, 600 ms hold; nothing while the bar covers it); the layout effect
+ * swaps it before paint. */
+function useSettledActivity(activity:HeaderActivity|null,covered:boolean){
  const settled=useRef(ACTIVITY_SETTLE_IDLE),[,rerender]=useState(0);
  useLayoutEffect(()=>{
   let timer:ReturnType<typeof setTimeout>|undefined;
-  const step=()=>{timer=undefined;const {state,wakeAt}=settleActivity(settled.current,activity,Date.now()),changed=state.shown!==settled.current.shown;settled.current=state;if(changed)rerender(value=>value+1);if(wakeAt!==null)timer=setTimeout(step,Math.max(0,wakeAt-Date.now()))};
+  const step=()=>{timer=undefined;const {state,wakeAt}=settleActivity(settled.current,activity,Date.now(),{covered}),changed=state.shown!==settled.current.shown;settled.current=state;if(changed)rerender(value=>value+1);if(wakeAt!==null)timer=setTimeout(step,Math.max(0,wakeAt-Date.now()))};
   step();return()=>clearTimeout(timer);
- },[activity]);
+ },[activity,covered]);
  return settled.current.shown;
 }
 /** SYNC-UX-07/R01/R06: a brief notice when changes that waited in the queue reach

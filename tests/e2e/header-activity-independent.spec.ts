@@ -1,5 +1,5 @@
 import {test,expect,chromium,devices,type Page} from './fixtures/test';
-import {spawnSync} from 'node:child_process';import{mkdtempSync,rmSync}from'node:fs';import{tmpdir}from'node:os';import{join}from'node:path';import{startCanonicalFixture,fixtureLaunchArgs,assertServed}from'./fixtures/canonical-server';
+import {spawnSync} from 'node:child_process';import{mkdtempSync,rmSync}from'node:fs';import{tmpdir}from'node:os';import{join}from'node:path';import{startCanonicalFixture,fixtureLaunchArgs,assertServed}from'./fixtures/canonical-server';import{openDestination}from'./live-controls';
 // R133 (owner, 6 November 2026): whenever the header refresh icon spins, the header sync cell shows the ongoing activity
 // (`span.live-sync-status.activity`, no role, no aria-live) instead of "Updated HH:MM": Connecting… while a provisional session
 // awaits Firebase, Loading… for any other spin. It appears only after the spin lasts 200 ms and is held 600 ms; the first-download /
@@ -20,14 +20,14 @@ async function launch(language:'English'|'ไทย'='English'){
  const context=await chromium.launchPersistentContext('',{headless:true,...devices['Pixel 7'],viewport:{width:390,height:900},args:fixtureLaunchArgs(fixture.port)});const page=await context.newPage();page.on('pageerror',e=>console.log('S synthetic pageerror: '+e.message));
  const now=Math.floor(Date.now()/1000),token=[{alg:'none',typ:'JWT'},{sub:uid,user_id:uid,aud:'clever-oasis-508610-n7',iss:issuer,iat:now,exp:now+3600,auth_time:now,email:'synthetic@example.test',email_verified:true,firebase:{sign_in_provider:'custom'}}].map(x=>Buffer.from(JSON.stringify(x)).toString('base64url')).join('.')+'.synthetic';
  // The Firebase account lookup (lookup) and any command-API path (gate) can be held; delay slows the Dashboard read without holding it.
- const lookup={held:false,waiting:[] as (()=>void)[]};const gate={paths:new Set<string>(),waiting:[] as (()=>void)[],delay:0};
+ const lookup={held:false,waiting:[] as (()=>void)[]};const gate={paths:new Set<string>(),waiting:[] as (()=>void)[],delay:0,dashboardReads:0};
  const release=()=>{lookup.held=false;for(const done of lookup.waiting.splice(0))done();gate.paths.clear();for(const done of gate.waiting.splice(0))done()};
  const json=(body:unknown,status=200)=>({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)});
  await context.route('**/*',async r=>{const u=new URL(r.request().url());if(u.hostname==='dev-lm.mw-credit.com')return r.continue();
   if(u.hostname==='identitytoolkit.googleapis.com'){if(u.pathname.includes('signInWithCustomToken'))return r.fulfill(json({idToken:token,refreshToken:'synthetic-refresh',expiresIn:'3600',isNewUser:false}));if(lookup.held)await new Promise<void>(done=>lookup.waiting.push(done));return r.fulfill(json(account(uid))).catch(()=>{})}
   if(u.hostname==='mw-credit-app-read-dev-test.run.app')return r.fulfill(json({ok:true,source:'dev',businessDate:'2026-10-09',items:[borrower],item:borrower,nextCursor:null,asOf:new Date().toISOString()}));
   if(u.hostname==='mw-credit-app-command-dev-test.run.app'){if(r.request().method()!=='GET')return r.abort('failed');
-   if(gate.paths.has(u.pathname))await new Promise<void>(done=>gate.waiting.push(done));else if(u.pathname==='/api/dashboard'&&gate.delay)await new Promise(done=>setTimeout(done,gate.delay));
+   if(u.pathname==='/api/dashboard')gate.dashboardReads++;if(gate.paths.has(u.pathname))await new Promise<void>(done=>gate.waiting.push(done));else if(u.pathname==='/api/dashboard'&&gate.delay)await new Promise(done=>setTimeout(done,gate.delay));
    if(u.pathname==='/api/dashboard')return r.fulfill(json(dashboard)).catch(()=>{});if(u.pathname==='/api/preferences')return r.fulfill(json({item:{id:'S-partner',version:'a'.repeat(64),language,statementAccountId:null,statementDate:null},accounts:[],dates:[]})).catch(()=>{});return r.fulfill(json({ok:true,items:[],nextCursor:null})).catch(()=>{})}
   return r.abort()});
  await page.goto('https://dev-lm.mw-credit.com');assertServed(fixture);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
@@ -39,6 +39,8 @@ async function launch(language:'English'|'ไทย'='English'){
  return {context,page,kpis,lookup,gate,release};
 }
 const refresh=(page:Page)=>page.locator('.live-header-refresh.collection-update');
+/** The header has stopped spinning and any activity label (held 600 ms once shown) is gone. */
+async function settled(page:Page){await expect(refresh(page)).not.toHaveAttribute('aria-busy','true');await expect(activity(page)).toHaveCount(0)}
 const cell=(page:Page)=>page.locator('.header-sync-cell');
 const activity=(page:Page)=>page.locator('.header-sync-cell .live-sync-status.activity');
 const announcement=(page:Page)=>page.locator('.sync-announcement').textContent();
@@ -92,7 +94,14 @@ test('a held Dashboard read shows Loading…, leaves the live region alone, and 
 test('a Dashboard read that answers in about 50 ms never shows a label (200 ms rule)',async()=>{
  const{context,page,kpis,gate}=await launch();
  try{
-  gate.delay=50;await page.reload();await expect(kpis).toBeVisible();await page.waitForTimeout(400);
+  // The reload's own startup spin (session, Dashboard and preference reads) may pass 200 ms on a loaded runner and then rightly
+  // shows Loading… (R133), so the 50 ms read is measured on a return to the Dashboard (a remount re-reads it) once the startup
+  // spin, More's and their labels have ended; the recorder counts from that return only.
+  gate.delay=50;await page.reload();await expect(kpis).toBeVisible();await settled(page);
+  await openDestination(page,'More');await expect(kpis).toHaveCount(0);await settled(page);
+  await page.evaluate(()=>{const seen=(window as any).__headerSeen;seen.activity.length=0;seen.syncing=0;seen.percent=false});
+  const reads=gate.dashboardReads;await openDestination(page,'Dashboard');await expect(kpis).toBeVisible();
+  await expect.poll(()=>gate.dashboardReads).toBeGreaterThan(reads);await page.waitForTimeout(400);
   expect((await seen(page)).activity).toEqual([]);await expect(activity(page)).toHaveCount(0);
   // A short spin never blanked the time either.
   await expect(cell(page).locator('.live-sync-status')).toHaveText(updated);
@@ -104,6 +113,11 @@ test('tapping refresh shows the percentage and bar and no activity label, even w
  try{
   // The recorder is an init script, so it only exists in a document loaded after launch().
   await page.reload();await expect(kpis).toBeVisible();await expect(cell(page).locator('.live-sync-status')).toHaveText(updated);
+  // The reload's own startup spin (session, Dashboard and preference reads) may pass 200 ms on a loaded runner and then rightly
+  // shows Loading… (R133); the time above can show inside its 200 ms delay. This test is about the tap: wait for that spin and
+  // its label to end, then record from the tap only.
+  await settled(page);
+  await page.evaluate(()=>{const seen=(window as any).__headerSeen;seen.activity.length=0;seen.syncing=0;seen.percent=false});
   gate.paths.add('/api/dashboard');
   await refresh(page).click();
   await expect(cell(page).locator('.live-sync-status.syncing .header-load-percent')).toBeVisible();await expect(cell(page).locator('.live-sync-status.syncing progress')).toBeVisible();

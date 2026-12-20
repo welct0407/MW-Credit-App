@@ -53,6 +53,20 @@ test('a new spin after the label ended waits the delay again',()=>{
  const {shown}=run([[0,'loading'],[200,'loading'],[900,null],[1000,'saving'],[1100,'saving'],[1200,'saving']]);
  assert.deepEqual(shown,[null,'loading',null,null,null,'saving']);
 });
+test('the progress bar covers the label: nothing is held under it, and later spins wait the delay again',()=>{
+ // A label shown at 200 ms, covered by the bar at 250 ms (its spin ends under the bar): its hold ends with it, so a 50 ms spin
+ // at 500 ms, inside the old hold, shows nothing (it used to show at once).
+ let {state}=run([[0,'loading'],[200,'loading']]);assert.equal(state.shown,'loading');
+ ({state}=settleActivity(state,'loading',250,{covered:true}));assert.deepEqual(state,ACTIVITY_SETTLE_IDLE);
+ ({state}=settleActivity(state,null,300,{covered:true}));assert.deepEqual(state,ACTIVITY_SETTLE_IDLE);
+ let wakeAt;({state,wakeAt}=settleActivity(state,null,400));assert.deepEqual(state,ACTIVITY_SETTLE_IDLE);assert.equal(wakeAt,null);
+ ({state,wakeAt}=settleActivity(state,'loading',500));assert.equal(state.shown,null);assert.equal(wakeAt,700);
+ assert.equal(settleActivity(state,null,550).state.shown,null);
+ // A spin still running when the bar ends starts its delay then.
+ ({state,wakeAt}=settleActivity(ACTIVITY_SETTLE_IDLE,'loading',1000,{covered:true}));assert.equal(wakeAt,null);
+ ({state,wakeAt}=settleActivity(state,'loading',1500));assert.equal(state.shown,null);assert.equal(wakeAt,1700);
+ assert.equal(settleActivity(state,'loading',1700).state.shown,'loading');
+});
 test('custom delay and hold',()=>{
  assert.equal(settleActivity(ACTIVITY_SETTLE_IDLE,'loading',0,{delay:0}).state.shown,'loading');
  assert.equal(settleActivity({shown:'loading',startedAt:0,shownAt:0},null,100,{hold:50}).state.shown,null);

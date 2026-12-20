@@ -64,6 +64,54 @@ None.
 - UX-R228-B2-01, the Recovered row appears or disappears when the network answer arrives: accepted as it is (orchestrator). The saved pass normally already knows the amount, so the row seldom changes.
 - UX-R228-B2-02: deferred (orchestrator); no change in R228.
 
+## CI failure on `ceac7439` (Byte)
+- **Failure.** PR #483's e2e shard 2/3 (run 50649031423) failed `header-activity-independent.spec.ts` "tapping refresh shows the percentage and bar and no activity label…" on mobile-chromium. Line 111 read `["Loading…"]` on both attempts.
+- **Cause, from timed page logs of 5 failures in the loop below:**
+  - Every "Loading…" appeared 290–420 ms after the test's own `page.reload()`, before the tap. Three came about 4.5 s before the tap. In the other two, the tap waited for the button, which stays disabled while the header spins.
+  - The label comes from the reload's startup spin: session restore, then the Dashboard and preference reads.
+  - Under six parallel Chromium workers that spin passes 200 ms. R133 then correctly shows "Loading…".
+  - The recorder counts from the reload. The test's precondition (the time shows) can pass inside the spin's 200 ms delay.
+  - After the tap, the product behaved as specified in every failure:
+    - all five data domains stayed queued behind the held `/api/dashboard` read, so `domainsPending` stayed true;
+    - `seenPending` latched;
+    - the bar held, and no label showed.
+  - No `'cache-only'` or network progress read ended the tap sync early. Those reads are quiet: no header activity and no dataset event.
+  - R228's saved progress pass adds IndexedDB work beside the startup reads, which can lengthen the startup spin on a loaded runner. That explains the higher failure rate, but it is no product defect.
+- **Fix (test wait only).** Before the tap, the test now waits for the refresh button to stop spinning (`aria-busy` not `true`) and for no activity label. It then clears the recorder, so the assertions cover the tap only. The assertions themselves are unchanged.
+- **Negative check.** With `SyncStatus.tsx` temporarily ending the tap bar 300 ms after its domains were seen pending, the fixed test failed at the same assertion, 2 of 2. The file was then restored.
+- **Checks**, on the working tree on `ceac7439`:
+
+| Command | Result |
+| --- | --- |
+| `npx playwright test tests/e2e/header-activity-independent.spec.ts -g "tapping refresh" --project=mobile-chromium --repeat-each 12 --workers 6 --retries 0`, before the fix | 2 of 12 failed (5 of 12 in an instrumented rerun) |
+| The same after the fix | 12 passed, 0 failed |
+| The same on `--project=desktop-chromium`, before and after | 12 skipped: the spec runs on phone projects only (its `beforeEach`) |
+| `npx playwright test tests/e2e/header-activity-independent.spec.ts --project=mobile-chromium --project=desktop-chromium` | 5 passed, 5 skipped |
+| `npx playwright test tests/e2e/payment-sheet-independent.spec.ts -g Dashboard`, on desktop-chromium, mobile-chromium and mobile-webkit | 18 passed |
+| `npm test` | 1696 tests: 1695 pass, 0 fail, 1 skipped |
+| `npm run lint`; `npx tsc --noEmit -p .`, `-p tsconfig.e2e.json`, `-p tsconfig.services.json` | Pass (the existing 1 warning and 1 info) |
+
+- **The 50 ms test, test part.** "a Dashboard read that answers in about 50 ms never shows a label" had the same exposure: it measured the reload's own startup spin. Under the same loop it failed 3 of 12 with `["Loading…"]`. On the orchestrator's decision it now waits for the startup spin to end, opens More, waits again, clears the recorder and measures the Dashboard re-read on the return (a remount). A route counter proves the re-read happened. The assertions are unchanged.
+- **The 50 ms test, product defect.** The new test still failed, 1 of 12 (8 of 24 in an instrumented rerun). Timed logs showed a real R133 defect in the header label:
+  1. The startup label (shown about 55 ms) was covered by the first-download progress bar.
+  2. Its 600 ms hold stayed armed, hidden under the bar.
+  3. Any spin starting inside that hidden hold showed "Loading…" at once, skipping the 200 ms delay. More's 36 ms spin flashed it, and so did the 50 ms Dashboard re-read.
+- **Product fix.**
+  - [`apps/pwa/src/header-activity.ts`](../apps/pwa/src/header-activity.ts): `settleActivity` takes `covered`. While the progress bar covers the cell, nothing is shown or held. A spin still running when the bar ends waits the delay.
+  - [`apps/pwa/src/SyncStatus.tsx`](../apps/pwa/src/SyncStatus.tsx): `useSettledActivity` passes `covered` as `visible && syncing`, which is exactly when the bar renders. Before the session is ready, the label is unchanged.
+  - [`tests/unit/header-activity.test.mjs`](../tests/unit/header-activity.test.mjs): one new case. It fails against HEAD's `header-activity.ts`, 9 pass and 1 fail.
+- **Negative check (50 ms test).** With the 200 ms delay temporarily set to 0, the new test failed 2 of 2 at the label assertion. The file was then restored.
+- **Checks after the product fix:**
+
+| Command | Result |
+| --- | --- |
+| `-g "about 50 ms" --project=mobile-chromium --repeat-each 12 --workers 6 --retries 0` | 12 passed (24 of 24 in a second run with `--repeat-each 24`) |
+| `-g "tapping refresh"`, the same loop | 12 passed |
+| The full header-activity spec, mobile-chromium and desktop-chromium | 5 passed, 5 skipped |
+| `payment-command.spec.ts` and `offline-hidden-sync-independent.spec.ts` (the other specs that read the sync cell), on desktop-chromium, mobile-chromium and mobile-webkit | 55 passed, 2 skipped |
+| `npm test` | 1697 tests: 1696 pass, 0 fail, 1 skipped |
+| `npm run lint`; `tsc` on `.`, e2e and services | Pass (the existing 1 warning and 1 info) |
+
 ## Remaining work
 - Commit, push and deploy with R228 (orchestrator and Forge).
 - Chase's verification.
