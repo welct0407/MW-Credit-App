@@ -5,7 +5,8 @@ import {useLayoutEffect,useRef,useSyncExternalStore} from 'react';
 import {republishHeaderBack} from './HeaderBack';
 // R225 B4 (decision 8, UX-APPLE-FEEDBACK-02): a modal sheet. showModal() gives the focus trap, the inert page behind and
 // Escape; Escape (the dialog's cancel event) is never a dismiss of its own: it presses the sheet's Cancel control
-// ([data-sheet-cancel]) when that is shown and enabled, so the same leave, draft and disabled guards run. No backdrop dismiss.
+// ([data-sheet-cancel]), or its dismiss control ([data-sheet-dismiss], R228 B4) when it has one, when that is shown and
+// enabled, so the same leave, draft and disabled guards run. No backdrop dismiss.
 // Under 768 px it is a bottom sheet (with a grabber), from 768 px a centred form sheet (live-style.css). Focus returns to the
 // control that opened it.
 // R225 B5 (owner, Will): swipe down to dismiss, iOS-style, on the modal sheet only (useSheetDismiss below); the page's back
@@ -19,6 +20,8 @@ const wideNow=()=>window.matchMedia(WIDE).matches;
 /** Touches that belong to a control or to a sideways or inner scroll are never taken by the dismiss gesture. */
 function claimed(target:EventTarget|null,sheet:HTMLElement){
  if(!(target instanceof Element))return true;
+ // R228 B4: a dialog opened over the sheet (the discard question) keeps its own touches.
+ if(target.closest('dialog')!==sheet)return true;
  for(let node:Element|null=target;node&&node!==sheet;node=node.parentElement){
   if(node.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="slider"],audio,video'))return true;
   const style=getComputedStyle(node);
@@ -34,6 +37,9 @@ function claimed(target:EventTarget|null,sheet:HTMLElement){
  * 0.5 px/ms after 60 px, presses the sheet's Cancel control ([data-sheet-cancel]) exactly as Escape does, so the leave, draft,
  * busy and disabled guards run unchanged; when that control is missing or disabled (a payment being sent), or a guard keeps
  * the sheet open (its confirm answered No), the sheet springs back to rest. Reduced motion: no animation. */
+/** R228 B4: the control Escape and swipe-down press: the sheet's dismiss control ([data-sheet-dismiss]) when the content has
+ * one, so a Cancel that deletes a draft can sit beside a dismiss that keeps it, else its Cancel ([data-sheet-cancel]). */
+function dismissControl(node:HTMLElement){return node.querySelector<HTMLButtonElement>('[data-sheet-dismiss]')??node.querySelector<HTMLButtonElement>('[data-sheet-cancel]')}
 function useSheetDismiss(dialog:React.RefObject<HTMLDialogElement|null>,wide:boolean){
  useLayoutEffect(()=>{
   const node=dialog.current;if(!node||wide)return;
@@ -71,7 +77,7 @@ function useSheetDismiss(dialog:React.RefObject<HTMLDialogElement|null>,wide:boo
    const current=drag;drag=null;if(!current?.locked)return;
    if(event.type==='touchcancel'){rest();return}
    const commit=current.dy>=node.getBoundingClientRect().height*.35||current.velocity>0.5&&current.dy>=60;
-   const control=node.querySelector<HTMLButtonElement>('[data-sheet-cancel]');
+   const control=dismissControl(node);
    if(!commit||!control||control.disabled){rest();return}
    control.click();
    // A guard that kept the sheet (or a Back that only changed the step) leaves it open: back to rest.
@@ -87,7 +93,7 @@ export function Sheet({label,className,children}:{label:string;className?:string
  useLayoutEffect(()=>{
   const node=dialog.current;if(!node)return;
   const opener=document.activeElement instanceof HTMLElement?document.activeElement:null;
-  const cancel=(event:Event)=>{event.preventDefault();const control=node.querySelector<HTMLButtonElement>('[data-sheet-cancel]');if(control&&!control.disabled)control.click()};
+  const cancel=(event:Event)=>{event.preventDefault();const control=dismissControl(node);if(control&&!control.disabled)control.click()};
   node.addEventListener('cancel',cancel);
   // R225 B6 (UX-R225-B6-04): it slides down as it goes (sheet-exit.ts).
   return()=>{node.removeEventListener('cancel',cancel);if(node.open){runSheetExit(node);/* UX-R225-B6-05b: close() refocuses the opener itself; after a tap, no ring. */markQuiet(opener);node.close()}republishHeaderBack();

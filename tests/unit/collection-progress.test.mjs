@@ -89,3 +89,86 @@ test('a board that never ends is unavailable rather than partial',async()=>{
  let reads=0;const value=await progress.readCollectionProgress(async()=>{reads++;return {items:[row('not_paid','1','0')],nextCursor:'again'}},'/api/collection?limit=100',3);
  assert.equal(reads,3);assert.deepEqual(value,result({}));
 });
+
+// R228 B2 (owner, 20 December 2026): the bar shows at once from saved data. readProgressTwice runs the saved and the network
+// pass together; a session memory keyed by scope and Bangkok business day. Stub readers, invented amounts.
+const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
+const onePage=(items)=>({items,nextCursor:null});
+const SAVED=[row('not_paid','800','3200')],LIVE=[row('not_paid','500','3500')];
+function harness(shownAtStart=false){
+ const shown=[],state={shown:shownAtStart,failed:false,live:true};
+ return {shown,state,hooks:{live:()=>state.live,shown:()=>state.shown,show:value=>{state.shown=true;shown.push(value.remaining)},fail:()=>{state.failed=true}}};
+}
+const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+
+test('R228 B2: the saved figure shows before the network answers, then the network figure replaces it',async()=>{
+ const network=deferred(),{shown,state,hooks}=harness();
+ const done=progress.readProgressTwice({...hooks,saved:async()=>onePage(SAVED),network:()=>network.promise});
+ await settle();assert.deepEqual(shown,['800']);
+ network.resolve(onePage(LIVE));await done;
+ assert.deepEqual(shown,['800','500']);assert.equal(state.failed,false);
+});
+
+test('R228 B2: saved data never paints over a network answer that arrived first',async()=>{
+ const saved=deferred(),{shown,hooks}=harness();
+ const done=progress.readProgressTwice({...hooks,saved:()=>saved.promise,network:async()=>onePage(LIVE)});
+ await done;saved.resolve(onePage(SAVED));await settle();
+ assert.deepEqual(shown,['500']);
+});
+
+test('R228 B2: a figure already shown (the session memory) is not replaced by saved data, only by the network',async()=>{
+ const network=deferred(),{shown,hooks}=harness(true);
+ const done=progress.readProgressTwice({...hooks,saved:async()=>onePage(SAVED),network:()=>network.promise});
+ await settle();assert.deepEqual(shown,[]);
+ network.resolve(onePage(LIVE));await done;assert.deepEqual(shown,['500']);
+});
+
+test('R228 B2: a network failure keeps the figure shown; Unavailable only when nothing at all is available',async()=>{
+ // The saved figure was shown: kept.
+ let h=harness();await progress.readProgressTwice({...h.hooks,saved:async()=>onePage(SAVED),network:async()=>{throw Error('offline')}});
+ assert.deepEqual([h.shown,h.state.failed],[['800'],false]);
+ // The network fails before the saved pass ends: the saved figure still shows.
+ const saved=deferred();h=harness();
+ const done=progress.readProgressTwice({...h.hooks,saved:()=>saved.promise,network:async()=>{throw Error('offline')}});
+ await settle();saved.resolve(onePage(SAVED));await done;assert.deepEqual([h.shown,h.state.failed],[['800'],false]);
+ // The memory figure was shown and nothing is saved: kept.
+ h=harness(true);await progress.readProgressTwice({...h.hooks,saved:async()=>{throw Error('none')},network:async()=>{throw Error('offline')}});
+ assert.deepEqual([h.shown,h.state.failed],[[],false]);
+ // Nothing shown, nothing saved: unavailable.
+ h=harness();await progress.readProgressTwice({...h.hooks,saved:async()=>{throw Error('none')},network:async()=>{throw Error('offline')}});
+ assert.deepEqual([h.shown,h.state.failed],[[],true]);
+});
+
+test('R228 B2: a replaced or cancelled load shows nothing and never fails',async()=>{
+ const network=deferred(),h=harness();
+ const done=progress.readProgressTwice({...h.hooks,saved:async()=>{await settle();return onePage(SAVED)},network:()=>network.promise});
+ h.state.live=false;network.reject(Error('aborted'));await done;await settle();
+ assert.deepEqual([h.shown,h.state.failed],[[],false]);
+});
+
+test('R228 B2: both passes read every page of their own source',async()=>{
+ const pages=(tag)=>async path=>path.includes('cursor')?{items:[row('fully_paid','0',tag)],nextCursor:null}:{items:[row('not_paid','100','0')],nextCursor:'n'};
+ const h=harness(),values=[];
+ await progress.readProgressTwice({...h.hooks,show:value=>{h.state.shown=true;values.push(value.dueCollected)},saved:pages('50'),network:pages('70')});
+ await settle();
+ // Each figure is a whole read of its own source (never a mix or a first page alone); the network figure is last.
+ assert.ok(values.every(value=>value==='50'||value==='70'),values);assert.equal(values.at(-1),'70');
+});
+
+test('R228 B2: the session memory: one scope and business day; another scope or day reads nothing; sign-out forgets',()=>{
+ const value=progress.collectionProgress(SAVED);
+ progress.forgetCollectionProgress();
+ assert.equal(progress.rememberedCollectionProgress('owner-a','2026-12-20'),null);
+ progress.rememberCollectionProgress('owner-a','2026-12-20',value);
+ assert.equal(progress.rememberedCollectionProgress('owner-a','2026-12-20'),value);
+ assert.equal(progress.rememberedCollectionProgress('owner-a','2026-12-21'),null,'a new business day never shows yesterday');
+ assert.equal(progress.rememberedCollectionProgress('owner-b','2026-12-20'),null,'another user never sees it');
+ progress.rememberCollectionProgress('owner-b','2026-12-20',value);
+ assert.equal(progress.rememberedCollectionProgress('owner-a','2026-12-20'),null,'one entry: the next scope replaces it');
+ progress.forgetCollectionProgress();assert.equal(progress.rememberedCollectionProgress('owner-b','2026-12-20'),null);
+});
+
+test('R228 B2: the business day is Bangkok\'s',()=>{
+ assert.equal(progress.bangkokDay(new Date('2026-12-20T16:59:59Z')),'2026-12-20');
+ assert.equal(progress.bangkokDay(new Date('2026-12-20T17:00:00Z')),'2026-12-21');
+});

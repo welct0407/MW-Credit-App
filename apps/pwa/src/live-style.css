@@ -1619,6 +1619,9 @@ dialog.sheet .selected-payment .allocation-summary { top: 56px; }
 .sheet-bar { height: 56px; }
 :root[data-text-size=larger] .sheet-bar, :root[data-text-size=largest] .sheet-bar { height: auto; }
 .sheet-bar-leading { justify-self: start; }
+/* R228 B4 (UX-R228-B4-01): the sheet's dismiss control (Escape and swipe-down press it, Sheet.tsx) is never shown: the app's
+   button rules set display and would beat the hidden attribute (four ids of specificity win over the glass rules' three). */
+[data-sheet-dismiss]:not(#_):not(#_):not(#_):not(#_) { display: none; }
 .sheet-bar-trailing { justify-self: end; }
 .live-shell .sheet-bar-title, .sheet-bar-title { margin: 0; font-size: var(--type-bar-title); font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet-bar-button { box-sizing: border-box; min-height: 44px; min-width: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--tint); font-size: var(--type-body); }

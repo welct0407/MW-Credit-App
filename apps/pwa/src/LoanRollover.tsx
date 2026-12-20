@@ -27,7 +27,9 @@ export function LoanRollover({access,item,sourceKey,thai,onBack,onApplied}:{acce
  // R136 (design 5.3): a device draft like the other forms: the day, the penalty, the new-loan fields, whether the Partner
  // edited the arrangement and the new loan's id; the statement is never saved and is re-quoted on restore.
  const restored=useRef<any>(null),[manual,setManual]=useState<RolloverManual>({}),manualRef=useRef(manual);manualRef.current=manual;
- const draft=useDomainDraft({updateBlocked:!command,repository:access.offline,id:'rollover:'+item.id,domain:'loan',label:item.borrowerDisplayName??t('Rollover Loan','ต่อสัญญาใหม่'),
+ // R228 B4: the draft saves from the first input or restore, not when the prefilled fields arrive on open.
+ const [edited,setEdited]=useState(false),edit=()=>setEdited(true);
+ const draft=useDomainDraft({edited,updateBlocked:!command,repository:access.offline,id:'rollover:'+item.id,domain:'loan',label:item.borrowerDisplayName??t('Rollover Loan','ต่อสัญญาใหม่'),
   value:{kind:'rollover',loanId:item.id,targetId:targetId.current,day,penalty,fields,manual,arrangementEdited:arrangementEdited.current},enabled:!!fields&&!!day&&!command,
   restore:value=>{if(value?.kind==='rollover'&&value.loanId===item.id&&value.fields){restored.current=value;if(typeof value.targetId==='string')targetId.current=value.targetId;arrangementEdited.current=!!value.arrangementEdited;setManual(value.manual??{});setFields(value.fields);setPenalty(value.penalty??null);setDay(value.day??null)}}});
  const instalment=item.type===INSTALMENT,step=penaltyStep(preview?.source??item);
@@ -70,10 +72,10 @@ export function LoanRollover({access,item,sourceKey,thai,onBack,onApplied}:{acce
   timer.current=setTimeout(()=>void quote(nextDay,nextPenalty),250);
  }
  // UX-13: a principal change re-derives the untouched fee and daily payment or daily interest from the original loan's ratios.
- const update=(key:keyof Fields,value:any)=>{if(key==='arrangement')arrangementEdited.current=true;
+ const update=(key:keyof Fields,value:any)=>{edit();if(key==='arrangement')arrangementEdited.current=true;
   setFields(prior=>{if(!prior)return prior;const next=rolloverFieldChange(prior,manualRef.current,key,value,preview?.source??null);manualRef.current=next.manual;setManual(next.manual);return next.fields})};
  // UX-11: the penalty may be empty while it is edited (no quote then, and an inline message); leading zeros are dropped.
- const changePenalty=(text:string)=>{const value=normalizeWhole(text).replace(/^0+(?=\d)/,'');setPenalty(value);if(/^(0|[1-9][0-9]*)$/.test(value))requote(day,value);else if(timer.current)clearTimeout(timer.current)};
+ const changePenalty=(text:string)=>{edit();const value=normalizeWhole(text).replace(/^0+(?=\d)/,'');setPenalty(value);if(/^(0|[1-9][0-9]*)$/.test(value))requote(day,value);else if(timer.current)clearTimeout(timer.current)};
  const loanFields=fields&&day?{...fields,borrowerId:item.borrowerId,loanDate:day,type:item.type,fixedInterest:null,autoChargeEnabled:true}:null;
  const statement=preview?.eligible&&loanFields?rolloverStatement({type:item.type,principal:fields!.principal,transferFee:fields!.transferFee,dailyPayment:fields!.dailyPayment,currentDailyInterest:fields!.currentDailyInterest,loanDate:day!,dueDate:fields!.dueDate,quote:preview.quote,sourceKey,today:preview.today},thai):null;
  const invalid=loanFields?loanValidation(loanFields):null,negative=statement?negativeCashMessage(statement,thai):null;
@@ -106,7 +108,7 @@ export function LoanRollover({access,item,sourceKey,thai,onBack,onApplied}:{acce
   {draft.error&&<p role="alert">{draft.error==='limit'?draftLimitMessage(thai):t('Draft not saved. Keep this form open.','ยังไม่ได้บันทึกร่าง โปรดเปิดหน้านี้ไว้')}</p>}
   {preview&&!preview.eligible&&<p role="alert">{ineligibleReason(preview.reason,thai)}</p>}
   {preview?.eligible&&fields&&<form onSubmit={e=>{e.preventDefault();review()}}>
-   <fieldset className="loan-type-options rollover-day-options"><legend>{t('Loan Date','วันที่กู้')} *</legend>{[[preview.today,t('Today','วันนี้')],[preview.yesterday,t('Yesterday','เมื่อวาน')]].map(([value,label])=><label key={value}><input type="radio" name="rollover-day" disabled={!!preview.source?.loanDate&&value<preview.source.loanDate} checked={day===value} onChange={()=>{setDay(value);requote(value,penalty)}}/><span>{label} · <span className="nowrap">{dmy(value,thai)}</span></span></label>)}</fieldset>
+   <fieldset className="loan-type-options rollover-day-options"><legend>{t('Loan Date','วันที่กู้')} *</legend>{[[preview.today,t('Today','วันนี้')],[preview.yesterday,t('Yesterday','เมื่อวาน')]].map(([value,label])=><label key={value}><input type="radio" name="rollover-day" disabled={!!preview.source?.loanDate&&value<preview.source.loanDate} checked={day===value} onChange={()=>{edit();setDay(value);requote(value,penalty)}}/><span>{label} · <span className="nowrap">{dmy(value,thai)}</span></span></label>)}</fieldset>
    {!!preview.source?.loanDate&&preview.yesterday<preview.source.loanDate&&<p className="field-help" data-testid="yesterday-reason">{t('Yesterday is before the original loan date '+dmy(preview.source.loanDate,false)+'.','เมื่อวานอยู่ก่อนวันที่กู้ของสินเชื่อเดิม '+dmy(preview.source.loanDate,true))}</p>}
    {/* biome-ignore lint/a11y/noLabelWithoutControl: the type is locked to the original loan's and shown read only */}
    <label><span className="field-title">{t('Loan Type','ประเภทสินเชื่อ')}</span><span className="borrower-field-value">{loanTypeLabel(item.type,thai)}</span></label>
@@ -124,7 +126,7 @@ export function LoanRollover({access,item,sourceKey,thai,onBack,onApplied}:{acce
    {statement&&<RolloverStatementCard statement={statement} thai={thai}/>}
    {negative&&<p role="alert" className="rollover-negative-message">{negative}</p>}
    {invalid&&statement&&<p role="alert">{t('Check the new loan terms: whole baht, payments through the due date above the principal.','ตรวจสอบเงื่อนไขสินเชื่อใหม่: บาทเต็ม ยอดชำระรวมถึงวันครบกำหนดต้องมากกว่าเงินต้น')}</p>}
-   <div className="rollover-review-row">{statement&&<span>{t('Cash issued','เงินสดที่จ่าย')} <strong className={statement.negative?'rollover-negative':undefined}>{baht(statement.cashIssued)}</strong></span>}<button type="submit" disabled={!canReview}>{t('Review Rollover','ตรวจสอบการต่อสัญญา')}</button><DraftCancel thai={thai} disabled={busy} discard={draft.discard} onBack={onBack} onError={setError}/></div>
+   <div className="rollover-review-row">{statement&&<span>{t('Cash issued','เงินสดที่จ่าย')} <strong className={statement.negative?'rollover-negative':undefined}>{baht(statement.cashIssued)}</strong></span>}<button type="submit" disabled={!canReview}>{t('Review Rollover','ตรวจสอบการต่อสัญญา')}</button><DraftCancel thai={thai} disabled={busy} confirm={edited||draft.restored} discard={draft.discard} onBack={onBack} onError={setError}/></div>
   </form>}
  </section>;
 }

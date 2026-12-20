@@ -32,3 +32,19 @@ test('a read keeps retrying while settled-command and dataset revisions are stil
  let fetches=0;const f=fixture({status:200,onFetch:()=>fetches++,revision:()=>Math.min(fetches,2),cacheRevision:()=>fetches>=3?2:1}),result=await f.read();
  assert.equal(fetches,4);assert.equal(result.data.id,'fresh');assert.equal(result.fromCache,false);
 });
+// R228 B2: policy 'cache-only' (the Dashboard's saved pass): the valid saved copy alone, no network request, no save.
+test('cache-only returns the valid saved copy without a network request',async()=>{
+ let fetches=0;const f=fixture({status:200,onFetch:()=>fetches++,cached:{data:{id:'saved'},format:'json',contentType:'application/json',savedAt:1,revision:1}});
+ const result=await f.read({policy:'cache-only',quiet:true});
+ assert.equal(fetches,0);assert.equal(result.fromCache,true);assert.equal(result.data.id,'saved');assert.equal(result.response.status,200);
+});
+test('cache-only rejects without a saved copy, with an obsolete one, without a repository, and when cancelled; it never fetches',async()=>{
+ let fetches=0;const onFetch=()=>fetches++;
+ await assert.rejects(fixture({status:200,onFetch}).read({policy:'cache-only'}),/No saved copy/);
+ // Saved at revision 1 while the scope is now at revision 2 (a write since): not shown.
+ await assert.rejects(fixture({status:200,onFetch,revision:()=>2,cached:{data:{id:'saved'},format:'json',contentType:'application/json',savedAt:1,revision:1}}).read({policy:'cache-only'}),/No saved copy/);
+ await assert.rejects(fixture({status:200,onFetch,repository:false}).read({policy:'cache-only'}),/No saved copy/);
+ const controller=new AbortController();controller.abort();
+ await assert.rejects(fixture({status:200,onFetch,cached:{data:{id:'saved'},format:'json',contentType:'application/json',savedAt:1,revision:1}}).read({policy:'cache-only',signal:controller.signal}),error=>error.name==='AbortError');
+ assert.equal(fetches,0);
+});

@@ -5,7 +5,7 @@ import {beginRequest} from './request-activity';
 import {useContextRefresh} from './context-refresh';
 import {costBaht,costTone,wholeBaht} from './display-money';
 import {usePartnerWithdrawLabels} from './partner-names';
-import {readCollectionProgress,type CollectionProgress} from './collection-progress';
+import {bangkokDay,readProgressTwice,rememberCollectionProgress,rememberedCollectionProgress,type CollectionPage,type CollectionProgress} from './collection-progress';
 import {PROFIT_SIGNAL,profitSignalColour} from './dashboard-colours';
 const STATUS_COLOURS:Record<string,string>={notPaid:'var(--status-not-paid)',partiallyPaid:'var(--status-partial)',overdue:'var(--status-overdue)',longOverdue:'var(--status-long-overdue)',fullyPaid:'var(--status-paid)'};
 // R227 B1: the Thai wording of Today's Dues (Echo's final strings; the percent line and the recovered label are shortened so
@@ -21,10 +21,21 @@ export function Dashboard({access,thai,readOrigin}:{access:CommandAccess;thai:bo
  useEffect(()=>subscribeOfflineDataset<any>(access,'/api/dashboard',value=>{setData(value);setError(false)}),[access.offline]);
  // R225 B4 (decision 10): Remaining to Collect, summed in the PWA from the Collection board's own pages (read origin, same
  // cached key and offline dataset as the board; quiet: the card shows Unavailable itself). collection-progress.ts.
- const [progress,setProgress]=useState<CollectionProgress|'error'|null>(null),progressGeneration=useRef(0),progressAbort=useRef<AbortController|null>(null);
+ // R228 B2 (owner, 20 December 2026): the bar shows at once. Two passes run together (readProgressTwice): the saved pages
+ // only (read-cache policy 'cache-only': the board's cached page or the offline dataset, later pages from the local bundle;
+ // chosen over an onCached-driven reader because every page, not just the first, must come from saved data before the
+ // network answers) and the quiet network read as before. Saved data shows only while nothing is shown and the network has
+ // not answered; the network figure replaces it. The last figure is kept in memory for the signed-in scope and Bangkok
+ // business day, so going back to the Dashboard shows it at once; a network failure keeps what is shown, and the figure is
+ // Unavailable only when nothing at all is available.
+ const progressScope=()=>access.offline?.scopeName&&readOrigin?access.offline.scopeName+'\u0000'+readOrigin:null;
+ const [progress,setProgress]=useState<CollectionProgress|'error'|null>(()=>{const scope=progressScope();return scope?rememberedCollectionProgress(scope,bangkokDay()):null});
+ const shownProgress=useRef(progress!==null&&progress!=='error'),progressGeneration=useRef(0),progressAbort=useRef<AbortController|null>(null);
  async function loadProgress(){const current=++progressGeneration.current;if(!readOrigin){setProgress('error');return}progressAbort.current?.abort();const controller=new AbortController();progressAbort.current=controller;
-  try{const value=await readCollectionProgress(async path=>{const {response,data:page}=await readCachedJson<any>(access,path,{origin:readOrigin,signal:controller.signal,quiet:true});if(!response.ok||!Array.isArray(page?.items))throw Error();return page});if(current===progressGeneration.current&&!controller.signal.aborted)setProgress(value)}
-  catch{if(current===progressGeneration.current&&!controller.signal.aborted)setProgress('error')}}
+  const day=bangkokDay(),scope=progressScope();
+  const pages=(policy?:'cache-only')=>async(path:string):Promise<CollectionPage>=>{const {response,data:page}=await readCachedJson<any>(access,path,{origin:readOrigin,signal:controller.signal,quiet:true,...(policy?{policy}:{})});if(!response.ok||!Array.isArray(page?.items))throw Error();return page};
+  await readProgressTwice({saved:pages('cache-only'),network:pages(),live:()=>current===progressGeneration.current&&!controller.signal.aborted,shown:()=>shownProgress.current,
+   show:value=>{shownProgress.current=true;setProgress(value);if(scope)rememberCollectionProgress(scope,day,value)},fail:()=>setProgress('error')})}
  // biome-ignore lint/correctness/useExhaustiveDependencies: the board's offline dataset changed; access is rebuilt every render, so access.offline is the identity that resubscribes
  useEffect(()=>readOrigin?subscribeOfflineDataset<any>({...access,origin:readOrigin},'/api/collection?limit=100',()=>void loadProgress()):undefined,[access.offline,readOrigin]);
  // R225 B2 (UX-APPLE-COLOR-04): the label colour plus the signal roles only. Costs and withdrawals keep the negative role; the

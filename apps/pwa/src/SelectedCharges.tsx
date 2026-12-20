@@ -7,6 +7,7 @@ import {draftFailure,draftLimitMessage,type DraftFailure} from './draft-state';
 import {RecordAction} from './RecordAction';
 import {HeaderBack} from './HeaderBack';
 import {Sheet} from './Sheet';
+import {DiscardDraftConfirm} from './DraftRestored';
 import {announceWhenPosted} from './posted-announcements';
 import {displayTimestamp,displayValue} from './display-date';
 import {beginRequest} from './request-activity';
@@ -76,6 +77,10 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  const [checking,setChecking]=useState(false),[receiptReadError,setReceiptReadError]=useState(''),[verifiedPreview,setVerifiedPreview]=useState<string|null>(null);
  const notifiedPosted=useRef<string|null>(null);
  const confirming=useRef(false),autosaveSuspended=useRef(false),legacyDraft=useRef(false);
+ // R228 B4: the draft is saved from the first field change, slip, allocation edit or a restored draft, not on open (when the
+ // receiving account is filled in). Cleared again by Clear Draft.
+ const [edited,setEdited]=useState(false),editedRef=useRef(edited),cancelling=useRef(false),[askDiscard,setAskDiscard]=useState(false);editedRef.current=edited;
+ const edit=()=>setEdited(true);
  const checkOperation=useRef(0),checkingRef=useRef(false);
  const [outcome,setOutcome]=useState<Outcome|null>(null),[checked,setChecked]=useState(false),[storageBlocked,setStorageBlocked]=useState(false);
  const command=useRef<Command|null>(null),requestId=useRef<string>(crypto.randomUUID()),generation=useRef(0),uploadGeneration=useRef(0);
@@ -191,7 +196,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
      try{await access.offline?.saveSnapshot(borrowerId,data)}catch{setStorageBlocked(true)}
     }
     if(current!==generation.current)return;setDraft(data);setAccount(saved?.value.account??(data.accounts.some(row=>row.id===data.preferredReceivingAccountId)?data.preferredReceivingAccountId!:''));
-    if(saved){legacyDraft.current=saved.value.formVersion===5||(saved.value.received===undefined&&saved.value.allocations===undefined);setReceived(saved.value.received??'');setAllocations(saved.value.allocations??[]);setNotes(saved.value.notes);setPaymentMethod(saved.value.paymentMethod??'Bank Transfer');setSelectionRows(saved.value.selectionRows);setSelected(saved.value.selectionRows.map((row:any)=>row.id));setLocalImage(saved.value.image??null);setAllMode(saved.value.allMode===true);setScope('all');if(saved.value.image)setPreview(URL.createObjectURL(saved.value.image));
+    if(saved){setEdited(true);legacyDraft.current=saved.value.formVersion===5||(saved.value.received===undefined&&saved.value.allocations===undefined);setReceived(saved.value.received??'');setAllocations(saved.value.allocations??[]);setNotes(saved.value.notes);setPaymentMethod(saved.value.paymentMethod??'Bank Transfer');setSelectionRows(saved.value.selectionRows);setSelected(saved.value.selectionRows.map((row:any)=>row.id));setLocalImage(saved.value.image??null);setAllMode(saved.value.allMode===true);setScope('all');if(saved.value.image)setPreview(URL.createObjectURL(saved.value.image));
      setBankReference(typeof saved.value.bankReference==='string'?saved.value.bankReference:'');setTransferTime(saved.value.image&&typeof saved.value.transferTime==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(saved.value.transferTime)?saved.value.transferTime:'');setSlipDate(saved.value.image&&typeof saved.value.slipDate==='string'&&slipDays(data.businessDate).includes(saved.value.slipDate)?saved.value.slipDate:null);}
     if(saved&&legacyDraft.current&&(saved.value.selectionRows?.length??0)>0){
      setError(t('Saved selection needs conversion review with current component balances.','รายการที่บันทึกไว้ต้องตรวจสอบการแปลงด้วยยอดเงินต้นและดอกเบี้ยปัจจุบัน'));
@@ -216,20 +221,20 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  latestDraft.current={formVersion:legacyDraft.current?5:6,domain:'payment',label:draft?.borrower.displayName??'',notes,account,selectionRows:savedRows,selectedChargeIds:selected,allMode,scope,paymentMethod,received,allocations:savedLines,image:localImage,bankReference,transferTime,slipDate};
  // biome-ignore lint/correctness/useExhaustiveDependencies: autosave debounce: the listed form fields are the save triggers and latestDraft holds the value; access.offline and borrowerId are fixed for the open form
  useEffect(()=>{
-  if(state!=='edit'||command.current||autosaveSuspended.current||!draft||!access.offline)return;
+  if(state!=='edit'||!edited||command.current||autosaveSuspended.current||!draft||!access.offline)return;
   const current=generation.current;
   autosaveTimer.current=setTimeout(()=>{autosaveChain.current=autosaveChain.current.catch(()=>{}).then(async()=>{if(current!==generation.current||command.current||autosaveSuspended.current)return;const value=latestDraft.current;await access.offline!.saveDraft(borrowerId,value);if(current===generation.current&&latestDraft.current===value)setDraftSaveFailed(false)}).catch(error=>{if(current===generation.current&&!command.current){setDraftSaveFailed(draftFailure(error));window.dispatchEvent(new Event('mw-offline-save-failed'))}});},400);
   return()=>clearTimeout(autosaveTimer.current);
- },[notes,account,selectionRows,allMode,localImage,paymentMethod,received,allocations,bankReference,transferTime,slipDate,state,draft]);
+ },[notes,account,selectionRows,allMode,localImage,paymentMethod,received,allocations,bankReference,transferTime,slipDate,state,draft,edited]);
  const editable=useRef(false);editable.current=state==='edit'||state==='review';
  useEffect(()=>{
-  const saveOnDisconnect=()=>{const current=generation.current;if(editable.current&&access.offline&&!command.current&&!autosaveSuspended.current){autosaveChain.current=autosaveChain.current.catch(()=>{}).then(async()=>{if(current!==generation.current||command.current||!editable.current||autosaveSuspended.current)return;const value=latestDraft.current;await access.offline!.saveDraft(borrowerId,value);if(current===generation.current&&latestDraft.current===value)setDraftSaveFailed(false)});void autosaveChain.current.then(()=>window.dispatchEvent(new Event('mw-offline-saved'))).catch(error=>{if(current===generation.current&&!command.current){setDraftSaveFailed(draftFailure(error));window.dispatchEvent(new Event('mw-offline-save-failed'))}})}};
+  const saveOnDisconnect=()=>{const current=generation.current;if(editable.current&&editedRef.current&&access.offline&&!command.current&&!autosaveSuspended.current){autosaveChain.current=autosaveChain.current.catch(()=>{}).then(async()=>{if(current!==generation.current||command.current||!editable.current||autosaveSuspended.current)return;const value=latestDraft.current;await access.offline!.saveDraft(borrowerId,value);if(current===generation.current&&latestDraft.current===value)setDraftSaveFailed(false)});void autosaveChain.current.then(()=>window.dispatchEvent(new Event('mw-offline-saved'))).catch(error=>{if(current===generation.current&&!command.current){setDraftSaveFailed(draftFailure(error));window.dispatchEvent(new Event('mw-offline-save-failed'))}})}};
   const leaving=(event:BeforeUnloadEvent)=>{if(editable.current||command.current&&state==='unknown'){event.preventDefault();event.returnValue='';}};
   window.addEventListener('offline',saveOnDisconnect);window.addEventListener('beforeunload',leaving);
   return()=>{window.removeEventListener('offline',saveOnDisconnect);window.removeEventListener('beforeunload',leaving);};
  },[access.offline,borrowerId,state]);
  async function discardDraft(){
-  if(command.current)return;autosaveSuspended.current=true;clearTimeout(autosaveTimer.current);uploadGeneration.current++;setState('loading');
+  if(command.current)return;autosaveSuspended.current=true;setEdited(false);clearTimeout(autosaveTimer.current);uploadGeneration.current++;setState('loading');
   try{await autosaveChain.current;await access.offline?.remove('draft',borrowerId);setReceived('');setAllocations([]);setUnavailableLines([]);setChangedBalances(null);setSelected([]);setSelectionRows([]);setNotes('');setReceipt(null);setLocalImage(null);setPreview(null);setAllMode(false);setUploading(false);setUploadFailed(false);setDraftSaveFailed(false);setError('');setBankReference('');setTransferTime('');setSlipDate(null);setRecognition(null);accountChosen.current=false;}catch{setError(t('The draft could not be cleared.','ล้างร่างไม่สำเร็จ'));}finally{setState('edit')}
  }
  async function refreshSelection(){
@@ -245,7 +250,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
    }return true;
   }catch{if(current!==generation.current||operation!==reviewOperation.current)return false;setState('edit');setError(t('Connect and refresh before reviewing.','เชื่อมต่อและรีเฟรชก่อนตรวจสอบ'));return false;}
  }
- function useCurrentBalances(){
+ function useCurrentBalances(){edit();
   if(!changedBalances||command.current||changedBalances.operation!==reviewOperation.current||changedBalances.generation!==generation.current)return;
   const current=changedBalances;reviewOperation.current++;
   // R110: a remainder plan is never patched line by line: the form reloads the server plan for the same choice.
@@ -262,7 +267,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  }
  async function autoAssign(slipAmount?:string):Promise<'assigned'|'empty'|'failed'|'skipped'>{
   if(slipAmount===undefined&&allocations.some(row=>part(row.principal)>0n||part(row.interest)>0n||part(row.lateCharge)>0n)&&!window.confirm(projectedAllocated?t('Replace the current allocation plan with Auto-assign? Next charges you ticked will be cleared.','แทนที่แผนจัดสรรปัจจุบันด้วยการจัดสรรอัตโนมัติหรือไม่ งวดถัดไปที่เลือกไว้จะถูกล้าง'):t('Replace the current allocation plan with Auto-assign?','แทนที่แผนจัดสรรปัจจุบันด้วยการจัดสรรอัตโนมัติหรือไม่')))return 'skipped';
-  const amount=slipAmount??received;
+  edit();const amount=slipAmount??received;
   if(!integer(amount)||BigInt(amount)<=0n)return 'skipped';const current=generation.current,operation=++reviewOperation.current;setAutoEmpty(false);
   try{const {response,data}=await call('/api/payment-drafts/'+encodeURIComponent(borrowerId)+'/auto-assign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amountReceived:amount,lineVersion:11})},'read');if(current!==generation.current||operation!==reviewOperation.current)return 'skipped';if(!response.ok||!Array.isArray(data?.allocations))throw Error();legacyDraft.current=false;setUnavailableLines([]);setChangedBalances(null);setAllocations(data.allocations);
    // R110: money beyond what is due opens the Remainder block (nothing chosen); its previews come with the answer.
@@ -312,7 +317,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
   else if(next==='principal'){if(principalOption)void loadPlan({forward:false,principal:[{loanId:principalOption.loanId,amount:principalOption.amount}],loans:null});else{planOperation.current++;setPlan(null);}}
   else{planOperation.current++;setPlan(null);setAllocations(dueInfo?.allocations??[]);}
  }
- function applySplit(){
+ function applySplit(){edit();
   // R113: several loans each take their own principal part (a part equal to a loan's payoff remainder settles it).
   if(remainder&&remainder.principal.length>1){
    const parts=remainder.principal.filter(row=>whole(splitAmounts[row.loanId])&&BigInt(splitAmounts[row.loanId])>0n).map(row=>({loanId:row.loanId,amount:splitAmounts[row.loanId]}));
@@ -328,7 +333,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
   if(focusAfterRender.current==='change'&&changeButton.current){focusAfterRender.current=null;changeButton.current.focus();}
   else if(focusAfterRender.current==='choice'&&remainderFieldset.current){focusAfterRender.current=null;(remainderFieldset.current.querySelector<HTMLInputElement>('input[name="remainder-purpose"]:checked')??remainderFieldset.current.querySelector<HTMLInputElement>('input[name="remainder-purpose"]'))?.focus();}
  });
- function useDueAmount(){
+ function useDueAmount(){edit();
   const due=dueInfo??dueFallback;if(!due)return;
   reviewOperation.current++;legacyDraft.current=false;planOperation.current++;setRemainder(null);setPurpose(null);setPlan(null);setChoosing(true);lastPurpose.current=null;
   setReceived(due.total);setAllocations(due.allocations);setSelectionRows(draft?.charges.filter(row=>due.allocations.some(line=>line.chargeId===row.id))??[]);setError('');
@@ -357,7 +362,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  const autoBlocked=!!access.offlineOnly||!online||!integer(received)||BigInt(total)<=0n;
  async function review(){if(reviewing)return;setState('review');setReviewing(true);try{await refreshSelection()}finally{setReviewing(false)}}
  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview)},[preview]);
- async function upload(file:File|undefined){
+ async function upload(file:File|undefined){edit();
   const seq=++uploadGeneration.current,current=generation.current;setUploading(false);setReceipt(null);setPreview(null);setUploadFailed(false);setRecognition(null);setSlipDate(null);setTransferTime('');
   setLocalImage(file??null);receiptDescriptor.current=null;if(!file)return;
   if(access.offlineOnly||!navigator.onLine){if(['image/png','image/jpeg'].includes(file.type)&&file.size>0&&file.size<=5242880){setPreview(URL.createObjectURL(file));return;}setUploadFailed(true);return;}
@@ -558,8 +563,9 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  const copyReference=<button type="button" className="secondary-button" aria-label={t('Copy Request Reference','คัดลอกหมายเลขอ้างอิงคำขอ')} onClick={()=>void navigator.clipboard?.writeText(requestId.current)}>{t('Copy','คัดลอก')}</button>;
  // R225 B4 (decision 8, UX-APPLE-FEEDBACK-02): in the sheet, a bar maps the states (Cancel | Receive Payment | Review; Back |
  // Review Payment) and a result ends in one success moment: the symbol (a check when posted, a clock when saved for sync), the
- // amount, the borrower and Done. Cancel and Done run onBack, Back runs Edit; Escape presses whichever of them is marked
- // data-sheet-cancel (Sheet.tsx), so the leave guards (disabled while sending or unknown) are the same.
+ // amount, the borrower and Done. Done runs onBack, Back runs Edit; Escape presses whichever of them is marked
+ // data-sheet-cancel (Sheet.tsx), so the leave guards (disabled while sending or unknown) are the same. R228 B4: Cancel
+ // deletes the draft; Escape and swipe-down press the hidden [data-sheet-dismiss] control beside it, which only leaves.
  // The sheet's saved moment: posted (check mark) or saved on this device (clock; it turns to the check mark if the sync
  // that follows posts it while the sheet is open).
  const finished=state==='posted'||state==='queued',savedCommand=command.current;
@@ -569,11 +575,44 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  const sheetTitle=useRef<HTMLHeadingElement>(null),savedTitle=useRef<HTMLHeadingElement>(null),shownStep=useRef(state),sheetOpened=useRef(false);
  useEffect(()=>{const previous=shownStep.current,opening=sheet&&!sheetOpened.current;shownStep.current=state;if(sheet)sheetOpened.current=true;if(!sheet||!opening&&(previous===state||previous==='queued'&&state==='posted'))return;
   const target=state==='posted'||state==='queued'?savedTitle.current:state==='review'||state==='edit'||opening?sheetTitle.current:null;target?.focus({preventScroll:true})},[state,sheet]);
- const sheetBar=sheet&&<div className="sheet-bar"><div className="sheet-bar-leading">{state==='review'?<button type="button" className="sheet-bar-button" data-sheet-cancel="" disabled={reviewing} onClick={()=>{reviewOperation.current++;setState('edit')}}>{t('Back','กลับ')}</button>:!finished&&<button type="button" className="sheet-bar-button" data-sheet-cancel="" disabled={['sending','unknown'].includes(state)} onClick={onBack}>{t('Cancel','ยกเลิก')}</button>}</div><h2 ref={sheetTitle} tabIndex={-1} className="sheet-bar-title">{state==='review'?t('Review Payment','ตรวจสอบการรับชำระ'):finished?'':t('Receive Payment','รับชำระ')}</h2><div className="sheet-bar-trailing">{state==='edit'&&draft&&reviewButton}</div></div>;
+ // R228 B4: the bar's Cancel. An untouched entry (no draft), or a step other than the entry (loading, a load error, a rejected
+ // command), leaves at once. An entry with input or a restored draft asks first (UX-R228-B4-04, orchestrator; the shared
+ // DiscardDraftConfirm action sheet): Keep Draft leaves and keeps it, Discard Draft runs discardAndLeave, and dismissing the
+ // question returns to the form. Swipe-down and Escape press the dismiss control instead (Sheet.tsx prefers
+ // [data-sheet-dismiss]), and Back runs onBack, so those leave and keep the draft. Both stay disabled while the payment is
+ // sending or its outcome is unknown.
+ const cancelSheet=()=>{if(cancelling.current)return;if(state==='edit'&&!command.current&&edited)setAskDiscard(true);else onBack()};
+ // Keep Draft: the last input is saved first (the 400 ms autosave may still be waiting), then the sheet leaves; a failed save
+ // keeps the sheet open with the draft save message.
+ async function keepAndLeave(){
+  if(cancelling.current)return;cancelling.current=true;
+  try{
+   if(state==='edit'&&!command.current&&!autosaveSuspended.current&&draft&&access.offline){
+    clearTimeout(autosaveTimer.current);
+    try{await autosaveChain.current.catch(()=>{});await access.offline.saveDraft(borrowerId,latestDraft.current)}
+    catch(error){setDraftSaveFailed(draftFailure(error));return}
+   }
+   onBack();
+  }finally{cancelling.current=false}
+ }
+ // Discard Draft: Clear Draft's steps (stop the autosave, wait for a save in flight, remove the draft) without resetting the
+ // form it is leaving, so the sheet slides away as it was; a failed delete keeps the sheet open with the message.
+ async function discardAndLeave(){
+  if(cancelling.current)return;cancelling.current=true;
+  try{
+   if(state==='edit'&&!command.current){
+    autosaveSuspended.current=true;clearTimeout(autosaveTimer.current);uploadGeneration.current++;
+    try{await autosaveChain.current.catch(()=>{});await access.offline?.remove('draft',borrowerId)}
+    catch{autosaveSuspended.current=false;setError(t('The draft could not be cleared.','ล้างร่างไม่สำเร็จ'));return}
+   }
+   onBack();
+  }finally{cancelling.current=false}
+ }
+ const sheetBar=sheet&&<div className="sheet-bar"><div className="sheet-bar-leading">{state==='review'?<button type="button" className="sheet-bar-button" data-sheet-cancel="" disabled={reviewing} onClick={()=>{reviewOperation.current++;setState('edit')}}>{t('Back','กลับ')}</button>:!finished&&<><button type="button" className="sheet-bar-button" disabled={['sending','unknown'].includes(state)} onClick={cancelSheet}>{t('Cancel','ยกเลิก')}</button>{/* UX-R228-B4-01: never shown (live-style.css), never a tab stop, hidden from assistive technology; Sheet.tsx clicks it. */}<button type="button" hidden tabIndex={-1} aria-hidden="true" data-sheet-dismiss="" disabled={['sending','unknown'].includes(state)} onClick={onBack}/>{askDiscard&&<DiscardDraftConfirm thai={thai} onClose={()=>setAskDiscard(false)} onKeep={()=>void keepAndLeave()} onDiscard={()=>void discardAndLeave()}/>}</>}</div><h2 ref={sheetTitle} tabIndex={-1} className="sheet-bar-title">{state==='review'?t('Review Payment','ตรวจสอบการรับชำระ'):finished?'':t('Receive Payment','รับชำระ')}</h2><div className="sheet-bar-trailing">{state==='edit'&&draft&&reviewButton}</div></div>;
  const savedMoment=sheet&&finished&&<div role="status" className={'payment-saved '+(state==='posted'?'is-posted':'is-queued')}><span className="payment-saved-symbol" aria-hidden="true"><Icon name={state==='posted'?'confirm':'clock'}/></span><h3 ref={savedTitle} tabIndex={-1} className="payment-saved-title">{state==='posted'?t('Payment Saved','บันทึกการรับชำระแล้ว'):t('Saved on This Device','บันทึกไว้ในอุปกรณ์แล้ว')}</h3>{savedCommand&&<p className="payment-saved-amount">{money(savedCommand.amountReceived)}</p>}{draft&&<p className="payment-saved-borrower">{draft.borrower.displayName}</p>}{savedCommand&&<p className="payment-saved-meta">{savedCommand.paymentMethod==='Cash'?t('Cash','เงินสด'):t('Bank Transfer','โอนเงิน')}{draft?.accounts.find(row=>row.id===savedCommand.cashAccountId)?.label?' · '+draft.accounts.find(row=>row.id===savedCommand.cashAccountId)!.label:''}</p>}{state==='posted'&&!access.offlineOnly&&<button type="button" className="text-action payment-saved-details" aria-expanded={sheetDetails} onClick={()=>setSheetDetails(value=>!value)}>{t('Payment Details','รายละเอียดรับชำระ')}</button>}{state==='posted'&&receiptReadError&&<p role="status">{receiptReadError}</p>}</div>;
  // UX-R225-B4-03/04: Done is the result's last control; a saved-for-sync payment says it will sync right above it.
  const savedDone=sheet&&finished&&<div className="payment-saved-end">{state==='queued'&&<p className="payment-saved-sync">{t('Will sync when connected','จะซิงค์เมื่อเชื่อมต่อ')}</p>}<button type="button" className="payment-saved-done" data-sheet-cancel="" onClick={onBack}>{t('Done','เสร็จสิ้น')}</button></div>;
- const content=<section onChangeCapture={()=>{autosaveSuspended.current=false}} className={'selected-payment'+(sheet?' in-sheet':'')} aria-label={t('Selected charges payment','รับชำระรายการที่เลือก')}>
+ const content=<section onChangeCapture={()=>{autosaveSuspended.current=false;edit()}} className={'selected-payment'+(sheet?' in-sheet':'')} aria-label={t('Selected charges payment','รับชำระรายการที่เลือก')}>
  {sheetBar}{savedMoment}
 
  <div className="payment-context">{<HeaderBack navigationKey="payment-receiving" priority={sheet?1000:undefined} disabled={['sending','unknown'].includes(state)} className="secondary-button icon-action" aria-label={t('Back to Collection','กลับไปที่งานติดตาม')} title={t('Back to Collection','กลับไปที่งานติดตาม')} onClick={onBack}><Icon name="back"/></HeaderBack>}<strong>{draft?.borrower.displayName??t('Receive Payment','รับชำระ')}</strong>{state==='edit'&&<div className="borrower-direct-actions"><RecordAction icon="clear" className="secondary-button" onClick={()=>void discardDraft()}>{t('Clear Draft','ล้างร่าง')}</RecordAction></div>}</div>
@@ -586,11 +625,11 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  {payerLearns&&<p className="field-help" role="status">{recognized?.payerFirst?t("Will be saved as this borrower's payer name.",'จะบันทึกเป็นชื่อผู้โอนของผู้กู้รายนี้'):t('Will be added as another payer for this borrower.','จะเพิ่มเป็นผู้โอนอีกคนของผู้กู้รายนี้')}</p>}
  <label className="payment-received-input"><span className="field-title">{t('Amount received','ยอดรับชำระ')}</span><input required inputMode="numeric" enterKeyHint="next" value={received} onChange={event=>{recognitionTouched.current.add('amount');legacyDraft.current=false;reviewOperation.current++;setAutoEmpty(false);if(remainder||plan)clearRemainder();setReceived(event.target.value)}}/></label>
  {recognized?.filled?.includes('amount')&&received===recognized.slipAmount&&<p className="field-help">{t('Filled from slip.','กรอกจากสลิป')}</p>}
- {amountMismatch&&<p className="field-help recognition-note" role="status">{t('Slip shows a different amount: ','สลิปแสดงยอดที่ต่างกัน: ')}{money(recognized!.slipAmount!)}. <button type="button" className="secondary-button" onClick={()=>{legacyDraft.current=false;reviewOperation.current++;if(remainder||plan)clearRemainder();setReceived(recognized!.slipAmount!)}}>{t('Use Slip Amount','ใช้ยอดตามสลิป')}</button></p>}
+ {amountMismatch&&<p className="field-help recognition-note" role="status">{t('Slip shows a different amount: ','สลิปแสดงยอดที่ต่างกัน: ')}{money(recognized!.slipAmount!)}. <button type="button" className="secondary-button" onClick={()=>{edit();legacyDraft.current=false;reviewOperation.current++;if(remainder||plan)clearRemainder();setReceived(recognized!.slipAmount!)}}>{t('Use Slip Amount','ใช้ยอดตามสลิป')}</button></p>}
  {/* RP-4/RP-10: offline above the due amount, one message (it also explains Auto-assign) with its button below. */}
  {dueOnlyOffered&&<div className="due-only-offline"><p className="field-help" id="auto-assign-help" role="status">{t('Paying forward or repaying principal needs a connection. You can still receive the due amount now.','การชำระล่วงหน้าหรือชำระเงินต้นต้องเชื่อมต่ออินเทอร์เน็ต ยังรับชำระเฉพาะยอดครบกำหนดได้')}</p><button type="button" className="secondary-button" onClick={useDueAmount}>{t('Use Due Amount','ใช้ยอดครบกำหนด')}</button></div>}
  {autoBlocked&&!dueOnlyOffered&&<p className="field-help" id="auto-assign-help">{access.offlineOnly||!online?t('Auto-assign needs a connection. Allocate each charge below.','การจัดสรรอัตโนมัติต้องเชื่อมต่ออินเทอร์เน็ต กรุณาจัดสรรแต่ละรายการด้านล่าง'):t('Enter the amount received to use Auto-assign.','กรอกยอดรับชำระก่อน จึงจะใช้การจัดสรรอัตโนมัติได้')}</p>}
- <div className="payment-selection-header allocation-summary"><button type="button" className="secondary-button allocation-auto-button" disabled={autoBlocked} aria-describedby={autoBlocked?'auto-assign-help':undefined} onClick={()=>void autoAssign()}>{t('Auto-assign','จัดสรรอัตโนมัติ')}</button><button type="button" className="secondary-button icon-action" aria-label={t('Clear Allocations','ล้างการจัดสรร')} title={t('Clear Allocations','ล้างการจัดสรร')} onClick={()=>{reviewOperation.current++;legacyDraft.current=false;clearRemainder();setAllocations([]);setSelected([]);setSelectionRows([]);setUnavailableLines([]);setChangedBalances(null);setAllMode(false)}}><Icon name="clear"/></button><output aria-live="polite"><span>{t('Received','รับชำระ')}<strong>{money(total)}</strong></span><span>{t('Allocated','จัดสรรแล้ว')}<strong>{money(allocated.toString())}</strong></span><span>{t('Remaining','คงเหลือ')}<strong>{money((BigInt(total)-allocated).toString())}</strong></span></output>{!sheet&&reviewButton}</div>
+ <div className="payment-selection-header allocation-summary"><button type="button" className="secondary-button allocation-auto-button" disabled={autoBlocked} aria-describedby={autoBlocked?'auto-assign-help':undefined} onClick={()=>void autoAssign()}>{t('Auto-assign','จัดสรรอัตโนมัติ')}</button><button type="button" className="secondary-button icon-action" aria-label={t('Clear Allocations','ล้างการจัดสรร')} title={t('Clear Allocations','ล้างการจัดสรร')} onClick={()=>{edit();reviewOperation.current++;legacyDraft.current=false;clearRemainder();setAllocations([]);setSelected([]);setSelectionRows([]);setUnavailableLines([]);setChangedBalances(null);setAllMode(false)}}><Icon name="clear"/></button><output aria-live="polite"><span>{t('Received','รับชำระ')}<strong>{money(total)}</strong></span><span>{t('Allocated','จัดสรรแล้ว')}<strong>{money(allocated.toString())}</strong></span><span>{t('Remaining','คงเหลือ')}<strong>{money((BigInt(total)-allocated).toString())}</strong></span></output>{!sheet&&reviewButton}</div>
  {reviewBlockedReason&&<p id="review-help" className="review-help" role="status">{reviewBlockedReason}</p>}
  {autoEmpty&&recognized?.autoOutcome!=='empty'&&<p className="field-help" role="status">{t('No charges are due by today, so Auto-assign allocated nothing. Allocate each charge below.','ไม่มีรายการครบกำหนดภายในวันนี้ จึงไม่ได้จัดสรรอัตโนมัติ กรุณาจัดสรรแต่ละรายการด้านล่าง')}</p>}
  {/* R110 RP-1/RP-5: the Remainder block (nothing preselected), collapsed to the choice and Change once its plan is usable. */}
@@ -616,7 +655,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  <label><span className="field-title">{t('Payment method','วิธีชำระเงิน')}</span><select required value={paymentMethod==='Net-off at Disbursement'?'':paymentMethod} onChange={event=>{recognitionTouched.current.add('method');reviewOperation.current++;setPaymentMethod(event.target.value as Command['paymentMethod'])}}><option value="" disabled>{t('Choose payment method','เลือกวิธีชำระเงิน')}</option><option value="Bank Transfer">{t('Bank Transfer','โอนเงิน')}</option><option value="Cash">{t('Cash','เงินสด')}</option></select></label>
  {slipDate&&paymentDate===slipDate&&<p className="field-summary">{t('Payment date','วันที่รับชำระ')}: <strong className="field-summary-value">{displayValue(paymentDate)}</strong> ({t('slip','สลิป')}){paymentDate!==draft.businessDate&&<> · {t('business date','วันทำการ')} {displayValue(draft.businessDate)}</>}</p>}
  <label><span className="field-title">{t('Receiving account','บัญชีรับชำระ')}</span><select required value={account} onChange={event=>{recognitionTouched.current.add('account');accountChosen.current=true;setAccount(event.target.value)}}><option value="">{t('Select account','เลือกบัญชี')}</option>{draft.accounts.map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
- {accountMismatch&&<p className="field-help recognition-note" role="status">{t('Slip shows a different account: ','สลิปแสดงบัญชีที่ต่างกัน: ')}{draft.accounts.find(row=>row.id===recognized!.slipAccountId)?.label}. <button type="button" className="secondary-button" onClick={()=>{accountChosen.current=true;setAccount(recognized!.slipAccountId!)}}>{t('Use Slip Account','ใช้บัญชีตามสลิป')}</button></p>}
+ {accountMismatch&&<p className="field-help recognition-note" role="status">{t('Slip shows a different account: ','สลิปแสดงบัญชีที่ต่างกัน: ')}{draft.accounts.find(row=>row.id===recognized!.slipAccountId)?.label}. <button type="button" className="secondary-button" onClick={()=>{edit();accountChosen.current=true;setAccount(recognized!.slipAccountId!)}}>{t('Use Slip Account','ใช้บัญชีตามสลิป')}</button></p>}
  {recognized?.accountNote&&<p className="field-help recognition-note" role="status">{recognized.accountNote==='ambiguous'?t('Slip account matches more than one account — check the receiving account.','บัญชีในสลิปตรงกับหลายบัญชี — กรุณาตรวจสอบบัญชีรับชำระ'):t('Slip account not matched — check the receiving account.','บัญชีในสลิปไม่ตรงกับบัญชีรับชำระ — กรุณาตรวจสอบบัญชีรับชำระ')}</p>}
  {bankTransfer&&<>
  <label><span className="field-title">{t('Bank reference','เลขอ้างอิงธนาคาร')}</span><input className="slip-reference" inputMode="text" enterKeyHint="next" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={120} value={bankReference} aria-invalid={referenceText!==''&&!/^[A-Z0-9]{6,100}$/.test(referenceText)} onChange={event=>{recognitionTouched.current.add('reference');setBankReference(event.target.value)}}/></label>
@@ -628,7 +667,7 @@ export function SelectedCharges({access,borrowerId,thai,onBack,onPosted,presenta
  {/* R142-UX-05/08: one status element whose text each stage replaces (Uploading → Reading → result); never moves focus. */}
  <ReceiptStatus tone={statusEmpty?null:receiptTone(stage,recognition?.phase)} className={!stage&&recognized?'recognition-note':undefined}>{stage?stageText:(recognition?.phase==='failed'?t('Slip not read — enter details manually.','อ่านสลิปไม่ได้ — กรุณากรอกรายละเอียดเอง'):recognition?.phase==='unconfirmed'?t('The slip does not show a completed transfer — enter details manually.','สลิปไม่แสดงการโอนที่สำเร็จ — กรุณากรอกรายละเอียดเอง'):recognized?<>{recognized.filled?.length?<>{t('From slip','จากสลิป')}{recognized.provider?` (${recognized.provider})`:''}: {recognized.filled.map(field=>({amount:t('amount','ยอด'),account:t('account','บัญชี'),reference:t('reference','เลขอ้างอิง'),date:t('date','วันที่')})[field]).join(', ')}. {t('Check before review.','ตรวจสอบก่อนกดตรวจสอบรายการ')}</>:t('Slip read; no empty fields to fill. Check before review.','อ่านสลิปแล้ว ไม่มีช่องว่างให้กรอก ตรวจสอบก่อนกดตรวจสอบรายการ')}{recognized.autoSkipped?' '+t('Auto-assign skipped: allocations already entered.','ไม่ได้จัดสรรอัตโนมัติ เพราะมีการจัดสรรอยู่แล้ว'):''}{recognized.autoOutcome==='empty'?' '+t('Auto-assign found no charges due by today — allocate below.','ไม่มีรายการครบกำหนดภายในวันนี้ให้จัดสรรอัตโนมัติ — กรุณาจัดสรรด้านล่าง'):recognized.autoOutcome==='failed'?' '+t('Auto-assign did not run — use Auto-assign or allocate below.','จัดสรรอัตโนมัติไม่สำเร็จ — กด จัดสรรอัตโนมัติ หรือจัดสรรด้านล่าง'):''}</>:null)}</ReceiptStatus>
  {typeof recognized?.dateNotUsed==='string'&&<p className="field-help" role="status">{recognized.dateNotUsed?endSentence(`${t('Slip date not used: ','ไม่ได้ใช้วันที่ตามสลิป: ')}${displayValue(recognized.dateNotUsed)}`):t('Slip date not used.','ไม่ได้ใช้วันที่ตามสลิป')}</p>}
- <ReceiptPicker thai={thai} attached={!!(receipt||localImage||uploadFailed||uploading)} preview={preview} busy={uploading} onPreparing={setPreparingReceipt} onPick={file=>void upload(file)} onRemove={()=>{uploadGeneration.current++;setReceipt(null);setLocalImage(null);setPreview(null);setUploadFailed(false);setUploading(false);setError('');setRecognition(null);setSlipDate(null);setTransferTime('')}}/>
+ <ReceiptPicker thai={thai} attached={!!(receipt||localImage||uploadFailed||uploading)} preview={preview} busy={uploading} onPreparing={setPreparingReceipt} onPick={file=>void upload(file)} onRemove={()=>{edit();uploadGeneration.current++;setReceipt(null);setLocalImage(null);setPreview(null);setUploadFailed(false);setUploading(false);setError('');setRecognition(null);setSlipDate(null);setTransferTime('')}}/>
  {localImage&&!receipt&&!access.offlineOnly&&<button type="button" className="secondary-button" disabled={uploading} onClick={()=>void upload(new File([localImage],'receipt',{type:localImage.type}))}>{t('Upload Saved Receipt','อัปโหลดหลักฐานที่บันทึกไว้')}</button>}
 
  </>}

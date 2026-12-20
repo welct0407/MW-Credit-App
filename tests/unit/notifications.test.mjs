@@ -22,6 +22,8 @@ function scriptedPool(content){
   // R111: v2 first; a database before V122 (an error) falls back to v1, which answers the same scripted content.
   // R118: v3 first (V132), then v2, then v1. R119: v4 first (V134), then v3. R129: v5 first (V137), then v4.
   if(sql.includes('pwa_notify_content_v5')||sql.includes('pwa_notify_content_v4')||sql.includes('pwa_notify_content_v3')||sql.includes('pwa_notify_content_v2')||sql.includes('pwa_notify_content_v1')){if(content instanceof Error)throw content;return content;}
+  // R228 B1 (V172): no badge (not a reviewer); the badge cases are in notifications-independent.test.mjs.
+  if(sql.includes('pwa_notify_badge_v1'))return[{badge:null}];
   if(sql.includes('pwa_notify_start_send_v1'))return[{started:true}];
   if(sql.includes('pwa_notify_complete_v1'))return[{state:'sent'}];
   throw Error('unexpected '+sql);
@@ -33,7 +35,7 @@ test('dispatcher passes rendered content to the transport and keeps the lease, f
  const dispatch=createNotificationDispatcher({pool,enabled:true,guardConnection:async()=>{},eligible:async()=>true,transport:async(_s,_id,options)=>{sent.push(options.content);return{kind:'accepted'};}});
  assert.deepEqual(await dispatch(),{enabled:true,claimed:1,results:[{state:'sent'}]});
  assert.deepEqual(sent,[{title:'รับชำระแล้ว ฿5,000',body:'สมชาย ใจดี'}]);
- assert.deepEqual(calls.map(c=>c.sql.match(/pwa_\w+_v\d/)[0]),['pwa_claim_notifications_v1','pwa_notify_prepare_send_v1','pwa_notify_content_v5','pwa_notify_start_send_v1','pwa_notify_complete_v1','pwa_claim_notifications_v1']);
+ assert.deepEqual(calls.map(c=>c.sql.match(/pwa_\w+_v\d/)[0]),['pwa_claim_notifications_v1','pwa_notify_prepare_send_v1','pwa_notify_content_v5','pwa_notify_badge_v1','pwa_notify_start_send_v1','pwa_notify_complete_v1','pwa_claim_notifications_v1']);
  assert.deepEqual(calls[2].args,['d1',4]);
 });
 test('R118: v3 late-charge facts reach the push; a missing v4 and v3 fall back to v2 (no late part)',async()=>{

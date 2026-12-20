@@ -48,12 +48,16 @@ const sheet=(page:Page)=>page.locator('dialog.payment-sheet');
 const receive=(page:Page)=>page.getByRole('button',{name:'Receive Payment',exact:true});
 const amount=(page:Page)=>page.getByRole('textbox',{name:/^Amount received(?: \*)?$/});
 // The amount in the autosaved draft (it saves 400 ms after the last edit, as before).
+// R228 B4: the sheet bar's Cancel and the discard question it opens (DiscardDraftConfirm, an action sheet).
+const cancelIn=(page:Page)=>sheet(page).locator('.sheet-bar-leading > button.sheet-bar-button');
+const discardSheet=(page:Page)=>page.locator('dialog.action-sheet');
+const draftCount=(page:Page)=>page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');return (await ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'payment-sheet-owner'}).list('draft')).length});
 const draftAmount=(page:Page)=>page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');return (await ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'payment-sheet-owner'}).list('draft'))[0]?.value?.received??null});
 async function openBorrower(page:Page){await openDestination(page,'Collection');await page.locator('.collection-tile-main').filter({hasText:'Sheet synthetic borrower'}).click();await expect(receive(page)).toBeVisible()}
 async function openSheet(page:Page){await receive(page).click();await expect(sheet(page)).toBeVisible();await expect(amount(page)).toBeVisible();await sheet(page).evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished)))}
 async function fillPayment(page:Page,value='10'){await amount(page).fill(value);await page.locator('.payment-allocation-row').first().getByRole('textbox',{name:/Principal for/}).fill(value);await page.getByRole('combobox',{name:/^Payment method(?: \*)?$/}).selectOption('Cash');const account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});if(!await account.inputValue())await account.selectOption('sheet-A');await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Sheet synthetic note')}
 
-test('Receive Payment opens as a modal sheet with focus inside; Escape and Cancel leave as before and the draft is kept',async({page},info)=>{
+test('Receive Payment opens as a modal sheet with focus inside; Escape leaves and keeps the draft; Cancel asks Keep or Discard (R228 B4)',async({page},info)=>{
  test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
  await setup(page);await openBorrower(page);await openSheet(page);
  expect(await sheet(page).evaluate(e=>e.matches(':modal'))).toBe(true);
@@ -65,9 +69,54 @@ test('Receive Payment opens as a modal sheet with focus inside; Escape and Cance
  // Escape with an amount entered: the sheet closes, the borrower stays, and the autosaved draft brings the amount back.
  await amount(page).fill('10');await expect.poll(()=>draftAmount(page)).toBe('10');await page.keyboard.press('Escape');await expect(sheet(page)).toHaveCount(0);await expect(receive(page)).toBeVisible();
  await openSheet(page);await expect(amount(page)).toHaveValue('10');
- // Cancel does the same.
- await amount(page).fill('20');await expect.poll(()=>draftAmount(page)).toBe('20');await sheet(page).getByRole('button',{name:'Cancel',exact:true}).click();await expect(sheet(page)).toHaveCount(0);await expect(receive(page)).toBeVisible();
- await openSheet(page);await expect(amount(page)).toHaveValue('20');
+ // R228 B4 (UX-R228-B4-04, orchestrator): with a restored draft or input, Cancel asks first in the app's action sheet: the
+ // question with Keep Draft, then Discard Draft (red), then Cancel (focused first). Dismissing it returns to the form.
+ await cancelIn(page).click();const ask=discardSheet(page);await expect(ask).toBeVisible();
+ expect(await ask.locator('.action-sheet-group').evaluateAll(groups=>groups.map(g=>Array.from(g.querySelectorAll('button')).map(b=>b.textContent)))).toEqual([['Keep Draft'],['Discard Draft'],['Cancel']]);
+ await expect(ask.getByRole('button',{name:'Cancel',exact:true})).toBeFocused();await expect(ask.getByRole('button',{name:'Discard Draft',exact:true})).toHaveClass(/action-sheet-destructive/);
+ await ask.getByRole('button',{name:'Cancel',exact:true}).click();await expect(ask).toHaveCount(0);await expect(sheet(page)).toBeVisible();await expect(amount(page)).toHaveValue('10');
+ await cancelIn(page).click();await expect(ask).toBeVisible();await page.keyboard.press('Escape');await expect(ask).toHaveCount(0);await expect(sheet(page)).toBeVisible();expect(await draftAmount(page)).toBe('10');
+ // Keep Draft leaves and keeps the draft, the last input included (saved before leaving, inside the 400 ms).
+ await amount(page).fill('25');await cancelIn(page).click();await ask.getByRole('button',{name:'Keep Draft',exact:true}).click();await expect(sheet(page)).toHaveCount(0);await expect(receive(page)).toBeVisible();
+ expect(await draftAmount(page)).toBe('25');await openSheet(page);await expect(amount(page)).toHaveValue('25');
+ // Discard Draft deletes it and leaves; the next open starts from the defaults.
+ await cancelIn(page).click();await ask.getByRole('button',{name:'Discard Draft',exact:true}).click();await expect(sheet(page)).toHaveCount(0);await expect(receive(page)).toBeVisible();
+ await expect.poll(()=>draftCount(page)).toBe(0);
+ await openSheet(page);await expect(amount(page)).toHaveValue('');await page.waitForTimeout(1000);expect(await draftCount(page)).toBe(0);
+ // An untouched form (no draft) leaves at once, without the question.
+ await cancelIn(page).click();await expect(sheet(page)).toHaveCount(0);await expect(ask).toHaveCount(0);await expect(receive(page)).toBeVisible();expect(await draftCount(page)).toBe(0);
+});
+// R228 B4 (UX-R228-B4-01): the dismiss control Escape and swipe-down press is never shown, never a tab stop and hidden from
+// assistive technology, so the bar holds Cancel, the title and Review only, and the title is not squeezed at 320 px.
+test('R228 B4 the sheet dismiss control is invisible, not focusable and takes no room from the title at 320 px, English and Thai',async({page})=>{
+ test.skip(!paymentInSheet(page),'The sheet is used under 1051 px.');
+ await page.setViewportSize({width:320,height:700});
+ await setup(page);await openBorrower(page);await openSheet(page);
+ const dismiss=sheet(page).locator('[data-sheet-dismiss]');await expect(dismiss).toHaveCount(1);await expect(dismiss).toBeHidden();
+ expect(await dismiss.evaluate(e=>({display:getComputedStyle(e).display,tabIndex:(e as HTMLElement).tabIndex,hidden:e.getAttribute('aria-hidden'),width:e.getBoundingClientRect().width}))).toEqual({display:'none',tabIndex:-1,hidden:'true',width:0});
+ await cancelIn(page).focus();await page.keyboard.press('Tab');expect(await page.evaluate(()=>document.activeElement?.hasAttribute('data-sheet-dismiss'))).toBe(false);
+ // The title keeps the width it has without the control (HEAD's bar: English "Receive Payment" is already cut at 320 px by
+ // Cancel and Review, Thai fits); the control was a 30 px box that cut it to "R…".
+ const room=()=>sheet(page).locator('.sheet-bar').evaluate(bar=>{const title=bar.querySelector('.sheet-bar-title') as HTMLElement,control=bar.querySelector('[data-sheet-dismiss]') as HTMLElement,width=title.clientWidth;
+  const parent=control.parentElement!,next=control.nextSibling;control.remove();const without=title.clientWidth;parent.insertBefore(control,next);return {text:title.textContent,same:width===without,fits:title.scrollWidth<=title.clientWidth}});
+ expect(await room()).toMatchObject({text:'Receive Payment',same:true});
+ // Escape still presses the dismiss control: the sheet leaves.
+ await page.keyboard.press('Escape');await expect(sheet(page)).toHaveCount(0);
+ await chooseLanguage(page,'ไทย');await page.locator('.collection-receive-button').click();await expect(sheet(page)).toBeVisible();await expect(cancelIn(page)).toHaveText('ยกเลิก');
+ expect(await room()).toEqual({text:'รับชำระ',same:true,fits:true});
+});
+// R228 B4 (owner): opening Receive Payment and leaving makes no draft (it was saved 400 ms after the form loaded, with the
+// receiving account filled in); a typed amount is still kept when the Partner leaves without Cancel. The sheet leaves by
+// Escape (its dismiss control), the pane from 1051 px by Back to Collection.
+test('R228 B4 opening Receive Payment and leaving makes no draft; a typed amount is kept by Back and comes back',async({page})=>{
+ await setup(page);await openBorrower(page);
+ const inSheet=paymentInSheet(page);
+ const open=async()=>{if(inSheet)await openSheet(page);else{await receive(page).click();await expect(amount(page)).toBeVisible()}};
+ const leave=async()=>{if(inSheet){await page.keyboard.press('Escape');await expect(sheet(page)).toHaveCount(0)}else await page.getByRole('button',{name:'Back to Collection',exact:true}).click();await expect(receive(page)).toBeVisible()};
+ await open();await page.waitForTimeout(1000);expect(await draftCount(page)).toBe(0);
+ await leave();await page.waitForTimeout(500);expect(await draftCount(page)).toBe(0);
+ await open();await amount(page).fill('30');await expect.poll(()=>draftAmount(page)).toBe('30');await leave();
+ await open();await expect(amount(page)).toHaveValue('30');expect(await draftCount(page)).toBe(1);
 });
 
 test('Back from Review returns to the entry with its values; Confirm Payment posts exactly one command, a double tap included; Done returns focus',async({page})=>{
@@ -129,7 +178,8 @@ test('A close request (Escape, the Android Back) steps back inside the sheet and
  await expect(page.getByRole('region',{name:'Collection charge details'})).toContainText('Sheet synthetic borrower');
 });
 
-// R225 B5 (owner, Will): swipe down dismisses the modal sheet, iOS-style, through the same [data-sheet-cancel] path as Escape.
+// R225 B5 (owner, Will): swipe down dismisses the modal sheet, iOS-style, through the same path as Escape: the dismiss control
+// ([data-sheet-dismiss], R228 B4) when the sheet has one, else [data-sheet-cancel].
 // Touch projects only (WebKit: synthetic touch records, tests/e2e/fixtures/test.ts); the moves are dispatched quickly, so a
 // short drag stays under 60 px to test the distance rule alone.
 async function dragSheet(page:Page,from:'bar'|'body',distance:number){
@@ -146,11 +196,16 @@ async function dragSheet(page:Page,from:'bar'|'body',distance:number){
 const atRest=(page:Page)=>expect.poll(()=>sheet(page).evaluate(e=>[e.style.translate,getComputedStyle(e).translate])).toEqual(['','none']);
 test.describe('swipe down to dismiss the Receive Payment sheet',()=>{
  test.beforeEach(async({page},info)=>{test.skip(!touchDevice(info)||!paymentInSheet(page),'a touch layout with the sheet (under 1051 px)');await setup(page);await openBorrower(page);await openSheet(page)});
- test('a long swipe from the bar closes the sheet as Cancel does, back to the borrower; a short drag springs back',async({page})=>{
+ test('a long swipe from the bar closes the sheet as Escape does, back to the borrower; a short drag springs back',async({page})=>{
   const height=(await sheet(page).boundingBox())!.height;
   expect(await dragSheet(page,'bar',50)).not.toBe('none');await expect(sheet(page)).toBeVisible();await atRest(page);
   await dragSheet(page,'bar',height*.6);await expect(sheet(page)).toHaveCount(0);await expect(receive(page)).toBeVisible();
   await expect(page.getByRole('region',{name:'Collection charge details'})).toContainText('Sheet synthetic borrower');
+ });
+ test('R228 B4 a swipe down leaves and keeps the typed draft (only Cancel deletes it)',async({page})=>{
+  await amount(page).fill('40');await expect.poll(()=>draftAmount(page)).toBe('40');
+  const height=(await sheet(page).boundingBox())!.height;await dragSheet(page,'bar',height*.6);await expect(sheet(page)).toHaveCount(0);
+  await openSheet(page);await expect(amount(page)).toHaveValue('40');expect(await draftCount(page)).toBe(1);
  });
  test('from the body: closes at the top; scrolled down, the drag is the scroll\'s and the sheet stays',async({page})=>{
   const height=(await sheet(page).boundingBox())!.height;
@@ -159,15 +214,15 @@ test.describe('swipe down to dismiss the Receive Payment sheet',()=>{
   await sheet(page).evaluate(e=>{e.scrollTop=0});await dragSheet(page,'body',height*.6);await expect(sheet(page)).toHaveCount(0);
  });
  test('while Cancel is disabled (as while a payment is being sent) the sheet springs back and stays',async({page})=>{
-  // SelectedCharges disables the sheet's Cancel while sending or unknown (unchanged); the queued path makes that window too
-  // short to hold here, so the control is disabled directly, as it is then.
-  await sheet(page).locator('[data-sheet-cancel]').evaluate(e=>{(e as HTMLButtonElement).disabled=true});
+  // SelectedCharges disables the sheet's Cancel and its dismiss control while sending or unknown; the queued path makes that
+  // window too short to hold here, so the dismiss control (the one the swipe presses) is disabled directly, as it is then.
+  await sheet(page).locator('[data-sheet-dismiss]').evaluate(e=>{(e as HTMLButtonElement).disabled=true});
   const height=(await sheet(page).boundingBox())!.height;expect(await dragSheet(page,'bar',height*.6)).not.toBe('none');
   await expect(sheet(page)).toBeVisible();await atRest(page);await expect(amount(page)).toBeVisible();
  });
  test('a guard that asks first: its prompt shows, and when it keeps the sheet the sheet returns to rest',async({page})=>{
   // The Cancel control's own guard runs on the click the swipe makes; a guard here is a capturing listener that asks first.
-  await sheet(page).evaluate(e=>e.addEventListener('click',event=>{if(event.target instanceof Element&&event.target.closest('[data-sheet-cancel]')&&!window.confirm('Leave this payment?')){event.preventDefault();event.stopImmediatePropagation()}},true));
+  await sheet(page).evaluate(e=>e.addEventListener('click',event=>{if(event.target instanceof Element&&event.target.closest('[data-sheet-dismiss]')&&!window.confirm('Leave this payment?')){event.preventDefault();event.stopImmediatePropagation()}},true));
   const asked:string[]=[];page.on('dialog',dialog=>{asked.push(dialog.message());void dialog.dismiss()});
   const height=(await sheet(page).boundingBox())!.height;await dragSheet(page,'bar',height*.6);
   await expect.poll(()=>asked).toEqual(['Leave this payment?']);await expect(sheet(page)).toBeVisible();await atRest(page);
@@ -241,6 +296,46 @@ test('Dashboard with no dues but money recovered from overdue: nothing due today
  expect(await tone('.dashboard-lead-collected-figure strong')).toBe(await tone('.dashboard-lead-figure'));expect(await tone('.dashboard-lead-collected-figure strong')).not.toBe('rgb(20, 108, 46)');
  await expect(page.locator('.dashboard-progress')).toHaveCount(0);
  const recovered=page.locator('.dashboard-lead-recovered');await expect(recovered.locator('span')).toHaveText('Recovered from overdue');await expect(recovered.locator('strong')).toHaveText('฿250');
+});
+
+// R228 B2 (owner, 20 December 2026): the Today's Dues bar shows at once: from the saved Collection page (as F11 for
+// /api/dashboard), from the session memory on a revisit, and it stays when the network then fails. Synthetic rows; the
+// board's own figures are 42% of ฿1,420 (the first Dashboard test above).
+const isCollectionRead=(u:URL)=>u.hostname==='mw-credit-app-read-dev-test.run.app'&&u.pathname==='/api/collection';
+async function holdCollection(page:Page){
+ const state={requests:0,release:()=>{}};const gate=new Promise<void>(done=>{state.release=done});
+ await page.route(isCollectionRead,async r=>{state.requests++;await gate;await r.fallback()});return state;
+}
+const duesLine=(page:Page)=>page.locator('.dashboard-lead-collected');
+test('Dashboard Today\'s Dues shows from the saved Collection page before a held read is answered',async({page})=>{
+ await setup(page);await openDestination(page,'Collection');await expect(page.locator('.record-group-heading')).toHaveCount(4);
+ // A reload clears the session memory; the board's first page stays saved.
+ const held=await holdCollection(page);await page.reload();
+ await openDestination(page,'Dashboard');
+ await expect.poll(()=>held.requests).toBeGreaterThan(0);
+ await expect(duesLine(page)).toHaveText('42% of ฿1,420 due today');await expect(page.locator('.dashboard-progress')).toBeVisible();
+ await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿600');
+ held.release();await expect(duesLine(page)).toHaveText('42% of ฿1,420 due today');
+});
+test('Dashboard Today\'s Dues on a revisit never shows Loading',async({page})=>{
+ await setup(page);await openDestination(page,'Dashboard');await expect(duesLine(page)).toHaveText('42% of ฿1,420 due today');
+ await openDestination(page,'Collection');await expect(page.locator('.record-group-heading')).toHaveCount(4);
+ const held=await holdCollection(page);
+ await page.evaluate(()=>{const w=window as any;w.__duesLoading=false;const check=()=>{if(document.querySelector('.dashboard-lead-progress')?.textContent?.includes('Loading'))w.__duesLoading=true};
+  new MutationObserver(check).observe(document.body,{subtree:true,childList:true,characterData:true});check()});
+ await openDestination(page,'Dashboard');await expect(duesLine(page)).toHaveText('42% of ฿1,420 due today');
+ await expect.poll(()=>held.requests).toBeGreaterThan(0);
+ expect(await page.evaluate(()=>(window as any).__duesLoading)).toBe(false);
+ held.release();await expect(duesLine(page)).toHaveText('42% of ฿1,420 due today');
+});
+test('Dashboard Today\'s Dues keeps the figure shown when the network read then fails',async({page})=>{
+ await setup(page);await openDestination(page,'Dashboard');await expect(duesLine(page)).toHaveText('42% of ฿1,420 due today');
+ let failed=0;await page.route(isCollectionRead,r=>{failed++;return r.abort('failed')});
+ await page.getByRole('button',{name:'Refresh Dashboard'}).first().click();
+ await expect.poll(()=>failed).toBeGreaterThan(0);await page.waitForTimeout(500);
+ const card=page.locator('.dashboard-lead-progress');
+ await expect(duesLine(page)).toHaveText('42% of ฿1,420 due today');await expect(card).not.toContainText('Unavailable');
+ await expect(page.locator('.dashboard-lead-collected-figure strong')).toHaveText('฿600');
 });
 
 test('A posted result whose body is not the result shape shows the error text, not a blank app',async({page})=>{

@@ -17,15 +17,18 @@ export function validateSubscription(value){
 export async function createWebPushTransport({subject,publicKey,privateKey},{request=https.request}={}){
  if(typeof subject!=='string'||!/^mailto:[^\s@]+@[^\s@]+$/.test(subject)||!publicKey||!privateKey)throw Error('invalid_push_configuration');
  const {default:webpush}=await import('web-push');
- /** @param {any} subscription @param {string} eventId @param {{timeoutMs?:number,signal?:AbortSignal,content?:{title:string,body:string}|null}} [options] */
- return async(subscription,eventId,{timeoutMs=8000,signal,content}={})=>{
+ /** @param {any} subscription @param {string} eventId @param {{timeoutMs?:number,signal?:AbortSignal,content?:{title:string,body:string}|null,badge?:number|null}} [options] */
+ return async(subscription,eventId,{timeoutMs=8000,signal,content,badge}={})=>{
   const valid=validateSubscription(subscription);
   if(!/^[0-9a-f-]{36}$/.test(eventId))throw Error('invalid_event');
   // v2 (R080): the rendered event text; anything missing or out of bounds is the generic text (sw.js limits).
   // R081: title 1..60, body 0..200; an empty body is a title-only push (English recipient, no English name).
   const text=typeof content?.title==='string'&&typeof content?.body==='string'&&content.title.length>=1&&content.title.length<=60&&content.body.length<=200?content:genericNotification();
+  // R228 B1: the recipient's Review count for the app icon badge, only as an integer from 0 to 99; otherwise no field (the
+  // service worker then leaves the badge as it is).
+  const extra=Number.isInteger(badge)&&badge>=0&&badge<=99?{badge}:{};
   try{
-   const details=webpush.generateRequestDetails({endpoint:valid.endpoint,keys:valid.keys},JSON.stringify({v:2,eventId,title:text.title,body:text.body,url:'/?notification='+eventId,tag:'mw-credit-'+eventId}),{vapidDetails:{subject,publicKey,privateKey},TTL:3600,contentEncoding:'aes128gcm',urgency:'normal',topic:hash(eventId).slice(0,32)});
+   const details=webpush.generateRequestDetails({endpoint:valid.endpoint,keys:valid.keys},JSON.stringify({v:2,eventId,title:text.title,body:text.body,url:'/?notification='+eventId,tag:'mw-credit-'+eventId,...extra}),{vapidDetails:{subject,publicKey,privateKey},TTL:3600,contentEncoding:'aes128gcm',urgency:'normal',topic:hash(eventId).slice(0,32)});
    const status=await new Promise((resolve,reject)=>{
     let settled=false;
     const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(value);};

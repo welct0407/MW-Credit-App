@@ -222,6 +222,8 @@ END $$;
 \ir Test-DevTestPartner.sql
 -- V158 (R202): the review items under the DEV command login (put, reviewer read, answer slot, waiting list, outcome, refusals, the notification event, checks), rolled back.
 \ir Test-ReviewItems.sql
+-- V172 (R228 B1): the closed-app badge read pwa_notify_badge_v1 (the shared fixture's cases, the lease fence, the capability, nothing written), rolled back.
+\ir Test-NotifyBadge.sql
 -- V159 (R209): the one closing quote (rule A equals v83, B billed interest, C remaining schedule, D refused; loan.close on B and C, rebate paths, replay, stale plan, a forced failure rolled back), rolled back.
 \ir Test-ClosingQuote.sql
 -- V162 (R211), V167 (R220): the payment account proposals v2 (real Bank Transfer history of 14 days, overdue to SCB, rotation on the last two payment days, the TTB budget fill with the 5,000 limit, rerun and insert-order stability, one or no bank, a forced failure keeps the charges and the job, v1 kept), rolled back.

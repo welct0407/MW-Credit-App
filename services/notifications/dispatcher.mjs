@@ -31,9 +31,16 @@ export function createNotificationDispatcher({pool,transport,eligible,guardConne
       catch(error){if(version===1||version>=4&&!V4_FALLBACK.has(error?.code))throw error;}}
      content=facts?renderNotification({found:facts.found,eventType:facts.event_type,language:facts.language,borrowerName:facts.borrower_name,amount:facts.amount,rebatePayee:facts.rebate_payee??null,rebatePayable:facts.rebate_payable??null,paymentMethod:facts.payment_method??null,rebateLoan:facts.rebate_loan??null,lateChargeAmount:facts.late_charge_amount??null,rebates:facts.rebates??null}):genericNotification();}
     catch{content=genericNotification();}
+    // R228 B1 (V172): the recipient's Review count for the closed app's icon badge. Best effort in its own catch: any error
+    // (a database before V172 answers 42883, before its grant 42501) or NULL (not a current reviewer, no lease) sends
+    // without a badge; the send is never deferred, failed or re-ordered by it.
+    let badge=null;
+    try{const value=(await query('SELECT public.pwa_notify_badge_v1($1::uuid,$2::bigint) AS badge',[delivery.delivery_id,delivery.lease_generation])).rows[0]?.badge;
+     badge=Number.isInteger(value)&&value>=0&&value<=99?value:null;}
+    catch{badge=null;}
     const started=(await query('SELECT public.pwa_notify_start_send_v1($1::uuid,$2::bigint,$3::bigint) AS started',[delivery.delivery_id,delivery.lease_generation,row.version])).rows[0].started;
     if(!started){results.push({state:'fenced'});continue;}
-    try{if(shouldStop()||remainingMs()<=0)throw Error('request_expired_after_send_fence');result=await transport({endpoint:row.endpoint,expirationTime:row.expires_at?new Date(row.expires_at).getTime():null,keys:{p256dh:row.p256dh,auth:row.auth}},delivery.event_id,{timeoutMs:Math.min(8000,remainingMs()),signal:signal(),content});}catch{result={kind:'network'};}
+    try{if(shouldStop()||remainingMs()<=0)throw Error('request_expired_after_send_fence');result=await transport({endpoint:row.endpoint,expirationTime:row.expires_at?new Date(row.expires_at).getTime():null,keys:{p256dh:row.p256dh,auth:row.auth}},delivery.event_id,{timeoutMs:Math.min(8000,remainingMs()),signal:signal(),content,badge});}catch{result={kind:'network'};}
    }
    if(!['accepted','expired','throttled','unavailable','network','rejected','ineligible','deferred'].includes(result.kind))throw Error('invalid_provider_result');
    const state=(await query('SELECT public.pwa_notify_complete_v1($1::uuid,$2::bigint,$3::text) AS state',[delivery.delivery_id,delivery.lease_generation,result.kind])).rows[0].state;

@@ -45,7 +45,7 @@ The owner accepted the recommendations below on 3 December 2026 ("Accept your re
 | An app sign-in alone can answer a request, without an Instagram reply. The same Partner flags decide who is a reviewer. | Accepted |
 | An answer in the app is allowed even when the Instagram message for that request was not delivered | Allowed |
 | Thai wording for "close loan" on this page is **ปิดสัญญา**, the Instagram wording (other app pages keep ปิดสินเชื่อ) | Accepted |
-| No home screen icon badge in the first version; the bottom bar count only | Accepted |
+| No home screen icon badge in the first version; the bottom bar count only (the badge arrived later: R225 B10a, R228 B1) | Accepted |
 | No Instagram note to other reviewers when a hold is cleared in the app, in the first version | Accepted |
 
 Still needed later: the owner's instruction for DEV and PROD deployment, including the integration agent catalogue revision ([AGENTS.md](../../../../AGENTS.md#hard-rules), [Release workflow](../../Rules/Release_Workflow.md)). Any further table, column or scope beyond this design needs its own authorization.

@@ -25,7 +25,8 @@ test('R202/R225 B3/B5 visibleRoutes: at most five phone tabs ending with More; a
  assert.equal(header.moreDestination('review',{businessWorkspace:true,chat:true,reviewer:true}),false);
  assert.deepEqual(ids('more',{}),['payments','referrers','expenses','upcoming','cash','management']);
  assert.equal(ids('more',{chat:false,reviewer:true}).includes('review'),false);
- assert.equal(ids('desktop',{reviewer:true}).at(-1),'review');assert.equal(ids('desktop',{}).includes('review'),false);
+ // R228 B3: the sidebar is the tab bar without More, then More's list (Review follows Borrowers, as on the iPhone).
+ assert.equal(ids('desktop',{reviewer:true})[3],'review');assert.equal(ids('desktop',{}).includes('review'),false);
  assert.equal(ids('desktop',{reviewer:true}).includes('more'),false,'no More from 1051 px');
  // The filter the shell held inline is unchanged: business pages need the business workspace, Chat a chat origin.
  assert.deepEqual(ids('mobile-bottom',{businessWorkspace:false,chat:false}),['collection','borrowers','more']);
@@ -41,10 +42,27 @@ test('R225 B3/B5 visibleRoutes: every location across businessWorkspace x chat x
   const flags={businessWorkspace,chat,reviewer},ids=location=>header.visibleRoutes(location,flags).map(route=>route.id),tabs=ids('mobile-bottom'),more=ids('more'),desktop=ids('desktop'),label=JSON.stringify(flags);
   assert.ok(tabs.length<=5,label+' at most five tabs');assert.equal(tabs.at(-1),'more',label+' More is last');
   assert.deepEqual([...tabs.filter(id=>id!=='more'),...more].sort(),[...desktop].sort(),label+' every sidebar route is a tab or a More row, once');
+  // R228 B3 (owner, 20 December 2026): the invariant, in order: the sidebar is the tab bar without More, then More.
+  assert.deepEqual(desktop,[...tabs.filter(id=>id!=='more'),...more],label+' the sidebar follows the iPhone order');
   assert.equal(tabs.includes('review')&&tabs.includes('chat'),false,label+' Chat and Review are never both tabs');
   if(chat&&reviewer)assert.equal(more[0],'chat',label+' Chat leads More');if(reviewer)assert.ok(tabs.includes('review'),label+' a reviewer has the Review tab');if(chat&&!reviewer)assert.ok(tabs.includes('chat'),label+' Chat tab');
   for(const id of ['dashboard','payments','referrers','expenses','upcoming','cash','management'])assert.equal(desktop.includes(id),businessWorkspace,label+' '+id);
   assert.equal(header.moreDestination('about',flags),true);assert.equal(header.moreDestination('notifications',flags),true);assert.equal(header.moreDestination('collection',flags),false);
+ }
+});
+
+test('R228 B3 visibleRoutes desktop: the exact sidebar order for every chat and reviewer combination, with and without the business workspace',()=>{
+ const ids=flags=>header.visibleRoutes('desktop',flags).map(route=>route.id);
+ const rest=['payments','referrers','expenses','upcoming','cash','management'];
+ const expected={
+  'false,false':['dashboard','collection','borrowers',...rest],
+  'true,false':['dashboard','collection','borrowers','chat',...rest],
+  'false,true':['dashboard','collection','borrowers','review',...rest],
+  'true,true':['dashboard','collection','borrowers','review','chat',...rest]};
+ for(const chat of [false,true])for(const reviewer of [false,true]){
+  const order=expected[chat+','+reviewer];
+  assert.deepEqual(ids({businessWorkspace:true,chat,reviewer}),order,JSON.stringify({chat,reviewer}));
+  assert.deepEqual(ids({businessWorkspace:false,chat,reviewer}),order.filter(id=>!['dashboard',...rest].includes(id)),JSON.stringify({business:false,chat,reviewer}));
  }
 });
 
@@ -53,11 +71,20 @@ test('R225 B10a navigationLayout: Cash, Partners and Others groups stand where C
  const shape=(location,sections,over={})=>header.navigationLayout(header.visibleRoutes(location,{...flags,...over}),sections).map(item=>item.kind==='route'?item.route.id:item.group.id+'['+item.group.entries.map(entry=>entry.kind==='route'?entry.route.id:entry.section.id).join(',')+']');
  const full=['cash[cash,cash-accounts,cash-position]','partners[partners,settlements,contributions]','others[assessments,analytics]'];
  assert.deepEqual(shape('more',true),['chat','payments','referrers','expenses','upcoming',...full]);
- assert.deepEqual(shape('desktop',true),['dashboard','collection','payments','borrowers','referrers','expenses','upcoming',...full,'chat','review']);
+ // R228 B3: the sidebar follows the iPhone order: the tabs (Review for a reviewer), then More (Chat first, then the rest).
+ assert.deepEqual(shape('desktop',true),['dashboard','collection','borrowers','review','chat','payments','referrers','expenses','upcoming',...full]);
  // More without command access (or before the workspace is ready): only the Cash page is left, so only the Cash group shows.
  assert.deepEqual(shape('more',false),['chat','payments','referrers','expenses','upcoming','cash[cash]']);
  // No business workspace: neither Cash nor Management is allowed, so no group shows.
- assert.deepEqual(shape('more',true,{businessWorkspace:false}),['chat']);assert.deepEqual(shape('desktop',true,{businessWorkspace:false}),['collection','borrowers','chat','review']);
+ assert.deepEqual(shape('more',true,{businessWorkspace:false}),['chat']);assert.deepEqual(shape('desktop',true,{businessWorkspace:false}),['collection','borrowers','review','chat']);
+ // R228 B3 (Echo UX-R228-B3-01): the sidebar's Accounts to Confirm row stands where More has it, after Upcoming Charges and
+ // before the Cash group, reviewer or not; without the business workspace it ends the routes.
+ const around=over=>{const items=header.navigationLayout(header.visibleRoutes('desktop',{...flags,...over}),true),index=header.accountsToConfirmAfter(items),next=items[index+1];return [items[index]?.route.id??null,next?(next.kind==='group'?next.group.id:next.route.id):null]};
+ for(const reviewer of [true,false])for(const chat of [true,false]){
+  assert.deepEqual(around({reviewer,chat}),['upcoming','cash'],JSON.stringify({reviewer,chat}));
+  assert.deepEqual(around({reviewer,chat,businessWorkspace:false}),[header.visibleRoutes('desktop',{reviewer,chat,businessWorkspace:false}).at(-1).id,null]);
+ }
+ assert.equal(header.accountsToConfirmAfter([]),-1);
  // Every section of the B9 Management group is in exactly one group, with the same id.
  const ids=header.navigationGroups.flatMap(group=>group.items).filter(id=>id!=='cash');
  assert.deepEqual([...ids].sort(),header.managementViews.map(item=>item.id).sort());

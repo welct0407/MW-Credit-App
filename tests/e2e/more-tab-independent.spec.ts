@@ -229,7 +229,9 @@ test('from 1051 px the sidebar keeps every destination and there is no More',asy
  // Review joins once the reviewer check answers, and its count after that: poll the whole list until both have arrived.
  // R225 B10a: Cash, Partners and Others are the groups' toggles (closed), in place of Cash and Management.
  const entries=()=>sidebar.locator('nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
- await expect.poll(entries,{timeout:10000}).toEqual(['Dashboard','Collection','Payments','Borrowers','Referrers','Expenses','Upcoming Charges','Cash','Partners','Others','Chat','Review, 1 to do']);
+ // R228 B3 (owner, 20 December 2026): the iPhone order: the tabs without More (Review for this reviewer), then More's list
+ // (Chat first for a reviewer with Chat).
+ await expect.poll(entries,{timeout:10000}).toEqual(['Dashboard','Collection','Borrowers','Review, 1 to do','Chat','Payments','Referrers','Expenses','Upcoming Charges','Cash','Partners','Others']);
  await expect(page.getByRole('button',{name:/^More/}).filter({visible:true})).toHaveCount(0);await expect(more(page)).toHaveCount(0);
  for(const name of ['About','Sign Out'])await expect(sidebar.getByRole('button',{name,exact:true})).toBeVisible();
  // A phone left on More that widens past 1051 px lands on a sidebar destination.
