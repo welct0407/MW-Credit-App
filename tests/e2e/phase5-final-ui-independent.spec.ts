@@ -266,7 +266,7 @@ test('R225 B10a Dashboard: the Today card, its layout, and the Gross profit labe
   await context.route('https://'+fixtureCommandHost+'/api/dashboard',r=>r.fulfill({contentType:'application/json',body:JSON.stringify(body)}));
   const nav=page.locator(mobile?'.live-bottom-nav':'#live-desktop-navigation');await nav.getByRole('button',{name:'Dashboard',exact:true}).click();const view=page.getByRole('region',{name:'Dashboard',exact:true});
   const lead=view.locator('.dashboard-lead');await expect(lead.getByRole('heading',{name:'Today',exact:true})).toHaveCSS('font-size','20px');
-  const strip=view.getByRole('region',{name:'Received',exact:true});await expect(strip).toBeVisible();await expect(view.getByRole('region',{name:'Collection',exact:true})).toBeVisible();
+  const strip=view.getByRole('region',{name:'Received',exact:true});await expect(strip).toBeVisible();/* R227 B1: the part is Today's Dues. */await expect(view.getByRole('region',{name:"Today's Dues",exact:true})).toBeVisible();
   await expect(strip.locator('dt')).toHaveText(['Total','Profit','Principal']);await expect(strip.locator('dd:not(.dashboard-today-note)')).toHaveText(['฿5,400','฿1,840','฿3,560']);
   await expect(strip.locator('.dashboard-today-note')).toHaveText('Yesterday ฿2,210');await expect(strip.locator('.dashboard-today-profit > dd').first()).toHaveCSS('color','rgb(20, 108, 46)');
   await expect(lead.locator('.dashboard-lead-duo span')).toHaveText(['Collected','Left to collect']);

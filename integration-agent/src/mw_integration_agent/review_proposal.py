@@ -162,28 +162,50 @@ def settle_enabled(config):
     return options_enabled(config) and config.get('loan_settle_options_enabled') is True
 
 
-MAX_CLOSE_CHOICES=3
+# R227 B2 (owner, 20 December 2026): up to five single loans and the choice that closes every loan (codes 4 1 to 4 6).
+MAX_CLOSE_CHOICES=6
+# R227 B2: the exact-set search covers every settle-able loan up to this many (2^8 sets); the close-all check has no limit.
+MAX_EXACT_SEARCH=8
+# R227 B2: the command service takes at most 12 codes per Review item (contract.mjs canonicalReviewItems, review_app.check);
+# the close choices get what 1, the 2 options, 3 and reject leave.
+REVIEW_CODE_LIMIT=12
+OPEN_LOAN='ยังไม่ปิดยอด'
 
 
-def close_choices(config,borrower_id,amount,today,forward,remainder,keys,plans):
+def close_choices(config,borrower_id,amount,today,forward,remainder,keys,plans,open_ids=None,cap=MAX_CLOSE_CHOICES):
     """R181: the close choices a slip above what is due offers, at most MAX_CLOSE_CHOICES: every set of settle-able loans
     whose payoff remainders add up to the remainder exactly (nothing left), and each single loan below it with the rest paid
     forward. A loan is settle-able when the plan quotes it (payoffRemainder and settlesWith; a defaulted loan, one with
     several charges today or not daily-interest has none). Each choice is offered only when its own plan read covers
     everything and settles exactly its loans with the quoted plan hashes, and every loan's Loan Close quote is readable
-    (its rebate is shown). The reads join `plans`, so planSha256 covers them. Never raises for one choice: it is left out."""
+    (its rebate is shown). The reads join `plans`, so planSha256 covers them. Never raises for one choice: it is left out.
+    R227 B2 (owner, 20 December 2026; Archie; Bell2's six loans, the slip equal to Closing amount today): the loans are
+    no longer cut to the first MAX_PRINCIPAL_OPTIONS. Close all: when every loan option of the plan is quoted, every open
+    loan (open_ids, from the facts) is among them, and their payoff remainders add up to the remainder exactly, one choice
+    closes them all; it takes a reserved place the cap never trims (and, closing the most loans, is the last line). The
+    exact-set search covers every settle-able loan when there are at most MAX_EXACT_SEARCH; the singles are trimmed from
+    the end to fit the cap. `cap` (at most MAX_CLOSE_CHOICES) is what the Review item's 12 codes leave: the singles go first;
+    with no place at all, close all is left out rather than going over."""
     from itertools import combinations
     from . import receipt_api
-    loans=[]
-    for option in sorted(forward.get('options') or [],key=lambda o:str(o.get('loanId')).encode())[:MAX_PRINCIPAL_OPTIONS]:
+    options=sorted((o for o in forward.get('options') or [] if isinstance(o,dict)),key=lambda o:str(o.get('loanId')).encode())
+    quoted=[]
+    for option in options:
         settles=option.get('settlesWith')
         if option.get('payoffRemainder') in (None,'') or not isinstance(settles,dict) or not settles.get('planHash'):continue
         try:payoff=Decimal(str(option['payoffRemainder']))
         except (InvalidOperation,ValueError):continue
-        if payoff>0 and payoff<=remainder:loans.append((str(option['loanId']),payoff,settles))
-    exact=[group for size in range(len(loans),0,-1) for group in combinations(loans,size) if sum((l[1] for l in group),Decimal(0))==remainder]
+        if payoff>0:quoted.append((str(option['loanId']),payoff,settles))
+    loans=[loan for loan in quoted if loan[1]<=remainder]
+    ids={loan[0] for loan in quoted}
+    close_all=(tuple(quoted) if len(quoted)>=2 and len(quoted)==len(options) and set(open_ids or ())<=ids
+               and sum((l[1] for l in quoted),Decimal(0))==remainder else None)
+    exact=[group for size in range(len(loans),0,-1) for group in combinations(loans,size)
+           if sum((l[1] for l in group),Decimal(0))==remainder and group!=close_all] if len(loans)<=MAX_EXACT_SEARCH else []
     rest=[(loan,) for loan in loans if loan[1]<remainder]
-    candidates=(exact+rest)[:MAX_CLOSE_CHOICES]
+    cap=max(0,min(cap,MAX_CLOSE_CHOICES))
+    reserved=[close_all] if close_all and cap>=1 else []
+    candidates=(exact+rest)[:cap-len(reserved)]+reserved
     quotes={};choices=[]
     for group in candidates:
         ids=[l[0] for l in group];left=remainder-sum((l[1] for l in group),Decimal(0))
@@ -242,6 +264,7 @@ def pay_forward_options(config,receipt,borrower_id,current,today):
     forward=pay_forward_plan(config,borrower_id,amount,today,{'forward':True,'principal':[],'loans':None})
     plans={'forward':forward}
     keys={l['id']:l.get('loan_key') for l in current.get('loans',[])}
+    open_ids={str(l['id']) for l in current.get('loans',[]) if l.get('status')==OPEN_LOAN}
     remainder=Decimal(str(forward.get('remainder','0')))
     if remainder<=0:return None
     principal,blocked=[],[]
@@ -269,8 +292,12 @@ def pay_forward_options(config,receipt,borrower_id,current,today):
     through=max((d for d in (forward.get('paidThrough') or {}).values() if isinstance(d,str)),default=None)
     uncovered=str(forward.get('uncovered','0'))
     offered=uncovered=='0' and bool(rows) and not forward.get('settles')
+    forward_line={'first':rows[0].get('chargeDate') if rows else None,'last':rows[-1].get('chargeDate') if rows else None,
+                  'through':through,'uncovered':uncovered} if rows or uncovered!='0' else None
     # R181: close choices only with the switch on (the key is absent otherwise, so today's proposals stay byte for byte).
-    close=close_choices(config,borrower_id,amount,today,forward,remainder,keys,plans) if settle_enabled(config) else []
+    # R227 B2: within the item's codes: 1 when offered, one per 2 option, 3 and reject.
+    others=(1 if forward_offered({'forward':forward_line}) else 0)+len(principal)+2
+    close=close_choices(config,borrower_id,amount,today,forward,remainder,keys,plans,open_ids,REVIEW_CODE_LIMIT-others) if settle_enabled(config) else []
     if not offered and not principal and not close:return None
     # R118: the due part's late charge (step 1 pays every due charge in full when there is a remainder), named in the
     # request as "Interest X + Late charge Y"; the key is present only when a late charge is due.
@@ -279,8 +306,7 @@ def pay_forward_options(config,receipt,borrower_id,current,today):
     late_parts={'duePrincipal':str(int(sum((Decimal(str(l.get('principal') or 0)) for l in due_lines),Decimal(0)))),
                 'dueInterest':str(int(sum((Decimal(str(l.get('interest') or 0)) for l in due_lines),Decimal(0)))),'dueLate':str(int(due_late))} if due_late>0 else {}
     return {'planSha256':plan_digest(plans),'dueTotal':str(forward.get('dueTotal')),**late_parts,'remainder':str(int(remainder)),
-            'forward':{'first':rows[0].get('chargeDate') if rows else None,'last':rows[-1].get('chargeDate') if rows else None,
-                       'through':through,'uncovered':uncovered} if rows or uncovered!='0' else None,
+            'forward':forward_line,
             'principal':principal,'blocked':blocked,**({'close':close} if close else {})}
 
 

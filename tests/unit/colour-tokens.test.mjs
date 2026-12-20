@@ -71,17 +71,6 @@ test('light text roles: 4.5:1 on #ffffff and #f2f2f7 for the signal and status c
  for(const surface of ['#ffffff','#f2f2f7'])for(const name of ['--positive','--negative','--status-partial','--status-overdue','--status-long-overdue'])assert.ok(ratio(light[name],surface)>=4.5,name+' '+light[name]+' on '+surface+' '+ratio(light[name],surface).toFixed(2));
 });
 
-// R225 B5 (owner, Will): above 100% the Dashboard bar fills the track and the part after the 100% tick is the recovery tone, a
-// lighter positive that stays 3:1 against the track (--fill-muted) in light and dark and is not the positive colour itself.
-test('recovery tone: 3:1 against the bar track light and dark, and apart from --positive',()=>{
- const light=roles(tokens.indexOf(':root {\n  color-scheme')),dark=roles(tokens.indexOf(':root {',tokens.indexOf('@media (prefers-color-scheme: dark)')));
- for(const [mode,set] of [['light',light],['dark',dark]]){
-  assert.ok(set['--positive-recovery'],mode+' --positive-recovery');
-  assert.ok(ratio(set['--positive-recovery'],set['--fill-muted'])>=3,mode+' recovery on track '+ratio(set['--positive-recovery'],set['--fill-muted']).toFixed(2));
-  assert.notEqual(set['--positive-recovery'],set['--positive'],mode);
- }
-});
-
 test('fields: the live input and textarea rule and the read-only selects use --control-edge for their border',()=>{
  const live=strip(read('live-style.css')),style=strip(read('style.css'));
  assert.match(live,/textarea\)\)\{border:1px solid var\(--control-edge\)/);

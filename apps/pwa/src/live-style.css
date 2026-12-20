@@ -1515,15 +1515,12 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .dashboard-lead-figure { margin: 0; font-size: var(--type-large-title); font-weight: 700; line-height: 1.15; color: var(--label); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .dashboard-progress { display: flex; height: 6px; margin: 4px 0 0; border-radius: 3px; overflow: hidden; background: var(--fill-muted); }
 .dashboard-progress > span { display: block; flex: none; height: 100%; border-radius: 3px; background: var(--positive); }
-/* R225 B5 (owner, Will): above 100% the track is full; a 2px tick in the card colour marks 100% and the recovery tone follows. */
-.dashboard-progress-over > span:first-child { border-radius: 3px 0 0 3px; }
-.dashboard-progress-over > .dashboard-progress-recovery { flex: 1 1 0; min-width: 0; border-left: 2px solid var(--bg-cell); border-radius: 0 3px 3px 0; background: var(--positive-recovery); }
-.dashboard-lead-note { margin: 0; font-size: var(--type-footnote); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
 /* R225 B10a item 9 (owner, Will; Echo's final spec, option 3): the card is "Today" (title 3, label colour) with two parts,
    each under a footnote-size part title: Received (owner, Will: three full-width rows, Total, Profit and Principal, the label
-   left and the 28 px figure right, hairlines between, on every width) and, after a hairline, Collection (Collected and Left to
-   collect, both 22 px, over a 10 px bar, then the percent of today's dues and the overdue line). Tabular figures; 6 px rhythm. From
-   1051 px Received is the left column and Collection the right (2:3, 32 px apart, a hairline on the right column's edge); the
+   left and the 28 px figure right, hairlines between, on every width) and, after a hairline, Today's Dues (R227 B1: Collected
+   and Left to collect, both 22 px, over a 10 px bar of today's dues only, then the percent of today's dues or "Nothing due
+   today", then the recovered row). Tabular figures; 6 px rhythm. From 1051 px Received is the left column and Today's Dues the
+   right (2:3, 32 px apart, a hairline on the right column's edge); the
    title and the counts span both. */
 .dashboard-lead { font-variant-numeric: tabular-nums; }
 .live-shell .dashboard-lead > h2.dashboard-lead-title { margin: 0 0 4px; font-size: var(--type-title3); font-weight: 600; color: var(--label); }
@@ -1546,15 +1543,16 @@ span.borrower-bcg-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap;displa
 .dashboard-lead-duo span { font-size: var(--type-footnote); color: var(--label-secondary); }
 .dashboard-lead-duo strong { font-size: var(--type-title2); font-weight: 700; line-height: 1.15; white-space: nowrap; }
 .dashboard-lead-collected-figure > strong { color: var(--positive); }
+/* R227 B1 (Echo UX-R227-B1-02): ฿0 collected reads in the label colour, as the Dashboard's other zeros. */
+.dashboard-lead-collected-figure > strong.dashboard-lead-zero { color: var(--label); }
 .dashboard-lead-duo strong.dashboard-lead-figure { color: var(--label); }
 .live-shell .dashboard-lead .dashboard-progress { height: 10px; border-radius: 5px; }
 .live-shell .dashboard-lead .dashboard-progress > span { border-radius: 5px; }
-.live-shell .dashboard-lead .dashboard-progress-over > span:first-child { border-radius: 5px 0 0 5px; }
-.live-shell .dashboard-lead .dashboard-progress-over > .dashboard-progress-recovery { border-radius: 0 5px 5px 0; }
-/* The overdue line: its words subhead, regular, in the secondary colour; its amount title 3 (20 px), semibold, line-height 1,
-   in the label colour. */
-.dashboard-lead-progress > .dashboard-lead-note { font-size: var(--type-subhead); font-weight: 400; color: var(--label-secondary); }
-.dashboard-lead-progress > .dashboard-lead-note strong { font-size: var(--type-title3); font-weight: 600; line-height: 1; color: var(--label); }
+/* R227 B1 (owner; Archie's spec): the money recovered from overdue is its own row under the dues line, after a hairline: the
+   label subhead in the secondary colour on the left, the amount title 3 in the label colour on the right, tabular figures. */
+.dashboard-lead-recovered { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-top: 8px; border-top: 1px solid var(--separator); }
+.dashboard-lead-recovered > span { font-size: var(--type-subhead); color: var(--label-secondary); }
+.dashboard-lead-recovered > strong { font-size: var(--type-title3); font-weight: 600; color: var(--label); white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (min-width: 1051px) {
   .live-shell .dashboard-lead-parts:has(> .dashboard-today) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 32px; }
   .live-shell .dashboard-lead-parts > .dashboard-today + .dashboard-lead-progress { margin-top: 0; padding: 0 0 0 32px; border-top: 0; border-left: 0.5px solid var(--separator); }

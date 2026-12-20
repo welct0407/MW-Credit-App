@@ -43,6 +43,7 @@
   "listen_port": 8000,
   "receipt_auto_payment_enabled": false,
   "receipt_forwarding_enabled": false,
+  "receipt_forwarder_dm_twin_wait_seconds": 0,
   "receipt_hold_reply_cutoff": null,
   "review_resend_cutoff": null,
   "receipt_archive_enabled": false,

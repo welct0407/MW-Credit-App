@@ -569,3 +569,111 @@ class CommandV8Tests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class GroupTwinTests(PayerBase):
+    """R227 B3: a forwarder-DM slip waits for the forwarder's group copy and yields to it; off by default."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = dict(self.config, receipt_forwarder_dm_twin_wait_seconds=180)
+        self.forbidden = Mock(side_effect=AssertionError('must not extract'))
+
+    def dm(self, mid='m1', age=0.0, sender='456'):
+        self.ingress.capture(mid, [{'message_id': mid, 'sender_id': sender, 'timestamp': time.time() - age, 'text': '',
+                                   'attachments': [{'url': 'https://scontent.fbcdn.net/' + mid, 'type': 'image'}]}])
+        self.j.ingest(self.ingress.db, 1)
+        return next(j for j in self.j.pending() if j['message_id'] == mid)
+
+    def poll_twin(self, dm_job, offset=3.0, status='VALIDATED', digest=None, sender='456', mid='g1'):
+        from mw_integration_agent.receipt_archive import source
+        sent = json.loads(dm_job['source'])['sent_at'] + offset
+        with self.j.db:
+            self.j.db.execute('''INSERT INTO receipt_jobs (id,message_id,sender_id,url,status,created_at,image_hash,source)
+                VALUES (?,?,?,?,?,?,?,?)''', ('twin-' + mid, mid, sender, '', status, time.time(), digest,
+                                              source('poll', mid, 0, sender, sent, time.time(), 'conv-1', 'att-1')))
+
+    def digest_of(self, job):
+        return hashlib.sha256(job['id'].encode()).hexdigest()
+
+    def go(self, job, extractor=None, username='partner'):
+        process(job, self.j, self.config, master(), fetch=lambda _: (b'image', self.digest_of(job)),
+                extractor=extractor or self.forbidden, identity_reader=lambda *_: {'id': job['sender_id'], 'username': username})
+        return dict(self.j.db.execute('SELECT * FROM receipt_jobs WHERE id=?', (job['id'],)).fetchone())
+
+    def test_a_fresh_forwarder_dm_waits_without_spending_an_attempt(self):
+        job = self.dm()
+        row = self.go(job)
+        self.assertEqual((row['status'], row['detail'], row['attempts']), ('PENDING', 'RECEIPT_GROUP_TWIN_WAIT', 0))
+        self.assertGreater(row['retry_after'], time.time() + 5)
+        self.assertEqual(row['image_hash'], self.digest_of(job))
+
+    def test_it_yields_to_the_group_copy_with_the_same_image(self):
+        for status in ('VALIDATED', 'REVIEW', 'REVIEW_REQUESTED'):
+            with self.subTest(status=status):
+                job = self.dm('m-' + status)
+                self.poll_twin(job, status=status, digest=self.digest_of(job), mid='g-' + status)
+                row = self.go(job)
+                self.assertEqual((row['status'], row['detail']), ('DUPLICATE', 'RECEIPT_GROUP_TWIN'))
+
+    def test_a_group_copy_still_being_processed_is_awaited_up_to_the_limit(self):
+        job = self.dm(age=300)
+        self.poll_twin(job, status='PENDING')
+        self.assertEqual(self.go(job)['detail'], 'RECEIPT_GROUP_TWIN_WAIT')
+        late = self.dm('m2', age=800)
+        self.poll_twin(late, status='PENDING', mid='g2')
+        row = self.go(late, extractor=lambda *_: slip('น.ส.อรุณี นามดี'))
+        self.assertNotEqual(row['detail'], 'RECEIPT_GROUP_TWIN_WAIT')
+
+    def test_after_the_wait_without_a_copy_it_runs_as_before(self):
+        job = self.dm(age=200)
+        row = self.go(job, extractor=lambda *_: slip('น.ส.อรุณี นามดี'))
+        self.assertNotIn(row['detail'], ('RECEIPT_GROUP_TWIN_WAIT', 'RECEIPT_GROUP_TWIN'))
+        self.assertNotEqual(row['status'], 'PENDING')
+
+    def test_a_different_image_another_sender_or_a_distant_copy_does_not_match(self):
+        for mid, kwargs in (('a', {'digest': 'other'}), ('b', {'sender': '789'}), ('c', {'offset': 500})):
+            with self.subTest(case=mid):
+                job = self.dm('m-' + mid, age=200)
+                self.poll_twin(job, mid='g-' + mid, **{'digest': self.digest_of(job), **kwargs})
+                row = self.go(job, extractor=lambda *_: slip('น.ส.อรุณี นามดี'))
+                self.assertNotEqual(row['detail'], 'RECEIPT_GROUP_TWIN')
+
+    def test_off_by_default_and_never_for_a_borrower_dm(self):
+        self.config.pop('receipt_forwarder_dm_twin_wait_seconds')
+        row = self.go(self.dm('m1'), extractor=lambda *_: slip('น.ส.อรุณี นามดี'))
+        self.assertNotEqual(row['detail'], 'RECEIPT_GROUP_TWIN_WAIT')
+        self.config['receipt_forwarder_dm_twin_wait_seconds'] = 180
+        borrower_dm = self.dm('m2', sender='123')
+        row = self.go(borrower_dm, extractor=lambda *_: slip(), username='borrower')
+        self.assertEqual(row['status'], 'VALIDATED')
+
+    def test_bad_wait_values_mean_off_and_the_wait_is_capped(self):
+        from mw_integration_agent.receipt_identity import twin_wait
+        for value, expected in ((None, 0.0), (0, 0.0), (-5, 0.0), ('x', 0.0), ([], 0.0), (True, 0.0), ('nan', 0.0),
+                                ('inf', 0.0), ('30', 30.0), (180, 180.0), (1e12, 600.0)):
+            with self.subTest(value=value):
+                self.assertEqual(twin_wait({'receipt_forwarder_dm_twin_wait_seconds': value}), expected)
+
+    def test_an_ignored_or_duplicate_group_copy_does_not_drop_the_dm(self):
+        for status in ('IGNORED', 'DUPLICATE'):
+            with self.subTest(status=status):
+                job = self.dm('m-' + status, age=200)
+                self.poll_twin(job, status=status, digest=self.digest_of(job), mid='g-' + status)
+                row = self.go(job, extractor=lambda *_: slip('น.ส.อรุณี นามดี'))
+                self.assertNotEqual(row['detail'], 'RECEIPT_GROUP_TWIN')
+
+    def test_a_future_send_time_never_waits(self):
+        from mw_integration_agent.receipt_identity import group_twin
+        job = self.dm(age=-100000)
+        self.assertIsNone(group_twin(self.config, self.j, job, time.time()))
+
+    def test_postgres_shaped_rows_are_read_by_position(self):
+        from mw_integration_agent.receipt_identity import group_twin
+        from mw_integration_agent.receipt_archive import source
+        from mw_integration_agent.state import Row
+        job = dict(self.dm(), image_hash='H')
+        sent = json.loads(job['source'])['sent_at']
+        row = Row(zip(['status', 'image_hash', 'source'], ['VALIDATED', 'H', source('poll', 'g1', 0, '456', sent + 3, time.time(), 'conv-1')]))
+        journal = Mock();journal.db.execute.return_value.fetchall.return_value = [row]
+        self.assertEqual(group_twin(self.config, journal, job, time.time()), 'DUPLICATE')
