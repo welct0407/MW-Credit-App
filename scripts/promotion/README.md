@@ -33,7 +33,7 @@ From R105 a release needs no runner edit when it fits this kind. The package is 
 - a frontend-only package may change no runtime input and no migration;
 - the live readback: the chat-era checks with the current chat rule (R102's, with the chat menu exactly Claude Opus 5.5 since R108; the R102 four-model list is refused), command and chat `cpuIdle` exactly `true` (request-based CPU since R107; an absent or `false` value is refused), and unchanged services on their pins. A later generic release therefore requires `cpu_idle = true` on command and chat: if PROD is ever rolled back to `cpu_idle = false`, the generic live readback fails by design, and that rollback needs a hand-written kind. The operator audience is `https://lm.mw-credit.com/promotion/rnnn`.
 
-**Still needs a hand-written kind (a code edit; R202 is the latest example):** a new service or role; a Terraform action other than an image or the chat settings change above (environment, scaling, IAM, VPC, a new resource) or any other change under `infrastructure/production` or `infrastructure/modules` (R106 is the example: four infrastructure files and an added chat env entry); a change to the receipt recognizer wiring; images before SQL (as R091); a new scope; a change to the chat rule; and growing the delivery allow-list.
+**Still needs a hand-written kind (a code edit; R226 is the latest example):** a new service or role; a Terraform action other than an image or the chat settings change above (environment, scaling, IAM, VPC, a new resource) or any other change under `infrastructure/production` or `infrastructure/modules` (R106 is the example: four infrastructure files and an added chat env entry); a change to the receipt recognizer wiring; images before SQL (as R091); a new scope; a change to the chat rule; and growing the delivery allow-list.
 
 ## Component versions (R144 onwards)
 
@@ -64,6 +64,24 @@ node scripts/promotion/deploy-business-hosting.mjs --apply --inputs ABSOLUTE_PRI
 ```
 
 The private root is `MW_PRIVATE_ROOT/MW-Credit-App` (default `~/.mw-private`); each receipt write is also copied to `gs://mw-credit-operator-private-737787224638/promotion-receipts/`. Keep packages there too, since the session disk is discarded.
+
+## R226 Instagram accounts and profile photos with V170, V171 and the photo bucket
+
+`schemaVersion: 41`, `release: R226`, `scope: runtime-workers-frontend`, `status: prepared|applied`, no `kindRule`. R226 (several Instagram accounts per borrower and their profile photos) needs a hand-written kind because it carries three `infrastructure/production` files and its plan creates resources and adds command env entries, which the generic kind refuses. It is the generic kind's derivation and checks (`r226HostingPlan` calls the shared generic code path with its own plan reader). Unchanged from the generic kind: the R225 baseline tag; V170 and V171 pinned to the DEV release manifest and applied first; the changed services, which must be exactly read, command and chat; the recovery pins; and the order SQL first, then the images. The source is the package commit; a later runner commit goes in `deliveryToolSource` with `deliveryToolChecks` (`node --test tests/unit/business-hosting-delivery.test.mjs`, exit 0). PROD owner windows for V170: `mw_app_prod_journal_owner` and `mw_changes_owner_prod`.
+
+- **Infrastructure.** The changes under `infrastructure/production` and `infrastructure/modules` must be exactly `infrastructure/production/ig-photos.tf`, `runtime.tf` and `tests/ig-photos.tftest.hcl` (`R226_INFRASTRUCTURE`).
+- **Plan** (`plan.counts` `{add:2, change:3, destroy:0}`, `plan.actions` `R226_PLAN_ACTIONS`: `read.image`, `command.image`, `command.igPhotoEnv`, `chat.image`, `igPhotos.bucket`, `igPhotos.commandObjectUser`). The plan must make these changes and no others:
+  - Two creates:
+    - `google_storage_bucket` `mw-credit-app-prod-ig-photos-737787224638` in `ASIA-SOUTHEAST1`, with uniform bucket-level access, public access prevention `enforced`, versioning off, soft delete 0 and `force_destroy` false;
+    - one `google_storage_bucket_iam_member` granting `roles/storage.objectUser` on that bucket to `mw-credit-app-command-prod` only.
+  - No destroy or replacement.
+  - In-place updates of exactly read, command and chat. Read and chat change only their image. Command changes its image and adds exactly `IG_PHOTO_BUCKET` (the bucket), `IG_PHOTO_PREFIX=ig-profile-photos/prod/`, `MUSE_HANDOFF_ENABLED=true`, `MUSE_CALLER_EMAIL` (a service account of the project) and `MUSE_CALLER_SUBJECT` (21 digits), all plain values. No other command env entry is added, removed or changed, and `REVIEW_APP_ENABLED` stays as it was.
+  - Muse's caller comes from the private activation tfvars (`muse_handoff`), never from Git, so the runner checks only its form.
+- **Live readback.** The generic readback, then:
+  - the five command env entries must equal the planned values, and `REVIEW_APP_ENABLED` must be unchanged;
+  - the bucket (Cloud Storage JSON API) must still have uniform access, public access prevention `enforced`, and versioning and soft delete off;
+  - its `roles/storage.objectUser` binding must be the command service account only, with no `allUsers` or `allAuthenticatedUsers` member.
+- **Generic kind.** An R226 package with `kindRule: generic-v1` is refused.
 
 ## R202 Review page promotion with V158 and the command switch file
 

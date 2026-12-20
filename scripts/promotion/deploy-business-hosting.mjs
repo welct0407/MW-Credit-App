@@ -1498,8 +1498,9 @@ export async function genericHostingPlan(m,options={}){
  return genericRuntimeHostingPlan(m,options);
 }
 // `infrastructure` (hand-written kinds on the generic derivation, R202 onwards): the exact infrastructure/production and
-// infrastructure/modules files the package carries; the plan stays image-only (no chat settings change).
-async function genericRuntimeHostingPlan(m,{requireApplied=true,git=sourceGit}={},{infrastructure=null}={}){
+// infrastructure/modules files the package carries; the plan stays image-only (no chat settings change) unless `readPlan`
+// (R226 onwards) reads the plan JSON itself and returns the exact {actions, counts} the manifest must declare.
+async function genericRuntimeHostingPlan(m,{requireApplied=true,git=sourceGit}={},{infrastructure=null,readPlan=null}={}){
  const L=m.release,facts=deriveGenericRelease(m,git);
  validateGenericSource(m,git,L);
  requireValue(exact(m.target,{projectId:project,projectNumber:'737787224638',region:'asia-southeast1',site:prodSite,database:'loan_manager_prod',connectionName:project+':asia-southeast1:mw-credit-pg-20261017',canonicalOrigin:'https://lm.mw-credit.com'}),'wrong production target');
@@ -1526,12 +1527,17 @@ async function genericRuntimeHostingPlan(m,{requireApplied=true,git=sourceGit}={
  requireValue(m.build?.sourceCommit===m.sourceCommit&&m.build.status==='SUCCESS'&&imagePattern.test(m.build.image??'')&&typeof m.build.id==='string'&&m.build.id.length>0,L+' PROD image provenance required');
  requireValue(exact(m.recognition,{activation:'enabled',url:R075_RECOGNIZER_URL}),L+' unchanged enabled receipt recognition wiring required');
  const actions=m.plan?.actions;
+ if(readPlan){
+  const expected=await readPlan(m,L,roles);
+  requireValue(exact(actions,expected.actions)&&exact(m.plan.counts,expected.counts),L+' plan.actions and plan.counts must equal the reviewed plan ('+expected.actions.join(', ')+'; '+JSON.stringify(expected.counts)+')');
+ }else{
  requireValue(Array.isArray(actions)&&actions.every(action=>typeof action==='string'&&(GENERIC_ROLES.some(role=>action===role+'.image')||(chatSettings&&action==='chat.modelsJson'))),L+' generic plan may change images only');
  const planned=await readGenericPlan(m,L,{chatSettings});
  // A chat settings change rides the chat image change (the chat service is updated once, so counts stay one per role).
  const settings=planned.includes('chat.modelsJson');
  requireValue(!settings||roles.includes('chat'),L+' generic chat settings change needs a chat image change');
  requireValue(exact(planned,[...roles.map(role=>role+'.image'),...(settings?['chat.modelsJson']:[])])&&exact(actions,planned)&&exact(m.plan.counts,{add:0,change:roles.length,destroy:0}),L+' reviewed plan must change exactly the images of '+roles.join(', ')+(chatSettings?' (and may change the chat settings)':'')+' (the plan JSON changes '+(planned.join(', ')||'nothing')+')');
+ }
  requireValue(plainObject(recovery?.services)&&exact(Object.keys(recovery.services).sort(),[...GENERIC_ROLES].sort()),L+' recovery pins exactly the five services');
  for(const role of GENERIC_ROLES)requireValue(imagePattern.test(recovery.services[role]?.image??'')&&revisionOf(role).test(recovery.services[role]?.revision??'')&&(!roles.includes(role)||recovery.services[role].image!==m.build.image),'service recovery pin required');
  if(m.status==='applied'){
@@ -1566,6 +1572,97 @@ export async function r202HostingPlan(m,options={}){
  return artifact;
 }
 export async function verifyR202LivePackage(m,options={}){await verifyGenericLivePackage(m,options);}
+// R226 (several Instagram accounts per borrower and their profile photos, V170 and V171): the generic derivation (previous
+// release tag, V170 and V171 pinned to the DEV release manifest, SQL first, then the images, recovery pins) with exactly
+// the three infrastructure files of the photo bucket and Muse's handoff, and its own plan readback: exactly two creates
+// (the private photo bucket and the command service's roles/storage.objectUser binding on it), no destroy, and in-place
+// updates of exactly read, command and chat. Read and chat change only their image; command changes its image and adds
+// exactly five env entries: IG_PHOTO_BUCKET, IG_PHOTO_PREFIX, MUSE_HANDOFF_ENABLED=true, MUSE_CALLER_EMAIL and
+// MUSE_CALLER_SUBJECT. Muse's caller comes from the private activation tfvars, so only its form is checked (a service
+// account of the project, a 21-digit subject). REVIEW_APP_ENABLED stays as it was. The live readback adds the command env
+// entries (equal to the planned values) and the bucket's settings and IAM to the generic readback.
+export const R226_SCHEMA=41;
+export const R226_INFRASTRUCTURE=Object.freeze(['infrastructure/production/ig-photos.tf','infrastructure/production/runtime.tf','infrastructure/production/tests/ig-photos.tftest.hcl']);
+export const R226_ROLES=Object.freeze(['read','command','chat']);
+export const R226_IG_PHOTO_BUCKET='mw-credit-app-prod-ig-photos-737787224638';
+export const R226_IG_PHOTO_PREFIX='ig-profile-photos/prod/';
+export const R226_COMMAND_ENV=Object.freeze(['IG_PHOTO_BUCKET','IG_PHOTO_PREFIX','MUSE_HANDOFF_ENABLED','MUSE_CALLER_EMAIL','MUSE_CALLER_SUBJECT']);
+export const R226_PLAN_ACTIONS=Object.freeze(['read.image','command.image','command.igPhotoEnv','chat.image','igPhotos.bucket','igPhotos.commandObjectUser']);
+const r226CommandMember=`serviceAccount:mw-credit-app-command-prod@${project}.iam.gserviceaccount.com`;
+const r226EnvRules=Object.freeze({IG_PHOTO_BUCKET:v=>v===R226_IG_PHOTO_BUCKET,IG_PHOTO_PREFIX:v=>v===R226_IG_PHOTO_PREFIX,MUSE_HANDOFF_ENABLED:v=>v==='true',
+ MUSE_CALLER_EMAIL:v=>typeof v==='string'&&new RegExp(`^[a-z0-9-]+@${project}\\.iam\\.gserviceaccount\\.com$`).test(v),MUSE_CALLER_SUBJECT:v=>typeof v==='string'&&/^[0-9]{21}$/.test(v)});
+const plainEnvValue=entry=>plainObject(entry)&&typeof entry.value==='string'&&(entry.value_source==null||(Array.isArray(entry.value_source)&&entry.value_source.length===0))&&entry.valueSource==null;
+export function r226KindMatches(m){return m?.schemaVersion===R226_SCHEMA&&m.release==='R226'&&m.kindRule===undefined;}
+/** The R226 plan JSON: the exact {actions, counts} it supports, or a refusal. */
+async function readR226Plan(m,L,roles){
+ requireValue(exact(roles,[...R226_ROLES]),L+' changed services must be exactly read, command and chat (the source changes '+(roles.join(', ')||'none')+')');
+ const json=await readPlanExport(m,L),seen=new Set();
+ const mark=action=>{requireValue(!seen.has(action),L+' plan repeats '+action);seen.add(action);};
+ for(const rc of json.resource_changes){
+  const actions=rc?.change?.actions,address=rc?.address??'unknown resource';
+  if(exact(actions,['no-op'])||exact(actions,['read']))continue;
+  requireValue(Array.isArray(actions)&&!actions.includes('delete'),L+' plan must destroy nothing: '+address);
+  if(exact(actions,['create'])){
+   const a=rc.change.after;
+   if(rc.type==='google_storage_bucket'){
+    requireValue(plainObject(a)&&a.name===R226_IG_PHOTO_BUCKET&&a.project===project&&a.location==='ASIA-SOUTHEAST1'&&a.uniform_bucket_level_access===true&&a.public_access_prevention==='enforced'&&a.force_destroy===false&&exact(a.versioning,[{enabled:false}])&&a.soft_delete_policy?.[0]?.retention_duration_seconds===0,
+     L+' plan bucket must be '+R226_IG_PHOTO_BUCKET+' with uniform access, public access prevention enforced, versioning and soft delete off and force_destroy false: '+address);
+    mark('igPhotos.bucket');continue;
+   }
+   if(rc.type==='google_storage_bucket_iam_member'){
+    requireValue(plainObject(a)&&a.role==='roles/storage.objectUser'&&a.member===r226CommandMember&&(a.bucket===R226_IG_PHOTO_BUCKET||(a.bucket==null&&rc.change.after_unknown?.bucket===true)),L+' plan bucket IAM must grant roles/storage.objectUser on '+R226_IG_PHOTO_BUCKET+' to the PROD command service account only: '+address);
+    mark('igPhotos.commandObjectUser');continue;
+   }
+   requireValue(false,L+' plan may create only the photo bucket and its command binding: '+address);
+  }
+  const role=/^mw-credit-app-(read|command|notify|jobs|chat)-prod$/.exec(rc?.change?.after?.name??'')?.[1];
+  requireValue(rc.type==='google_cloud_run_v2_service'&&exact(actions,['update'])&&R226_ROLES.includes(role)&&rc.change.before?.name===rc.change.after.name,L+' plan may update only the read, command and chat services: '+address);
+  if(role!=='command'){
+   const diffs=planDiffs(rc.change.before,rc.change.after,rc.change.after_unknown);
+   requireValue(diffs.length>0&&diffs.every(d=>d==='template.0.containers.0.image'),L+' plan may change only the image of '+role+': '+address+' changes '+diffs.join(', '));
+   mark(role+'.image');continue;
+  }
+  const {before,after,after_unknown:unknown}=rc.change,t=unknown?.template,c=t?.[0]?.containers?.[0];
+  requireValue(![t,t?.[0],t?.[0]?.containers,c].includes(true)&&!anyTrue(c?.env),L+' plan env unknown on command');
+  const diffs=planDiffs(withoutEnv(before),withoutEnv(after),withoutEnv(unknown));
+  requireValue(diffs.length>0&&diffs.every(d=>d==='template.0.containers.0.image'),L+' plan may change only the image and the photo env of command: '+address+' changes '+diffs.join(', '));
+  const was=envByName(envList(before)),now=envByName(envList(after));
+  requireValue(was&&now,L+' plan env unreadable on command');
+  requireValue(isDeepStrictEqual(was.get('REVIEW_APP_ENABLED')??null,now.get('REVIEW_APP_ENABLED')??null),L+' plan must keep REVIEW_APP_ENABLED unchanged');
+  const added=[...now.keys()].filter(name=>!was.has(name)),removed=[...was.keys()].filter(name=>!now.has(name)),edited=[...now.keys()].filter(name=>was.has(name)&&!isDeepStrictEqual(now.get(name),was.get(name)));
+  requireValue(exact([...added].sort(),[...R226_COMMAND_ENV].sort())&&removed.length===0&&edited.length===0,L+' plan must add exactly '+R226_COMMAND_ENV.join(', ')+' to the command env and change nothing else there: adds '+(added.join(', ')||'nothing')+', removes '+(removed.join(', ')||'nothing')+', changes '+(edited.join(', ')||'nothing'));
+  for(const name of R226_COMMAND_ENV)requireValue(plainEnvValue(now.get(name))&&r226EnvRules[name](now.get(name).value),L+' plan command '+name+' has the wrong form');
+  mark('command.image');mark('command.igPhotoEnv');
+ }
+ const planned=R226_PLAN_ACTIONS.filter(action=>seen.has(action));
+ requireValue(exact(planned,[...R226_PLAN_ACTIONS]),L+' reviewed plan must create the photo bucket and its command binding and update exactly read, command and chat (the plan JSON has '+(planned.join(', ')||'nothing')+')');
+ return {actions:[...R226_PLAN_ACTIONS],counts:{add:2,change:3,destroy:0}};
+}
+export async function r226HostingPlan(m,options={}){
+ requireValue(r226KindMatches(m)&&m.environment==='prod'&&m.scope==='runtime-workers-frontend','wrong R226 package kind');
+ return genericRuntimeHostingPlan(m,options,{infrastructure:R226_INFRASTRUCTURE,readPlan:readR226Plan});
+}
+/** Live: the generic readback, then the command photo and Muse env (as planned), the bucket's settings and its IAM. */
+export async function verifyR226LivePackage(m,options={}){
+ const L='R226';
+ await verifyGenericLivePackage(m,options);
+ const {token,request=fetch}=options,headers={Authorization:'Bearer '+token};
+ const json=await readPlanExport(m,L),planned=envByName(envList(json.resource_changes.find(x=>x?.change?.after?.name==='mw-credit-app-command-prod')?.change?.after));
+ requireValue(planned!==null,L+' planned command env unreadable');
+ const r=await request(`https://run.googleapis.com/v2/projects/${project}/locations/asia-southeast1/services/mw-credit-app-command-prod`,{redirect:'error',headers});requireValue(r.ok,'live package readback failed');
+ const live=envByName((await r.json()).template?.containers?.[0]?.env??[]);
+ requireValue(live!==null,L+' live command env unreadable');
+ for(const name of R226_COMMAND_ENV){const entry=live.get(name);requireValue(plainEnvValue(entry)&&r226EnvRules[name](entry.value)&&entry.value===planned.get(name)?.value,L+' live command '+name+' must equal the planned value');}
+ requireValue((live.get('REVIEW_APP_ENABLED')?.value??null)===(planned.get('REVIEW_APP_ENABLED')?.value??null),L+' live command REVIEW_APP_ENABLED must be unchanged');
+ const base='https://storage.googleapis.com/storage/v1/b/'+R226_IG_PHOTO_BUCKET;
+ const b=await request(base,{redirect:'error',headers});requireValue(b.ok,L+' live photo bucket readback failed');
+ const bucket=await b.json();
+ requireValue(bucket?.name===R226_IG_PHOTO_BUCKET&&bucket.projectNumber==='737787224638'&&bucket.location==='ASIA-SOUTHEAST1'&&bucket.iamConfiguration?.uniformBucketLevelAccess?.enabled===true&&bucket.iamConfiguration?.publicAccessPrevention==='enforced'&&bucket.versioning?.enabled!==true&&Number(bucket.softDeletePolicy?.retentionDurationSeconds??0)===0,
+  L+' live photo bucket must keep uniform access, public access prevention enforced and versioning and soft delete off');
+ const p=await request(base+'/iam',{redirect:'error',headers});requireValue(p.ok,L+' live photo bucket IAM readback failed');
+ const bindings=(await p.json())?.bindings;
+ requireValue(Array.isArray(bindings)&&bindings.every(x=>Array.isArray(x?.members)&&!x.members.some(member=>['allUsers','allAuthenticatedUsers'].includes(member)))&&exact(bindings.filter(x=>x.role==='roles/storage.objectUser').flatMap(x=>x.members),[r226CommandMember]),L+' live photo bucket roles/storage.objectUser must be the PROD command service account only, with no public member');
+}
 /** Live: the chat-era readback with the current chat check (R108 menu); a frontend-only package re-reads CI and the five pins. */
 export async function verifyGenericLivePackage(m,options={}){
  const L=m.release;
@@ -1598,6 +1695,7 @@ export async function verifyGenericLivePackage(m,options={}){
 // verifier (the R104 apply was refused because the old if-chain had no R104 live branch). R061 and R059 keep the default
 // operator audience (R059); a package no row matches is the legacy business package.
 export const HOSTING_KINDS=Object.freeze([
+ {kind:'R226',match:i=>r226KindMatches(i),plan:(i,o)=>r226HostingPlan(i,o),operatorRelease:()=>'R226',live:(i,o)=>verifyR226LivePackage(i,o)},
  {kind:'R202',match:i=>r202KindMatches(i),plan:(i,o)=>r202HostingPlan(i,o),operatorRelease:()=>'R202',live:(i,o)=>verifyR202LivePackage(i,o)},
  {kind:'R108',match:i=>i.schemaVersion===39&&i.release==='R108',plan:(i,o)=>r108HostingPlan(i,o),operatorRelease:()=>'R108',live:(i,o)=>verifyR108LivePackage(i,o)},
  {kind:'R107',match:i=>i.schemaVersion===38&&i.release==='R107',plan:(i,o)=>r107HostingPlan(i,o),operatorRelease:()=>'R107',live:(i,o)=>verifyR107LivePackage(i,o)},
