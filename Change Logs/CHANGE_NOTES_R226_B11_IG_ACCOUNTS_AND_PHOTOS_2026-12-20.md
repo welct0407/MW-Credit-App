@@ -74,14 +74,27 @@ CI fix round (20 December 2026):
 - Sidebar: the inner navigation list resets to its top on collapse; the collapsed icon rail scrolls as one panel, and only the expanded sidebar keeps Sign Out pinned.
 
 ## Not run
-Nothing has run yet; the batch is being built.
+Chase's re-verification and the pull request's own checks are still to come.
 
 ## Recovery
-Git baseline `main` `1abb0dce` (R225 closure). Nothing is deployed yet. After V170 is applied the new table is unused by older code, so the previous services and Hosting keep working with it present; a database-level rollback restores the verified backup ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
+Git baseline `main` `1abb0dce` (R225 closure). B11 is on DEV (see DEV deployment). After V170 is applied the new table is unused by older code, so the previous services and Hosting keep working with it present; a database-level rollback restores the verified backup ([Release recovery](../project/Documents/Rules/Release_Recovery_Runbook.md)).
 
 ## Open questions
+- Photo bucket access (open, before PROD): the new bucket also carries Google's default project-level grants (project viewers can read objects, editors and owners can manage them), while the design intends command-only access. Tighten it with an authoritative bucket policy before PROD. No photos exist yet.
 - Muse service account scope (open, deferred by the owner): `muse-secret-reader` holds project-wide Secret Manager `secretAccessor` and `viewer`, so it can read every secret, including the PROD database admin password, and its user-managed key (created 27 November 2026) never expires. On 20 December 2026 the owner deferred narrowing it ("Leave it for now"). Narrowing to the secrets Muse needs, or replacing the key with keyless identity, is still to decide. No key material and no subject number of the account is recorded in Git.
 - Forge confirms from IAM metadata that Muse's existing account is a Google service account (the repository does not record it) and notes its email and subject; the fallback is described above.
 
 ## Remaining work
 Everything: Archie's design is approved; Byte builds, Chase verifies, Echo reviews once on the local build, Forge deploys to DEV (SQL, services, Hosting, Terraform, bucket). Owner acceptance of R225 is still pending.
+
+## DEV deployment (Forge, 20 December 2026; DEV only, nothing in PROD)
+- Commit `ffccc385`. CI: Development checks run 50592263993 and Database migrations dispatch run 50592266715, both success.
+- Backup `dev-refresh-4d83574389174a1eb8853a1ddeaf2223` at V169.
+- Migration: `loan_manager_dev` went from 169 to 171 (V170 checksum 547807565, V171 checksum 872790580), 0 reconcile violations. The six-owner window opened at 06:59:08Z and was restored at 07:07:42Z; Flyway validate passed.
+- Backfill: 45 usernames, 44 linked and 1 shared username left one pending row for Will.
+- Read-role grant: SELECT on (borrower_id, state, position, photo_sha256).
+- Terraform: bucket `mw-credit-app-dev-ig-photos-737787224638` plus objectUser for the command service only; env vars IG_PHOTO_BUCKET and IG_PHOTO_PREFIX; no MUSE_* variables (Muse routes off). Activation generation 1797750603906984.
+- Revisions: read 00132-cfh, command 00150-vlj, chat 00101-9mj on image `3f9bef8e…`; notify 00038-6vq and jobs 00038-sv9 unchanged.
+- Hosting: version 0b0227c4a0cea375, release 1797750644135000, public version d441c5098701fcb16a5cbf7e.
+- Smoke checks: /health reports R226 at ffccc385; avatar and pending answer 401 unauthenticated; the Muse routes answer 404.
+- Rollback: Hosting 91e81415dd88dbc0 (release 1797623578653000); `dev.activation.before-r226-b11.tfvars` (read 00131-nsv, command 00149-jvp, chat 00100-7g2); the database backup above, since the migrations are forward-only.
