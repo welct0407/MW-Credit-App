@@ -41,6 +41,22 @@ test('stages.json names the check runs the workflows produce and the paths that 
   assert.throws(() => loadStages('nope'), /Unknown workflow/);
 });
 
+// R230: the e2e stage lists exactly the job names ci.yml makes: three Chromium shards and, per WebKit device, its
+// `shards` count (iPhone four, each iPad three), the shards past three added by `include` entries for that device. The
+// iPhone splits by measured seconds (`split: weighted`, scripts/ci/shard-files.mjs), the iPads by --shard (`split: count`).
+test('the e2e checks match the workflow matrix: three Chromium shards, four iPhone and three per iPad', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const devices = [...workflow.matchAll(/^ {10}- \{ label: ([^,]+), key: (\w), project: ([\w-]+), shards: (\d), split: (count|weighted) \}$/gm)].map(([, label, key, project, shards, split]) => ({ label, key, project, shards: Number(shards), split }));
+  assert.deepEqual(devices.map((d) => [d.key, d.shards, d.split]), [['w', 4, 'weighted'], ['p', 3, 'count'], ['l', 3, 'count']]);
+  for (const d of devices) for (let n = 4; n <= d.shards; n++)
+    assert.ok(workflow.includes(`          - device: { label: ${d.label}, key: ${d.key}, project: ${d.project}, shards: ${d.shards}, split: ${d.split} }\n            shard: ${n}\n`), `include entry for ${d.key}${n}`);
+  const expr = (name) => `$\{{ matrix.${name} }}`;
+  assert.ok(workflow.includes(`SHARD: ${expr('shard')}/${expr('device.shards')}`) && workflow.includes(`SPLIT: ${expr('device.split')}`) && workflow.includes(`(shard ${expr('device.key')}${expr('shard')} of ${expr('device.shards')})`));
+  assert.ok(workflow.includes('node scripts/ci/shard-files.mjs --project "$PROJECT" --shard "$SHARD" --out "$RUNNER_TEMP/shard-files.txt"') && workflow.includes('--test-list="$RUNNER_TEMP/shard-files.txt"') && workflow.includes('npx playwright test --project="$PROJECT" --shard="$SHARD"'));
+  const names = [1, 2, 3].map((n) => `e2e (shard ${n} of 3)`).concat(devices.flatMap((d) => Array.from({ length: d.shards }, (_, i) => `e2e ${d.label} WebKit (shard ${d.key}${i + 1} of ${d.shards})`)));
+  assert.deepEqual(stages.e2e.checks, names);
+});
+
 test('parseNeeded reads name=bool pairs', () => {
   assert.deepEqual(parseNeeded('check=true,lint=false, e2e=true'), { check: true, lint: false, e2e: true });
   assert.deepEqual(parseNeeded(''), {});
@@ -131,9 +147,10 @@ test('variantOf and evidenceName for every check named in stages.json', () => {
     ['ci', 'e2e', 'e2e (shard 1 of 3)', '1', `evidence-ci-e2e-${h}-1`],
     ['ci', 'e2e', 'e2e (shard 2 of 3)', '2', `evidence-ci-e2e-${h}-2`],
     ['ci', 'e2e', 'e2e (shard 3 of 3)', '3', `evidence-ci-e2e-${h}-3`],
-    ['ci', 'e2e', 'e2e iPhone WebKit (shard w1 of 3)', 'w1', `evidence-ci-e2e-${h}-w1`],
-    ['ci', 'e2e', 'e2e iPhone WebKit (shard w2 of 3)', 'w2', `evidence-ci-e2e-${h}-w2`],
-    ['ci', 'e2e', 'e2e iPhone WebKit (shard w3 of 3)', 'w3', `evidence-ci-e2e-${h}-w3`],
+    ['ci', 'e2e', 'e2e iPhone WebKit (shard w1 of 4)', 'w1', `evidence-ci-e2e-${h}-w1`],
+    ['ci', 'e2e', 'e2e iPhone WebKit (shard w2 of 4)', 'w2', `evidence-ci-e2e-${h}-w2`],
+    ['ci', 'e2e', 'e2e iPhone WebKit (shard w3 of 4)', 'w3', `evidence-ci-e2e-${h}-w3`],
+    ['ci', 'e2e', 'e2e iPhone WebKit (shard w4 of 4)', 'w4', `evidence-ci-e2e-${h}-w4`],
     ['ci', 'e2e', 'e2e iPad portrait WebKit (shard p1 of 3)', 'p1', `evidence-ci-e2e-${h}-p1`],
     ['ci', 'e2e', 'e2e iPad portrait WebKit (shard p2 of 3)', 'p2', `evidence-ci-e2e-${h}-p2`],
     ['ci', 'e2e', 'e2e iPad portrait WebKit (shard p3 of 3)', 'p3', `evidence-ci-e2e-${h}-p3`],
@@ -151,8 +168,8 @@ test('variantOf and evidenceName for every check named in stages.json', () => {
   for (const [, , , , name] of names) assert.doesNotMatch(name, /["':<>|*?\\/\r\n ]/);
 });
 
-test('e2e is reused only with evidence for all twelve shards (Chromium, iPhone and iPad WebKit), which may come from different runs', async () => {
-  const partial = table(Object.fromEntries(E2E.slice(0, 11).map((c) => [c, ev(c)])));
+test('e2e is reused only with evidence for all thirteen shards (three Chromium, four iPhone and three for each iPad WebKit; R230), which may come from different runs', async () => {
+  const partial = table(Object.fromEntries(E2E.slice(0, 12).map((c) => [c, ev(c)])));
   const missing = await decide(stages, { e2e: true }, partial.getEvidence);
   assert.equal(missing.e2e.run, true);
   assert.equal(missing.e2e.reason, 'no evidence');
@@ -160,8 +177,8 @@ test('e2e is reused only with evidence for all twelve shards (Chromium, iPhone a
   const covered = await decide(stages, { e2e: true }, all.getEvidence);
   assert.equal(covered.e2e.run, false);
   assert.equal(covered.e2e.reason, 'reused');
-  assert.deepEqual(covered.e2e.evidence.map((e) => e.runId), [7, 7, 9, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
-  assert.equal(evidenceLine(covered), 'e2e: run 7 @abcdef0 (1,2,w1,w2,w3,p1,p2,p3,l1,l2,l3), run 9 @1234567 (3)');
+  assert.deepEqual(covered.e2e.evidence.map((e) => e.runId), [7, 7, 9, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
+  assert.equal(evidenceLine(covered), 'e2e: run 7 @abcdef0 (1,2,w1,w2,w3,w4,p1,p2,p3,l1,l2,l3), run 9 @1234567 (3)');
   // A missing first shard stops the stage without asking for the others.
   const first = table(Object.fromEntries(E2E.slice(1).map((c) => [c, ev(c)])));
   await decide(stages, { e2e: true }, first.getEvidence);
@@ -186,10 +203,10 @@ test('summarize renders one row per stage and cites the runs; the evidence outpu
   const result = await decide(stages, { check: true, e2e: true, terraform: true }, rows.getEvidence);
   const text = summarize(result);
   assert.ok(text.includes('| check | skip | reused | [run 120](https://example.invalid/runs/120) @abcdef0 |'));
-  assert.ok(text.includes('| e2e | skip | reused | [run 123](https://example.invalid/runs/123) @abcdef0 (1,2,3,w1,w2,w3,p1,p2,p3,l1,l2,l3) |'));
+  assert.ok(text.includes('| e2e | skip | reused | [run 123](https://example.invalid/runs/123) @abcdef0 (1,2,3,w1,w2,w3,w4,p1,p2,p3,l1,l2,l3) |'));
   assert.ok(text.includes('| terraform | run | no evidence |  |'));
   assert.ok(text.includes('| lint | skip | not needed |  |'));
-  assert.equal(evidenceLine(result), 'check: run 120 @abcdef0; e2e: run 123 @abcdef0 (1,2,3,w1,w2,w3,p1,p2,p3,l1,l2,l3)');
+  assert.equal(evidenceLine(result), 'check: run 120 @abcdef0; e2e: run 123 @abcdef0 (1,2,3,w1,w2,w3,w4,p1,p2,p3,l1,l2,l3)');
   const database = await decide(loadStages('database'), { rebuild: true }, async (_s, check) => ev(check, 5));
   assert.equal(evidenceLine(database), 'rebuild: run 5 @abcdef0 (migrations,receiving,phase5,phase8)');
 });

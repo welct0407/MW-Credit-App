@@ -3070,3 +3070,14 @@ test('R108 live readback: R107\'s checks with the chat menu exactly Claude Opus 
  await verifyR107LivePackage(r107.m,r107Options(r107Good));
  await assert.rejects(verifyR107LivePackage(r107.m,r107Options({...r107Good,models:r108Models})),/R107 live chat models must be Claude Opus 5.5 \(default\) and the three Gemini models/);
 });
+
+// R230: the iPhone WebKit job has four shards ("of 4") and each iPad three ("of 3"). The runner gates the three Chromium
+// e2e shards by name; the WebKit device jobs in the same run, in any mix of shard counts, neither satisfy nor block it.
+test('R230 validateR074Ci accepts an e2e run with three Chromium, four iPhone and three plus three iPad WebKit shards',async t=>{
+ const {m,source,tool}=await r074Package(t),git=r071Git({source,tool}),ci=structuredClone(m.applicationCi);
+ const webkit=[1,2,3,4].map(n=>`e2e iPhone WebKit (shard w${n} of 4)`).concat(['p','l'].flatMap(k=>[1,2,3].map(n=>`e2e iPad ${k==='p'?'portrait':'landscape'} WebKit (shard ${k}${n} of 3)`)));
+ ci.runs[22].jobs.push(...webkit.map(name=>({name,conclusion:'success'})));
+ assert.deepEqual(Object.keys(validateR074Ci(ci,m,git).ci),['check','e2e (shard 1 of 3)','e2e (shard 2 of 3)','e2e (shard 3 of 3)','terraform']);
+ const extra=structuredClone(ci);extra.ci.jobs['e2e iPhone WebKit (shard w4 of 4)']={runId:22,headSha:extra.ci.jobs['e2e (shard 1 of 3)'].headSha};
+ assert.throws(()=>validateR074Ci(extra,m,git),/R074 ci CI jobs must be exactly/);
+});

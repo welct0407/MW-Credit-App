@@ -320,13 +320,23 @@ jobs:
       fail-fast: false
       matrix:
         device:
-          - { label: iPhone, key: w, project: mobile-webkit }
-          - { label: iPad portrait, key: p, project: tablet-webkit-portrait }
-          - { label: iPad landscape, key: l, project: tablet-webkit-landscape }
+          - { label: iPhone, key: w, project: mobile-webkit, shards: 4, split: weighted }
+          - { label: iPad portrait, key: p, project: tablet-webkit-portrait, shards: 3, split: count }
+          - { label: iPad landscape, key: l, project: tablet-webkit-landscape, shards: 3, split: count }
         shard: [1, 2, 3]
+        # R230: the iPhone runs about twice as long as an iPad (run 50707215972: 4157 s
+        # of tests against 2100 to 2300), so it alone gets a fourth shard. The entry must
+        # repeat the iPhone device exactly; `shards` sets the name and the shard total.
+        # `split: count` is Playwright's --shard (equal test counts); `split: weighted`
+        # gives each shard whole spec files by measured seconds (scripts/ci/shard-files.mjs,
+        # weights in scripts/ci/webkit-shard-weights.json), as an iPhone test in the
+        # payment and phase5-borrower files costs about three times one elsewhere.
+        include:
+          - device: { label: iPhone, key: w, project: mobile-webkit, shards: 4, split: weighted }
+            shard: 4
     # The device key (w, p, l) keeps each shard's evidence name distinct from
     # the Chromium shards' and from the other devices'.
-    name: e2e ${{ matrix.device.label }} WebKit (shard ${{ matrix.device.key }}${{ matrix.shard }} of 3)
+    name: e2e ${{ matrix.device.label }} WebKit (shard ${{ matrix.device.key }}${{ matrix.shard }} of ${{ matrix.device.shards }})
     env:
       PLAYWRIGHT_WEBKIT: '1'
     steps:
@@ -334,7 +344,7 @@ jobs:
         with: { persist-credentials: false }
       - name: Evidence key
         id: evidence
-        run: node scripts/ci/reuse-evidence.mjs --hash --workflow ci --stage e2e --check "e2e ${{ matrix.device.label }} WebKit (shard ${{ matrix.device.key }}${{ matrix.shard }} of 3)" --out "$RUNNER_TEMP/evidence/{name}.json"
+        run: node scripts/ci/reuse-evidence.mjs --hash --workflow ci --stage e2e --check "e2e ${{ matrix.device.label }} WebKit (shard ${{ matrix.device.key }}${{ matrix.shard }} of ${{ matrix.device.shards }})" --out "$RUNNER_TEMP/evidence/{name}.json"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -383,7 +393,20 @@ jobs:
           mkdir -p ~/.config/fontconfig
           printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' '<fontconfig>' '<alias binding="strong"><family>sans-serif</family><prefer><family>Liberation Sans</family></prefer></alias>' '<alias binding="strong"><family>Helvetica</family><prefer><family>Liberation Sans</family></prefer></alias>' '</fontconfig>' > ~/.config/fontconfig/fonts.conf
           fc-match sans-serif
-      - run: npx playwright test --project=${{ matrix.device.project }} --shard=${{ matrix.shard }}/3
+      # The weighted list is written outside the checkout (the next step needs it clean);
+      # shard-files.mjs checks that Playwright lists exactly its files from it.
+      - name: Playwright tests
+        env:
+          PROJECT: ${{ matrix.device.project }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.device.shards }}
+          SPLIT: ${{ matrix.device.split }}
+        run: |
+          if [ "$SPLIT" = weighted ]; then
+            node scripts/ci/shard-files.mjs --project "$PROJECT" --shard "$SHARD" --out "$RUNNER_TEMP/shard-files.txt"
+            npx playwright test --project="$PROJECT" --test-list="$RUNNER_TEMP/shard-files.txt"
+          else
+            npx playwright test --project="$PROJECT" --shard="$SHARD"
+          fi
       - name: Specs leave the checkout clean
         run: git diff --exit-code --stat && test -z "$(git status --porcelain)"
       - name: Keep traces and report for failed or flaky tests
