@@ -61,6 +61,21 @@ export function deviceClass(info:ProjectInfo):DeviceClass{
 export const touchDevice=(info:ProjectInfo)=>deviceClass(info)!=='computer';
 /** Integration tests that need one browser (SDK, worker, storage, two tabs) run on desktop-chromium only. */
 export const runsOnce=(info:ProjectInfo)=>info.project.name==='desktop-chromium';
+/**
+ * R229 (orchestrator decision D): a test of data, command, sync or draft logic that reads no viewport, project or layout runs
+ * on one computer and one phone: desktop-chromium (the pane layout, Chromium) and mobile-webkit (the stacked layout and sheet,
+ * WebKit). The iPad and Android projects add no coverage to it. Tests that touch the sheet versus pane split, swipes, scrolling,
+ * sticky bars or the layout keep every project. Use: test.skip(!logicTier(test.info()),LOGIC_TIER).
+ */
+export const logicTier=(info:ProjectInfo)=>info.project.name==='desktop-chromium'||info.project.name==='mobile-webkit';
+export const LOGIC_TIER='Layout-independent logic: desktop-chromium and mobile-webkit run it (R229)';
+/**
+ * R229 (owner decision, 20 December 2026): Android is not a supported device. The mobile-chromium project (Pixel 7) runs
+ * only the specs listed in playwright.config.ts, and in them only the tests that need Chromium touch, CDP or a phone layout
+ * that only Chromium reaches (specs that launch Chromium directly). Use: test.skip(android(test.info()),ANDROID).
+ */
+export const android=(info:ProjectInfo)=>info.project.name==='mobile-chromium';
+export const ANDROID='Android is not a supported device; the other projects run this test (R229)';
 const width=(page:Page)=>page.viewportSize()!.width;
 export function layout(page:Page):Layout{const w=width(page);return w<=767?'phone':w<=1050?'tablet':w<=1199?'compact':'desktop'}
 /** List and record stacked, bottom navigation and drawer: 1050px and narrower. */

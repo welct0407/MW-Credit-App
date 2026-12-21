@@ -1,4 +1,4 @@
-import {test,expect,type Page} from './fixtures/test';
+import {test,expect,type Page,logicTier,LOGIC_TIER} from './fixtures/test';
 import {chooseLanguagePreservingForm,routeSyntheticPreferences} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 let server:ChildProcess,base:string;
@@ -68,7 +68,7 @@ const holdWrites=(s:State)=>{s.hold=new Promise<void>(done=>{s.release=()=>{s.ho
 const recordToasts=(page:Page)=>page.evaluate(()=>{const w=window as any;w.__toasts=[];const node=document.querySelector('p.sync-toast.late-charge-toast')!;new MutationObserver(()=>{const text=node.textContent??'';if(text&&w.__toasts.at(-1)!==text)w.__toasts.push(text)}).observe(node,{childList:true,characterData:true,subtree:true})});
 const toastsSeen=(page:Page)=>page.evaluate(()=>(window as any).__toasts as string[]);
 
-test('Collection row: late charge line only for what the row carries; a tap applies at once (no Confirm) and the toast shows the change',async({page})=>{
+test('Collection row: late charge line only for what the row carries; a tap applies at once (no Confirm) and the toast shows the change',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  const a=chargeRow(page,'Late loan A'),b=chargeRow(page,'Late loan B'),c=chargeRow(page,'Late loan C');
  await expect(toast(page)).toHaveClass(/idle/);await expect(toast(page)).toHaveAttribute('role','status');await expect(toast(page)).toHaveAttribute('aria-live','polite');
@@ -94,7 +94,7 @@ test('Collection row: late charge line only for what the row carries; a tap appl
  expect(s.operations[3].inputs.lateChargeDue).toBe('20');
 });
 
-test('Collection row: buttons are disabled with aria-busy while a command is in flight; two quick taps are two sequential commands with fresh versions',async({page})=>{
+test('Collection row: buttons are disabled with aria-busy while a command is in flight; two quick taps are two sequential commands with fresh versions',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  const a=chargeRow(page,'Late loan A'),line=a.locator('.charge-late-line');
  // In flight: every late-charge button of the list is disabled and the row's line is busy.
@@ -168,7 +168,7 @@ test('Collection row: a refusal shows the refusal text in the toast (class refus
 });
 
 // R134 (owner, 7 November 2026): +50 applied on the server, the answer lost, the screen kept the old figure, the next tap added 100.
-test('Collection row: a +50 the server applied but whose answer was lost is reconciled at once and shown; the next tap sends 100 from 50',async({page})=>{
+test('Collection row: a +50 the server applied but whose answer was lost is reconciled at once and shown; the next tap sends 100 from 50',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  s.applyDrop=true;await recordToasts(page);await (await increase(chargeRow(page,'Late loan A'))).click();
  await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿50');expect(await toastsSeen(page)).toContain('Checking late charge…');
@@ -179,7 +179,7 @@ test('Collection row: a +50 the server applied but whose answer was lost is reco
  expect(s.operations.map(o=>o.inputs.lateChargeDue)).toEqual(['50','100']);expect(s.operations[1].expectedVersion).toBe('ver-lc-c0-1');
 });
 
-test('Collection row: a tap from a stale figure sends nothing, names the server figure and refreshes the row',async({page})=>{
+test('Collection row: a tap from a stale figure sends nothing, names the server figure and refreshes the row',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  // The charge changed elsewhere after the list loaded: the row still shows no late charge.
  s.late['lc-c0'].due=50;s.late['lc-c0'].version+=1;
@@ -192,7 +192,7 @@ test('Collection row: a tap from a stale figure sends nothing, names the server 
 
 // R134 (Chase, DEV): the remembered record has the screen's figure but an old version, so the stale-base guard passes and
 // the version check refuses the one POST; the outcome is the stale one with the server's figure, not "Could not apply".
-test('Collection row: a remembered read-back at an old version is refused once (source_conflict), shown as "Not changed" with the server figure, and the row refreshes',async({page})=>{
+test('Collection row: a remembered read-back at an old version is refused once (source_conflict), shown as "Not changed" with the server figure, and the row refreshes',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  await (await increase(chargeRow(page,'Late loan A'))).click();await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿50');
  // Changed elsewhere: the read-back remembers ฿50 at version 1, the server now holds ฿100 at version 2.
@@ -206,7 +206,7 @@ test('Collection row: a remembered read-back at an old version is refused once (
  await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿150');expect(s.operations[2]).toMatchObject({expectedVersion:'ver-lc-c0-2',inputs:{lateChargeDue:'150'}});
 });
 
-test('Collection row: buttons are hidden offline and return online',async({page})=>{
+test('Collection row: buttons are hidden offline and return online',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  await expect(page.locator('.charge-late-line')).toHaveCount(3);
  await page.context().setOffline(true);
@@ -216,7 +216,7 @@ test('Collection row: buttons are hidden offline and return online',async({page}
  expect(s.operations).toHaveLength(0);
 });
 
-test('Charge details: a +50 the server applied but whose answer was lost never shows the old figure again and the next tap sends 150 from 100 (LC-SYNC-6)',async({page})=>{
+test('Charge details: a +50 the server applied but whose answer was lost never shows the old figure again and the next tap sends 150 from 100 (LC-SYNC-6)',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  await openDetails(page,'Late loan B');
  const value=page.locator('dd.late-charge-value');await expect(value).toContainText('฿50');
@@ -232,7 +232,7 @@ test('Charge details: a +50 the server applied but whose answer was lost never s
  expect(s.operations.map(o=>o.inputs.lateChargeDue)).toEqual(['100','150']);expect(s.operations[1].expectedVersion).toBe('ver-lc-c1-1');
 });
 
-test('Charge details: a remembered record at an old version is refused once (source_conflict), shown as "Not changed" with the server figure, and the record refreshes',async({page})=>{
+test('Charge details: a remembered record at an old version is refused once (source_conflict), shown as "Not changed" with the server figure, and the record refreshes',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  await openDetails(page,'Late loan B');
  const value=()=>page.locator('dd.late-charge-value');await expect(value()).toContainText('฿50');
@@ -248,7 +248,7 @@ test('Charge details: a remembered record at an old version is refused once (sou
  await expect(toast(page)).toHaveText('Late charge +฿50 · now ฿150');expect(s.operations[1]).toMatchObject({expectedVersion:'ver-lc-c1-1',inputs:{lateChargeDue:'150'}});
 });
 
-test('Charge details: the late charge sits with a stepper and shows paid and remaining; a tap applies at once with a toast; offline the buttons are disabled',async({page})=>{
+test('Charge details: the late charge sits with a stepper and shows paid and remaining; a tap applies at once with a toast; offline the buttons are disabled',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  await openDetails(page,'Late loan B');
  const value=page.locator('dd.late-charge-value');
@@ -304,7 +304,7 @@ test('Charge edit page: the Late charge field steps by 50, stops at the paid flo
  expect(s.operations[0]).toMatchObject({operation:'charge.update',targetId:'lc-c1',expectedVersion:'ver-lc-c1-0',inputs:{loanId:'lc-L-lc-c1',principalDue:'100',interestDue:'10',lateChargeDue:'20'}});
 });
 
-test('Charge edit page: a charge with no late charge shows 0 and Confirm reads "Late charge ฿0 → ฿50"',async({page})=>{
+test('Charge edit page: a charge with no late charge shows 0 and Confirm reads "Late charge ฿0 → ฿50"',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  await openDetails(page,'Late loan A');await page.getByRole('button',{name:'Edit Charge',exact:true}).click();
  const field=page.locator('input[data-field="lateChargeDue"]');await expect(field).toHaveValue('0');await expect((await decrease(page.locator('form')))).toBeDisabled();
@@ -344,7 +344,7 @@ test('Receive payment: the third Late charge input appears only on a charge that
  expect(s.posts[0].schemaVersion).toBe(11);expect(s.posts[0].amountReceived).toBe('30');expect(s.posts[0].allocations[0]).toMatchObject({lateCharge:'20',expectedLateChargeRemaining:'50'});
 });
 
-test('Charge edit page: a server refusal of the changed late charge asks for a refresh',async({page})=>{
+test('Charge edit page: a server refusal of the changed late charge asks for a refresh',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  await openDetails(page,'Late loan B');await page.getByRole('button',{name:'Edit Charge',exact:true}).click();
  const field=page.locator('input[data-field="lateChargeDue"]');await (await increase(page.locator('form'))).click();await expect(field).toHaveValue('100');

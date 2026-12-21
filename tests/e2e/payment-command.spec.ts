@@ -1,7 +1,7 @@
 import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences,paymentPosted,paymentInSheet,leavePayment,paymentQueued,editPayment} from './live-controls';
 function preparedWire(value:any){const{data,...metadata}=value;return{...metadata,schemaVersion:2,generation:'fixture-'+value.domain,nextCursor:null,patches:Object.entries(data??{}).map(([key,value])=>({key,mode:'replace',value}))}}
 
-import {test,expect,touchSession} from './fixtures/test';
+import {test,expect,logicTier,LOGIC_TIER} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 import sharp from 'sharp';
 import {randomBytes,createHash} from 'node:crypto';
@@ -81,7 +81,7 @@ test('G07 queued unknown outcome keeps immutable request and reconciles before r
 
 // DB-LOCK-01 / W4-UX-02: a 409 command_busy is a known non-outcome. The form shows the busy state (not
 // "Outcome unknown", not a rejection) and the coordinator resends the identical request automatically.
-test('W4 busy command shows the busy state and is retried automatically with the same request',async({page})=>{
+test('W4 busy command shows the busy state and is retried automatically with the same request',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const posts:any[]=[],events:string[]=[];let recorded=false;
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{
  const path=new URL(r.request().url()).pathname;
@@ -136,7 +136,7 @@ test('G07 removed delayed upload cannot revive receipt and Posted retains notes 
 
 // R078 follow-up: an online own payment whose upload descriptor (sha256, size) matches the picked file shows and stores
 // the receipt without downloading it; the payment's offline media key holds it with savedAt = receiptAt.
-test('An online own payment with a matching receipt is shown and stored for the payment without a download',async({page})=>{
+test('An online own payment with a matching receipt is shown and stored for the payment without a download',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVhQAAAAASUVORK5CYII=','base64'),sha256=createHash('sha256').update(png).digest('hex'),receiptAt='2026-10-08T05:00:00.000Z';
  let postedBody:any,receiptGets=0;
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{
@@ -161,7 +161,7 @@ test('An online own payment with a matching receipt is shown and stored for the 
 
 for(const width of [320,390])test(`G07 receipt picker and large removable preview stay consistent through review ${width}px`,async({page},info)=>{
  await page.setViewportSize({width,height:850});let uploadId:string|undefined;const posted:any[]=[];
- const receiptImage=await sharp(Buffer.from('<svg width="320" height="480" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="480" fill="#fffef0"/><text x="24" y="48" font-size="24">SYNTHETIC RECEIPT</text><path d="M24 70H296M24 150H296M24 220H296" stroke="#555"/><text x="24" y="120" font-size="20">UI test only</text><text x="24" y="190" font-size="20">Amount 110</text></svg>')).png().toBuffer();
+ const receiptImage=await sharp(Buffer.from('<svg width="320" height="480" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="480" fill="#fffef0"/><rect x="24" y="30" width="230" height="22" fill="#333"/><path d="M24 70H296M24 150H296M24 220H296" stroke="#555"/><rect x="24" y="104" width="130" height="18" fill="#333"/><rect x="24" y="174" width="120" height="18" fill="#333"/></svg>')).png().toBuffer();
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{
   const path=new URL(r.request().url()).pathname;if(path.includes('payment-drafts'))return replyDraft(r);
   if(path.endsWith('/recognition'))return r.fulfill({json:{ok:true,status:'unavailable',reason:'disabled',suggestion:null,warnings:[]}});
@@ -211,7 +211,7 @@ test('G07 pending-reference storage refusal warns; sign-out is blocked while que
  expect(await pending()).toEqual({pending:[reference],authorized:false});
  expect(posts).toBe(1);
 });
-test('G07 offline before confirmation retains review without dispatching an unconfirmed payment',async({page,context})=>{
+test('G07 offline before confirmation retains review without dispatching an unconfirmed payment',async({page,context})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  let posts=0;
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{
  if(new URL(r.request().url()).pathname.includes('payment-drafts'))return replyDraft(r);
@@ -238,7 +238,7 @@ test('Foreground reconnect recovers full authenticated composition after missed 
  await expect(notes).toHaveValue('Preserved during background reconnect');expect(posted).toHaveLength(3);for(const command of posted){const get=events.indexOf('GET /api/operations/'+command.requestId),post=events.indexOf('POST /api/operations',get);expect(get).toBeGreaterThanOrEqual(0);expect(post).toBeGreaterThan(get)}
 });
 
-test('Root Collection shows exact saved page before deferred fresh response with loading header and preserves cache on failed refresh',async({page})=>{
+test('Root Collection shows exact saved page before deferred fresh response with loading header and preserves cache on failed refresh',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  // R163: a saved answer starts the early upcoming read only when it carries Bangkok today, so every answer of this test does.
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',r=>r.fulfill({json:{item:{language:'English'}}}));await setup(page);await expect(page.locator('.collection-tile-main')).toContainText(borrower.displayName);await expect(page.locator('.collection-spinner')).toHaveCount(0);await expect(page.locator('.collection-update svg.app-icon[data-icon=refresh]')).toHaveAttribute('data-icon','refresh');await page.getByRole('button',{name:'Borrowers',exact:true}).click();await page.evaluate(async(today)=>{const module=await import('/apps/pwa/src/owner-offline.ts'),repo=module.ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-owner'},'dev');await repo.authorize();(window as any).__rootCacheSeed=await repo.saveCachedResponse('json:https://mw-credit-app-read-dev-test.run.app/api/collection?limit=100'+'|day='+new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),{format:'json',contentType:'application/json',data:{ok:true,source:'dev',businessDate:today,asOf:'2026-10-14T05:00:00Z',nextCursor:null,items:[{id:'cached',displayName:'Cached IDB collection',status:'not_paid',amountDue:'25',amountCollected:'0',amountRemaining:'25'}]}},await repo.readRevision())},today);
@@ -248,7 +248,7 @@ test('Root Collection shows exact saved page before deferred fresh response with
  let releaseDetails!:()=>void;const detailsHeld=new Promise<void>(resolve=>releaseDetails=resolve);await page.route('https://mw-credit-app-read-dev-test.run.app/api/collection/fresh/**',async r=>{await detailsHeld;const envelope={ok:true,source:'dev',businessDate:today,asOf:'2026-10-14T06:00:00Z',nextCursor:null};return r.fulfill({json:r.request().url().includes('/upcoming')?{...envelope,horizonEnd:'2026-11-14',reviewRequired:false,items:[{id:'date',dueDate:'2026-10-15',totalCharge:'11'}]}:{...envelope,borrower:{id:'fresh',displayName:'Fresh IDB collection',status:'not_paid',amountDue:'30',amountCollected:'0',amountRemaining:'30'},items:[]}})});await page.locator('.collection-tile-main').click();await expect(page.locator('.charge-tile-action')).toHaveAttribute('aria-label',/Cached loan charge/);await expect(page.locator('.upcoming-date-row')).toContainText('฿9');await expect(page.locator('.upcoming-date-row')).toBeEnabled();await expect(page.locator('.collection-spinner')).toBeVisible();releaseDetails();await expect(page.locator('.upcoming-date-row')).toContainText('฿11');
 });
 
-test('Current refresh clears errors from multiple offline pages and keeps a new current failure visible',async({page,context})=>{
+test('Current refresh clears errors from multiple offline pages and keeps a new current failure visible',async({page,context})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',r=>r.fulfill({json:{item:{language:'English'}}}));await setup(page);await expect(page.locator('.collection-tile-main')).toBeVisible();await expect(page.locator('.collection-spinner')).toHaveCount(0);await page.getByRole('button',{name:'Borrowers',exact:true}).click();await expect(page.locator('.collection-spinner')).toHaveCount(0);await page.getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('.collection-tile-main')).toBeVisible();await expect(page.locator('.collection-spinner')).toHaveCount(0);
  // HDR-SYNC-05: while offline the banner explains the saved pages; the failed icon is kept for online failures.
  await context.setOffline(true);await page.getByRole('button',{name:'Borrowers',exact:true}).click();await expect(page.locator('.offline-mode-status')).toBeVisible();await expect(page.locator('.cached-read-status')).toBeVisible();await expect(page.locator('.refresh-failure-badge')).toHaveCount(0);await page.getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('.collection-tile-main')).toBeVisible();await expect(page.locator('.refresh-failure-badge')).toHaveCount(0);await context.setOffline(false);await page.locator('.collection-update').click();await expect(page.locator('.collection-update')).toHaveAttribute('data-refresh-state','success');await expect(page.locator('.refresh-failure-badge')).toHaveCount(0);
@@ -257,21 +257,6 @@ test('Current refresh clears errors from multiple offline pages and keeps a new 
 
 
 
-
-test('Native root left swipe opens nothing at phone tablet and collapsed desktop widths (R225 B3 removed the menu gesture)',async({page})=>{
- await page.route('https://mw-credit-app-command-dev-test.run.app/**',r=>r.fulfill({json:{item:{language:'English'}}}));await setup(page);
- const session=await touchSession(page);await session.send('Emulation.setTouchEmulationEnabled',{enabled:true});
- for(const width of [390,900,1440]){
-  await page.setViewportSize({width,height:844});await page.waitForTimeout(450);
-  if(width===1440&&await page.getByRole('button',{name:'Collapse Navigation',exact:true}).count())await page.getByRole('button',{name:'Collapse Navigation',exact:true}).click();
-  const main=await page.locator('main[data-workspace]').boundingBox();const x=Math.min(width-40,main!.x+Math.min(main!.width-30,250)),y=main!.y+150;
-  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(let i=1;i<=6;i++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-130*i/6,y}]});await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await page.waitForTimeout(450);await expect(page.locator('dialog[open]')).toHaveCount(0);await expect(page.locator('section.more-view')).toHaveCount(0);
-  if(width>1050){await expect(page.locator('.live-body')).toHaveClass(/nav-collapsed/);await expect(page.locator('#live-desktop-navigation')).toBeVisible()}
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- }
- await session.detach();
-});
 
 // The receipt must fall inside the 30-day offline receipt window (RECEIPT_OFFLINE_DAYS, judged on the Bangkok day of the
 // real clock), so its time is taken from now; a fixed date aged out of the window on 14 November 2026 (Bangkok).
@@ -298,7 +283,7 @@ test('Full app preparation keeps current page usable with header progress then o
  await context.setOffline(true);await page.getByRole('button',{name:'Collection',exact:true}).click();await expect(page.locator('.collection-tile-main')).toContainText('Prepared unvisited collection');await page.locator('.collection-tile-main').click();await expect(page.getByRole('region',{name:'Collection charge details'}).getByRole('button',{name:'Prepared unvisited collection',exact:true})).toBeVisible();
 });
 
-test('G07 receipt downscale shows a preparing state and keeps review disabled until the prepared file is attached',async({page})=>{
+test('G07 receipt downscale shows a preparing state and keeps review disabled until the prepared file is attached',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const uploads:{type:string;width:number|undefined}[]=[];
  await page.addInitScript(()=>{const fetch=window.fetch.bind(window);(window as any).__receiptBodies=[];window.fetch=(input:any,init?:RequestInit)=>{if(init?.method==='POST'&&String(input).includes('/receipts/')&&init.body instanceof Blob)(window as any).__receiptBodies.push(init.body);return fetch(input,init)}});
  await page.addInitScript(()=>{const original=window.createImageBitmap.bind(window);(window as any).createImageBitmap=async(...args:any[])=>{await new Promise<void>(resolve=>{(window as any).__releaseBitmap=resolve});return (original as any)(...args)}});
@@ -326,11 +311,12 @@ test('One refresh icon: it delta-syncs every local dataset domain with a progres
  const posts:string[]=[];let failOnly:string[]=[],hold:Promise<void>|null=null;
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications';if(!url.pathname.includes('offline-dataset'))return route.fulfill({json:{item:{language:'English'}}});if(route.request().method()==='POST'){posts.push(domain);await hold;if(failOnly.includes(domain))return route.fulfill({status:503,json:{code:'unavailable'}});return route.fulfill({json:{schemaVersion:3,domain,complete:true,unchanged:true,sourceVersion:'synthetic-v1',nextCursor:null,asOf:'2026-10-14T00:00:00Z',businessDate:'2026-10-14',patches:[],values:{}}})}return route.fulfill({json:preparedWire({schemaVersion:1,domain,complete:true,ok:true,sourceVersion:'synthetic-v1',asOf:'2026-10-14T00:00:00Z',businessDate:'2026-10-14',data:domain==='records'?{borrowerList:[directoryBorrower],borrowers:[],payments:[]}:domain==='collection'?{items:[],charges:[],borrowerUpcoming:[]}:{}})})});
  await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:authMock}));await page.route('https://mw-credit-app-read-dev-test.run.app/**',r=>r.fulfill({json:{ok:true,source:'dev',businessDate:'2026-10-14',asOf:'2026-10-14T00:00:00Z',items:[directoryBorrower],nextCursor:null}}));
- await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');
+ // R229: the page clock runs in step with real time; each announcement's 5 s clear (ANNOUNCE_MS) is fast-forwarded.
+ await page.clock.install();await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');
  await page.evaluate(async()=>{const m=await import('/apps/pwa/src/owner-offline.ts');await m.ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-owner'},'dev').authorize();window.dispatchEvent(new Event('mw-offline-prepare'))});
  const refresh=page.locator('button.collection-update'),status=page.locator('.live-sync-status'),progress=page.locator('.header-load-progress'),all=['records','collection','cash','management','notifications'];
  // HDR-SYNC-03: one hidden live region in the cell, never re-mounted, receives only transitions (the first download announced "Syncing…", then its time).
- const region=page.locator('.header-sync-cell .sync-announcement');await expect(region).toHaveCount(1);await expect(region).toHaveAttribute('aria-live','polite');await expect(region).toHaveText(/^(?:Updated \d\d:\d\d)?$/);const cleared=async()=>{await expect.poll(()=>region.textContent(),{timeout:7000}).toBe('')};await cleared();await expect(page.locator('.header-sync-cell [role=status]')).toHaveCount(1);
+ const region=page.locator('.header-sync-cell .sync-announcement');await expect(region).toHaveCount(1);await expect(region).toHaveAttribute('aria-live','polite');await expect(region).toHaveText(/^(?:Updated \d\d:\d\d)?$/);const cleared=async()=>{await page.clock.fastForward(5000);await expect.poll(()=>region.textContent(),{timeout:7000}).toBe('')};await cleared();await expect(page.locator('.header-sync-cell [role=status]')).toHaveCount(1);
  await expect(progress).toHaveCount(0);await expect(status).toContainText('Updated');await expect(refresh).toBeEnabled();
  // The status is text, not a second sync control.
  await expect(page.locator('.header-sync-cell button')).toHaveCount(0);await expect(page.getByRole('button',{name:/Sync Now/})).toHaveCount(0);
@@ -375,29 +361,31 @@ test('R163 a transient 503 is retried quietly: the header, the progress bar and 
   const scan=()=>{const s=document.querySelector('.live-sync-status'),text=s?.textContent?.replace(/\s+/g,' ').trim()??'';if(text&&h.status.at(-1)!==text){h.status.push(text);if(/not updated|Update failed/.test(text)&&!/not updated|Update failed/.test(h.status.at(-2)??''))h.warnings++}
    const a=document.querySelector('.sync-announcement')?.textContent?.trim()??'';if(a&&h.announce.at(-1)!==a)h.announce.push(a);if(document.querySelector('.header-load-progress'))h.bar++};
   new MutationObserver(scan).observe(document,{subtree:true,childList:true,characterData:true,attributes:true});setInterval(scan,50)});
- await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');
+ // R229: the page clock runs in step with real time; after the 1.5 s quiet check the rest of the 3 s hold and each
+ // announcement's 5 s clear are fast-forwarded.
+ await page.clock.install();await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');
  await page.evaluate(async()=>{const m=await import('/apps/pwa/src/owner-offline.ts');await m.ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'synthetic-owner'},'dev').authorize();window.dispatchEvent(new Event('mw-offline-prepare'))});
  const refresh=page.locator('button.collection-update'),status=page.locator('.live-sync-status'),progress=page.locator('.header-load-progress'),region=page.locator('.header-sync-cell .sync-announcement');
- await expect(status).toContainText('Updated');await expect(progress).toHaveCount(0);await expect.poll(()=>region.textContent(),{timeout:7000}).toBe('');
+ await expect(status).toContainText('Updated');await expect(progress).toHaveCount(0);await page.clock.fastForward(5000);await expect.poll(()=>region.textContent(),{timeout:7000}).toBe('');
  const hdr=()=>page.evaluate(()=>({...(window as any).__hdr}));const reset=()=>page.evaluate(()=>{const h=(window as any).__hdr;h.status.length=0;h.announce.length=0;h.bar=0;h.warnings=0});
  const cashPosts=()=>posts.filter(domain=>domain==='cash').length;
  // 1. An automatic check (focus): cash 503 once. Nothing changes in the header; cash is asked twice; the time returns.
  await reset();posts.length=0;failTimes.cash=1;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
  await expect.poll(cashPosts).toBe(1);await page.waitForTimeout(1500);
  expect(await hdr()).toMatchObject({warnings:0,bar:0,announce:[]});await expect(status).toContainText('Updated');await expect(status).not.toContainText('not updated');
- await expect.poll(cashPosts,{timeout:8000}).toBe(2);await page.waitForTimeout(800);
+ await page.clock.fastForward(1500);await expect.poll(cashPosts,{timeout:8000}).toBe(2);await page.waitForTimeout(800);
  expect(await hdr()).toMatchObject({warnings:0,bar:0,announce:[]});await expect(status).toContainText('Updated');expect((await hdr()).status.every(text=>/^Updated \d\d:\d\d$/.test(text)),JSON.stringify((await hdr()).status)).toBe(true);
  // 2. A tap: cash 503 once. The bar and percentage stay through the hold and the retry (never dropped and shown again), and the region
  // announces "Syncing…" once and then the time once.
  await reset();posts.length=0;failTimes.cash=1;await refresh.click();await expect(progress).toBeVisible();await expect.poll(cashPosts).toBe(1);
  await page.waitForTimeout(1500);await expect(progress,'the bar is held during the quiet retry').toBeVisible();await expect(status).not.toContainText('Updated');await expect(status).not.toContainText('not updated');
- await expect.poll(cashPosts,{timeout:8000}).toBe(2);await expect(status).toContainText('Updated');await expect(progress).toHaveCount(0);
+ await page.clock.fastForward(1500);await expect.poll(cashPosts,{timeout:8000}).toBe(2);await expect(status).toContainText('Updated');await expect(progress).toHaveCount(0);
  await expect.poll(async()=>(await hdr()).announce.length).toBe(2);
  const tap=await hdr();expect(tap.warnings).toBe(0);expect(tap.announce[0]).toBe('Syncing…');expect(tap.announce[1]).toMatch(/^Updated \d\d:\d\d$/);expect(tap.status.some(text=>/not updated|failed/i.test(text))).toBe(false);
- await expect.poll(()=>region.textContent(),{timeout:7000}).toBe('');
+ await page.clock.fastForward(5000);await expect.poll(()=>region.textContent(),{timeout:7000}).toBe('');
  // 3. Two 503s in a row on a tap: the warning appears once, after the retry, with one announcement of it.
  await reset();posts.length=0;failTimes.cash=2;await refresh.click();await expect.poll(cashPosts).toBe(1);await page.waitForTimeout(1500);await expect(status).not.toContainText('not updated');
- await expect.poll(cashPosts,{timeout:8000}).toBe(2);await expect(status).toHaveText(/^Cash not updated/);await page.waitForTimeout(800);
+ await page.clock.fastForward(1500);await expect.poll(cashPosts,{timeout:8000}).toBe(2);await expect(status).toHaveText(/^Cash not updated/);await page.waitForTimeout(800);
  const two=await hdr();expect(two.warnings).toBe(1);expect(two.announce.filter(text=>/^Cash not updated/.test(text))).toHaveLength(1);expect(cashPosts()).toBe(2);
  // 4. A tap after the failure succeeds and returns the time.
  await reset();posts.length=0;await refresh.click();await expect(status).toContainText('Updated');

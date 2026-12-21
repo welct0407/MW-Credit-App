@@ -19,6 +19,7 @@ class El extends EventTarget{
  matches(selector){
   if(selector==='main')return this.tag==='main';
   if(selector==='[data-record-id]')return this.record!==null;
+  if(selector==='[aria-busy="true"]')return this.busy===true;
   let match=/^\[data-record-id=(".*")\]$/.exec(selector);if(match)return this.record===unquote(match[1]);
   match=/^\[class~=(".*")\]$/.exec(selector);if(match)return this.cls.split(/\s+/).includes(unquote(match[1]));
   throw Error('selector '+selector);
@@ -185,6 +186,24 @@ test('the opened row keeps its place on screen when content above it grows after
  const header2=new El('header',{cls:'record-heading',h:80}),section2=new El('section',{cls:'related',y:80}).append(...rows(40));main.append(header2,section2);position.restore();
  runFrames(2);header2.h=300;section2.y=300;runFrames();
  assert.equal(section2.children[25].getBoundingClientRect().top,before);assert.equal(win.scrollY,1000);
+});
+
+test('R229: content above the row still loading after the half-second window keeps the restore running until it settles',()=>{
+ // The Collection detail: the payment lights section is busy (its reserved 91 px) after Back and answers "No due dates yet"
+ // (51 px) only after the window. Safari has no scroll anchoring, so without the restore the row would jump 40 px.
+ const main=page();const lights=new El('section',{cls:'payment-lights-section',h:51}),section=new El('section',{cls:'related',y:51}).append(...rows(40));
+ main.append(lights,section);win.scrollTo(0,1000);const opened=section.children[25],before=opened.getBoundingClientRect().top;
+ const position=createListReturn();position.leave(opened);lights.remove();section.remove();win.scrollTo(0,0);
+ const lights2=new El('section',{cls:'payment-lights-section',h:91}),section2=new El('section',{cls:'related',y:91}).append(...rows(40));lights2.busy=true;
+ main.append(lights2,section2);const start=clock;position.restore();
+ runFrames(50);assert.ok(clock-start>RESTORE_WINDOW_MS+200,'past the window');assert.ok(frames.length>0,'still running while the content above loads');
+ assert.equal(section2.children[25].getBoundingClientRect().top,before);
+ lights2.busy=false;lights2.h=51;section2.y=51;runFrames(3);assert.equal(frames.length,0,'ends once it settled');
+ assert.equal(section2.children[25].getBoundingClientRect().top,before);assert.equal(win.scrollY,1000);
+ // Busy content below the row cannot move it and does not hold the restore.
+ const main2=page();const rows2=new El('section',{cls:'related'}).append(...rows(40)),below=new El('section',{cls:'more',y:2100,h:60});below.busy=true;main2.append(rows2,below);win.scrollTo(0,800);
+ const plain=createListReturn();plain.leave(rows2.children[20]);const from=clock;plain.restore();runFrames(500);
+ assert.equal(frames.length,0);assert.ok(clock-from<RESTORE_WINDOW_MS+300,'ends with the window and its anchoring frames');
 });
 
 test('growth around the row is corrected in the resize callback, before the next frame',()=>{

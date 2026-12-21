@@ -1,4 +1,4 @@
-import {test,expect,type Page} from './fixtures/test';
+import {test,expect,type Page,logicTier,LOGIC_TIER} from './fixtures/test';
 import {createHash} from 'node:crypto';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 import {datasetDigests,digestDifferences} from '../../services/lib/offline-dataset-digest.mjs';
@@ -30,7 +30,7 @@ async function server(page:Page,unavailable=false){
 }
 const start=(page:Page)=>page.evaluate(()=>{const w=window as any;w.__stopPreparation=w.__datasetTest.startOfflinePreparation(w.__syncAccess)});
 const events=(page:Page)=>page.evaluate(async()=>(await import('/apps/pwa/src/client-events.ts')).clientEvents().filter((event:any)=>event.kind.startsWith('reconcile')).map((event:any)=>event.kind+':'+event.code+(event.message?':'+event.message:'')));
-test('at 18:01 Bangkok equal data reconciles once with a match and no walk',async({page})=>{
+test('at 18:01 Bangkok equal data reconciles once with a match and no walk',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await page.clock.install({time:at(18,1)});const calls=await server(page);await fixture(page,'reconcile-equal',truth);await start(page);
  await page.clock.runFor(3000);await expect.poll(()=>calls.filter(call=>call.includes(':reconcile:')).length).toBe(4);
  expect(calls.filter(call=>call.includes(':reconcile:'))).toEqual(['records:reconcile:match','collection:reconcile:match','cash:reconcile:match','management:reconcile:match']);
@@ -40,7 +40,7 @@ test('at 18:01 Bangkok equal data reconciles once with a match and no walk',asyn
  await page.clock.runFor(31000);await expect.poll(()=>calls.filter(call=>call.endsWith(':check')).length).toBeGreaterThanOrEqual(8);await page.clock.runFor(2000);
  expect(calls.filter(call=>call.includes(':reconcile:'))).toHaveLength(4);
 });
-test('a domain corrupted in IndexedDB is named, logged and healed by a walk',async({page})=>{
+test('a domain corrupted in IndexedDB is named, logged and healed by a walk',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await page.clock.install({time:at(18,1)});const calls=await server(page);await fixture(page,'reconcile-corrupt',{...truth,cash:{overview:{balance:'999'}}});await start(page);
  await page.clock.runFor(3000);await expect.poll(()=>calls).toContain('cash:reconcile:mismatch');
  await expect.poll(()=>events(page)).toContain('reconcile-mismatch:cash:overview');
@@ -51,20 +51,20 @@ test('a domain corrupted in IndexedDB is named, logged and healed by a walk',asy
 
 // A pass that could not finish (the server's 40 s budget, a 5xx) must not repeat at every 30-second poll: each attempt walks
 // a whole domain in one request and holds the offline read slot.
-test('an unavailable answer is not retried at every poll',async({page})=>{
+test('an unavailable answer is not retried at every poll',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await page.clock.install({time:at(18,1)});const calls=await server(page,true);await fixture(page,'reconcile-unavailable',truth);await start(page);
  await page.clock.runFor(3000);await expect.poll(()=>calls.filter(call=>call.includes(':reconcile:')).length).toBeGreaterThan(0);
  for(let poll=0;poll<5;poll++){await page.clock.runFor(31000);await page.waitForTimeout(500)}
  expect(calls.filter(call=>call.includes(':reconcile:')).length).toBeLessThanOrEqual(4);
 });
 // A phone clock that was ahead stored a reconciliation time in the future; once the clock is right the pass is due again.
-test('a reconciliation time in the future does not suppress the pass',async({page})=>{
+test('a reconciliation time in the future does not suppress the pass',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await page.clock.install({time:at(18,1)});const calls=await server(page);await fixture(page,'reconcile-future',truth,at(18,1)+2*24*3600*1000);await start(page);
  await page.clock.runFor(3000);await expect.poll(()=>calls.filter(call=>call.includes(':reconcile:')).length).toBe(4);
 });
 
 // R078 one heal per slot: a domain that still differs after its heal is logged again but not walked again; the next slot tries again.
-test('a persistent mismatch is logged each time, walked once per slot and tried again in the next slot',async({page})=>{
+test('a persistent mismatch is logged each time, walked once per slot and tried again in the next slot',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await page.clock.install({time:at(18,1)});const calls:string[]=[];
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url());if(!url.pathname.startsWith('/api/'))return route.fallback();const domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON()??{};
   if(body.reconcile){const mismatch=domain==='cash';calls.push(domain+':reconcile:'+(mismatch?'mismatch':'match'));return route.fulfill({json:{schemaVersion:3,domain,asOf,businessDate:'2026-10-14',reconcile:true,result:mismatch?'mismatch':'match',keys:mismatch?['overview']:[],patches:[],values:{},complete:true,nextCursor:null}})}
@@ -85,7 +85,7 @@ test('a persistent mismatch is logged each time, walked once per slot and tried 
  expect((await events(page)).filter(event=>event==='reconcile-mismatch:cash:overview').length).toBeGreaterThanOrEqual(3);
 });
 // A heal survives a failing walk and a reload: the bundle carries needsWalk and the next start walks it from the beginning.
-test('a failed heal walk is repeated after a reload',async({page})=>{
+test('a failed heal walk is repeated after a reload',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await page.clock.install({time:at(18,1)});const sent:{domain:string;body:any}[]=[];let failCash=true;
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url());if(!url.pathname.startsWith('/api/'))return route.fallback();const domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON()??{};sent.push({domain,body});
   if(body.reconcile){const keys=digestDifferences(await datasetDigests(truth[domain],sha256),body.digests);return route.fulfill({json:{schemaVersion:3,domain,asOf,businessDate:'2026-10-14',reconcile:true,result:keys.length?'mismatch':'match',keys,patches:[],values:{},complete:true,nextCursor:null}})}

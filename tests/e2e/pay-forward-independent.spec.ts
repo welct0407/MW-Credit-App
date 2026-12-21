@@ -1,4 +1,4 @@
-import {test,expect,type Page} from './fixtures/test';
+import {test,expect,type Page,logicTier,LOGIC_TIER,android,ANDROID} from './fixtures/test';
 import {chooseLanguagePreservingForm,routeSyntheticPreferences,paymentScope} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 let server:ChildProcess,base:string;
@@ -62,7 +62,7 @@ const choice=(page:Page,name:RegExp)=>page.getByRole('radio',{name});
 const option=(page:Page,name:RegExp)=>page.locator('.remainder-options label').filter({hasText:name});
 const hint=(page:Page)=>page.locator('#remainder-help');
 
-test('the Remainder block appears only above the due amount, preselects nothing and keeps Review disabled until a choice is made',async({page})=>{
+test('the Remainder block appears only above the due amount, preselects nothing and keeps Review disabled until a choice is made',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);
  await amount(page).fill('10');await auto(page).click();
  await expect(block(page)).toHaveCount(0);await expect(review(page)).toBeEnabled();expect(s.plans).toHaveLength(0);
@@ -76,7 +76,7 @@ test('the Remainder block appears only above the due amount, preselects nothing 
  expect(s.reviews).toHaveLength(0);expect(s.posts).toHaveLength(0);expect(s.plans).toHaveLength(0);
 });
 
-test('Pay forward: one collapsed row with a count, Paid through, Change; v11 (R118; v10 before) materialize is reviewed and posted',async({page})=>{
+test('Pay forward: one collapsed row with a count, Paid through, Change; v11 (R118; v10 before) materialize is reviewed and posted',async({page})=>{test.skip(android(test.info()),ANDROID);
  const s=await setup(page);await amount(page).fill('60');await auto(page).click();
  await choice(page,/^Pay forward/).check();
  await expect.poll(()=>s.plans.length).toBe(1);expect(s.plans[0]).toEqual({amountReceived:'60',purpose:{forward:true,principal:[],loans:null}});
@@ -92,7 +92,7 @@ test('Pay forward: one collapsed row with a count, Paid through, Change; v11 (R1
  const posted=s.posts[0];expect(posted.schemaVersion).toBe(11);expect(posted.amountReceived).toBe('60');expect(posted.materialize).toHaveLength(5);expect(posted.allocations).toHaveLength(6);expect(posted.principal).toEqual([]);
 });
 
-test('Change reopens the choice; a partial last charge is badged',async({page})=>{
+test('Change reopens the choice; a partial last charge is badged',async({page})=>{test.skip(android(test.info()),ANDROID);
  const s=await setup(page);await amount(page).fill('55');await auto(page).click();
  await expect(option(page,/^Pay forward/)).toContainText('13 Oct (5, partial)');
  await choice(page,/^Pay forward/).check();await expect(page.getByRole('button',{name:'Change',exact:true})).toBeVisible();
@@ -103,7 +103,7 @@ test('Change reopens the choice; a partial last charge is badged',async({page})=
  await choice(page,/^Repay principal/).check();await expect.poll(()=>s.plans.length).toBe(2);expect(s.plans[1].purpose.principal).toEqual([{loanId:'pf-LA',amount:'45'}]);expect(s.plans[1].purpose.forward).toBe(false);
 });
 
-test('Repay principal previews the new outstanding and daily interest and posts a v11 (R118; v10 before) principal entry',async({page})=>{
+test('Repay principal previews the new outstanding and daily interest and posts a v11 (R118; v10 before) principal entry',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await amount(page).fill('110');await auto(page).click();
  await expect(option(page,/^Repay principal/)).toContainText('1,000 → 900, new interest 9/day');
  await choice(page,/^Repay principal/).check();await expect.poll(()=>s.plans.length).toBe(1);
@@ -115,7 +115,7 @@ test('Repay principal previews the new outstanding and daily interest and posts 
  expect(s.posts[0].schemaVersion).toBe(11);expect(s.posts[0].principal).toHaveLength(1);expect(s.posts[0].principal[0]).toMatchObject({loanId:'pf-LA',kind:'raise',chargeId:'pf-due',amount:'100'});
 });
 
-test('the settlement guard blocks Review, and a remainder beyond 93 days shows what cannot be allocated',async({page})=>{
+test('the settlement guard blocks Review, and a remainder beyond 93 days shows what cannot be allocated',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await amount(page).fill('1010');await auto(page).click();
  await expect(option(page,/^Repay principal/)).toContainText('This settles the loan');
  await choice(page,/^Repay principal/).check();await expect.poll(()=>s.plans.length).toBe(1);
@@ -125,7 +125,7 @@ test('the settlement guard blocks Review, and a remainder beyond 93 days shows w
  expect(s.reviews).toHaveLength(0);
 });
 
-test('plan_changed on review reloads the plan; offline the remainder paths are replaced by a due-only payment',async({page,context})=>{
+test('plan_changed on review reloads the plan; offline the remainder paths are replaced by a due-only payment',async({page,context})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await amount(page).fill('60');await auto(page).click();await choice(page,/^Pay forward/).check();await expect(review(page)).toBeEnabled();
  s.drift=true;await review(page).click();await expect(paymentScope(page).getByRole('alert')).toContainText('The allocation plan changed');
  s.drift=false;await page.getByRole('button',{name:'Use Current Balances',exact:true}).click();await expect.poll(()=>s.plans.length).toBe(2);await expect(amount(page)).toHaveValue('60');await expect(review(page)).toBeEnabled();
@@ -170,7 +170,7 @@ async function yingSetup(page:Page){
  });
  expect(s.posts).toHaveLength(0);return {s,posts,plans,reviews};
 }
-test('Ying: Repay principal on a 3,220 slip closes both loans, shows the Closes lines and the rebate, keeps Review enabled and posts one v11 (R118; v10 before) command with two settle entries',async({page})=>{
+test('Ying: Repay principal on a 3,220 slip closes both loans, shows the Closes lines and the rebate, keeps Review enabled and posts one v11 (R118; v10 before) command with two settle entries',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const {posts,plans,reviews}=await yingSetup(page);
  await amount(page).fill('3220');await auto(page).click();
  await expect(block(page)).toBeVisible();await expect(option(page,/^Repay principal/)).toContainText('Closes Ying-A, Ying-B');await expect(review(page)).toBeDisabled();
@@ -191,7 +191,7 @@ test('Ying: Repay principal on a 3,220 slip closes both loans, shows the Closes 
   {loanId:'y-LB',kind:'settle',chargeId:'y-dueB',chargeDate:'2026-10-08',amount:'2000',accruedInterest:'0',principalDue:'2000'}]);
  expect(Object.keys(posted.principal[0])).toHaveLength(7);
 });
-test('Ying Split: a part short of a loan\'s payoff remainder keeps Review disabled and says how much more closes it',async({page})=>{
+test('Ying Split: a part short of a loan\'s payoff remainder keeps Review disabled and says how much more closes it',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const {plans}=await yingSetup(page);
  await amount(page).fill('3220');await auto(page).click();await choice(page,/^Split/).check();
  await expect(page.getByText('฿1,000 closes this loan',{exact:true})).toBeVisible();await expect(page.getByText('฿2,000 closes this loan',{exact:true})).toBeVisible();
@@ -203,7 +203,7 @@ test('Ying Split: a part short of a loan\'s payoff remainder keeps Review disabl
  await expect(page.locator('.remainder-summary')).toHaveCount(0);await expect(page.locator('.remainder-closes')).toHaveCount(0);await expect(page.locator('.remainder-closes-summary')).toHaveCount(0);
 });
 
-test('R114 (2): a remainder short of a loan\'s payoff says how much more closes it, on Repay principal and on each Split part',async({page})=>{
+test('R114 (2): a remainder short of a loan\'s payoff says how much more closes it, on Repay principal and on each Split part',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await yingSetup(page);
  await amount(page).fill('720');await auto(page).click();await expect(block(page)).toBeVisible();
  await expect(option(page,/^Repay principal/)).toContainText('฿500 more closes Ying-A');

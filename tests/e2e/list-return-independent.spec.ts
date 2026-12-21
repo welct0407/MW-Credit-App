@@ -202,7 +202,10 @@ const track=(page:Page,selector:string)=>page.evaluate(sel=>{
  const ae=document.activeElement as HTMLElement|null;
  return {scrollY:window.scrollY,tops,rowTop:el?el.getBoundingClientRect().top:null,focus:ae?.closest('[data-record-id]')?.getAttribute('data-record-id')??null,scrollerTops:Object.values(tops)};
 },selector);
-async function settleBack(page:Page){await page.waitForTimeout(650)}
+// After Back: 650 ms, then (R229) two animation frames. The restore corrects a late height change above the row in the next frame, before
+// paint (LRP-BOR-5); under load the 650 ms could end between that change and the frame, and the check read the row 48 px off
+// although it never painted there (LRP-BOR-1, iPad landscape: two frames later it was in place every time).
+async function settleBack(page:Page){await page.waitForTimeout(650);await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(null)))))}
 
 test.describe('list return on the real pages',()=>{
  let server:ChildProcess,base:string;
@@ -297,8 +300,11 @@ test.describe('list return on the real pages',()=>{
  };
  const panelTops=(page:Page)=>page.evaluate(()=>({list:(document.querySelector('.list-panel') as HTMLElement|null)?.scrollTop??null,detail:(document.querySelector('.detail-panel') as HTMLElement|null)?.scrollTop??null,y:scrollY}));
  // The baseline is read once the panels stop moving: 100 ms after scrollTo the detail panel could still read 40 px short of
- // where it settles (2412, then 2372), and Back then restored the settled place.
- const steadyTops=async(page:Page)=>{let last='';await expect.poll(async()=>{const now=JSON.stringify(await panelTops(page)),same=now===last;last=now;return same},{intervals:[150]}).toBe(true)};
+ // where it settles (2412, then 2372), and Back then restored the settled place. R229: and once nothing in main is loading
+ // (aria-busy): the borrower's payment lights can answer after the panels have been still for 150 ms, and their height
+ // change then moves the panel (Chromium's scroll anchoring) or the row (WebKit) by those 40 px.
+ const steadyRow=async(page:Page,selector:string)=>{await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);let last='';await expect.poll(async()=>{const now=JSON.stringify(await track(page,selector)),same=now===last;last=now;return same},{intervals:[150]}).toBe(true)};
+ const steadyTops=async(page:Page)=>{await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);let last='';await expect.poll(async()=>{const now=JSON.stringify(await panelTops(page)),same=now===last;last=now;return same},{intervals:[150]}).toBe(true)};
 
  test('Collection: the board returns to the opened tile with Back and with a swipe (mobile); both panels return (desktop)',async({page})=>{
   await signIn(page,base,collectionRead,collectionCommand);
@@ -323,7 +329,10 @@ test.describe('list return on the real pages',()=>{
   // detail and Back, then the loan link (a workspace remount) and Back, each return the page and the row where they were.
   if(layout(page)==='compact'){
    for(const [selector,back,focus] of [['.charge-tile-action[data-record-id="ch-20"]','Back to Charges','ch-20'],['.charge-loan-link[data-record-id="ch-20:loan"]','Back to Loans','ch-20:loan']]){
-    await scrollTo(page,selector);await page.waitForTimeout(100);
+    // R229: the baseline is the settled page. The borrower's payment lights answer after the charges (their reserved loading
+    // height then shrinks, 91 to 51 px here), and WebKit has no scroll anchoring, so a row read while they load sits 40 px from
+    // where it settles.
+    await scrollTo(page,selector);await page.waitForTimeout(100);await steadyRow(page,selector);
     const before=await track(page,selector);expect(before.scrollerTops,'no section scroller').toEqual([]);expect(before.scrollY,'the page scrolled to the row').toBeGreaterThan(100);
     await page.locator(selector).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:back})).toBeVisible();
     await page.getByRole('button',{name:back}).click();
@@ -483,7 +492,9 @@ test.describe('list return on the real pages',()=>{
   });
   await menu(page,'Borrowers');await page.locator('.borrower-tile-main').first().click();
   await expect(page.locator('.loan-record')).toHaveCount(25);
-  const sel='.loan-record[data-record-id="ol-20"]';await scrollTo(page,sel);await page.waitForTimeout(100);const before=await track(page,sel);
+  // R229: the baseline waits for a settled page (steadyRow): the borrower's Upcoming Charges, above the loans, could still be
+  // loading 100 ms after scrollTo, and its answer then moved the row 47.5 px before the tap (iPad landscape).
+  const sel='.loan-record[data-record-id="ol-20"]';await scrollTo(page,sel);await page.waitForTimeout(100);await steadyRow(page,sel);const before=await track(page,sel);
   await page.locator(sel).evaluate(node=>(node as HTMLElement).click());await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
   await page.getByRole('button',{name:'Back to Loans'}).click();
   await expect.poll(async()=>(await track(page,sel)).focus,{timeout:4000}).toBe('ol-20');await settleBack(page);

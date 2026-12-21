@@ -31,9 +31,10 @@ test('Full sync on the Saved changes page confirms, sends saved changes first, t
   if(path==='/api/dashboard')return r.fulfill({json:dashboard});
   return r.fulfill({contentType:'application/json',body:'{"ok":true,"items":[],"nextCursor":null}'})});
  await page.goto(base);await seedPending(page);await emitSyntheticUser(page);
- // The shell settles after sign-in (a status change closes the mobile drawer): retry until the page shows.
+ // The waiting-sync button opens the Saved changes page (from More under 1051 px; in the sidebar wider). R229: a direct
+ // step; the retry was for the drawer that a status change closed, and R225 B3 removed the drawer.
  const savedPage=page.getByRole('region',{name:'Saved unsynced changes'}),full=savedPage.getByRole('button',{name:'Full Sync',exact:true});
- const open=async()=>expect(async()=>{if(!await savedPage.isVisible()){await account(page);await page.locator('.waiting-sync-button').filter({visible:true}).first().click({timeout:1000})}await expect(full).toBeVisible({timeout:1000})}).toPass({timeout:15000});
+ const open=async()=>{await account(page);await page.locator('.waiting-sync-button').filter({visible:true}).first().click();await expect(full).toBeVisible()};
  await open();await expect(full).toBeEnabled();
  // UX-FULL-01: its own section at the bottom of the page, after the saved changes and their Retry sync; not in the side menu.
  expect(await savedPage.locator(':scope > *').evaluateAll(es=>es.at(-1)!.className)).toBe('full-sync-section');

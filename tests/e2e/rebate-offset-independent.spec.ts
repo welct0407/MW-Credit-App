@@ -1,4 +1,4 @@
-import {test,expect,type Page} from './fixtures/test';
+import {test,expect,type Page,logicTier,LOGIC_TIER} from './fixtures/test';
 import {chooseLanguage,chooseLanguagePreservingForm,loanMenuButton,openDestination,openPayments} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 let server:ChildProcess,base:string;
@@ -52,7 +52,7 @@ const choice=(page:Page,name:RegExp)=>page.getByRole('radio',{name});
 const sentPath=(s:State)=>s.writes.at(-1)?.body.inputs.rebatePath;
 
 // R218 (owner decision of 15 December 2026): pending is listed first and preselected; the offset stays an explicit choice.
-test('the rebate choice preselects pending payment, listed first (R218); choosing the offset previews the plan and sends rebatePath offset',async({page})=>{
+test('the rebate choice preselects pending payment, listed first (R218); choosing the offset previews the plan and sends rebatePath offset',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await openClose(page,s,rebate());
  await expect(group(page)).toBeVisible();
  await expect(choice(page,/^Record as pending payment/)).toBeChecked();await expect(choice(page,/^Offset referrer's loan/)).not.toBeChecked();
@@ -108,12 +108,12 @@ test('the preselected pending payment sends rebatePath expense, names the pendin
  expect(s.writes).toHaveLength(writes);
 });
 
-test('a re-close preselects pending even when the previous close offset (R218)',async({page})=>{
+test('a re-close preselects pending even when the previous close offset (R218)',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await openClose(page,s,rebate({previousPath:'offset'}));
  await expect(choice(page,/^Record as pending payment/)).toBeChecked();await expect(choice(page,/^Offset referrer's loan/)).not.toBeChecked();
 });
 
-test('a rebate beyond the referrer schedule says what stays pending and does not block Review',async({page})=>{
+test('a rebate beyond the referrer schedule says what stays pending and does not block Review',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);const r=rebate();r.offset={...r.offset,covered:'200',payable:'100'};await openClose(page,s,r);
  await choice(page,/^Offset referrer's loan/).check();
  await expect(page.locator('.field-help').filter({hasText:'฿200 offset to L-0398, paid through 12 Oct · ฿100 pending'})).toBeVisible();
@@ -121,7 +121,7 @@ test('a rebate beyond the referrer schedule says what stays pending and does not
  await expect(page.getByRole('button',{name:'Review Close',exact:true})).toBeEnabled();
 });
 
-test('a referrer without an open loan has no choice, only the pending line on the form and the confirmation',async({page})=>{
+test('a referrer without an open loan has no choice, only the pending line on the form and the confirmation',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await openClose(page,s,rebate({hasOpenLoan:false,offset:null}));
  await expect(group(page)).toHaveCount(0);await expect(choice(page,/Offset referrer's loan/)).toHaveCount(0);
  await expect(page.locator('main')).toContainText('Rebate ฿300 pending to ผู้แนะนำจำลอง');
@@ -129,13 +129,13 @@ test('a referrer without an open loan has no choice, only the pending line on th
  await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect.poll(()=>s.writes.length).toBe(1);expect([undefined,'expense']).toContain(sentPath(s));
 });
 
-test('a close preview without a rebate shows no rebate block and sends no offset',async({page})=>{
+test('a close preview without a rebate shows no rebate block and sends no offset',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await openClose(page,s,null);
  await expect(page.getByRole('radio')).toHaveCount(0);await expect(page.locator('main')).not.toContainText('Referral rebate');
  await reviewAndConfirm(page);await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect.poll(()=>s.writes.length).toBe(1);expect([undefined,'expense']).toContain(sentPath(s));
 });
 
-test('an offset that covers nothing is not offered; the rebate is recorded as pending payment',async({page})=>{
+test('an offset that covers nothing is not offered; the rebate is recorded as pending payment',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);const r=rebate();r.offset={...r.offset,rows:[],paidThrough:{},covered:'0',payable:'300'};await openClose(page,s,r);
  await expect(choice(page,/^Offset referrer's loan/)).toHaveCount(0);
  await reviewAndConfirm(page);await expect(page.locator('main')).toContainText('฿300 pending to ผู้แนะนำจำลอง');
@@ -149,7 +149,7 @@ test('the rebate choice fits a 320 px phone in English and Thai, one option per 
  const first=await choice(page,/./).first().boundingBox(),second=await choice(page,/./).nth(1).boundingBox();expect(second!.y).toBeGreaterThan(first!.y);
 });
 
-test('Expenses: an offset-settled rebate reads "Settled by offset" with the referrer and loan key, hides Delete and points to the closing payment',async({page})=>{
+test('Expenses: an offset-settled rebate reads "Settled by offset" with the referrer and loan key, hides Delete and points to the closing payment',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);s.expenseItem=expenseOffsetC;await openExpensesC(page);
  await expect(page.locator('.borrower-card').first()).toContainText('Settled by offset · L-0398');
  await page.locator('.borrower-card').click();
@@ -174,41 +174,41 @@ async function openClosingPayment(page:Page,rebateLine:any,extra:any={}){
  for(const group of await list.locator('.payment-borrower-group').all()){if(await group.getAttribute('open')===null)await group.locator(':scope > summary').click();await expect(group.locator('.payment-month-group').first()).toBeVisible();for(const month of await group.locator('.payment-month-group').all())if(await month.getAttribute('open')===null)await month.locator(':scope > summary').click()}
  await expect(list.locator('.borrower-card')).toHaveCount(1);await list.locator('.borrower-card').first().click();return page.getByRole('region',{name:'Full payment details',exact:true});
 }
-test('the closing payment shows the rebate offset line (nothing payable when fully offset)',async({page})=>{
+test('the closing payment shows the rebate offset line (nothing payable when fully offset)',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);const detail=await openClosingPayment(page,closeRebate());
  await expect(detail).toContainText('Loan closed · rebate ฿300 offset to L-0398, paid through 12 Oct');await expect(detail).not.toContainText('stays payable');
 });
 // R129 (V137): a rebate booked from V137 on is pending until a settlement pays it, then paid on the settlement date; a rebate
 // booked before V137 (no rebateState, as here before R129) keeps the transfer from Lisa it had at close.
 const unoffset={offsetPaymentId:null,offsetAmount:null,offsetLoanId:null,offsetLoanLabel:null,paidThrough:null,payableAmount:'300'};
-test('the closing payment shows the pending rebate, and keeps the transfer from Lisa for a rebate booked before R129',async({page})=>{
+test('the closing payment shows the pending rebate, and keeps the transfer from Lisa for a rebate booked before R129',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);const detail=await openClosingPayment(page,closeRebate({...unoffset,rebateState:'pending',pendingAmount:'300.00',owedTotal:'900.00'}));
  await expect(detail).toContainText('Loan closed · rebate ฿300 pending to ผู้แนะนำจำลอง');await expect(detail).not.toContainText('transfer from Lisa');
 });
-test('the closing payment of a settled rebate names the settlement date',async({page})=>{
+test('the closing payment of a settled rebate names the settlement date',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);const detail=await openClosingPayment(page,closeRebate({...unoffset,rebateState:'paid',pendingAmount:'0.00',settlementId:'c1111111-1111-4111-8111-111111111111',settlementDate:'2026-11-12'}));
  await expect(detail).toContainText('Loan closed · rebate ฿300 paid to ผู้แนะนำจำลอง on 12 Nov');
 });
-test('a rebate booked before R129 keeps the transfer from Lisa line',async({page})=>{
+test('a rebate booked before R129 keeps the transfer from Lisa line',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);const detail=await openClosingPayment(page,closeRebate(unoffset));
  await expect(detail).toContainText('Loan closed · rebate ฿300 to ผู้แนะนำจำลอง, transfer from Lisa');
 });
-test('a partly offset rebate adds the pending suffix',async({page})=>{
+test('a partly offset rebate adds the pending suffix',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);const detail=await openClosingPayment(page,closeRebate({offsetAmount:'200.00',payableAmount:'100',rebateState:'pending',pendingAmount:'100.00'}));
  await expect(detail).toContainText('rebate ฿200 offset to L-0398, paid through 12 Oct · ฿100 pending');
 });
-test('a partly offset rebate booked before R129 keeps the payable suffix',async({page})=>{
+test('a partly offset rebate booked before R129 keeps the payable suffix',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);const legacy=await openClosingPayment(page,closeRebate({offsetAmount:'200.00',payableAmount:'100'}));
  await expect(legacy).toContainText('rebate ฿200 offset to L-0398, paid through 12 Oct · ฿100 stays payable');
 });
-test('an ordinary payment has no Loan closed rebate line',async({page})=>{
+test('an ordinary payment has no Loan closed rebate line',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);const detail=await openClosingPayment(page,null);
  await expect(detail).not.toContainText('Loan closed');await expect(detail).not.toContainText('rebate');
 });
 // R119 (Echo PR-1/PR-2): a payment that closed two referred loans shows one line per loan, each starting with the closed
 // loan's key, in the order the API sends (the Payment Allocations order); a single rebate keeps today's text.
 // The first line is a rebate booked before R129 (no rebateState): its wording stays.
-test('R119: two closeRebates give two lines in order, each starting with its closed loan key',async({page})=>{
+test('R119: two closeRebates give two lines in order, each starting with its closed loan key',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);
  const first=closeRebate({loanId:'C-loan-a',loanDisplayKey:'SYNTHETIC A-฿1,000-01/10-2%',amount:'30.00',referrerLabel:'Referrer A',offsetPaymentId:null,offsetAmount:null,offsetLoanId:null,offsetLoanLabel:null,paidThrough:null,payableAmount:'30'});
  const second=closeRebate({loanId:'C-loan-b',loanDisplayKey:'SYNTHETIC B-฿2,000-02/10-2%',amount:'20.00',referrerLabel:'Referrer B',offsetPaymentId:'ro122:pwa:C-closing:C-loan-b',offsetAmount:'20.00',payableAmount:'0'});
@@ -217,7 +217,7 @@ test('R119: two closeRebates give two lines in order, each starting with its clo
  await expect(lines.nth(0)).toHaveText('Loan SYNTHETIC A-฿1,000-01/10-2% closed · rebate ฿30 to Referrer A, transfer from Lisa');
  await expect(lines.nth(1)).toHaveText('Loan SYNTHETIC B-฿2,000-02/10-2% closed · rebate ฿20 offset to L-0398, paid through 12 Oct');
 });
-test('R119: a record with only closeRebate (no closeRebates) shows one line with today\'s text',async({page})=>{
+test('R119: a record with only closeRebate (no closeRebates) shows one line with today\'s text',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page);const detail=await openClosingPayment(page,closeRebate({loanDisplayKey:'SYNTHETIC C-฿1,000-01/10-2%'}));
  const lines=detail.locator('.close-rebate-line');await expect(lines).toHaveCount(1);
  await expect(lines).toHaveText('Loan closed · rebate ฿300 offset to L-0398, paid through 12 Oct');
@@ -232,24 +232,24 @@ test('R120 the Loan Close basis line with default terms sits under the legend of
  const box=await group(page).evaluate(f=>{const r=(e:Element|null)=>e!.getBoundingClientRect(),basis=r(f.querySelector('.rebate-basis')),labels=[...f.querySelectorAll(':scope>label')].map(e=>r(e)),inner=f.clientWidth;return {basis:basis.width,inner,below:labels.length===2&&labels.every(l=>l.top>=basis.bottom)}});
  expect(box.basis).toBeGreaterThanOrEqual(box.inner-1);expect(box.below).toBe(true);expect(s.writes).toHaveLength(0);
 });
-test('R120 custom terms name the referrer under the pending line, in English and Thai',async({page})=>{
+test('R120 custom terms name the referrer under the pending line, in English and Thai',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await openClose(page,s,rebate({hasOpenLoan:false,offset:null,amount:'360',profit:'2400',rate:15,cap:1500,custom:true}));
  const summary=page.locator('p.field-summary').filter({hasText:'Rebate ฿360 pending to ผู้แนะนำจำลอง'});await expect(summary).toBeVisible();
  await expect(summary.locator('+p.field-help')).toHaveText('15% of ฿2,400 interest and late charges, maximum ฿1,500 · custom terms for ผู้แนะนำจำลอง');
  await chooseLanguagePreservingForm(page,'ไทย');await expect(page.locator('main')).toContainText('15% ของดอกเบี้ยและค่าปรับล่าช้า ฿2,400 สูงสุด ฿1,500 · เงื่อนไขเฉพาะของ ผู้แนะนำจำลอง');expect(s.writes).toHaveLength(0);
 });
-test('R120 a preview without the terms (before V135) shows no basis line',async({page})=>{
+test('R120 a preview without the terms (before V135) shows no basis line',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);await openClose(page,s,rebate({profit:undefined,rate:undefined,cap:undefined,custom:undefined}));
  await expect(group(page)).toBeVisible();await expect(page.locator('main')).not.toContainText('interest and late charges');expect(s.writes).toHaveLength(0);
 });
-test('R140 Expenses: the offset loan names its borrower in the viewer language (list tile and record)',async({page})=>{
+test('R140 Expenses: the offset loan names its borrower in the viewer language (list tile and record)',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);s.expenseItem={...expenseOffsetC,offsetLoanLabel:'ผู้แนะนำจำลอง - Synthetic Referrer-฿10,000-03/10-3%',offsetLoanTerms:'฿10,000-03/10-3%',offsetLoanBorrowerName:'ผู้แนะนำจำลอง',offsetLoanBorrowerDescription:'Synthetic Referrer'};await openExpensesC(page);
  await expect(page.locator('.borrower-card').first()).toContainText('Settled by offset · Synthetic Referrer-฿10,000-03/10-3%');await expect(page.locator('.borrower-card').first()).not.toContainText('ผู้แนะนำจำลอง');
  await page.locator('.borrower-card').click();await expect(page.getByRole('button',{name:'Synthetic Referrer-฿10,000-03/10-3%',exact:true})).toBeVisible();
  await chooseLanguagePreservingForm(page,'ไทย');await expect(page.getByRole('button',{name:'ผู้แนะนำจำลอง-฿10,000-03/10-3%',exact:true})).toBeVisible();expect(s.writes).toHaveLength(0);
 });
 for(const [label,item,expected] of [['a V2 referral rebate shows its Rebate terms',{...expenseOffsetC,ruleVersion:'REFERRAL_REBATE_V2',rebateRate:15,rebateCap:1500},'15% · maximum ฿1,500'],['a V1 referral rebate shows a dash',expenseOffsetC,'—']] as const)
- test('R120 Expenses: '+label,async({page})=>{
+ test('R120 Expenses: '+label,async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
   const s=await setup(page);s.expenseItem=item;await openExpensesC(page);await page.locator('.borrower-card').click();
   const row=page.locator('dt',{hasText:/^Rebate terms$/});await expect(row).toBeVisible();await expect(row.locator('+dd')).toHaveText(expected);
   const order=await page.locator('main dt').allTextContents();expect(order.indexOf('Rebate terms')).toBe(order.indexOf('Gross Profit Basis')+1);expect(s.writes).toHaveLength(0);
@@ -258,7 +258,7 @@ test('R120 Expenses: the Rebate terms row in Thai',async({page})=>{
  await page.setViewportSize({width:1440,height:900});const s=await setup(page);s.expenseItem={...expenseOffsetC,ruleVersion:'REFERRAL_REBATE_V2',rebateRate:15,rebateCap:1500};await openExpensesC(page);await page.locator('.borrower-card').click();
  await chooseLanguage(page,'ไทย');await expect(page.locator('dt',{hasText:/^เงื่อนไขค่าแนะนำ$/}).locator('+dd')).toHaveText('15% · สูงสุด ฿1,500');expect(s.writes).toHaveLength(0);
 });
-test('R120 Expenses: a manual expense has no Rebate terms row',async({page})=>{
+test('R120 Expenses: a manual expense has no Rebate terms row',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const s=await setup(page);s.expenseItem={...expenseFullC};await openExpensesC(page);await page.locator('.borrower-card').click();
  /* R140 EXP-REC-5: the Rebate group is for rebates only */await expect(page.locator('dt',{hasText:/^Gross Profit Basis$/})).toHaveCount(0);await expect(page.locator('dt',{hasText:/^Rebate terms$/})).toHaveCount(0);expect(s.writes).toHaveLength(0);
 });

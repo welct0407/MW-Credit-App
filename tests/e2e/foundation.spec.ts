@@ -1,4 +1,4 @@
-import {test,expect,deviceClass,stacked,type Page,type TestInfo} from './fixtures/test';
+import {test,expect,deviceClass,stacked,runsOnce,type Page,type TestInfo} from './fixtures/test';
 import {borrowers,sampleDate} from '../../apps/pwa/src/fixtures';
 const cards=(page:Page)=>page.locator('.borrower-card');
 // The preview shell: the record replaces the list (Back to list) at 1050px and below (stacked); the quick navigation
@@ -9,8 +9,14 @@ const nav=(page:Page)=>page.getByRole('navigation',{name:menu(page)?'Quick navig
 async function sizeFor(page:Page,info:TestInfo){const device=deviceClass(info);if(device==='tablet')return info.project.name;await page.setViewportSize(device==='phone'?{width:390,height:844}:{width:1440,height:900});return device==='phone'?'mobile':'desktop'}
 const amount=(text:string|null)=>Number(text?.replace(/[^0-9]/g,''));
 async function noOverflow(page:Page){expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)}
+// R229 (orchestrator decision): the synthetic preview shell is not the shipped app; its tests run once, on desktop-chromium.
+// Its narrow layout stays covered by the tests that set 360 and 390 px themselves and by the 1440 to 360 px readability scan.
+// The two review-capture tests only save screenshots, so they run when REVIEW_SCREENS is set.
+const captures=new Set(['captures synthetic desktop and mobile review screens','Thai mobile review screenshot']);
 test.beforeEach(async({page},info)=>{
- if(process.env.FOUNDATION_IMAGE_LOAD_DIAGNOSTIC==='1'&&info.title==='AppSheet colors are presentation only with neutral surfaces and themed headers and theme logos'){
+ if(captures.has(info.title))test.skip(!process.env.REVIEW_SCREENS,'set REVIEW_SCREENS=1 to save the preview review screens');
+ else test.skip(!runsOnce(info),'The synthetic preview shell runs once, on desktop-chromium (R229)');
+ if(process.env.FOUNDATION_IMAGE_LOAD_DIAGNOSTIC==='1'&&info.title==='Theme colours are presentation only with neutral surfaces and themed headers and theme logos'){
   let release:(()=>void)|undefined;let finished:()=>void;const resumed=new Promise<void>(resolve=>finished=resolve);const pattern='**/*loan-manager-logo-dev-orange.png*';
   const hold=async(route:any)=>{if(route.request().resourceType()!=='image')return route.continue();await new Promise<void>(resolve=>release=resolve);await route.continue();finished();};
   await page.route(pattern,hold);await page.goto('/',{waitUntil:'domcontentloaded'});
@@ -70,7 +76,7 @@ test('Thai mobile review screenshot',async({page},testInfo)=>{
  test.skip(!testInfo.project.name.startsWith('mobile'));await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'ไทย',exact:true}).click();await page.screenshot({path:'test-results/r052-loan-read/NEUTRAL-mobile-thai-collection.png',fullPage:true});await page.setViewportSize({width:360,height:844});await noOverflow(page);await page.screenshot({path:'test-results/r052-loan-read/NEUTRAL-mobile-thai-360-viewport.png'});await page.getByTestId('borrower-SAMPLE-003').scrollIntoViewIfNeeded();await page.getByTestId('borrower-SAMPLE-003').click();await expect(page.getByRole('region',{name:'รายละเอียดผู้กู้'})).toContainText('นิดา');await page.getByRole('button',{name:'กลับไปรายการ'}).click();await page.getByTestId('borrower-SAMPLE-002').click();await page.screenshot({path:'test-results/r052-loan-read/NEUTRAL-mobile-thai-detail.png',fullPage:true});await page.getByRole('button',{name:'บันทึกการชำระ · อยู่ในแผน'}).scrollIntoViewIfNeeded();await expect(page.getByRole('button',{name:'บันทึกการชำระ · อยู่ในแผน'})).toBeVisible();
 });
 
-test('AppSheet colors are presentation only with neutral surfaces and themed headers and theme logos',async({page},testInfo)=>{
+test('Theme colours are presentation only with neutral surfaces and themed headers and theme logos',async({page},testInfo)=>{
  const label=await sizeFor(page,testInfo);
  const requests:string[]=[];page.on('request',request=>{requests.push(request.url())});
  const logo=page.locator('.brand-logo');

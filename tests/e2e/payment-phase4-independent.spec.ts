@@ -1,5 +1,5 @@
 import {chooseLanguage,signOutPreservingActiveChild,paymentPosted,leavePayment,paymentQueued} from './live-controls';
-import {test,expect} from './fixtures/test';
+import {test,expect,logicTier,LOGIC_TIER} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 let server:ChildProcess,base:string;
 test.beforeAll(async({},info)=>{const port=6100+info.workerIndex;base=`http://127.0.0.1:${port}`;server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/independent-${port}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-key',VITE_FIREBASE_APP_ID:'synthetic-app',VITE_API_ORIGIN:'https://mw-credit-app-read-dev-test.run.app',VITE_COMMAND_API_ORIGIN:'https://mw-credit-app-command-dev-test.run.app',VITE_COMMAND_MODE:'dev-owner-testing'},stdio:'pipe'});await expect.poll(async()=>{try{return(await fetch(base)).status}catch{return 0}},{timeout:20000}).toBe(200)});
@@ -47,13 +47,13 @@ test('P4-11/12 saved draft reconnect never auto posts; P4-13 reload queued unkno
 
 
 
-test('P4-13 failed pending storage freezes original command before any dispatch',async({page})=>{
+test('P4-13 failed pending storage freezes original command before any dispatch',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const posts:any[]=[];await setup(page,posts,true);await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await page.locator('.payment-allocation-row').first().getByRole('textbox',{name:/Principal for/}).fill('10');await page.getByRole('textbox',{name:/^Notes(?: \*)?$/}).fill('frozen original');await page.getByRole('button',{name:'Review Payment',exact:true}).click();
  await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;(window as any).originalPut=original;IDBObjectStore.prototype.put=function(value:any,...rest:any[]){if(value.kind==='pending')throw new DOMException('Synthetic quota','QuotaExceededError');return original.call(this,value,...rest)}});
  await page.getByRole('button',{name:/^Confirm payment$/i}).click();await expect(page.getByRole('heading',{name:'Outcome unknown'})).toBeVisible();expect(posts).toHaveLength(0);await expect(page.getByRole('textbox',{name:/^Notes(?: \*)?$/})).toHaveCount(0);
  await page.evaluate(()=>{IDBObjectStore.prototype.put=(window as any).originalPut});await page.getByRole('button',{name:'Check Status',exact:true}).click();await page.getByRole('button',{name:'Retry Same Command',exact:true}).click();await expect.poll(()=>posts.length).toBe(1);expect(posts[0]).toMatchObject({notes:'frozen original',allocations:[{chargeId:'charge0',principal:'10',interest:'0'}],amountReceived:'10'});
 });
-test('P4-10 delayed old-owner draft response cannot refill storage after sign-out',async({page})=>{
+test('P4-10 delayed old-owner draft response cannot refill storage after sign-out',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const posts:any[]=[];await setup(page,posts);await leavePayment(page);let release:(()=>void)|undefined,done:(()=>void)|undefined;const completed=new Promise<void>(resolve=>done=resolve);
  await page.route('https://mw-credit-app-command-dev-test.run.app/api/payment-drafts/**',async r=>{await new Promise<void>(resolve=>release=resolve);await r.fulfill({contentType:'application/json',body:JSON.stringify(draft)}).catch(()=>{});done!()});
  await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect.poll(()=>!!release).toBe(true);await signOutPreservingActiveChild(page);await expect(page.getByRole('button',{name:/Google/})).toBeVisible();release!();await completed;
