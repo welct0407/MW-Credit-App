@@ -125,7 +125,9 @@ test('G07 removed delayed upload cannot revive receipt and Posted retains notes 
  await input.setInputFiles({name:'invalid.heic',mimeType:'image/heic',buffer:Buffer.from('invalid')});
  await expect(page.getByText('Uploading receipt…',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();
  await page.getByRole('button',{name:'Remove Receipt',exact:true}).click();
- await input.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();
+ await input.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});
+ // R231: attaching a slip empties the receiving account; the unreadable slip leaves it empty until chosen by hand.
+ await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Review Payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  // R225 B4: Payment details is on the sheet's Payment Saved screen, as on the pane's banner.
  await paymentPosted(page,'banner',{keepOpen:true});await page.getByRole('button',{name:'Payment Details',exact:true}).click();await expect(page.getByText('Current receipt could not be verified. Recorded payment is unchanged.')).toBeVisible();
@@ -151,7 +153,7 @@ test('An online own payment with a matching receipt is shown and stored for the 
  });
  await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');
  await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();
+ await page.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect(page.getByText('Account not read from slip — choose the receiving account.')).toBeVisible();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Review Payment'}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();
  await paymentPosted(page,'banner');
  const key='blob:https://mw-credit-app-command-dev-test.run.app/api/payment-records/synthetic-payment/receipt?source=manual';
@@ -172,7 +174,7 @@ for(const width of [320,390])test(`G07 receipt picker and large removable previe
  });
  await setup(page);await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
  const input=page.locator('input[type=file]');expect(await input.evaluate(node=>(node as HTMLInputElement).multiple)).toBe(false);
- await input.setInputFiles({name:'synthetic-receipt.png',mimeType:'image/png',buffer:receiptImage});await expect.poll(()=>uploadId).toBeTruthy();await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();await expect(input).toHaveCount(0);
+ await input.setInputFiles({name:'synthetic-receipt.png',mimeType:'image/png',buffer:receiptImage});await expect.poll(()=>uploadId).toBeTruthy();await expect(page.getByText('Account not read from slip — choose the receiving account.')).toBeVisible();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();await expect(input).toHaveCount(0);
  const image=page.getByRole('img',{name:'Selected receipt',exact:true});await expect(image).toBeVisible();await expect.poll(()=>image.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBe(320);expect((await image.boundingBox())!.width).toBeGreaterThan(width*.75);
  const remove=page.getByRole('button',{name:'Remove Receipt',exact:true});const imageBox=await image.boundingBox(),removeBox=await remove.boundingBox();expect(removeBox!.x+removeBox!.width).toBeGreaterThan(imageBox!.x+imageBox!.width-55);expect(removeBox!.y).toBeLessThan(imageBox!.y+55);await page.screenshot({path:info.outputPath('selected-receipt-edit.png'),fullPage:true});
  await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(image).toBeVisible();expect((await image.boundingBox())!.width).toBeGreaterThan(width*.75);await page.screenshot({path:info.outputPath('selected-receipt-review.png'),fullPage:true});expect(posted).toHaveLength(0);
@@ -302,7 +304,7 @@ test('G07 receipt downscale shows a preparing state and keeps review disabled un
  await expect(page.getByText('Preparing receipt…',{exact:true})).toBeVisible();await expect(review).toBeDisabled();expect(uploads).toHaveLength(0);
  await expect.poll(()=>page.evaluate(()=>typeof (window as any).__releaseBitmap)).toBe('function');await page.evaluate(()=>(window as any).__releaseBitmap());
  // Encoding the 1700×1275 noise photo is CPU-bound; WebKit's software canvas can take several seconds on a loaded runner.
- await expect.poll(()=>uploads.length,{timeout:15000}).toBe(1);await expect(review).toBeEnabled();await expect(page.getByText('Preparing receipt…',{exact:true})).toHaveCount(0);
+ await expect.poll(()=>uploads.length,{timeout:15000}).toBe(1);await expect(page.getByText('Account not read from slip — choose the receiving account.')).toBeVisible();await expect(review).toBeDisabled();await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('synthetic-account');await expect(review).toBeEnabled();await expect(page.getByText('Preparing receipt…',{exact:true})).toHaveCount(0);
  expect(uploads[0]).toEqual({type:'image/jpeg',width:1600});
 });
 

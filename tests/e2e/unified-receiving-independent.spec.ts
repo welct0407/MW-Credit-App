@@ -14,7 +14,7 @@ const rows=[...primary,...fillers];
 const draft={ok:true,mode:'dev-owner-testing',scope:'all',businessDate:'2026-10-08',asOf:'2026-10-08T05:00:00Z',borrower:{id:borrower.id,displayName:borrower.displayName},accounts:[{id:'uni-A',label:'Synthetic receiving account'},{id:'uni-A2',label:'Second synthetic account'}]};
 const plan=(row:typeof primary[number],p:string,i:string)=>({chargeId:row.id,principal:p,interest:i,expectedPrincipalRemaining:row.principalRemaining,expectedInterestRemaining:row.interestRemaining,chargeDate:row.chargeDate});
 type State={dispatchOrder:string[],posts:any[],autos:any[],reviews:any[],holdAuto:boolean,holdReview:boolean,releaseAuto?:()=>void,releaseReview?:()=>void,reviewStatus:number,lost:boolean,reviewRows?:typeof rows};
-async function setup(page:Page,{preferred}:{preferred?:string}={}){
+async function setup(page:Page,{preferred,keepEmpty=false}:{preferred?:string;keepEmpty?:boolean}={}){
  const state:State={dispatchOrder:[],posts:[],autos:[],reviews:[],holdAuto:false,holdReview:false,reviewStatus:200,lost:false};
  await page.route('**/deps/firebase_app.js*',r=>r.fulfill({contentType:'text/javascript',body:'export function initializeApp(){return {}}'}));await page.route('**/deps/firebase_auth.js*',r=>r.fulfill({contentType:'text/javascript',body:auth}));
  await page.route('https://mw-credit-app-read-dev-test.run.app/**',r=>{const u=new URL(r.request().url()),charges=u.pathname.endsWith('/charges'),upcoming=u.pathname.endsWith('/upcoming');return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,source:'dev',businessDate:draft.businessDate,timezone:'Asia/Bangkok',asOf:draft.asOf,items:upcoming?[]:charges?primary.map(x=>({...x,loanId:'uni-L',paymentStatus:'ยังไม่ชำระ',paymentDate:null,totalPaid:'0',receivedToday:'0'})):[borrower],borrower,nextCursor:null,horizonEnd:'2027-01-08',reviewRequired:false})})});
@@ -30,7 +30,7 @@ async function setup(page:Page,{preferred}:{preferred?:string}={}){
   if(path.endsWith('/api/payment-commands')&&r.request().method()==='POST'){state.dispatchOrder.push('post');state.posts.push(r.request().postDataJSON());if(state.lost)return r.abort('failed');return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,kind:'recorded',originalOutcome:{status:'posted',paymentId:'synthetic-unified',code:null,recordedAt:draft.asOf}})});}
   return r.fulfill({contentType:'application/json',body:'{"ok":true,"kind":"unresolved","safeToUseNewRequestId":false}'});
  });
- await routeSyntheticPreferences(page);await page.route('https://mw-credit-app-command-dev-test.run.app/api/dashboard',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]})}));await page.goto(base);await expect(page.getByRole('button',{name:/Google/})).toBeVisible();await page.getByRole('button',{name:/Google/}).click();await chooseLanguagePreservingForm(page,'EN');await page.getByRole('button',{name:'Collection',exact:true}).click();await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();const account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});if(!await account.inputValue())await account.selectOption('uni-A');return state;
+ await routeSyntheticPreferences(page);await page.route('https://mw-credit-app-command-dev-test.run.app/api/dashboard',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]})}));await page.goto(base);await expect(page.getByRole('button',{name:/Google/})).toBeVisible();await page.getByRole('button',{name:/Google/}).click();await chooseLanguagePreservingForm(page,'EN');await page.getByRole('button',{name:'Collection',exact:true}).click();await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toBeVisible();const account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});/* R231: the account always opens empty. */await expect(account).toHaveValue('');if(!keepEmpty)await account.selectOption('uni-A');return state;
 }
 const rowFor=(page:Page,key:string)=>page.locator('.payment-allocation-row').filter({hasText:key});
 async function manual(page:Page){await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('130');await rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/}).fill('80');await rowFor(page,'Future /').getByRole('textbox',{name:/Principal for/}).fill('50');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled()}
@@ -59,7 +59,7 @@ test('U5/U11 immediate held review uses only header busy and stale result cannot
 });
 
 test('U10/U11 autosave retains exact plan/account/method/Thai Notes and reconnect never posts',async({page,context})=>{
- const s=await setup(page);await manual(page);await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('uni-A2');await page.getByRole('combobox',{name:/^Payment method(?: \*)?$/}).selectOption('Cash');await page.getByRole('textbox',{name:/^Notes(?: \*)?$/}).fill('preserved ไทย\noffline plan');await expect.poll(async()=> (await drafts(page))[0]?.value?.received).toBe('130');const saved=(await drafts(page))[0].value;expect(saved).toMatchObject({received:'130',account:'uni-A2',paymentMethod:'Cash',notes:'preserved ไทย\noffline plan',allocations:[{chargeId:'uni-new-z',principal:'80',interest:'0',expectedPrincipalRemaining:'80',expectedInterestRemaining:'20'},{chargeId:'uni-future',principal:'50',interest:'0'}]});await context.setOffline(true);await expect(rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/})).toHaveValue('80');await rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/}).fill('79');await expect.poll(async()=> (await drafts(page))[0]?.value?.allocations.find((line:any)=>line.chargeId==='uni-new-z')?.principal).toBe('79');await context.setOffline(false);page.once('dialog',dialog=>void dialog.accept());await page.reload();await page.getByRole('button',{name:'Collection',exact:true}).click();await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/})).toHaveValue('79');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();expect(s.posts).toHaveLength(0);expect(s.autos).toHaveLength(0);
+ const s=await setup(page);await manual(page);await page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}).selectOption('uni-A2');await page.getByRole('combobox',{name:/^Payment method(?: \*)?$/}).selectOption('Cash');await page.getByRole('textbox',{name:/^Notes(?: \*)?$/}).fill('preserved ไทย\noffline plan');await expect.poll(async()=> (await drafts(page))[0]?.value?.received).toBe('130');const saved=(await drafts(page))[0].value;expect(saved).toMatchObject({received:'130',account:'uni-A2',accountChosen:true,paymentMethod:'Cash',notes:'preserved ไทย\noffline plan',allocations:[{chargeId:'uni-new-z',principal:'80',interest:'0',expectedPrincipalRemaining:'80',expectedInterestRemaining:'20'},{chargeId:'uni-future',principal:'50',interest:'0'}]});await context.setOffline(true);await expect(rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/})).toHaveValue('80');await rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/}).fill('79');await expect.poll(async()=> (await drafts(page))[0]?.value?.allocations.find((line:any)=>line.chargeId==='uni-new-z')?.principal).toBe('79');await context.setOffline(false);page.once('dialog',dialog=>void dialog.accept());await page.reload();await page.getByRole('button',{name:'Collection',exact:true}).click();await page.locator('.collection-tile-main').first().click();await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/})).toHaveValue('79');/* R231: a draft account chosen by hand is restored. */await expect(page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/})).toHaveValue('uni-A2');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();expect(s.posts).toHaveLength(0);expect(s.autos).toHaveLength(0);
 });
 
 test('U6/U11 automatic unknown v6 retry preserves the frozen exact original payload',async({page,context})=>{
@@ -78,7 +78,7 @@ test('U11 late409 after scope cancellation cannot expose adoption or Confirm',as
 });
 
 test('U10 old unsent v5 draft converts only with fresh components and visible review notice',async({page})=>{
- const s=await setup(page);await leavePayment(page);await page.evaluate(async row=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'unified-independent-owner'});await repo.saveDraft('uni-B',{formVersion:5,notes:'legacy ไทย',account:'uni-A2',paymentMethod:'Net-off at Disbursement',selectionRows:[{...row,principalRemaining:undefined,interestRemaining:undefined}],selectedChargeIds:[row.id],allMode:false,scope:'all',image:null})},primary[0]);await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(paymentScope(page).getByRole('alert')).toContainText('conversion review');await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toHaveValue('100');await expect(rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/})).toHaveValue('80');await expect(rowFor(page,'Newest Z').getByRole('textbox',{name:/Interest for/})).toHaveValue('20');expect(s.reviews[0]).toMatchObject({selectedChargeIds:['uni-new-z'],allocationMethod:'Single Full'});await expect(page.getByRole('textbox',{name:/^Notes(?: \*)?$/})).toHaveValue('legacy ไทย');await expect(page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/})).toHaveValue('uni-A2');const method=page.getByRole('combobox',{name:/^Payment method(?: \*)?$/});await expect(method.locator('option').filter({hasText:'Net-off at Disbursement'})).toHaveCount(0);await expect(method).toHaveValue('');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();expect((await drafts(page))[0].value.paymentMethod).toBe('Net-off at Disbursement');await method.selectOption('Cash');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();expect(s.posts).toHaveLength(0);await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toHaveCount(0);
+ const s=await setup(page);await leavePayment(page);await page.evaluate(async row=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');const repo=ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'unified-independent-owner'});await repo.saveDraft('uni-B',{formVersion:5,notes:'legacy ไทย',account:'uni-A2',paymentMethod:'Net-off at Disbursement',selectionRows:[{...row,principalRemaining:undefined,interestRemaining:undefined}],selectedChargeIds:[row.id],allMode:false,scope:'all',image:null})},primary[0]);await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(paymentScope(page).getByRole('alert')).toContainText('conversion review');await expect(page.getByRole('textbox',{name:/^Amount received(?: \*)?$/})).toHaveValue('100');await expect(rowFor(page,'Newest Z').getByRole('textbox',{name:/Principal for/})).toHaveValue('80');await expect(rowFor(page,'Newest Z').getByRole('textbox',{name:/Interest for/})).toHaveValue('20');expect(s.reviews[0]).toMatchObject({selectedChargeIds:['uni-new-z'],allocationMethod:'Single Full'});await expect(page.getByRole('textbox',{name:/^Notes(?: \*)?$/})).toHaveValue('legacy ไทย');/* R231: a draft saved before R231 may hold the borrower default: its account restores blank. */const account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});await expect(account).toHaveValue('');const method=page.getByRole('combobox',{name:/^Payment method(?: \*)?$/});await expect(method.locator('option').filter({hasText:'Net-off at Disbursement'})).toHaveCount(0);await expect(method).toHaveValue('');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();expect((await drafts(page))[0].value.paymentMethod).toBe('Net-off at Disbursement');await method.selectOption('Cash');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();await account.selectOption('uni-A2');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();expect(s.posts).toHaveLength(0);await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toHaveCount(0);
 });
 
 test('U10 submitted old v5 pending is never converted and automatically retries exact original UUID',async({page,context})=>{
@@ -95,13 +95,14 @@ async function recognizeSlip(page:Page,suggestion:Record<string,unknown>,{emptyA
   return r.fallback()});
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7ZkAAAAASUVORK5CYII=','base64');
  await page.locator('.receipt-control input[type=file]').setInputFiles({name:'slip.png',mimeType:'image/png',buffer:png});
- await expect(page.locator('.recognition-note').filter({hasText:'From slip'})).toBeVisible({timeout:15000});
+ await expect(page.locator('.receipt-status.recognition-note').filter({hasText:'From slip'})).toBeVisible({timeout:15000});
 }
 test('R075 iPhone width: recognized receiving page has no horizontal overflow and the summary sticks flush under the header',async({page})=>{
  await page.setViewportSize({width:390,height:800});const s=await setup(page);
  await recognizeSlip(page,{amountReceived:'160',cashAccountId:'uni-A2',bankReference:'AB12345678901234567890CDEFGHIJKLMNOPQRSTUVWXYZ0123456789',paymentDate:'2026-10-08',transferTime:'09:41'});
- await expect(page.getByRole('button',{name:'Use Slip Account'})).toBeVisible();await expect(page.getByText('This reference is already on a recorded payment.')).toBeVisible();
- await expect(page.locator('input[type=time]')).toHaveCount(0);await expect(page.locator('.recognition-note').filter({hasText:'From slip'})).not.toContainText('time');
+ // R231: attaching the slip emptied the account picked in setup, so the slip's account fills it (no mismatch).
+ await expect(page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/})).toHaveValue('uni-A2');await expect(page.getByRole('button',{name:'Use Slip Account'})).toHaveCount(0);await expect(page.getByText('This reference is already on a recorded payment.')).toBeVisible();
+ await expect(page.locator('input[type=time]')).toHaveCount(0);await expect(page.locator('.receipt-status.recognition-note').filter({hasText:'From slip'})).not.toContainText('time');
  await expect.poll(()=>s.autos.length).toBe(1);
  const overflow=()=>page.evaluate(()=>({doc:document.documentElement.scrollWidth,body:document.body.scrollWidth,width:window.innerWidth,clip:getComputedStyle(document.documentElement).overflowX,overscroll:getComputedStyle(document.documentElement).overscrollBehaviorX}));
  const o=await overflow();expect(o.doc).toBeLessThanOrEqual(o.width);expect(o.body).toBeLessThanOrEqual(o.width);expect(o.clip).toBe('clip');expect(o.overscroll).toBe('none');
@@ -117,39 +118,99 @@ test('R075 iPhone width: recognized receiving page has no horizontal overflow an
 test('R075 slip Auto-assign that finds no due charges says so instead of leaving ฿0 allocated silently',async({page})=>{
  await page.setViewportSize({width:390,height:800});await setup(page);
  await recognizeSlip(page,{amountReceived:'1600',cashAccountId:null,bankReference:'SYN1234567',paymentDate:'2026-10-08',transferTime:'10:05'},{emptyAuto:true});
- await expect(page.locator('.recognition-note').filter({hasText:'From slip'})).toContainText('Auto-assign found no charges due by today — allocate below.');
+ await expect(page.locator('.receipt-status.recognition-note').filter({hasText:'From slip'})).toContainText('Auto-assign found no charges due by today — allocate below.');
  await expect(page.locator('.allocation-summary output')).toContainText('Allocated฿0');
- // No recipient number on the slip (no account warning): no account note and the chosen account stays.
- await expect(page.getByText('Slip account not matched — check the receiving account.')).toHaveCount(0);await expect(page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/})).toHaveValue('uni-A');
+ // R231: no recipient number on the slip: the account (emptied by the attach) stays empty with the not-read note.
+ await expect(page.getByText('Account not read from slip — choose the receiving account.')).toBeVisible();await expect(page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/})).toHaveValue('');
 });
-// R076 (owner PROD report): the slip's matched account replaces a preselected default, an account picked by hand
-// stays with a visible mismatch note, a printed but unmatched or ambiguous account is named under Receiving account,
-// and every recognition message sits directly above the receipt preview.
+// R076 (owner PROD report) and R231 (owner, 21 December 2026; incident: an 800 payment sent to Lisa recorded under SCB
+// because the borrower default stayed selected after an unmatched read): the account starts empty and is never the
+// borrower default; attaching a slip empties it; the slip's matched account fills it; an account picked while the slip is
+// read stays with a visible mismatch note; an unread (unmatched, ambiguous or failed) account stays empty with an alert
+// note and Review disabled until it is chosen; every recognition message sits directly above the receipt preview.
 const accountSelect=(page:Page)=>page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/});
-const slipBanner=(page:Page)=>page.locator('.recognition-note').filter({hasText:'From slip'});
+const referenceBox=(page:Page)=>page.locator('input.slip-reference');
+const reviewPayment=(page:Page)=>page.getByRole('button',{name:'Review Payment',exact:true});
+const slipBanner=(page:Page)=>page.locator('.receipt-status.recognition-note').filter({hasText:'From slip'});
+const accountNotRead='Account not read from slip — choose the receiving account.',referenceNotRead='Reference not read from slip — enter it or leave empty.';
+const slipFile=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7ZkAAAAASUVORK5CYII=','base64');
 async function aboveReceipt(page:Page,message:ReturnType<Page['locator']>){
  expect(await message.evaluate(node=>!!(node.compareDocumentPosition(document.querySelector('.receipt-control')!)&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
  const [note,image]=[await message.boundingBox(),await page.locator('.payment-receipt-preview').boundingBox()];expect(note!.y+note!.height).toBeLessThanOrEqual(image!.y);
 }
-test('R076 slip account overrides the preselected default account and the banner names it above the preview',async({page})=>{
- await setup(page,{preferred:'uni-A'});await expect(accountSelect(page)).toHaveValue('uni-A');
+async function confirmPosted(page:Page,s:State){await reviewPayment(page).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page);await expect.poll(()=>s.posts.length).toBe(1);return s.posts[0]}
+test('R231 a draft still carrying preferredReceivingAccountId opens with an empty account and Review disabled; the recognized slip fills it',async({page})=>{
+ const s=await setup(page,{preferred:'uni-A',keepEmpty:true});await expect(accountSelect(page)).toHaveValue('');
+ await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('160');await page.getByRole('button',{name:'Auto-assign',exact:true}).click();await expect(page.locator('.allocation-summary output')).toContainText('Allocated฿160');
+ await expect(reviewPayment(page)).toBeDisabled();await expect(page.locator('#review-help')).toContainText('choose a receiving account');
  await recognizeSlip(page,{amountReceived:'160',cashAccountId:'uni-A2',bankReference:'SYN1234567',paymentDate:'2026-10-08',transferTime:'09:41'});
- await expect(accountSelect(page)).toHaveValue('uni-A2');await expect(slipBanner(page)).toContainText('amount, account, reference, date.');
- await expect(page.getByRole('button',{name:'Use Slip Account'})).toHaveCount(0);await expect(page.getByText('Slip account not matched — check the receiving account.')).toHaveCount(0);
+ await expect(accountSelect(page)).toHaveValue('uni-A2');await expect(slipBanner(page)).toContainText('account, reference, date.');await expect(slipBanner(page)).not.toContainText('Not read');
+ await expect(page.locator('p.receipt-status.recognition-note')).toHaveAttribute('data-tone','success');
+ await expect(page.getByRole('button',{name:'Use Slip Account'})).toHaveCount(0);await expect(page.getByText(accountNotRead)).toHaveCount(0);await expect(accountSelect(page)).not.toHaveAttribute('aria-invalid','true');
  await aboveReceipt(page,slipBanner(page));
+ expect(await confirmPosted(page,s)).toMatchObject({cashAccountId:'uni-A2',bankReference:'SYN1234567'});
 });
-test('R076 an account chosen by hand stays, with the mismatch note and Use slip account',async({page})=>{
- await setup(page,{preferred:'uni-A'});await accountSelect(page).selectOption('uni-A2');await accountSelect(page).selectOption('uni-A');
- await recognizeSlip(page,{amountReceived:'160',cashAccountId:'uni-A2',bankReference:'SYN1234567',paymentDate:'2026-10-08',transferTime:'09:41'});
+test('R231 an account picked while the slip is read stays, with the mismatch note and Use Slip Account; Review waits for the read',async({page})=>{
+ await setup(page,{keepEmpty:true});let release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);
+ await page.route('https://mw-credit-app-command-dev-test.run.app/**',async r=>{const p=new URL(r.request().url()).pathname;
+  if(p.endsWith('/recognition')){await held;return r.fulfill({json:{ok:true,status:'recognized',provider:'gemini',suggestion:{paymentMethod:'Bank Transfer',amountReceived:'160',cashAccountId:'uni-A2',bankReference:'SYN1234567',paymentDate:'2026-10-08',transferTime:'09:41'},warnings:[]}}).catch(()=>{})}
+  if(p.includes('/receipts/')&&r.request().method()==='POST')return r.fulfill({json:{ok:true,receipt:{receiptId:p.split('/').at(-1)}}});
+  return r.fallback()});
+ await page.locator('.receipt-control input[type=file]').setInputFiles({name:'slip.png',mimeType:'image/png',buffer:slipFile});
+ await expect(page.locator('p.receipt-status')).toContainText(/reading slip/i);await accountSelect(page).selectOption('uni-A');await expect(reviewPayment(page)).toBeDisabled();
+ release();await expect(slipBanner(page)).toBeVisible({timeout:15000});
  await expect(accountSelect(page)).toHaveValue('uni-A');await expect(slipBanner(page)).not.toContainText('account');
  const mismatch=page.locator('.recognition-note').filter({hasText:'Slip shows a different account: Second synthetic account.'});await expect(mismatch).toBeVisible();
+ await expect.poll(async()=>(await page.locator('.allocation-summary output').textContent())??'').toContain('Allocated฿160');await expect(reviewPayment(page)).toBeEnabled();
  await mismatch.getByRole('button',{name:'Use Slip Account'}).click();await expect(accountSelect(page)).toHaveValue('uni-A2');await expect(mismatch).toHaveCount(0);
 });
-for(const [code,text] of [['account_unmatched','Slip account not matched — check the receiving account.'],['account_ambiguous','Slip account matches more than one account — check the receiving account.']])test('R076 '+code+' shows a note under Receiving account and keeps the account',async({page})=>{
- await setup(page,{preferred:'uni-A'});
+for(const [code,extra] of [['account_unmatched',''],['account_ambiguous',' (matches more than one account)']])test('R231 '+code+' leaves the account empty with the not-read note and Review disabled; a hand pick enables Review and is posted',async({page})=>{
+ // The account picked in setup (before the slip) is emptied by the attach.
+ const s=await setup(page);await expect(accountSelect(page)).toHaveValue('uni-A');
  await recognizeSlip(page,{amountReceived:'160',cashAccountId:null,bankReference:'SYN1234567',paymentDate:'2026-10-08',transferTime:'09:41'},{warnings:[{code}]});
- const note=page.locator('.recognition-note[role=status]').filter({hasText:text});await expect(note).toBeVisible();await expect(accountSelect(page)).toHaveValue('uni-A');
- // The note follows the Receiving account field; the banner stays above the preview.
+ const text=accountNotRead.replace(' —',extra+' —'),note=page.locator('.recognition-note.slip-not-read[role=status]').filter({hasText:text});
+ await expect(note).toBeVisible();await expect(accountSelect(page)).toHaveValue('');await expect(accountSelect(page)).toHaveAttribute('aria-invalid','true');
+ // The note follows the Receiving account field; the banner names what was not read, in the warning tone, above the preview.
  expect(await note.evaluate(node=>node.previousElementSibling?.querySelector('.field-title')?.textContent)).toBe('Receiving account');
- await expect(slipBanner(page)).not.toContainText('account');await aboveReceipt(page,slipBanner(page));
+ await expect(slipBanner(page)).toContainText('amount, reference, date. Check before review. Not read: account.');await expect(page.locator('p.receipt-status.recognition-note')).toHaveAttribute('data-tone','warning');await aboveReceipt(page,slipBanner(page));
+ await expect.poll(async()=>(await page.locator('.allocation-summary output').textContent())??'').toContain('Allocated฿160');await expect(reviewPayment(page)).toBeDisabled();
+ await accountSelect(page).selectOption('uni-A2');await expect(note).toHaveCount(0);await expect(accountSelect(page)).not.toHaveAttribute('aria-invalid','true');await expect(reviewPayment(page)).toBeEnabled();
+ // OCR-UX-18: once picked by hand the summary says so, in the neutral tone.
+ await expect(slipBanner(page)).toContainText('Check before review. Account chosen by hand.');await expect(slipBanner(page)).not.toContainText('Not read');await expect(page.locator('p.receipt-status.recognition-note')).toHaveAttribute('data-tone','success');
+ // OCR-UX-16: the review names the hand choice with the Receiving account row.
+ await reviewPayment(page).click();await expect(page.locator('.selected-payment p.field-summary').filter({hasText:'Receiving account'}).locator('.slip-by-hand')).toHaveText('Account chosen by hand (not from slip).');
+ await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page);await expect.poll(()=>s.posts.length).toBe(1);expect(s.posts[0].cashAccountId).toBe('uni-A2');
+});
+test('R231 slip A recognized, then an unreadable slip B: account and reference are emptied with their notes',async({page})=>{
+ await setup(page);
+ await recognizeSlip(page,{amountReceived:'160',cashAccountId:'uni-A2',bankReference:'SYN1234567',paymentDate:'2026-10-08',transferTime:'09:41'});
+ await expect(accountSelect(page)).toHaveValue('uni-A2');await expect(referenceBox(page)).toHaveValue('SYN1234567');
+ await page.route('https://mw-credit-app-command-dev-test.run.app/**',r=>new URL(r.request().url()).pathname.endsWith('/recognition')?r.fulfill({status:503,json:{ok:false,status:'unavailable'}}):r.fallback());
+ await page.getByRole('button',{name:'Remove Receipt'}).click();
+ await page.locator('.receipt-control input[type=file]').setInputFiles({name:'slip-b.png',mimeType:'image/png',buffer:slipFile});
+ await expect(page.locator('p.receipt-status')).toContainText('Slip not read — enter details manually.');
+ await expect(accountSelect(page)).toHaveValue('');await expect(referenceBox(page)).toHaveValue('');
+ await expect(page.getByText(accountNotRead)).toBeVisible();await expect(page.getByText(referenceNotRead)).toBeVisible();/* OCR-UX-17: the optional reference is noted neutrally, never marked invalid. */await expect(page.locator('.recognition-note').filter({hasText:referenceNotRead})).not.toHaveClass(/slip-not-read/);await expect(referenceBox(page)).not.toHaveAttribute('aria-invalid','true');
+ await expect(reviewPayment(page)).toBeDisabled();
+ await referenceBox(page).fill('MINE123456');await expect(page.getByText(referenceNotRead)).toHaveCount(0);
+});
+test('R231 D1 removing a read slip empties the account and reference it filled; a hand-picked account and a typed reference stay',async({page})=>{
+ await setup(page);
+ await recognizeSlip(page,{amountReceived:'160',cashAccountId:'uni-A2',bankReference:'SYN1234567',paymentDate:'2026-10-08',transferTime:'09:41'});
+ await expect(accountSelect(page)).toHaveValue('uni-A2');await expect(referenceBox(page)).toHaveValue('SYN1234567');
+ await expect.poll(async()=>(await page.locator('.allocation-summary output').textContent())??'').toContain('Allocated฿160');await expect(reviewPayment(page)).toBeEnabled();
+ await page.getByRole('button',{name:'Remove Receipt'}).click();
+ await expect(accountSelect(page)).toHaveValue('');await expect(referenceBox(page)).toHaveValue('');await expect(reviewPayment(page)).toBeDisabled();
+ await expect(page.getByText(accountNotRead)).toHaveCount(0);
+ // A second read slip, then a hand pick and a typed reference: Remove keeps both.
+ await recognizeSlip(page,{amountReceived:'160',cashAccountId:'uni-A2',bankReference:'SYN1234567',paymentDate:'2026-10-08',transferTime:'09:41'});
+ await accountSelect(page).selectOption('uni-A');await referenceBox(page).fill('MINE123456');
+ await page.getByRole('button',{name:'Remove Receipt'}).click();
+ await expect(accountSelect(page)).toHaveValue('uni-A');await expect(referenceBox(page)).toHaveValue('MINE123456');await expect(reviewPayment(page)).toBeEnabled();
+});
+test('R231 a draft saved before R231 restores a blank account, never the account it holds',async({page})=>{
+ const s=await setup(page);await leavePayment(page);
+ await page.evaluate(async()=>{const {ownerOfflineRepository}=await import('/apps/pwa/src/owner-offline.ts');await ownerOfflineRepository({issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'unified-independent-owner'}).saveDraft('uni-B',{formVersion:6,domain:'payment',label:'Unified',notes:'pre-R231 ไทย',account:'uni-A2',selectionRows:[],selectedChargeIds:[],allMode:false,scope:'all',paymentMethod:'Bank Transfer',received:'',allocations:[],image:null,bankReference:'',transferTime:'',slipDate:null})});
+ await page.getByRole('button',{name:'Receive Payment',exact:true}).click();await expect(page.getByRole('textbox',{name:/^Notes(?: \*)?$/})).toHaveValue('pre-R231 ไทย');
+ await expect(accountSelect(page)).toHaveValue('');expect(s.posts).toHaveLength(0);
 });

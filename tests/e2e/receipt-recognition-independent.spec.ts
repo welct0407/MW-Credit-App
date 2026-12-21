@@ -103,9 +103,15 @@ test('R075 unavailable recognition leaves the form manual and a manual payment s
  await expect(page.getByText('Slip not read — enter details manually.')).toBeVisible();
  await expect(amountBox(page)).toHaveValue('');await expect(accountBox(page)).toHaveValue('');await expect(page.locator('input.slip-reference')).toHaveValue('');await expect(page.locator('input[type=time]')).toHaveCount(0);
  expect(state.autoAssignBodies).toHaveLength(0);
- await accountBox(page).selectOption('synthetic-account');await amountBox(page).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
- await page.getByRole('button',{name:'Review Payment',exact:true}).click();await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');
- expect(state.posted[0]).toMatchObject({schemaVersion:11,paymentDate:'2026-10-08',amountReceived:'110',bankReference:null,transferTime:null});
+ // R231: the unread account and reference stay empty with alert notes; Review stays disabled until an account is chosen.
+ const accountNote=page.locator('.recognition-note.slip-not-read').filter({hasText:'Account not read from slip — choose the receiving account.'});
+ await expect(accountNote).toBeVisible();await expect(accountBox(page)).toHaveAttribute('aria-invalid','true');
+ await expect(page.locator('.recognition-note').filter({hasText:'Reference not read from slip — enter it or leave empty.'})).toBeVisible();await expect(page.locator('input.slip-reference')).not.toHaveAttribute('aria-invalid','true');
+ await amountBox(page).fill('110');await page.locator('.payment-allocation-row input[type=checkbox]').first().check();
+ await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeDisabled();
+ await accountBox(page).selectOption('synthetic-account');await expect(accountNote).toHaveCount(0);await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(page.locator('.selected-payment')).toContainText('Account chosen by hand (not from slip).');await page.getByRole('button',{name:/^Confirm payment$/i}).click();await paymentPosted(page,'banner');
+ expect(state.posted[0]).toMatchObject({schemaVersion:11,paymentDate:'2026-10-08',amountReceived:'110',bankReference:null,transferTime:null,cashAccountId:'synthetic-account'});
 });
 
 test('R095 a new payer for a borrower with payer lines is information only and posts schema 8 with payerLines',async({page})=>{

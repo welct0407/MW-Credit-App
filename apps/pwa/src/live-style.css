@@ -882,6 +882,9 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* R075 slip recognition notes: wrap long references and labels, 44px targets. */
 .selected-payment .recognition-note{overflow-wrap:anywhere}.selected-payment .recognition-note .secondary-button{min-height:44px;margin-top:4px;white-space:normal}
 .loan-close-form .recognition-note{overflow-wrap:anywhere}.loan-close-form .recognition-note .secondary-button{min-height:44px;margin-top:4px;white-space:normal}
+/* R231 (owner): an account recognition did not read stays empty with an alert-toned note and its control marked invalid
+   (the optional reference note stays neutral, OCR-UX-17); OCR-UX-16: the review's hand-chosen account line, warning tone. */
+.recognition-note.slip-not-read{color:var(--negative)}.slip-by-hand{display:block;margin-top:2px;font-size:var(--type-subhead);font-weight:600;color:var(--warning)}.live-shell select[aria-invalid=true]{border-color:var(--negative);box-shadow:0 0 0 1px var(--negative)}
 .loan-close-form .slip-reference{overflow-wrap:anywhere}
 .loan-close-form input.slip-reference{display:block;width:100%;max-width:640px;min-width:0;min-height:44px;box-sizing:border-box;font:inherit;padding:10px}
 .selected-payment .slip-reference{overflow-wrap:anywhere}
