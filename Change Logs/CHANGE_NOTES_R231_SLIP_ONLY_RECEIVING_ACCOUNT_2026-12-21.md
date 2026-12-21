@@ -24,7 +24,8 @@ Stop the receiving account from prefilling from the borrower's "Preferred receiv
 | mobile-webkit (iPhone) unified-receiving and receipt-recognition (Byte, same tree) | 31 pass (30 pass before the D1 and OCR-UX-16..20 fixes) |
 | Chromium Playwright: payment-command and phase5-borrower (Byte, earlier round, files unchanged since) | 48 pass, 1 iPad-only skip |
 | Chase adversarial review | No unmatched-read path sets an account; D1 found and fixed |
-| `Development checks` CI run on the pull request | Pending |
+| PR #489 `Development checks` [run 50770676366](https://github.com/welct0407/MW-Credit-App/actions/runs/50770676366) on `2b581a0` | Every job green except `back-consumers-independent.spec.ts:244` (offline receiver) on e2e shard 1 and iPhone WebKit w3: it picked the account before attaching the slip, which R231 now clears. Fixed by picking the account after attaching (back-consumers full file 55 pass locally on desktop-chromium and mobile-webkit). The list-return R225 B9 cash-holder test was flaky (passed on retry, unrelated). |
+| `Development checks` re-run on the fix commit | Pending |
 | `npm run check:docs` (Dewey) | Pass; the one warning is an older note, not R231 |
 
 ## Not run
