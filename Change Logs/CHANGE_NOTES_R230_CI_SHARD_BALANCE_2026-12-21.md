@@ -1,7 +1,7 @@
 # Change notes — R230 CI shard balance, 21 December 2026
 
 ## Purpose
-Shorten the pull request's `Development checks` run to about 11 minutes by evening out the iPhone WebKit (mobile-webkit) shards: a fourth iPhone shard, split by measured seconds per spec file. Owner authority: "Start R230 and push it all the way to prod" (21 December 2026). Batch state: uncommitted on `235fdf96`.
+Shorten the pull request's `Development checks` run to about 11 minutes by evening out the iPhone WebKit (mobile-webkit) shards: a fourth iPhone shard, split by measured seconds per spec file. Owner authority: "Start R230 and push it all the way to prod" (21 December 2026). Batch state: Released on 21 December 2026 (PR #487); no deployment was needed.
 
 ## Changes
 - Measurement, from run 50707215972 (PR #485, attempt 1; per-test durations from each job's list reporter). Test-sum is the sum of the shard's test durations, retries included; each shard runs two workers.
@@ -94,4 +94,32 @@ Revert the commit. To go back to count shards for the iPhone only: set its `spli
 None.
 
 ## Remaining work
-- Read the pull request run's iPhone shard times (w1 to w4 of 4) against the estimate (about 9.9 to 10.6 min a job), and confirm the ten WebKit job names, the `w4` evidence and each iPhone job's "shard N/4: … spec files" line in that run.
+Done: merged and Released on 21 December 2026 (records below). Still open:
+- The release runner (`validateR074Ci`) has not yet seen the new iPhone job names (`w1` to `w4` of 4); the next Hosting promotion is the first runner check.
+- The longest job is now iPhone w1 (11:35), about a minute over the 10.6 minute estimate; the weights in `scripts/ci/webkit-shard-weights.json` can be refreshed from these logs.
+
+## Promotion record (Forge, 21 December 2026 UTC)
+No deployment: `component-versions derive` shows R230 changes no component. Read-back confirms DEV and PROD are unchanged (Hosting DEV `448506843d19cf59` and PROD `89d4e65dd055b420`, both build-version R229; Cloud Run revisions and V172 unchanged; the integration agent still R227). Drift across all environments: 0. Evidence (private, by path only): `gs://mw-credit-operator-private-737787224638/promotion-packages/r230p/`.
+- Freeze: `main` `260ad3da069a0849f6a03fbdd2b3d097aa659d2a` (PR #487, head `ff1782b8`); baseline R229 `a2e00478`.
+- CI evidence: Development checks run 50714877222, Database migrations run 50714852760 and Agent tests run 50714877142, all passed on attempt 1.
+- Not verified: `validateR074Ci` has not yet seen the new iPhone job names; the next Hosting promotion is the first runner check.
+
+Measured CI (job times):
+
+| Job group | R229 run 50707215972 | R230 run 50714877222 |
+| --- | --- | --- |
+| Whole run | about 19 min | 12 min 9 s (02:31:39 to 02:43:48) |
+| iPhone WebKit | w2 alone 18:36 | w1 11:35, w2 8:40, w3 9:02, w4 7:45 |
+| iPad portrait | 7 to 9 min | 7:18, 7:48, 10:35 |
+| iPad landscape | 7 to 9 min | 8:28, 5:51, 7:20 |
+| Chromium | 7 to 9 min | 7:24, 8:40, 7:26 |
+
+The longest job is now iPhone w1 (11:35), about a minute over the 10.6 minute estimate.
+
+## Tag record (Dewey, 21 December 2026)
+Tag `R230` (annotated, object `a85b730cf76210570b4078d63d6124a4df8ec200`) on `260ad3da069a0849f6a03fbdd2b3d097aa659d2a`, created by the Release tag workflow [run 50717670577](https://github.com/welct0407/MW-Credit-App/actions/runs/50717670577).
+
+## Closure records (Dewey)
+- Component versions (`derive --release R230`): no component changed; the block is re-rendered as of R230 (PWA frontend R229; the API, worker, chat and schema rows R228, V172; the integration agent R227). `render --write` ok.
+- Release tracker: R230 Released, R231 Open with no items, next unused R232. Environment inventory: only the component versions block; no pin changed.
+- Prune (21 December 2026): deleted the three R227 change notes (`CHANGE_NOTES_R227_B1_COLLECTION_CARD_2026-12-20.md`, `CHANGE_NOTES_R227_B2_SEVERAL_LOAN_CLOSE_2026-12-20.md` and `CHANGE_NOTES_R227_B3_FORWARDER_DM_GROUP_TWIN_2026-12-20.md`); R227 fell out of the three most recent Released releases R230, R229 and R228. Their links point to commit `260ad3da`.
