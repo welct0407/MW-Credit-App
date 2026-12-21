@@ -10,7 +10,8 @@ function load(shown,navigator){
  return listeners.push;
 }
 async function push(data){const shown=[];let work;load(shown)({data:data===undefined?undefined:{json:()=>typeof data==='string'?JSON.parse(data):data},waitUntil:promise=>{work=promise}});await work;return shown;}
-const shape=(title,body)=>[{title,body,tag:'mw-credit-'+eventId,data:{eventId}}];
+// R232 B1: the notification carries the app icon (precached), so a Windows toast shows the new logo; no Android badge image.
+const shape=(title,body)=>[{title,body,tag:'mw-credit-'+eventId,icon:'/icons/icon-192.png',data:{eventId}}];
 test('a v2 push shows the event title and body with the unchanged tag and event id',async()=>{
  const shown=await push({v:2,eventId,title:'รับชำระแล้ว ฿5,000',body:'สมชาย ใจดี',url:'/?notification='+eventId,tag:'mw-credit-'+eventId});
  assert.deepEqual(JSON.parse(JSON.stringify(shown)),shape('รับชำระแล้ว ฿5,000','สมชาย ใจดี'));

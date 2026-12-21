@@ -1312,7 +1312,8 @@ p.cash-table-empty{margin:0;padding:8px 0}
 .review-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;margin:12px 16px 4px;padding:2px;border-radius:9px;background:var(--fill-quiet)}
 .review-tabs button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:4px 8px;border:0;border-radius:7px;background:none;color:var(--label);font-size:var(--type-subhead)}
 .review-tabs button[aria-selected=true]{background:var(--bg-elevated);box-shadow:0 1px 3px var(--shadow);font-weight:600}
-.review-tab-count{min-width:22px;padding:1px 7px;border-radius:11px;background:var(--brand-primary);color:var(--header-foreground,var(--on-fill));font-size:var(--type-footnote);font-weight:700;line-height:20px}
+/* R232 B2: the Review count follows the theme tint (the environment values when no colour is chosen). */
+.review-tab-count{min-width:22px;padding:1px 7px;border-radius:11px;background:var(--tint-button);color:var(--tint-on-button);font-size:var(--type-footnote);font-weight:700;line-height:20px}
 .review-intro{margin:0;padding:10px 16px;font-size:var(--type-subhead);line-height:1.5;color:var(--label-secondary)}
 .review-empty{padding:24px 16px;font-size:var(--type-body)}
 .review-list{list-style:none;margin:0;padding:0}

@@ -1,5 +1,6 @@
 import {appUpdateSafe,useAppUpdateSafe} from './app-update-safety';
 import {applicationEnvironment,canonicalAppOrigin} from './environment';
+import {BAR_ENVIRONMENT_ATTRIBUTE,THEME_ATTRIBUTE,barColour,environmentBarColour} from './theme-colour';
 import { useEffect, useRef, useState } from 'react';
 
 type InstallEvent = Event & {
@@ -43,7 +44,11 @@ export function usePwa() {
     setStartup('checking');startupReload.current=false;
     const manifest = document.createElement('link'); manifest.rel = 'manifest'; manifest.href = '/manifest.webmanifest';
     const touch = document.createElement('link'); touch.rel = 'apple-touch-icon'; touch.href = '/icons/apple-touch-icon.png';
-    const theme = document.createElement('meta'); theme.name = 'theme-color'; theme.content = applicationEnvironment === 'prod' ? '#d81b60' : '#e8710a';
+    // R232 B2: the title bar follows the account's theme colour (applyThemeColour keeps it in step); the pre-render mirror has
+    // already set <html data-theme-colour>, and with none ("Environment colour", signed out) it is the environment colour.
+    const theme = document.createElement('meta'); theme.name = 'theme-color';
+    theme.setAttribute(BAR_ENVIRONMENT_ATTRIBUTE, environmentBarColour(applicationEnvironment));
+    theme.content = barColour(document.documentElement.getAttribute(THEME_ATTRIBUTE), applicationEnvironment);
     document.head.append(manifest, touch, theme);
     const display = matchMedia('(display-mode: standalone)');
     const checkDisplay = () => setStandalone(display.matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
