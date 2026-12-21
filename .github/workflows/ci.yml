@@ -222,7 +222,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -244,8 +244,8 @@ jobs:
       # The canonical and static specs serve the live-dev build from dist-live-dev.
       - run: npx vite build --mode live-dev
       # Chromium is cached per Playwright version and runner image; a hit skips the
-      # browser download only. The system dependencies (fonts included) are still
-      # installed: without them the Thai navigation labels render wider and the
+      # browser download only. The system dependencies (fonts included) are always
+      # installed, in their own step below: without them the Thai navigation labels render wider and the
       # chat.spec.ts fit check fails (PR #162, first cache hit).
       - name: Playwright version
         id: pw
@@ -258,10 +258,28 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.image }}-${{ steps.pw.outputs.version }}
-      - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+      # Browser download only on a cache miss. The system dependencies (fonts included)
+      # never live in the cache, so the next step installs them on every run.
+      - name: Playwright chromium download
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
+      # The apt mirror is sometimes slow (PR #483, shard 2: 13 min 56 s against the usual
+      # 3 min 16 s, which left the tests 11 of the job's 25 minutes). Fail fast on a stalled
+      # connection (apt timeout), cap each attempt at 5 minutes, and retry once, so a slow
+      # mirror costs at most about 10 minutes and never the test budget (the job limit
+      # carries that setup ceiling on top of the old test budget).
+      - name: Playwright chromium system dependencies
+        timeout-minutes: 12
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' | sudo tee /etc/apt/apt.conf.d/99ci-fail-fast > /dev/null
+          for attempt in 1 2; do
+            if timeout --kill-after=10 300 npx playwright install-deps chromium; then exit 0; fi
+            echo "::warning::playwright install-deps chromium: attempt $attempt failed or timed out"
+            sudo pkill -x apt-get || true
+            sudo pkill -x dpkg || true
+            sudo dpkg --configure -a || true
+          done
+          exit 1
       - run: npx playwright test --shard=${{ matrix.shard }}/3
       # ALL-CI-08: specs write captures only to ignored test-results/; a spec
       # that modifies or adds a tracked path fails the shard.
@@ -297,7 +315,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -334,10 +352,28 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-webkit-${{ runner.os }}-${{ steps.pw.outputs.image }}-${{ steps.pw.outputs.version }}
-      - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps webkit
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps webkit
+      # Browser download only on a cache miss. The system dependencies (fonts included)
+      # never live in the cache, so the next step installs them on every run.
+      - name: Playwright webkit download
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install webkit
+      # The apt mirror is sometimes slow (PR #483, shard 2: 13 min 56 s against the usual
+      # 3 min 16 s, which left the tests 11 of the job's 25 minutes). Fail fast on a stalled
+      # connection (apt timeout), cap each attempt at 5 minutes, and retry once, so a slow
+      # mirror costs at most about 10 minutes and never the test budget (the job limit
+      # carries that setup ceiling on top of the old test budget).
+      - name: Playwright webkit system dependencies
+        timeout-minutes: 12
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' | sudo tee /etc/apt/apt.conf.d/99ci-fail-fast > /dev/null
+          for attempt in 1 2; do
+            if timeout --kill-after=10 300 npx playwright install-deps webkit; then exit 0; fi
+            echo "::warning::playwright install-deps webkit: attempt $attempt failed or timed out"
+            sudo pkill -x apt-get || true
+            sudo pkill -x dpkg || true
+            sudo dpkg --configure -a || true
+          done
+          exit 1
       # The app's font stack (Inter, Segoe UI, Tahoma, sans-serif) falls back to
       # the generic sans-serif, which is Helvetica on an iPhone and iPad. Map it
       # to the Helvetica-metric Liberation Sans so Apple text widths are measured,

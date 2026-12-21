@@ -152,6 +152,9 @@ test(`11 R225 B10a: Cancel on the ${family} form deletes its draft and leaves`,a
  await page.route('**/api/**',r=>r.fulfill({json:{ok:true,items:[],nextCursor:null,accounts:[],categories:[],holders:[],businessDate:'2026-10-10'}}));
  const returns=()=>page.locator('#parent-state').evaluate(node=>Number(node.textContent!.split('|').at(-2)));
  await page.evaluate(name=>(window as any).selectBackCase(name),caseName);
+ // R229: a new charge disables its fields while it reads the business date, which starts once its draft is read; typing
+ // before that read ended could land on the disabled field and be lost. The date filling in marks the end of the open.
+ if(family==='charge')await expect(page.locator('main form input[type="date"]')).toHaveValue('2026-10-10');
  const input=page.getByRole('textbox',{name:field}).first();await expect(input).toBeVisible();await input.fill(value);
  await expect.poll(()=>draftKeys(page)).toHaveLength(1);
  const cancel=page.locator('main form .form-sticky-actions').getByRole('button',{name:'Cancel',exact:true});

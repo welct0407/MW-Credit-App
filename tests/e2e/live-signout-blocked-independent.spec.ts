@@ -55,9 +55,8 @@ test('sign-out is blocked with sync and review affordances until the saved reque
  await expect(page.getByRole('button',{name:'Review Saved Changes',exact:true}).filter({visible:true})).toBeVisible();
  expect(await page.evaluate(()=>(window as any).signouts??0)).toBe(0);expect(await pendingRows(page)).toHaveLength(1);
  // Offline: the affordance reports that it is waiting for a connection instead of staying silent.
- // Going offline re-renders the shell (mobile closes the drawer); reopen the account area before using the affordance.
- await context.setOffline(true);await account(page);await syncSaved.click();await expect(page.getByText('Waiting for a connection. Saved changes remain on this device.',{exact:true}).filter({visible:true})).toBeVisible();await context.setOffline(false);
- await account(page);await syncSaved.click();
+ await context.setOffline(true);await syncSaved.click();await expect(page.getByText('Waiting for a connection. Saved changes remain on this device.',{exact:true}).filter({visible:true})).toBeVisible();await context.setOffline(false);
+ await syncSaved.click();
  // The row cannot be applied (503) so it stays queued and the saved-changes screen opens with its reason.
  await expect(page.getByRole('region',{name:'Saved unsynced changes'})).toBeVisible();await expect.poll(()=>routes.posts.length).toBeGreaterThan(0);
  // The header names the Saved changes page while it is open, not the section it was opened from.

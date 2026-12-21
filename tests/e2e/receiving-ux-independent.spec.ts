@@ -1,4 +1,4 @@
-import {test,expect,type Page} from './fixtures/test';
+import {test,expect,type Page,logicTier,LOGIC_TIER} from './fixtures/test';
 import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences,paymentPosted,leavePayment,paymentScope,sheetSettled} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {mkdirSync,writeFileSync} from 'node:fs';
@@ -47,7 +47,7 @@ test('R185 the skip link moves focus to main without changing the URL or history
 });
 // R185 UXR-FORM-02: while Review is disabled after an amount is entered, one line says what is missing (the unallocated
 // remainder, the receiving account or both) and Review is described by it; it goes once both are done.
-test('R185 the review hint names the unallocated remainder and the missing receiving account',async({page})=>{
+test('R185 the review hint names the unallocated remainder and the missing receiving account',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const fixture=await setup(page);await page.getByRole('button',{name:'Receive Payment',exact:true}).click();
  const amount=page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}),account=page.getByRole('combobox',{name:/^Receiving account(?: \*)?$/}),review=page.getByRole('button',{name:'Review Payment',exact:true}),help=page.locator('#review-help'),principal=page.locator('.payment-allocation-row').first().getByRole('textbox',{name:/Principal for/});
  await expect(amount).toBeVisible();await account.selectOption('');await expect(help).toHaveCount(0);
@@ -57,7 +57,7 @@ test('R185 the review hint names the unallocated remainder and the missing recei
  await principal.fill('4');await expect(help).toHaveText('To review: allocate the remaining ฿6.');await expect(review).toBeDisabled();
  expect(fixture.posts).toHaveLength(0);
 });
-test('UX2/3 unified manual due/future plan and previous cursor refetch',async({page})=>{
+test('UX2/3 unified manual due/future plan and previous cursor refetch',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const fixture=await setup(page);await openReceiving(page);await expect(page.getByRole('button',{name:'Previous Charge Page',exact:true})).toHaveCount(0);await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await page.locator('.payment-allocation-row').first().getByRole('textbox',{name:/Principal for/}).fill('10');await page.getByRole('button',{name:'Next Charge Page',exact:true}).click();await expect(page.getByRole('button',{name:'Previous Charge Page',exact:true})).toBeVisible();await page.getByRole('button',{name:'Next Charge Page',exact:true}).click();await expect(page.getByRole('button',{name:'Next Charge Page',exact:true})).toHaveCount(0);await page.locator('.payment-allocation-row').filter({hasText:'Future synthetic loan'}).first().getByRole('textbox',{name:/Principal for/}).fill('7');await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('17');await expect(page.getByRole('button',{name:'Review Payment',exact:true})).toBeEnabled();await page.getByRole('button',{name:'Previous Charge Page',exact:true}).click();await expect.poll(()=>fixture.draftRequests.filter(x=>x.includes('cursor=25')).length).toBe(2);await page.getByRole('button',{name:'Previous Charge Page',exact:true}).click();await expect(page.getByRole('button',{name:'Previous Charge Page',exact:true})).toHaveCount(0);await expect(page.locator('.payment-allocation-row').first().getByRole('textbox',{name:/Principal for/})).toHaveValue('10');expect(fixture.posts).toHaveLength(0);
 });
 test('UX7 quiet autosave latest draft retains tender/account/Thai edits with no POST',async({page})=>{
@@ -75,7 +75,7 @@ test('UX6 recorded response returns Collection without secondary result wait; au
 test('UX7 draft quota failure is visible and does not dispatch or claim saved',async({page})=>{
  const fixture=await setup(page);await openReceiving(page);await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;(window as any).uxOriginalPut=original;IDBObjectStore.prototype.put=function(value:any,...rest:any[]){if(value.kind==='draft')throw new DOMException('Synthetic quota','QuotaExceededError');return original.call(this,value,...rest)}});await page.getByRole('textbox',{name:/^Notes(?: \*)?$/}).fill('must not claim saved');await expect(paymentScope(page).getByRole('alert')).toContainText('Changes are not saved on this device. Keep this form open.');expect(fixture.posts).toHaveLength(0);expect((await savedRepo(page))[0]?.value?.notes).not.toBe('must not claim saved');await page.evaluate(()=>{IDBObjectStore.prototype.put=(window as any).uxOriginalPut});await page.getByRole('textbox',{name:/^Notes(?: \*)?$/}).fill('recovered latest');await expect.poll(async()=> (await savedRepo(page))[0]?.value?.notes).toBe('recovered latest');await expect(paymentScope(page).getByRole('alert')).toHaveCount(0);expect(fixture.posts).toHaveLength(0);
 });
-test('UX8 cancelled delayed review cannot revive Confirm; failed fresh review never dispatches',async({page})=>{
+test('UX8 cancelled delayed review cannot revive Confirm; failed fresh review never dispatches',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const fixture=await setup(page);await openReceiving(page);await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await page.locator('.payment-allocation-row').first().getByRole('textbox',{name:/Principal for/}).fill('10');fixture.holdReview=true;await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect.poll(()=>!!fixture.releaseReview).toBe(true);await leavePayment(page);fixture.holdReview=false;fixture.releaseReview!();await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toHaveCount(0);expect(fixture.posts).toHaveLength(0);await openReceiving(page);await page.getByRole('textbox',{name:/^Amount received(?: \*)?$/}).fill('10');await page.locator('.payment-allocation-row').first().getByRole('textbox',{name:/Principal for/}).fill('10');fixture.reviewStatus=409;await page.getByRole('button',{name:'Review Payment',exact:true}).click();await expect(paymentScope(page).getByRole('alert')).toContainText(/selection changed|review/i);await expect(page.getByRole('button',{name:/^Confirm payment$/i})).toHaveCount(0);expect(fixture.posts).toHaveLength(0);
 });
 

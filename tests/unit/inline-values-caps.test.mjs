@@ -12,7 +12,11 @@ test('the value-count cap: 8192 values travel inline, 8193 fall back to manifest
 });
 test('the byte cap: just under 4 MB travels inline, just over falls back',()=>{
  assert.equal(INLINE_VALUE_BYTES,4*1024*1024);
- const size=count=>Buffer.byteLength(JSON.stringify(Object.fromEntries(encodeDeltaChunk(chunk(rows(count,1000)),[],{inline:true}).patches[0].refs.map((ref,index)=>[ref,rows(count,1000)[index]]))));
+ // The canonical values object of the first count rows, measured from per-row sizes (key, colon, value, comma) instead of
+ // encoding every probe (R229: the same boundary, about 20 s faster). The encoder itself is checked on both sides below.
+ const all=rows(8000,1000),prefix=[0];for(const row of all)prefix.push(prefix.at(-1)+Buffer.byteLength(JSON.stringify(deltaValueHash(row)))+1+Buffer.byteLength(JSON.stringify(row)));
+ const size=count=>2+prefix[count]+count-1;
+ assert.equal(size(5),Buffer.byteLength(JSON.stringify(Object.fromEntries(encodeDeltaChunk(chunk(all.slice(0,5)),[],{inline:true}).patches[0].refs.map((ref,index)=>[ref,all[index]])))));
  let low=1,high=8000;while(low<high){const mid=Math.ceil((low+high)/2);if(size(mid)<=INLINE_VALUE_BYTES)low=mid;else high=mid-1}
  // low is the largest row count whose canonical values fit; the encoder must agree on both sides of the boundary.
  const fits=encodeDeltaChunk(chunk(rows(low,1000)),[],{inline:true}),spills=encodeDeltaChunk(chunk(rows(low+1,1000)),[],{inline:true});

@@ -1,4 +1,4 @@
-import {test,expect,chromium,devices,touchSession,type BrowserContext,type Page} from './fixtures/test';
+import {test,expect,chromium,devices,touchSession,type BrowserContext,type Page,android,ANDROID} from './fixtures/test';
 import {spawnSync} from 'node:child_process';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {startCanonicalFixture,fixtureLaunchArgs,assertServed} from './fixtures/canonical-server';
 import {chooseLanguage as chooseLiveLanguage,labelContrast,openMore} from './live-controls';
@@ -180,10 +180,11 @@ const composer=(page:Page)=>page.getByRole('textbox',{name:/^(Message|ข้อ�
 async function openThreads(page:Page){if(page.viewportSize()!.width<=1050){await page.getByRole('button',{name:/^(Threads|รายการแชท): /}).click();await expect(page.locator('.chat-pane')).toBeVisible()}}
 async function closeThreads(page:Page){if(page.viewportSize()!.width<=1050)await page.getByRole('button',{name:/^(Close Threads|ปิดรายการแชท)$/}).click()}
 
-test('Chat is the fourth bottom item, before More (R188, R225 B3), and follows Borrowers in the desktop sidebar (R228 B3)',async()=>{
+test('Chat is the fourth bottom item, before More (R188, R225 B3)',async()=>{
  const {context,page}=await launch();
  try{
-  if(!mobile){const labels=await page.locator('#live-desktop-navigation nav > button:not(.management-nav-item)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));/* R228 B3: the iPhone order; Chat is this user's tab, so it follows Borrowers. */expect(labels.slice(0,5)).toEqual(['Dashboard','Collection','Borrowers','Chat','Payments']);await page.setViewportSize({width:320,height:800})}
+  // The desktop sidebar order (R228 B3) is owned by more-tab-independent and the visibleRoutes unit test; this checks the bar.
+  if(!mobile)await page.setViewportSize({width:320,height:800});
   const nav=page.locator('.live-bottom-nav');
   for(const language of ['EN','ไทย'] as const){
    await chooseLanguage(page,language);
@@ -294,7 +295,7 @@ test('new thread: round, tool, delta and message render in order; provisional te
  }finally{await context.close()}
 });
 
-test('model switch PATCHes the thread, updates the badge and reverts on failure',async()=>{
+test('model switch PATCHes the thread, updates the badge and reverts on failure',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   await openChat(page);
@@ -315,7 +316,7 @@ test('model switch PATCHes the thread, updates the badge and reverts on failure'
 
 // R108: a thread on a model no longer listed (a Gemini thread once Gemini left the menu) shows the default with the note,
 // sends it as the turn body's model, and the local thread follows once the turn is accepted; a listed thread sends none.
-test('R108: a thread on an unlisted model falls back to the default, notes it and sends it with the turn',async()=>{
+test('R108: a thread on an unlisted model falls back to the default, notes it and sends it with the turn',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   s.threads[0]={...s.threads[0],model:'gemini-gone'};
@@ -334,7 +335,7 @@ test('R108: a thread on an unlisted model falls back to the default, notes it an
  }finally{await context.close()}
 });
 
-test('offline keeps the thread readable and disables the composer',async()=>{
+test('offline keeps the thread readable and disables the composer',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page}=await launch({seed:true});
  try{
   await openChat(page);await expect(page.locator('.chat-assistant').first()).toContainText('12,450');
@@ -347,7 +348,7 @@ test('offline keeps the thread readable and disables the composer',async()=>{
  }finally{await context.close()}
 });
 
-test('a dropped stream polls the outcome and shows the reply',async()=>{
+test('a dropped stream polls the outcome and shows the reply',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   await openChat(page);await expect(page.locator('.chat-assistant').first()).toContainText('12,450');await composer(page).fill('Payoff for Somchai tomorrow?');await page.getByRole('button',{name:'Send',exact:true}).click();
@@ -364,7 +365,7 @@ test('a dropped stream polls the outcome and shows the reply',async()=>{
  }finally{await context.close()}
 });
 
-test('failed replies offer the action that fits: Edit question, Choose model, Retry with a new id',async()=>{
+test('failed replies offer the action that fits: Edit question, Choose model, Retry with a new id',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page}=await launch({seed:true});
  try{
   await openChat(page);await expect(page.locator('.chat-assistant').first()).toContainText('12,450');await composer(page).fill('Profit this year');await page.getByRole('button',{name:'Send',exact:true}).click();
@@ -385,7 +386,7 @@ test('failed replies offer the action that fits: Edit question, Choose model, Re
  }finally{await context.close()}
 });
 
-test('batch 2c: hiding aborts the stream and sends one text/plain beacon; visible sends JSON presence, then polls',async()=>{
+test('batch 2c: hiding aborts the stream and sends one text/plain beacon; visible sends JSON presence, then polls',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   await openChat(page);await expect(page.locator('.chat-assistant').first()).toContainText('12,450');
@@ -414,7 +415,7 @@ test('batch 2c: hiding aborts the stream and sends one text/plain beacon; visibl
  }finally{await context.close()}
 });
 
-test('batch 2c: a failed visible presence (expired token, 401) is ignored: no signed-out card, the poll still shows the reply',async()=>{
+test('batch 2c: a failed visible presence (expired token, 401) is ignored: no signed-out card, the poll still shows the reply',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   await openChat(page);await expect(page.locator('.chat-assistant').first()).toContainText('12,450');
@@ -433,7 +434,7 @@ test('batch 2c: a failed visible presence (expired token, 401) is ignored: no si
  }finally{await context.close()}
 });
 
-test('batch 2c: a reply received before hiding is shown once and not polled; a finished turn sends no visible presence',async()=>{
+test('batch 2c: a reply received before hiding is shown once and not polled; a finished turn sends no visible presence',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   await openChat(page);await expect(page.locator('.chat-assistant').first()).toContainText('12,450');
@@ -455,7 +456,7 @@ test('batch 2c: a reply received before hiding is shown once and not polled; a f
  }finally{await context.close()}
 });
 
-test('batch 2: a chat-reply notification opens its thread (cold start with ?notification=)',async()=>{
+test('batch 2: a chat-reply notification opens its thread (cold start with ?notification=)',async()=>{test.skip(android(test.info()),ANDROID);
  fixture.setBuildRoot(join(root,'notify'));
  try{
   const {context,page}=await launch({seed:true,path:'/?notification=99999999-9999-4999-8999-999999999999',target:{kind:'chat',id:T2}});
@@ -482,7 +483,7 @@ test('batch 2: a notification for an archived thread off the first page loads it
  }finally{fixture.setBuildRoot(join(root,'chat'))}
 });
 
-test('batch 2: a notification for a thread that is gone explains it and shows the thread list; a failed load offers Try again',async()=>{
+test('batch 2: a notification for a thread that is gone explains it and shows the thread list; a failed load offers Try again',async()=>{test.skip(android(test.info()),ANDROID);
  fixture.setBuildRoot(join(root,'notify'));
  try{
   const gone='77777777-7777-4777-8777-777777777777';
@@ -502,7 +503,7 @@ test('batch 2: a notification for a thread that is gone explains it and shows th
  }finally{fixture.setBuildRoot(join(root,'chat'))}
 });
 
-test('R106: the confirmation card shows the server fields; Confirm is disabled offline; confirm settles done and survives a reload',async()=>{
+test('R106: the confirmation card shows the server fields; Confirm is disabled offline; confirm settles done and survives a reload',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true,proposal:true});
  try{
   await openChat(page);
@@ -552,7 +553,7 @@ test('R106: the confirmation card shows the server fields; Confirm is disabled o
  }finally{await context.close()}
 });
 
-test('R106: a lost confirm answer polls as unknown (never failed) until it resolves; a rejection shows the app wording; a new message cancels a pending card',async()=>{
+test('R106: a lost confirm answer polls as unknown (never failed) until it resolves; a rejection shows the app wording; a new message cancels a pending card',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true,proposal:true});
  try{
   await openChat(page);
@@ -581,7 +582,7 @@ test('R106: a lost confirm answer polls as unknown (never failed) until it resol
  }finally{await context.close()}
 });
 
-test('R106 D12: one card for six changes at 320 px; the delete is marked; Confirm all streams each line; a failed line shows; Confirm N remaining after a partial run',async()=>{
+test('R106 D12: one card for six changes at 320 px; the delete is marked; Confirm all streams each line; a failed line shows; Confirm N remaining after a partial run',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true,group:true,width:mobile?undefined:320});
  try{
   await openChat(page);
@@ -627,7 +628,7 @@ test('R106 D12: one card for six changes at 320 px; the delete is marked; Confir
  }finally{await context.close()}
 });
 
-test('CWR-13: a card of 100 changes confirms at once without scrolling; progress and the summary count 100; Confirm N remaining',async()=>{
+test('CWR-13: a card of 100 changes confirms at once without scrolling; progress and the summary count 100; Confirm N remaining',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true,group:true,groupSize:100});
  try{
   await openChat(page);
@@ -666,7 +667,7 @@ test('CWR-13: a card of 100 changes confirms at once without scrolling; progress
  }finally{await context.close()}
 });
 
-test('R138: a confirm stream that drops mid-group shows the group running and reads it back at once; never "not run" or Confirm N remaining while the service runs',async()=>{
+test('R138: a confirm stream that drops mid-group shows the group running and reads it back at once; never "not run" or Confirm N remaining while the service runs',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true,group:true});
  try{
   await openChat(page);
@@ -689,7 +690,7 @@ test('R138: a confirm stream that drops mid-group shows the group running and re
  }finally{await context.close()}
 });
 
-test('R138 (Chase): a card mounted mid-run (some lines settled, others open) reads the group at once and never offers Confirm N remaining while it runs',async()=>{
+test('R138 (Chase): a card mounted mid-run (some lines settled, others open) reads the group at once and never offers Confirm N remaining while it runs',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true,group:true});
  try{
   // The rows a reopened thread shows mid-run: lines 1-3 settled, 4-6 not reached yet, while the service runs line 4.
@@ -709,7 +710,7 @@ test('R138 (Chase): a card mounted mid-run (some lines settled, others open) rea
  }finally{await context.close()}
 });
 
-test('a 403 from the chat service shows the access denied card',async()=>{
+test('a 403 from the chat service shows the access denied card',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page}=await launch({denied:true});
  try{
   await openChat(page).catch(()=>{});
@@ -717,7 +718,7 @@ test('a 403 from the chat service shows the access denied card',async()=>{
  }finally{await context.close()}
 });
 
-test('review captures: conversation, thread sheet and provisional reply (EN/TH)',async()=>{
+test('review captures: conversation, thread sheet and provisional reply (EN/TH)',async()=>{test.skip(android(test.info()),ANDROID);
  const widths=mobile?[undefined]:[1440,320];
  for(const width of widths){
   const {context,page}=await launch({seed:true,width});
@@ -764,7 +765,7 @@ async function openPurposeCard(){
  const row=s.messages[T1].find((item:any)=>item.proposals?.length);row.proposals=[purposeCard()];
  await openChat(page);const card=page.locator('.chat-proposal');await expect(card).toHaveCount(1);return {...launched,card};
 }
-test('R112: the chat card for a slip above due shows three purposes, none preselected, and Confirm waits for a choice',async()=>{
+test('R112: the chat card for a slip above due shows three purposes, none preselected, and Confirm waits for a choice',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,card}=await openPurposeCard();
  try{
   const group=card.getByRole('group',{name:/^Remainder ฿1,200/});await expect(group).toBeVisible();
@@ -775,7 +776,7 @@ test('R112: the chat card for a slip above due shows three purposes, none presel
   const hintId=await hint.getAttribute('id');expect(hintId).toBeTruthy();await expect(confirm).toHaveAttribute('aria-describedby',new RegExp('(^|\\s)'+hintId+'($|\\s)'));   // the blocked Confirm is linked to its hint
  }finally{await context.close()}
 });
-test('R112: choosing a purpose enables Confirm; the confirm body carries that purpose once; Change reopens the choice',async()=>{
+test('R112: choosing a purpose enables Confirm; the confirm body carries that purpose once; Change reopens the choice',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,card,s}=await openPurposeCard();
  try{
   const confirm=card.getByRole('button',{name:'Record ฿1,500 from Manee',exact:true});
@@ -791,7 +792,7 @@ test('R112: choosing a purpose enables Confirm; the confirm body carries that pu
   const body=JSON.parse(posts[0].body!);expect(body).toEqual({purpose:{forward:false,principal:[{loanId:'L1',amount:'1200'}]}});
  }finally{await context.close()}
 });
-test('R112: a split needs the principal part and is used only once it is entered',async()=>{
+test('R112: a split needs the principal part and is used only once it is entered',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,card}=await openPurposeCard();
  try{
   const confirm=card.getByRole('button',{name:'Record ฿1,500 from Manee',exact:true});await card.scrollIntoViewIfNeeded();
@@ -809,7 +810,7 @@ async function openNewBorrower(page:Page,th=false){
  const region=page.getByRole('region',{name:th?'ข้อมูลผู้กู้':'Borrower Record',exact:true});await expect(region).toBeVisible();
  return {region,thai:region.getByLabel(th?/^ชื่อผู้กู้ \(ไทย\)/:/^Borrower name \(Thai\)/),english:region.getByLabel(th?'ชื่อภาษาอังกฤษ':'English name',{exact:true}),button:region.locator('.transliterate-button')};
 }
-test('R122: Translate from Thai fills the English name, asks before replacing, shows an error and is disabled while the Thai name is blank',async()=>{
+test('R122: Translate from Thai fills the English name, asks before replacing, shows an error and is disabled while the Thai name is blank',async()=>{test.skip(android(test.info()),ANDROID);
  const calls:any[]=[];let mode:'ok'|'fail'|'hold'='ok',release:(()=>void)|undefined,answer='Somchai Jaidee';
  const {context,page}=await launch({configure:async context=>{await borrowerOptions(context);await context.route(chatOrigin+'/api/chat/transliterate',async route=>{
   const request=route.request();if(request.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST'}});
@@ -840,7 +841,7 @@ test('R122: Translate from Thai fills the English name, asks before replacing, s
   await thai.fill('  ');await expect(button).toBeDisabled();
  }finally{await context.close()}
 });
-test('R122: Translate from Thai is absent without a chat origin and disabled offline',async()=>{
+test('R122: Translate from Thai is absent without a chat origin and disabled offline',async()=>{test.skip(android(test.info()),ANDROID);
  fixture.setBuildRoot(join(root,'plain'));
  try{
   const {context,page}=await launch({configure:borrowerOptions});
@@ -849,7 +850,7 @@ test('R122: Translate from Thai is absent without a chat origin and disabled off
  const {context,page}=await launch({configure:borrowerOptions});
  try{const {thai,button}=await openNewBorrower(page);await thai.fill('สมชาย');await expect(button).toBeEnabled();await context.setOffline(true);await expect(button).toBeDisabled()}finally{await context.close()}
 });
-test('R122: the New borrower form with Translate from Thai fits 320 and 390 px (EN and TH)',async()=>{
+test('R122: the New borrower form with Translate from Thai fits 320 and 390 px (EN and TH)',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page}=await launch({configure:borrowerOptions});
  try{
   for(const width of [320,390])for(const language of ['EN','ไทย'] as const){
@@ -867,7 +868,7 @@ test('R122: the New borrower form with Translate from Thai fits 320 and 390 px (
 const bangkokStamp=(isoTime:string)=>{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Bangkok',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(isoTime)),get=(type:string)=>parts.find(part=>part.type===type)!.value;return get('day')+'-'+get('month').slice(0,3)+' '+get('hour')+':'+get('minute')};
 const threadRow=(page:Page,title:string)=>page.locator('.chat-thread').filter({hasText:title});
 async function openThreadMenu(page:Page,title:string){await page.getByRole('button',{name:'More for '+title,exact:true}).click();return threadRow(page,title).locator('.chat-thread-menu')}
-test('R182: the ⋯ menu ends with Delete…; the confirmation starts on Cancel; active and archived threads are deleted; refusals stay in the dialog',async()=>{
+test('R182: the ⋯ menu ends with Delete…; the confirmation starts on Cancel; active and archived threads are deleted; refusals stay in the dialog',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   await openChat(page);await expect(page.locator('.chat-assistant').first()).toContainText('12,450');await openThreads(page);
@@ -901,7 +902,7 @@ test('R182: the ⋯ menu ends with Delete…; the confirmation starts on Cancel;
   expect(s.patches.at(-1)).toEqual({id:T3,body:{status:'deleted'}});
  }finally{await context.close()}
 });
-test('R182: deleting the open thread shows a new chat that keeps the composer text; Thai wording',async()=>{
+test('R182: deleting the open thread shows a new chat that keeps the composer text; Thai wording',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   await openChat(page);await expect(page.locator('.chat-assistant').first()).toContainText('12,450');await composer(page).fill('half typed question');
@@ -919,7 +920,7 @@ test('R182: deleting the open thread shows a new chat that keeps the composer te
   expect((await streams(page))[0].url).toBe(chatOrigin+'/api/chat/threads/'+s.creates[0].id+'/messages');
  }finally{await context.close()}
 });
-test('R182: on a touch device swiping a thread row left shows the red Delete; the menu drawer does not open; one row at a time; a tap on the open row only closes it',async()=>{
+test('R182: on a touch device swiping a thread row left shows the red Delete; no dialog opens; one row at a time; a tap on the open row only closes it',async()=>{
  test.skip(!mobile,'The swipe strip exists on coarse pointers only');
  const {context,page,s}=await launch({seed:true});
  try{
@@ -929,7 +930,7 @@ test('R182: on a touch device swiping a thread row left shows the red Delete; th
   const remove=threadRow(page,'Profit this month').locator('.chat-thread-delete');
   // Not in the tab order or the accessibility tree: the ⋯ menu is the accessible route.
   expect(await remove.evaluate(e=>[e.getAttribute('tabindex'),e.getAttribute('aria-hidden'),Math.round(e.getBoundingClientRect().width),getComputedStyle(e).backgroundColor])).toEqual(['-1','true',88,'rgb(179, 38, 30)']);
-  // A real touch swipe to the left scrolls the strip natively to its end and leaves the navigation drawer closed.
+  // A real touch swipe to the left scrolls the strip natively to its end and opens no dialog (R225 B3 removed the drawer).
   const session=await context.newCDPSession(page);
   const swipeLeft=async(title:string)=>{const box=(await strip(title).boundingBox())!,y=Math.round(box.y+box.height/2),from=Math.round(box.x+box.width*0.75);
    await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:from,y}]});for(let x=from-10;x>=from-150;x-=10)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y}]});await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})};
@@ -950,7 +951,7 @@ test('R182: on a touch device swiping a thread row left shows the red Delete; th
   const menu=await openThreadMenu(page,'Payoff for Somchai today');await menu.getByRole('button',{name:'Rename',exact:true}).click();await expect(page.locator('.chat-thread-rename')).toBeVisible();await expect(page.locator('.chat-thread-strip')).toHaveCount(0);
  }finally{await context.close()}
 });
-test('R182: a reply footer shows the time taken and when it was stored; streamed and polled replies read the same after a reload; a streaming reply has none',async()=>{
+test('R182: a reply footer shows the time taken and when it was stored; streamed and polled replies read the same after a reload; a streaming reply has none',async()=>{test.skip(android(test.info()),ANDROID);
  const {context,page,s}=await launch({seed:true});
  try{
   const stored=iso(9),old='2025-10-03T02:41:00.000Z';

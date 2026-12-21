@@ -1,4 +1,4 @@
-import {test,expect,narrow,touchDevice,type Page,type Route} from './fixtures/test';
+import {test,expect,narrow,touchDevice,type Page,type Route,logicTier,LOGIC_TIER} from './fixtures/test';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 import {referrerRoute,referrerMaiDetail,referrerMai,referrerPond,rebateExpenses,accruingLoans,REFERRERS_BUSINESS_DATE} from './fixtures/referrers-fixture';
 
@@ -57,7 +57,7 @@ const expenseReads=(rows:any[]):Reads=>path=>{
  return undefined;
 };
 
-test('Expenses: a new expense saved while the form was open is listed on Back',async({page})=>{
+test('Expenses: a new expense saved while the form was open is listed on Back',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const first=expense('E-1','2026-10-10'),added=expense('E-NEW','2026-10-13',{payeeName:'Synthetic new payee'});
  await fixture(page,'replay-expense-new',{records:{expenses:[first]}});await serve(page,expenseReads([first]));await select(page,'prepared-expenses');
  await expect(page.locator('[data-record-id="E-1"]')).toBeVisible();
@@ -68,7 +68,7 @@ test('Expenses: a new expense saved while the form was open is listed on Back',a
  await expect(page.locator('[data-record-id="E-NEW"]')).toBeVisible();await expect(page.locator('.expense-tile').first()).toHaveAttribute('data-record-id','E-NEW');
 });
 
-test('Expenses: Mark as paid, then Back shows the paid chip on the record and on its tile',async({page})=>{
+test('Expenses: Mark as paid, then Back shows the paid chip on the record and on its tile',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const row=expense('E-PAY','2026-10-09');
  await fixture(page,'replay-expense-paid',{records:{expenses:[row]}});await serve(page,expenseReads([row]));await select(page,'prepared-expenses');
  await page.locator('[data-record-id="E-PAY"]').click();await expect(page.getByRole('button',{name:'Mark as Paid'})).toBeVisible();
@@ -116,7 +116,7 @@ test('Loans: a loan changed while its record was open shows the new values on Ba
  await tile.evaluate(node=>node.setAttribute('data-test-row','L-X20'));const after=await where(page,target);expect(Math.abs(after.top!-before.top!)).toBeLessThanOrEqual(3);expect(Math.abs(after.scrolled-before.scrolled)).toBeLessThanOrEqual(3);
 });
 
-test('Referrers: a rebate settled while a related record was open shows the new owed amount on Back',async({page})=>{
+test('Referrers: a rebate settled while a related record was open shows the new owed amount on Back',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  let detail:any=referrerMaiDetail;
  await fixture(page,'replay-referrer');
  await serve(page,(path,method)=>{if(method!=='GET')return undefined;if(path==='/api/referrers/R-MAI')return {ok:true,...detail};const r=referrerRoute(path);return r?{...r.body,...(r.status!==200?{__status:r.status}:{})}:undefined});
@@ -132,7 +132,7 @@ test('Referrers: a rebate settled while a related record was open shows the new 
 });
 
 const position=(count:number)=>({ok:true,source:'synthetic',businessDate,holders:[{id:'holder-A',label:'SYNTHETIC holder A',cashIn:'500',cashOut:'100',currentBalance:'100',businessCashHeld:'77',reimbursementDue:null}],accounts:[{id:'account-A',holderId:'holder-A',label:'SYNTHETIC account A',initialized:true,currentBalance:'30',cashIn:'90',cashOut:'60',openingBalance:'0'}],expensesPayable:{count,amount:String(count*10)+'.00'}});
-test('Cash Position: an own write confirms the Management data too, so a new payable expense shows without the poll',async({page})=>{
+test('Cash Position: an own write confirms the Management data too, so a new payable expense shows without the poll',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const server={versions:Object.fromEntries(domains.map(d=>[d,OLD])),data:{records:{},management:{position:position(1)}} as Record<string,any>},log:string[]=[];
  await fixture(page,'replay-position',{management:{position:position(1)}});
  await serve(page,path=>path==='/api/management/cash-position'?position(1):undefined,server,log);
@@ -148,7 +148,7 @@ test('Cash Position: an own write confirms the Management data too, so a new pay
 // R195 (owner, 2 December 2026): Management follows an own write only while a Management view is open. With none open a
 // save asks nothing of Management (one walking section at a time on the server); the next Management view to open checks
 // it once, at once, although Management was checked seconds before (UX-R195-04).
-test('R195 Management closed: a save sends no Management request; opening Cash Position then checks Management once',async({page})=>{
+test('R195 Management closed: a save sends no Management request; opening Cash Position then checks Management once',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const server={versions:Object.fromEntries(domains.map(d=>[d,OLD])),data:{records:{},management:{position:position(1)}} as Record<string,any>},log:string[]=[];
  let shown=position(1);const checks:string[]=[];
  // A check is the first request of a domain's turn (a need request completes it).
@@ -172,7 +172,7 @@ test('R195 Management closed: a save sends no Management request; opening Cash P
  await page.evaluate(()=>(window as any).__stopPreparation());
 });
 
-test('Expenses: an expense saved offline appears when it syncs, on Back from the record that was open',async({page})=>{
+test('Expenses: an expense saved offline appears when it syncs, on Back from the record that was open',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const first=expense('E-1','2026-10-10'),queued=expense('E-OFFLINE','2026-10-12',{payeeName:'Synthetic offline payee'});
  const server={versions:Object.fromEntries(domains.map(d=>[d,OLD])),data:{records:{expenses:[first]}} as Record<string,any>};
  await fixture(page,'replay-offline-sync',{records:{expenses:[first]}});
@@ -212,7 +212,7 @@ test('R141 Cash Position: the Expenses payable line opens the pending expenses; 
  await page.getByRole('button',{name:'Back to Cash Movement'}).click();
  await expect(page.getByRole('button',{name:'Show Pending Expenses',exact:true})).toBeVisible();await expect(page.locator('.expense-tile')).toHaveCount(0);
 });
-test('R141 a pending filter with nothing left says so',async({page})=>{
+test('R141 a pending filter with nothing left says so',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const body=position(1);await fixture(page,'r141-empty',{management:{position:body}});
  await serve(page,(path,_method,url)=>path==='/api/management/cash-position'?body:path==='/api/expense-records'?{ok:true,items:[],nextCursor:null,...(url.searchParams.get('payment')?{filter:{payment:'pending',payeeBorrowerId:null,total:{count:0,amount:'0.00'}}}:{})}:undefined);
  await select(page,'prepared-position');await page.getByRole('button',{name:'Show Pending Expenses',exact:true}).click();
@@ -372,7 +372,7 @@ test('R158 offline: the Collection header opens the group from the stored item, 
 // R161 (Chase Should 2): an item without links gets its DM button from the borrower record held in the records bundle (the
 // offline dataset stays v12): no button while the records hold no record for the borrower; it appears once the records
 // bundle is published (mw-offline-dataset-ready, records), on the list tile and in the header. Invented handle only.
-test('R161 offline: the Collection DM button comes from the held records and appears when the records bundle arrives',async({page})=>{
+test('R161 offline: the Collection DM button comes from the held records and appears when the records bundle arrives',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const item={id:'B-R161',displayName:'ผู้กู้ออฟไลน์ DM - Offline DM borrower',status:'not_paid',amountDue:'10',amountCollected:'0',amountRemaining:'10',chatSummaryAt:null};
  await fixture(page,'r161-held',{collection:{items:[item],charges:[{borrowerId:'B-R161',id:'C-R161',loanId:'L-R161',loanDisplayKey:'Synthetic loan',chargeDate:businessDate,paymentStatus:'รอชำระ',paymentDate:null,amountRemaining:'10',totalPaid:'0',receivedToday:'0'}],groupChatByBorrower:[]}});
  await page.route('**/api/**',r=>r.abort());

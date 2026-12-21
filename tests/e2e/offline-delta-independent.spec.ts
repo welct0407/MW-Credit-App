@@ -1,4 +1,4 @@
-import {test,expect,type Page} from './fixtures/test';
+import {test,expect,type Page,logicTier,LOGIC_TIER} from './fixtures/test';
 import {encodeDeltaChunk} from '../../services/api/offline-dataset-delta.mjs';
 
 const domains=['records','collection','cash','management','notifications'];
@@ -36,7 +36,7 @@ test('active delta progress excludes retained bundles and long poll focus overla
  await context.setOffline(false);await page.clock.runFor(1000);await expect.poll(()=>held).toBe(6);for(let step=0;step<4;step++){release();await page.clock.runFor(1000);if(step<3)await expect.poll(()=>held).toBe(7+step)}await page.clock.runFor(2000);await settled(page);expect((await state(page)).syncActive).toBe(false);expect((await state(page)).progress).toBe(100);
 });
 
-test('delta reuses complete data, transfers only edits and derived changes, polls visibly and preserves pending conflicts',async({page,context})=>{
+test('delta reuses complete data, transfers only edits and derived changes, polls visibly and preserves pending conflicts',async({page,context})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-edits');await page.clock.install();
  let version=oldVersion,data:any=initial;const calls:any[]=[],transferred:any[]=[];
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url());if(url.pathname.startsWith('/api/operations')){if(route.request().method()==='GET')return route.fulfill({json:{kind:'unresolved'}});return route.fulfill({status:409,json:{code:'version_conflict'}})}
@@ -85,7 +85,7 @@ test('every focus refreshes at once, idle checks report no change and rewrite no
  expect((await page.evaluate(()=>(window as any).__syncRepo.readDataset('notifications'))).data.items).toHaveLength(1);
 });
 
-test('interrupted delta retains old complete bundle and resumes durable cursor after reload',async({page})=>{
+test('interrupted delta retains old complete bundle and resumes durable cursor after reload',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-reload');let allowFinish=false;const cursors:(string|null)[]=[];
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();if(domain!=='records')return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}});cursors.push(body.cursor);
   if(body.cursor==='second'&&!allowFinish)return route.abort('failed');const response=encodeDeltaChunk(body.cursor==='second'?bundle(domain,[{key:'dashboard',mode:'replace',value:{total:'99'}}]):bundle(domain,[{key:'borrowers',mode:'append',value:[unchanged]}],newVersion,'second'),body.need);return route.fulfill({json:response});
@@ -98,7 +98,7 @@ test('interrupted delta retains old complete bundle and resumes durable cursor a
  expect(cursors[0]).toBe('second');expect(cursors.every(cursor=>cursor==='second')).toBe(true);expect(await page.evaluate(async()=>(await(window as any).__syncRepo.readDataset('records')).data)).toEqual({borrowers:[unchanged],dashboard:{total:'99'}});expect(await page.evaluate(()=>(window as any).__syncRepo.readDatasetProgress('records'))).toBeNull();
 });
 
-test('dataset commit rejects stale in-flight foreground cache and retries current read',async({page})=>{
+test('dataset commit rejects stale in-flight foreground cache and retries current read',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-cache');let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);let requests=0;
  await page.route('**/api/borrower-records/edited',async route=>{requests++;if(requests===1)await gate;return route.fulfill({json:{item:{id:'edited',name:requests===1?'Stale':'Current'}}})});
  await page.evaluate(()=>{const w=window as any;w.__readResult=w.__cacheTest.readCachedJson(w.__syncAccess,'/api/borrower-records/edited')});await expect.poll(()=>requests).toBe(1);
@@ -106,7 +106,7 @@ test('dataset commit rejects stale in-flight foreground cache and retries curren
  expect(await page.evaluate(async()=>(await(window as any).__readResult).data.item.name)).toBe('Current');expect(requests).toBe(2);expect(await page.evaluate(async()=>{const w=window as any;return(await w.__syncRepo.readCachedResponse('json:'+location.origin+'/api/borrower-records/edited')).data.item.name})).toBe('Current');
 });
 
-test('mounted charge changes quietly, keeps editing source and shows remote deletion',async({page})=>{
+test('mounted charge changes quietly, keeps editing source and shows remote deletion',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const charge={id:'late-charge',loanId:'loan',borrowerId:'borrower',borrowerName:'Synthetic borrower',chargeDate:'2026-10-14',principalDue:'10',interestDue:'2',totalPaid:'0',amountRemaining:'12',notes:'Original note',version:oldVersion,repayments:[],allocations:[]};
  await fixture(page,'delta-screen',{charges:[charge],payments:[]});let current:any={...charge,notes:'Other owner note',version:newVersion};
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url());if(url.pathname==='/api/charge-records/late-charge')return route.fulfill({json:{item:charge}});const domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();if(domain!=='records')return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}});return route.fulfill({json:encodeDeltaChunk(bundle(domain,patches({charges:current?[current]:[],payments:[]})),body.need)})});
@@ -117,7 +117,7 @@ test('mounted charge changes quietly, keeps editing source and shows remote dele
  await page.getByRole('button',{name:'Back to Charge Details',exact:true}).first().click();await page.evaluate(()=>{const w=window as any;window.dispatchEvent(new CustomEvent('mw-offline-dataset-ready',{detail:{scopeName:w.__syncRepo.scopeName,domain:'records',changed:true}}))});await expect(page.getByRole('alert')).toContainText('Charge unavailable.');await expect(page.getByRole('button',{name:'Edit Charge',exact:true})).toHaveCount(0);
 });
 
-test('authenticated reads remain available with a missing or expired offline lease',async({page})=>{
+test('authenticated reads remain available with a missing or expired offline lease',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-lease-harness',{},false);let requests=0;
  await page.route('**/api/borrower-records/edited',route=>{requests++;return route.fulfill({json:{item:{id:'edited',name:'Authenticated online'}}})});
  for(const expired of [false,true]){
@@ -129,7 +129,7 @@ test('authenticated reads remain available with a missing or expired offline lea
  expect(requests).toBe(2);
 });
 
-test('a settled own write mid-traversal keeps the cursor and schedules one trailing recheck',async({page})=>{
+test('a settled own write mid-traversal keeps the cursor and schedules one trailing recheck',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-own-write');const calls:string[]=[];let release:(()=>void)|null=null,walked=false;
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();calls.push(domain+':'+(body.cursor??'start')+(body.need?.length?'+need':''));
   expect(body.acceptChanged).toBe(true);
@@ -137,6 +137,9 @@ test('a settled own write mid-traversal keeps the cursor and schedules one trail
   return route.fulfill({json:{...bundle(domain,[],domain==='records'?newVersion:oldVersion),schemaVersion:3,unchanged:true,values:{}}});
  });
  await start(page);await expect.poll(()=>!!release).toBe(true);
+ // R229: the write is made once collection's first check is in flight. A write while that check is still queued joins it
+ // (one request, which runs after the write), so the count of two collection checks below depended on timing.
+ await expect.poll(()=>calls.includes('collection:start')).toBe(true);
  expect(await page.evaluate(async()=>(await(window as any).__syncRepo.readDatasetProgress('records'))?.nextCursor)).toBe('1');
  const id='90000000-0000-4000-8000-000000000002';
  await page.evaluate(async id=>{const repo=(window as any).__syncRepo;await repo.savePending(id,{domain:'borrower',command:{requestId:id,operation:'borrower.update',targetId:'edited',inputs:{}}});await repo.claimPending(id,'own-write');await repo.settlePending(id,'own-write',null)},id);
@@ -148,7 +151,7 @@ test('a settled own write mid-traversal keeps the cursor and schedules one trail
  const saved=await page.evaluate(async()=>(await(window as any).__syncRepo.readDataset('records')));expect(saved.sourceVersion).toBe(newVersion);expect(saved.data.dashboard.total).toBe('77');expect((await state(page)).updateFailed).toBe(false);
 });
 
-test('an offline page cursor is served from the complete local bundle while a traversal is active',async({page})=>{
+test('an offline page cursor is served from the complete local bundle while a traversal is active',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const rows=Array.from({length:30},(_,i)=>({id:'row-'+String(i).padStart(2,'0'),name:'Borrower '+i,hasActiveLoan:true,createdDate:'2026-01-01'}));
  await fixture(page,'delta-fast-page',{borrowerList:rows,payments:[]});let held=0;
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications';if(domain==='records'){held++;await new Promise(()=>{});return}return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}})});
@@ -158,7 +161,7 @@ test('an offline page cursor is served from the complete local bundle while a tr
  await page.evaluate(()=>(window as any).__stopPreparation());
 });
 
-test('a missing bundle page read fails as soon as the domain sync fails instead of waiting',async({page})=>{
+test('a missing bundle page read fails as soon as the domain sync fails instead of waiting',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-fast-fail',initial,false);
  await page.route('**/api/**',route=>route.fulfill({status:503,json:{code:'command_unavailable'}}));
  await start(page);
@@ -166,7 +169,7 @@ test('a missing bundle page read fails as soon as the domain sync fails instead 
  expect(result.ok).toBe(false);expect(result.elapsed).toBeLessThan(10000);
 });
 
-test('legacy 409 no longer marks the domain failed, a legacy 400 drops acceptChanged, and a torn completion commits then rechecks once',async({page})=>{
+test('legacy 409 no longer marks the domain failed, a legacy 400 drops acceptChanged, and a torn completion commits then rechecks once',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-torn');const bodies:any[]=[];let mode:'legacy-400'|'legacy-409'|'torn'='legacy-400';
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();
   if(domain!=='records')return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}});
@@ -192,7 +195,7 @@ test('legacy 409 no longer marks the domain failed, a legacy 400 drops acceptCha
  await page.waitForTimeout(1500);expect(bodies.filter(body=>body.mode==='torn'&&!body.need.length)).toHaveLength(2);
 });
 
-test('a manifest referencing more than 2048 missing values is fetched in need batches of at most 2048',async({page})=>{
+test('a manifest referencing more than 2048 missing values is fetched in need batches of at most 2048',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-need-batches');const rows=Array.from({length:2600},(_,i)=>({id:'big-'+String(i).padStart(4,'0'),note:'n'+i}));const needs:number[]=[];
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();
   if(domain!=='records')return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}});
@@ -210,7 +213,7 @@ const receiptRow=(id:string,paymentDate:string)=>({id,borrowerId:'borrower',paym
 const png=Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da6364f8cfc000000301010018dd8db00000000049454e44ae426082','hex');
 const mediaKeyOf=(id:string,source='manual')=>'blob:http://127.0.0.1:4173/api/payment-records/'+id+'/receipt?source='+source;
 const mediaKeys=(page:Page)=>page.evaluate(()=>(window as any).__syncRepo.listDatasetMediaKeys());
-test('receipts are stored once, only within the 30-day window, legacy alias copies are removed and readiness ignores older receipts',async({page,context})=>{
+test('receipts are stored once, only within the 30-day window, legacy alias copies are removed and readiness ignores older receipts',async({page,context})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const recent=receiptRow('recent',day(-1)),old=receiptRow('old',day(-40)),older=receiptRow('older',day(-45));
  await fixture(page,'delta-receipts',{...initial,payments:[recent,old,older]});const receipts:string[]=[];
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url());if(url.pathname.endsWith('/receipt')){receipts.push(url.pathname.split('/')[3]+'?'+url.searchParams.get('source'));return route.fulfill({body:png,contentType:'image/png'})}const record=/^\/api\/payment-records\/([^/]+)$/.exec(url.pathname);if(record)return route.fulfill({json:{item:[recent,old,older].find(row=>row.id===record[1])??null}});const domain=url.searchParams.get('domain')??'notifications';return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}})});
@@ -231,7 +234,7 @@ test('receipts are stored once, only within the 30-day window, legacy alias copi
  await page.evaluate(()=>(window as any).selectBackCase(null));await page.evaluate(()=>{(window as any).__paymentId='older';(window as any).selectBackCase('prepared-payment')});await expect(page.getByRole('status').filter({hasText:'Receipt not saved offline (older than 30 days)'})).toContainText('Reconnect to view it');
  await context.setOffline(false);await page.evaluate(()=>(window as any).selectBackCase(null));await page.evaluate(()=>(window as any).selectBackCase('prepared-payment'));await expect(page.getByRole('img',{name:'Verified receipt evidence'})).toBeVisible();
 });
-test('a stored receipt is deleted once its payment ages out of the 30-day window',async({page})=>{
+test('a stored receipt is deleted once its payment ages out of the 30-day window',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const now=Date.parse('2026-10-16T03:00:00.000Z'),edge=receiptRow('edge',day(-29,now));
  await fixture(page,'delta-receipt-aging',{...initial,payments:[edge]});await page.clock.install({time:now});
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url());if(url.pathname.endsWith('/receipt'))return route.fulfill({body:png,contentType:'image/png'});const domain=url.searchParams.get('domain')??'notifications';return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}})});
@@ -241,7 +244,7 @@ test('a stored receipt is deleted once its payment ages out of the 30-day window
  expect(await mediaKeys(page)).toEqual([]);expect((await state(page)).progress).toBe(100);expect((await state(page)).state).toBe('ready');
 });
 
-test('R078 progress never decreases while two domains walk and one restarts after a legacy 409',async({page})=>{
+test('R078 progress never decreases while two domains walk and one restarts after a legacy 409',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await fixture(page,'delta-progress-monotonic');let restarted=false;
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();
   if(domain!=='records'&&domain!=='cash')return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}});
@@ -302,7 +305,7 @@ async function dayFixture(page:Page,uid:string){
  await fixture(page,uid,{kept:[{id:'k',businessDate:'2026-10-14',label:'Kept'}],dash:{total:'1'}});
  await page.evaluate(async()=>{const repo=(window as any).__syncRepo,bundle=await repo.readDataset('records');await repo.saveDataset('records',{...bundle,cacheStale:undefined,changes:{seq:'1',xmin:'1',businessDate:'2026-10-14'}},await repo.readRevision())});
 }
-test('R078 a multi-chunk day change resumes after a reload and moves the kept key to the new date',async({page})=>{
+test('R078 a multi-chunk day change resumes after a reload and moves the kept key to the new date',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await dayFixture(page,'delta-day-resume');const requests:any[]=[];let failResume=true;
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();requests.push({domain,body});
   if(domain!=='records')return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}});
@@ -323,7 +326,7 @@ test('R078 a multi-chunk day change resumes after a reload and moves the kept ke
  expect(stored.data.kept).toEqual([{id:'k',businessDate:'2026-10-15',label:'Kept'}]);expect(stored.data.dash).toEqual({total:'3'});expect(stored.dayChange).toBeUndefined();
  expect(requests.filter(entry=>entry.domain==='records'&&!entry.body.need?.length).every(entry=>entry.body.cursor==='c1')).toBe(true);
 });
-test('R078 a server without dates steps the path down: dates first, then since',async({page})=>{
+test('R078 a server without dates steps the path down: dates first, then since',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await dayFixture(page,'delta-day-stepdown');const bodies:any[]=[];
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();
   if(domain==='records')bodies.push(body);
@@ -351,7 +354,7 @@ for(const [label,mutate,needs] of [
  ['a truncated inline response (values missing) falls back to need',(response:any)=>{response.values={}},true],
  ['an inline value under the wrong key is ignored and asked for with need',(response:any)=>{const [hash,value]=Object.entries(response.values)[0] as [string,any];delete response.values[hash];response.values['f'.repeat(64)]=value},true],
 ] as const){
- test('R078 '+label,async({page})=>{
+ test('R078 '+label,async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
   await dayFixture(page,'delta-inline-'+needs+label.length);const requests:any[]=[];
   await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();
    if(domain!=='records')return route.fulfill({json:{...bundle(domain,[],oldVersion),schemaVersion:3,unchanged:true,values:{}}});
@@ -364,7 +367,7 @@ for(const [label,mutate,needs] of [
  });
 }
 
-test('R078 step-down from inline values: records go 6 to 5 on a server without inlineValues, and straight on to 3 without dates',async({page})=>{
+test('R078 step-down from inline values: records go 6 to 5 on a server without inlineValues, and straight on to 3 without dates',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await dayFixture(page,'delta-inline-stepdown');const bodies:any[]=[];
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),domain=url.searchParams.get('domain')??'notifications',body=route.request().postDataJSON();
   if(domain==='records')bodies.push(body);

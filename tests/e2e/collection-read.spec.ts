@@ -1,5 +1,5 @@
 import {chooseLanguagePreservingForm,signOut} from './live-controls';
-import {test,expect,deviceClass,layout,stacked} from './fixtures/test';
+import {test,expect,deviceClass,layout,stacked,logicTier,LOGIC_TIER} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 let server:ChildProcess;let base:string;let serverLog="";
 test.beforeAll(async({},info)=>{
@@ -180,7 +180,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   const link=tile.getByRole('button',{name:charge.loanDisplayKey,exact:true});expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);await link.focus();await expect(link).toBeFocused();
   await tile.click({position:p.name});await expect(page.getByRole('button',{name:'Back to Loans'})).toBeVisible();
  });
- test('a saved answer of yesterday with a live answer of today: receipts ask for today, no upcoming read for yesterday, no error',async({page})=>{
+ test('a saved answer of yesterday with a live answer of today: receipts ask for today, no upcoming read for yesterday, no error',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
   const {server,install}=serve();await page.clock.install({time:noon});await install(page);
   // First visit: the server is still on yesterday (as an old saved answer would be); wait until the charges answer is saved.
   server.day=day.yesterday;await openBorrower(page);await expect(page.locator('.collection-charge')).toHaveCount(1);
@@ -196,7 +196,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   await expect(errorHeading(page)).toHaveCount(0);await expect(receiptsRegion(page).getByRole('alert')).toHaveCount(0);
  });
 
- test('a receipts 409 business_date_changed is asked again once, silently',async({page})=>{
+ test('a receipts 409 business_date_changed is asked again once, silently',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
   const {server,install}=serve();await page.clock.install({time:noon});await install(page);
   server.receiptsAnswer=count=>count===1?{status:409,body:{}}:{status:200,body:{ok:true,items:[{id:'R-1',paymentDate:'2026-10-05',amount:'10',manualReceiptPresent:true,agentReceiptPresent:false,receiptAt:'2026-10-07T05:00:00Z'}],nextCursor:null}};
   await openBorrower(page);
@@ -205,7 +205,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   await expect(page.getByText('Receipts unavailable.')).toHaveCount(0);await expect(receiptsRegion(page).getByRole('alert')).toHaveCount(0);
  });
 
- test('a second 409 shows the alert; Retry receipts asks for today again and recovers',async({page})=>{
+ test('a second 409 shows the alert; Retry receipts asks for today again and recovers',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
   const {server,install}=serve();await page.clock.install({time:noon});await install(page);
   server.receiptsAnswer=()=>({status:409,body:{}});
   await openBorrower(page);
@@ -278,7 +278,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   await expect(page.locator('.collection-amounts > div').nth(3).locator('dt')).toHaveText('เงินต้นคงค้าง');
   await expect(page.getByRole('region',{name:'การรับชำระล่าสุด',exact:true}).locator('.payment-light-date').first()).toHaveText('02 ต.ค.');
  });
- test('R199 a failed borrower record read: Outstanding principal and the lights show Unavailable; the charges and Receive still work',async({page},info)=>{
+ test('R199 a failed borrower record read: Outstanding principal and the lights show Unavailable; the charges and Receive still work',async({page},info)=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
   const {install}=serve();await page.clock.install({time:noon});await install(page);
   await page.route(commandOrigin+'/api/borrower-records/**',r=>r.fulfill({status:503,contentType:'application/json',headers:cors,body:JSON.stringify({ok:false,code:'source_unavailable'})}).catch(()=>{}));
   await openR199(page,info);
@@ -288,7 +288,7 @@ test.describe('R163 Collection receipts and the business date',()=>{
   await page.getByRole('button',{name:'Receive Payment',exact:true}).click();
   await expect(page.getByRole('region',{name:'Selected charges payment',exact:true})).toBeVisible();
  });
- test('R199 a borrower record without lights (no eligible due date yet, or a service without the field)',async({page},info)=>{
+ test('R199 a borrower record without lights (no eligible due date yet, or a service without the field)',async({page},info)=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
   const {install}=serve();await page.clock.install({time:noon});await install(page);let details:any={outstandingPrincipal:'0.00',paymentLights:[]};
   await page.route(commandOrigin+'/api/borrower-records/**',r=>r.fulfill({contentType:'application/json',headers:cors,body:JSON.stringify({ok:true,item:{id:'board-1',version:'a'.repeat(64),details}})}).catch(()=>{}));
   await openR199(page,info);

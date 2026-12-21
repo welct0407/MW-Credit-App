@@ -1,11 +1,11 @@
 import {chooseLanguage,chooseLanguagePreservingForm,routeSyntheticPreferences,paymentPosted} from './live-controls';
 function _preparedWire(value:any){const{data,...metadata}=value;return{...metadata,schemaVersion:2,generation:'fixture-'+value.domain,nextCursor:null,patches:Object.entries(data??{}).map(([key,value])=>({key,mode:'replace',value}))}}
 
-import {test,expect} from './fixtures/test';
+import {test,expect,logicTier,LOGIC_TIER} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 import sharp from 'sharp';
 let server:ChildProcess;let base:string;let serverLog="";
-test.beforeAll(async({},info)=>{
+test.beforeAll(async({},info)=>{test.skip(!logicTier(info),LOGIC_TIER);
  const port=5800+info.workerIndex;base=`http://127.0.0.1:${port}`;
  server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/playwright-live-${port}-${Date.now()}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-test-key',VITE_FIREBASE_APP_ID:'synthetic-app-id',VITE_API_ORIGIN:'https://mw-credit-app-read-dev-test.run.app',VITE_COMMAND_API_ORIGIN:'https://mw-credit-app-command-dev-test.run.app',VITE_COMMAND_FIXTURE_BORROWER_ID:'4G-UI-B'},stdio:'pipe'});
  server.stdout?.on("data",data=>{serverLog+=String(data)});server.stderr?.on("data",data=>{serverLog+=String(data)});
@@ -33,7 +33,7 @@ function replyDraft(route:any){
 // R075 receipt recognition on the receiving form. The recognition route and all other API calls are mocked; no model, bank or production data is involved.
 const allocation={chargeId:'synthetic-charge-0',principal:'100',interest:'10',expectedPrincipalRemaining:'100',expectedInterestRemaining:'10',chargeDate:'2026-10-07'};
 const suggestion={amountReceived:'110',cashAccountId:'synthetic-account',bankReference:'SYNREF123456',paymentDate:'2026-10-07',transferTime:'14:35'};
-async function slipPng(){return sharp(Buffer.from('<svg width="320" height="480" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="480" fill="#fffef0"/><text x="24" y="48" font-size="24">SYNTHETIC SLIP</text></svg>')).png().toBuffer()}
+async function slipPng(){return sharp(Buffer.from('<svg width="320" height="480" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="480" fill="#fffef0"/><rect x="24" y="30" width="190" height="22" fill="#333"/></svg>')).png().toBuffer()}
 async function mockApi(page:any,recognition:(route:any)=>Promise<void>|void){
  const state={recognitionCalls:0,autoAssignBodies:[] as any[],posted:[] as any[]};
  await page.route('https://mw-credit-app-command-dev-test.run.app/**',async(r:any)=>{

@@ -1,4 +1,4 @@
-import {test,expect,type Page} from './fixtures/test';
+import {test,expect,type Page,logicTier,LOGIC_TIER} from './fixtures/test';
 import {chooseLanguage,openMore} from './live-controls';
 import {spawn,type ChildProcess} from 'node:child_process';
 // R136 Part A (design 3, 5.1): choosing Daily instalment on a new loan fills the documentation fee (10%), the daily payment (5%)
@@ -24,7 +24,7 @@ async function setup(page:Page,handle:Handler,loanRows:any[]=[]){
  await page.goto(base);await page.getByRole('button',{name:/Google/}).click();await chooseLanguage(page,'EN');await page.getByRole('button',{name:'Borrowers',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Add Borrower',exact:true})).toBeVisible();
 }
 
-test('R136 new daily instalment loan: defaults, typed values kept, helper lines, summary and the saved command',async({page})=>{
+test('R136 new daily instalment loan: defaults, typed values kept, helper lines, summary and the saved command',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const writes:any[]=[];
  await setup(page,(path,_url,method,body)=>{if(path==='/api/operations'&&method==='POST'){writes.push(body);return {ok:true,kind:'recorded',originalOutcome:{status:'applied',code:null,result:{operation:body.operation,targetType:'loan',targetId:body.targetId,paymentId:null,plan:null,predecessorRequestId:null}}}}return undefined});
  await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New Loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save Loan',exact:true})).toBeEnabled();
@@ -48,7 +48,7 @@ test('R136 new daily instalment loan: defaults, typed values kept, helper lines,
  expect(writes[0]).toMatchObject({operation:'loan.create',inputs:{principal:'20001',transferFee:'800',dailyPayment:'1000',dueDate:'2026-11-02',loanDate:'2026-10-09',type:'ผ่อนชำระรายวัน',autoChargeEnabled:true}});
 });
 
-test('R136 leaving Daily instalment clears the fee, due date and daily payment the form filled; typed values stay (UX-19)',async({page})=>{
+test('R136 leaving Daily instalment clears the fee, due date and daily payment the form filled; typed values stay (UX-19)',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  await setup(page,()=>undefined);
  await page.locator('.borrower-tile-main').click();await page.getByRole('button',{name:'New Loan',exact:true}).click();await expect(page.getByRole('button',{name:'Save Loan',exact:true})).toBeEnabled();
  const money=(label:string)=>page.locator('label').filter({has:page.locator('.field-title').filter({hasText:new RegExp('^'+label+'$')})}).getByRole('textbox');
@@ -58,7 +58,7 @@ test('R136 leaving Daily instalment clears the fee, due date and daily payment t
  await page.getByRole('radio',{name:'Daily interest',exact:true}).check();await expect(money('Documentation Fee')).toHaveValue('700');
 });
 
-test('V139 a new loan above the cash pool is refused, not retried: the form reopens with the reason and saves after a change',async({page})=>{
+test('V139 a new loan above the cash pool is refused, not retried: the form reopens with the reason and saves after a change',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);
  const writes:any[]=[];
  await setup(page,(path,_url,method,body)=>{if(path==='/api/operations'&&method==='POST'){writes.push(body);const refused=writes.length===1;
   return {ok:true,kind:'recorded',originalOutcome:refused?{status:'rejected',code:'insufficient_funds',result:null}:{status:'applied',code:null,result:{operation:body.operation,targetType:'loan',targetId:body.targetId,paymentId:null,plan:null,predecessorRequestId:null}}}}return undefined});

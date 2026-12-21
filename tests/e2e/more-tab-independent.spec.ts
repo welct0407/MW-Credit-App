@@ -1,4 +1,4 @@
-import {test,expect,chromium,runsOnce,type Page} from './fixtures/test';
+import {test,expect,chromium,runsOnce,type Page,android,ANDROID} from './fixtures/test';
 import {startCanonicalFixture,fixtureLaunchArgs,assertServed} from './fixtures/canonical-server';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {chooseLanguage,navSettled} from './live-controls';
@@ -11,7 +11,7 @@ import {chooseLanguage,navSettled} from './live-controls';
 const READ='https://mw-credit-app-read-dev-test.run.app',COMMAND='https://mw-credit-app-command-dev-test.run.app',CHAT='https://mw-credit-app-chat-dev-test.run.app';
 const servers:ChildProcess[]=[];let business:string,readOnly:string;
 function serve(port:number,env:Record<string,string>){
- const server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/playwright-more-tab-${port}-${Date.now()}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-test-key',VITE_FIREBASE_APP_ID:'synthetic-app-id',VITE_API_ORIGIN:READ,VITE_COMMAND_API_ORIGIN:COMMAND,...env},stdio:'ignore'});
+ const server=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/playwright-more-tab-${port}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-test-key',VITE_FIREBASE_APP_ID:'synthetic-app-id',VITE_API_ORIGIN:READ,VITE_COMMAND_API_ORIGIN:COMMAND,...env},stdio:'ignore'});
  servers.push(server);return `http://127.0.0.1:${port}`;
 }
 test.beforeAll(async({},info)=>{
@@ -45,7 +45,7 @@ const bar=(page:Page)=>page.locator('nav.live-bottom-nav'),more=(page:Page)=>pag
 const labels=(page:Page)=>bar(page).locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
 async function oneCurrent(page:Page,name:string|RegExp){await expect(bar(page).locator('button[aria-current="page"]')).toHaveCount(1);await expect(bar(page).getByRole('button',{name,exact:typeof name==='string'})).toHaveAttribute('aria-current','page')}
 
-test('four tabs and More, one current at a time; every More row opens its page and Back returns to More',async({page})=>{
+test('four tabs and More, one current at a time; every More row opens its page and Back returns to More',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page);
  expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Chat','More']);
  for(const tab of ['Dashboard','Collection','Borrowers','More']){await bar(page).getByRole('button',{name:tab,exact:true}).click();await oneCurrent(page,tab)}
@@ -91,7 +91,7 @@ await page.getByRole('button',{name:'Back to More',exact:true}).click();await ex
 
 // UX-R225-B3-01 and B3-05: a page pushed from a scrolled More opens at the top and Back to More returns to the same place;
 // More rows end in a chevron in the secondary label colour.
-test('a page opened from a scrolled More starts at the top; Back to More returns to where More was',async({page})=>{
+test('a page opened from a scrolled More starts at the top; Back to More returns to where More was',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{height:560});await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
  const chevron=page.locator('.live-more-nav .more-row-chevron').first();
  expect(await chevron.evaluate(svg=>{const probe=document.createElement('span');probe.style.color='var(--label-secondary)';document.body.append(probe);const expected=getComputedStyle(probe).color;probe.remove();return getComputedStyle(svg).color===expected&&svg.querySelector('path')?.getAttribute('d')})).toBe('m9 5 7 7-7 7');
@@ -112,7 +112,7 @@ test('a page opened from a scrolled More starts at the top; Back to More returns
  expect(await bar(page).getByRole('button',{name:'Borrowers',exact:true}).evaluate(e=>getComputedStyle(e).backgroundColor)).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
 });
 
-test('a read-only user sees no business tab or More row; More keeps About, language and Sign out',async({page})=>{
+test('a read-only user sees no business tab or More row; More keeps About, language and Sign out',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{base:readOnly});
  expect(await labels(page)).toEqual(['Collection','Borrowers','More']);
  await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();await oneCurrent(page,'More');
@@ -123,7 +123,7 @@ test('a read-only user sees no business tab or More row; More keeps About, langu
 
 // R225 B5 (owner, Will; reverses B3 decision 5 for reviewers): a reviewer with Chat has the Review tab with its count, and Chat
 // is the first More row (opened from More it has Back to More); a user who is not a reviewer keeps the Chat tab.
-test('a reviewer with Chat has the Review tab with its count and finds Chat first in More',async({page})=>{
+test('a reviewer with Chat has the Review tab with its count and finds Chat first in More',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{reviewer:true});
  const tab=bar(page).getByRole('button',{name:'Review, 1 to do',exact:true});await expect(tab).toBeVisible();await expect(tab.locator('.live-nav-count')).toHaveText('1');
  expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Review, 1 to do','More']);
@@ -134,7 +134,7 @@ test('a reviewer with Chat has the Review tab with its count and finds Chat firs
  await first.click();await expect(page.locator('main[data-workspace="chat"]')).toBeVisible();await oneCurrent(page,'More');
  await page.getByRole('button',{name:'Back to More',exact:true}).click();await expect(more(page)).toBeVisible();
 });
-test('a user with Chat who is not a reviewer keeps the Chat tab, and More does not list Chat',async({page})=>{
+test('a user with Chat who is not a reviewer keeps the Chat tab, and More does not list Chat',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page);
  expect(await labels(page)).toEqual(['Dashboard','Collection','Borrowers','Chat','More']);
  await bar(page).getByRole('button',{name:'Chat',exact:true}).click();await expect(page.locator('main[data-workspace="chat"]')).toBeVisible();await oneCurrent(page,'Chat');
@@ -143,7 +143,7 @@ test('a user with Chat who is not a reviewer keeps the Chat tab, and More does n
  await expect(page.locator('.live-more-nav').getByRole('button',{name:'Chat',exact:true})).toHaveCount(0);await expect(page.locator('.live-more-nav').getByRole('button',{name:/^Review/})).toHaveCount(0);
 });
 
-test('large titles: no DEV tag beside the Dashboard title (B6), and the bar title appears once a top-level list scrolls',async({page})=>{
+test('large titles: no DEV tag beside the Dashboard title (B6), and the bar title appears once a top-level list scrolls',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{height:700});
  const shell=page.locator('.live-shell'),large=page.locator('.large-title'),barTitle=page.locator('.topbar .live-bar-title');
  await bar(page).getByRole('button',{name:'Dashboard',exact:true}).click();await expect(large).toContainText('Dashboard');await expect(large).toHaveText('Dashboard');await expect(page.locator('.env-tag,.about-environment-tag')).toHaveCount(0);
@@ -176,7 +176,7 @@ async function noGhostTitle(page:Page,step:string){
   return box.top>=bar.bottom||opacity===0?'ok':`large title at ${Math.round(box.top)} under the bar (bottom ${Math.round(bar.bottom)}), opacity ${opacity}`;
  }),{message:step}).toBe('ok');
 }
-for(const [language,borrowersTab,width] of [['ไทย','ผู้กู้',undefined],['EN','Borrowers',undefined],['ไทย','ผู้กู้',440]] as const)test(`R225 B8: in ${language}${width?` at ${width} px`:''} no large title shows through the transparent bar after tab switches, scrolling, push, Back or a switch during a push`,async({page})=>{
+for(const [language,borrowersTab,width] of [['ไทย','ผู้กู้',undefined],['EN','Borrowers',undefined],['ไทย','ผู้กู้',440]] as const)test(`R225 B8: in ${language}${width?` at ${width} px`:''} no large title shows through the transparent bar after tab switches, scrolling, push, Back or a switch during a push`,async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{width,height:700});
  // The account's saved language (the mocked preferences answer English, which later reads would restore).
  await page.route(COMMAND+'/api/preferences',r=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({ok:true,item:{language:language==='EN'?'English':'ไทย',statementAccountId:null,statementDate:null},accounts:[],dates:[]})}).catch(()=>{}));
@@ -212,7 +212,7 @@ test('the tab bar is a floating 62 px capsule above the home-indicator inset, 12
  expect(m.bottom-m.label).toBeGreaterThanOrEqual(5);for(const h of m.buttons)expect(h).toBeGreaterThanOrEqual(44);expect(m.after).toBe('none');
 });
 
-test('iPad portrait: a centred 700 px column, More near 560 px with 44 px language buttons, the logo on top-level screens only',async({page})=>{
+test('iPad portrait: a centred 700 px column, More near 560 px with 44 px language buttons, the logo on top-level screens only',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{width:820,height:1106});await expect(bar(page)).toBeVisible();
  const column=async(locator:any)=>locator.evaluate((node:Element)=>{const r=node.getBoundingClientRect();return {width:r.width,left:r.left,right:innerWidth-r.right}});
  const main=await column(page.locator('main#main'));expect(main.width).toBeLessThanOrEqual(700);expect(Math.abs(main.left-main.right)).toBeLessThanOrEqual(1);
@@ -223,7 +223,7 @@ test('iPad portrait: a centred 700 px column, More near 560 px with 44 px langua
  await page.locator('.live-more-nav').getByRole('button',{name:'Upcoming Charges',exact:true}).click();await expect(page.getByRole('button',{name:'Back to More',exact:true}).filter({visible:true}).first()).toBeVisible();
  await expect(page.locator('.live-brand .brand-logo')).toBeHidden();
 });
-test('from 1051 px the sidebar keeps every destination and there is no More',async({page})=>{
+test('from 1051 px the sidebar keeps every destination and there is no More',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{width:1280,height:900,reviewer:true});
  const sidebar=page.locator('#live-desktop-navigation');await expect(sidebar).toBeVisible();await expect(bar(page)).toBeHidden();
  // Review joins once the reviewer check answers, and its count after that: poll the whole list until both have arrived.
@@ -239,7 +239,7 @@ test('from 1051 px the sidebar keeps every destination and there is no More',asy
  await page.setViewportSize({width:1280,height:900});await expect(more(page)).toHaveCount(0);await expect(page.locator('main[data-workspace="dashboard"]')).toBeVisible();
 });
 
-test('signed out on a phone: no menu button; the card keeps About and the language choice',async({page})=>{
+test('signed out on a phone: no menu button; the card keeps About and the language choice',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{signIn:false});
  await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();
  await expect(bar(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'Open Navigation',exact:true})).toHaveCount(0);
@@ -248,7 +248,7 @@ test('signed out on a phone: no menu button; the card keeps About and the langua
  await expect(page.getByRole('button',{name:'About',exact:true}).filter({visible:true})).toHaveCount(1);await expect(page.getByRole('button',{name:'ไทย',exact:true}).filter({visible:true})).toHaveCount(1);
 });
 
-test('installed app on a phone: Install app and Update and reload sit on the signed-out card',async({},info)=>{
+test('installed app on a phone: Install app and Update and reload sit on the signed-out card',async({},info)=>{test.skip(android(test.info()),ANDROID);
  test.skip(!runsOnce(info),'The built canonical app with its service worker runs once');
  const fixture=await startCanonicalFixture(),browser=await chromium.launch({args:fixtureLaunchArgs(fixture.port)});
  try{
@@ -289,7 +289,7 @@ test('with a 59 px status-bar inset no screen puts text or a control under the s
 
 // R225 B9 (owner): a Management section opened from More's Management group returns to More where it was; in Thai at 390 px
 // the group title and every section label sit on one line.
-test('R225 B9: More keeps its scroll after a Management section; Thai labels fit at 390 px',async({page})=>{
+test('R225 B9: More keeps its scroll after a Management section; Thai labels fit at 390 px',async({page})=>{test.skip(android(test.info()),ANDROID);
  test.skip(page.viewportSize()!.width>1050,'More is the stacked layout');
  await open(page,{width:390,height:600});await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
  const row=more(page).locator('nav.more-group-list .management-nav-item').last();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await page.waitForTimeout(150);await expect(row).toBeInViewport();
@@ -306,7 +306,7 @@ test('R225 B9: More keeps its scroll after a Management section; Thai labels fit
 
 // R225 B6 (UX-R225-B6-05): after a tap on Back the opened row has focus again without a focus ring (a brief grey highlight
 // instead); a key press gives the ring back, so keyboard focus is always drawn.
-test('Back after a tap focuses the opened row without a ring; a key press brings the ring back',async({page})=>{
+test('Back after a tap focuses the opened row without a ring; a key press brings the ring back',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page);await bar(page).getByRole('button',{name:'Borrowers',exact:true}).click();
  const row=page.locator('.borrower-tile-main').nth(3);await row.click();
  await page.getByRole('button',{name:'Back to Borrowers',exact:true}).filter({visible:true}).first().click();
@@ -317,7 +317,7 @@ test('Back after a tap focuses the opened row without a ring; a key press brings
 
 // R225 B6 (Chase, B6a check): the tapped More row leaves with the push, so focus fell to <body>. After the push the new page's
 // heading has focus, and after Back the row that opened it; both without a ring after a tap.
-test('push focuses the new page heading and Back the More row that opened it, without a ring',async({page})=>{
+test('push focuses the new page heading and Back the More row that opened it, without a ring',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page);await bar(page).getByRole('button',{name:'More',exact:true}).click();await expect(more(page)).toBeVisible();
  const active=()=>page.evaluate(()=>{const e=document.activeElement as HTMLElement;return {tag:e.tagName,label:e.getAttribute('aria-label')??e.textContent?.trim(),quiet:e.hasAttribute('data-quiet-focus'),outline:getComputedStyle(e).outlineStyle}});
  await page.locator('.live-more-nav').getByRole('button',{name:'Payments',exact:true}).click();await expect(page.locator('main[data-workspace="payments"]')).toBeVisible();
@@ -329,7 +329,7 @@ test('push focuses the new page heading and Back the More row that opened it, wi
 // R225 B6 (UX-R225-B6-12, B6-15): every page opened from More, Chat and Saved Changes included, opens with its large title,
 // and About and Saved Changes do not repeat it as a visible heading. The borrower-name search shows only on the pages it
 // filters (Borrowers, Collection, Payments), never on a Management section or Referrers.
-test('R225 B6c: More pages open with the large title and no repeated heading; the name search only where it filters',async({page})=>{
+test('R225 B6c: More pages open with the large title and no repeated heading; the name search only where it filters',async({page})=>{test.skip(android(test.info()),ANDROID);
  test.skip(page.viewportSize()!.width>1050,'Large titles and More are the stacked layout');
  await open(page,{reviewer:true});
  const largeTitle=page.locator('.large-title-text'),search=page.locator('.large-title-block > :not(.large-title)');
@@ -353,7 +353,7 @@ test('R225 B6c: More pages open with the large title and no repeated heading; th
 
 // R225 B6 (UX-R225-B6-20): Sign Out asks first, in an action sheet with Cancel focused; Cancel, Escape and a tap outside keep
 // the session; the red Sign Out signs out.
-test('R225 B6c: Sign Out asks in an action sheet; Cancel, Escape and a tap outside keep the session',async({page})=>{
+test('R225 B6c: Sign Out asks in an action sheet; Cancel, Escape and a tap outside keep the session',async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page);
  const stacked=page.viewportSize()!.width<=1050;if(stacked)await bar(page).getByRole('button',{name:'More',exact:true}).click();
  const signOut=page.locator('.live-account-signout').filter({visible:true}).first(),sheet=page.locator('dialog.action-sheet');
@@ -381,7 +381,7 @@ const sidebarMarks=(page:Page)=>page.evaluate(()=>{
   toggle:centre(nav.querySelector('.live-nav-collapse')),badge:centre(nav.querySelector('.live-nav-count')),
   account:Array.from(nav.querySelectorAll('.live-account-controls button')).filter(b=>b.getClientRects().length).map(b=>({name:b.getAttribute('aria-label')??b.textContent,...centre(b.querySelector('svg')??b)!}))};
 });
-for(const width of [1280,1120])test(`R225 B8: at ${width} px the sidebar icons, collapse button and Review badge do not move when it collapses or expands`,async({page})=>{
+for(const width of [1280,1120])test(`R225 B8: at ${width} px the sidebar icons, collapse button and Review badge do not move when it collapses or expands`,async({page})=>{test.skip(android(test.info()),ANDROID);
  await open(page,{width,height:800,reviewer:true});await navSettled(page);
  const toggle=page.locator('#live-desktop-navigation .live-nav-collapse');
  const expanded=async()=>{if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();await expect(toggle).toHaveAttribute('aria-expanded','true');await navSettled(page);return sidebarMarks(page)};

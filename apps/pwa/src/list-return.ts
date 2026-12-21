@@ -8,7 +8,7 @@ import {focusQuietly} from './quiet-focus.ts';
  * the row's data-record-id and where the row sat on screen, then starts the opened page at its top (unless top:false).
  * restore() runs in the Back handler, after the state change: it re-applies those positions each frame for about half a
  * second (the list may still be loading or its header may still be growing), and for up to 2 s while the opened row is not
- * there yet; it keeps that row where it was on screen once it exists, then focuses it without scrolling (quiet-focus.ts: no
+ * there yet or content above it is still loading (aria-busy); it keeps that row where it was on screen once it exists, then focuses it without scrolling (quiet-focus.ts: no
  * ring after a tap or a swipe, R225 B6). A wheel, a key, a
  * mouse or pen press, a tap or a vertical touch scroll inside <main> stops it at once; a sideways swipe does not. A list that
  * stayed visible and was scrolled meanwhile is left where the user put it.
@@ -97,6 +97,10 @@ export function createListReturn():ListReturn{
     if(Math.abs(delta)>1){if(anchor)anchor.scrollTop+=delta;else windowTo(window.scrollY+delta)}
    }
   };
+  // R229: content above the row that is still loading (aria-busy, such as the Collection borrower's payment lights) can change
+  // height after the half-second window. Safari has no scroll anchoring, so the row would then jump; the restore keeps it in
+  // place until that content settles (up to the cap). Busy content beside or below the row cannot move it.
+  const loadingAbove=(row:HTMLElement|null)=>{if(!row)return false;const top=row.getBoundingClientRect().top;for(const node of Array.from(root.querySelectorAll('[aria-busy="true"]')))if(!node.contains(row)&&node.getBoundingClientRect().top<top)return true;return false};
   const focusable=(row:HTMLElement|null)=>!!row&&!(row as HTMLButtonElement).disabled&&row.getClientRects().length>0;
   const visible=(row:HTMLElement)=>{const box=row.getBoundingClientRect();let top=0,bottom=window.innerHeight;const scroller=rowScroller(row);if(scroller){const area=scroller.getBoundingClientRect();top=Math.max(top,area.top);bottom=Math.min(bottom,area.bottom)}return box.bottom>top&&box.top<bottom};
   const fallback=()=>{
@@ -125,7 +129,7 @@ export function createListReturn():ListReturn{
     if(!focused&&focusable(row)){focusQuietly(row);focused=true}
     if(focusable(row))ready++;
     const time=now();
-    if(time>=cap||time>=deadline&&(snapshot.focusKey===null||ready>ANCHOR_FRAMES)){finish();return}
+    if(time>=cap||time>=deadline&&(snapshot.focusKey===null||ready>ANCHOR_FRAMES)&&!loadingAbove(row)){finish();return}
    }catch{stopRestore();return}
    frame=requestAnimationFrame(step);
   };
