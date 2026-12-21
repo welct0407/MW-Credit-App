@@ -1,7 +1,7 @@
 # Change notes — R232 new app logo and theme-coloured banner, 21 December 2026
 
 ## Purpose
-To be filled in. Scope as requested by Will on 21 December 2026, who said to push it all the way to PROD: B1, a new app logo (a liquid-glass "M&W สินเชื่อ" icon, orange in DEV and raspberry in PROD) inside the app and for the installed app on Windows and iOS; B2, the desktop top banner follows the theme colour chosen in About instead of always being orange or raspberry, so only the logo tells the environments apart. Archie is writing the spec. Batch state: in progress; nothing built or deployed.
+Give the app a new logo and let the desktop title bar follow the account's theme colour. Owner authority: Will, 21 December 2026, who asked for two items and said to push it all the way to PROD. B1: a liquid-glass "M&W สินเชื่อ" icon, orange in DEV and raspberry in PROD, inside the app and for the installed app on Windows and iOS. B2: the desktop title bar (the `theme-color` meta) follows the theme colour chosen in About instead of always being orange or raspberry, so only the logo tells the environments apart. Batch state: Released to DEV and PROD on 21 December 2026 (PR #491), PWA Hosting only.
 
 ## Changes
 Built to Archie's R232 spec from `main` `3c28a1a9`. PWA only: no service, SQL or Terraform change.
@@ -57,9 +57,27 @@ Revert the batch commit and redeploy the previous build: the eight files, `sw.js
 None recorded yet.
 
 ## Remaining work
-Chase's and Echo's verification (screenshots in the session scratchpad, R232 folder), then the DEV and PROD promotion (Forge) and the closure records.
+Done: merged and Released on 21 December 2026 (records below). Still open: the real-device icon refresh, the installed app taking up the new service worker and how the notification icon looks are not verified. Owner device steps after the PROD deploy:
+- iPhone and iPad: sync first (Saved changes shows none), then remove the app, Add to Home Screen again, sign in and turn notifications on again.
+- Windows (Chrome and Edge): the icon refreshes within about a day, or on reinstall.
 
-Owner device steps, after each deploy (DEV first, then PROD):
-- iPhone and iPad: open the app online and sync first (Saved changes shows none), because removing a Home Screen app deletes its saved drafts, unsynced changes and its notification subscription. Then remove the app, Add to Home Screen again, sign in and turn notifications on again. Expect the new logo with no black corners; push still arrives.
-- Windows Chrome and Edge (and macOS Chrome): choose a theme colour in About; the title bar takes it at once and keeps it after closing and reopening. The taskbar, Start and window icon refresh on a later launch (about a day; the browser may ask to confirm the new icon), or at once by uninstalling and installing again. A notification toast shows the new logo. A macOS Safari Dock app keeps its icon until removed and added again.
-- Everywhere: header, sidebar, About and sign-in card show the new logo, orange on DEV and raspberry on PROD.
+## DEV deployment (Forge, 21 December 2026 UTC)
+- Hosting only: version `5a030698ae25fa10`, release `1797866514627000`. The served `icon-192.png` and `apple-touch-icon.png` equal the repository files (`icons`). Rollback: `8d8475a8c3029a99` (release `1797849716488000`, R231).
+
+## PROD promotion record (Forge, 21 December 2026 UTC)
+Hosting only; no service, SQL or schema change (schema stays V172); read, command and chat stay at R231, notify, jobs and the schema at R228, the integration agent at R227. Pins live in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Freeze: `main` `305d19642009c76c8997c14c4f35df2fa12ab6ee` (PR #491, head `2ebefe88`); baseline R231.
+- CI evidence: Development checks run 50829926851 passed on attempt 1; Database migrations run 50829878506 passed.
+- Hosting PROD: `4908a71871cda4e2` to `6c4ede0ffabeee0b` (release `1797866669188000`; public version `3df29c305d36769fa12b2045`; package sha256 `395fe0f0…`). Rollback: `4908a71871cda4e2` (release `1797850053680000`, R231).
+- Verification (read-only): the served `icon-192.png` and `apple-touch-icon.png` equal the repository files (`icons-prod`); the manifests are unchanged; smoke pass; Cloud Run revisions unchanged. Drift: DEV 0; PROD 1 (PWA against the R231 tag), which clears with the R232 tag.
+- `validateR074Ci` accepted the R230 iPhone job names (`w1` to `w4` of 4), which closes the R230 follow-up (the R231 closure records the same acceptance in the R231 promotion; Forge reported it again for R232).
+- Not verified: a real-device icon refresh, the installed app taking up the new service worker, how the notification icon looks.
+- Evidence (private, by path only): `gs://mw-credit-operator-private-737787224638/promotion-packages/r232p/`.
+
+## Tag record (Dewey, 21 December 2026)
+Tag `R232` (annotated, object `bba60bb073be521a1fa28c4c87903de404054961`) on `305d19642009c76c8997c14c4f35df2fa12ab6ee`, created by the Release tag workflow [run 50833751693](https://github.com/welct0407/MW-Credit-App/actions/runs/50833751693).
+
+## Closure records (Dewey)
+- Component versions (`derive --release R232`): PWA frontend R232; API read, command and chat service R231; notification worker, jobs worker and the database schema R228 (V172); the integration agent R227 (revision 51). `render --write` ok.
+- Release tracker: R232 Released, R233 Open with no items, next unused R234. Environment inventory: the R232 DEV and PROD Hosting rows, the component versions block and the header line.
+- Prune (21 December 2026): deleted `Change Logs/CHANGE_NOTES_R229_CI_STABILITY_2026-12-20.md` (R229 fell out of the three most recent Released releases R232, R231 and R230); its links point to commit `305d1964`.

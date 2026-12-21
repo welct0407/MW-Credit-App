@@ -95,7 +95,7 @@ None.
 
 ## Remaining work
 Done: merged and Released on 21 December 2026 (records below). Still open:
-- The release runner (`validateR074Ci`) has not yet seen the new iPhone job names (`w1` to `w4` of 4); the next Hosting promotion is the first runner check.
+- Closed (21 December 2026): `validateR074Ci` accepted the new iPhone job names (`w1` to `w4` of 4).
 - The longest job is now iPhone w1 (11:35), about a minute over the 10.6 minute estimate; the weights in `scripts/ci/webkit-shard-weights.json` can be refreshed from these logs.
 
 ## Promotion record (Forge, 21 December 2026 UTC)
