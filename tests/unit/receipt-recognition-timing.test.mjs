@@ -81,14 +81,15 @@ test('R142 one status element per form, reused in place, focus never moved, pick
  const receive=await pwa('SelectedCharges.tsx'),close=await pwa('LoanClose.tsx'),correction=await pwa('PaymentCorrectionForm.tsx'),manual=await pwa('PaymentResult.tsx'),picker=await pwa('ReceiptPicker.tsx');
  // Receive payment: the reading/failed/unconfirmed/result lines are one always-rendered element whose text changes.
  // R186: the element is the shared ReceiptStatus (one role="status" paragraph, toned, no focus).
- const line=receive.match(/ <ReceiptStatus tone=\{statusEmpty\?null:receiptTone\(stage,recognition\?\.phase\)\} className=\{!stage&&recognized\?'recognition-note':undefined\}>[^\n]*/)?.[0];
+ // R231: a read that left a field unread is in the warning tone.
+ const line=receive.match(/ <ReceiptStatus tone=\{statusEmpty\?null:!stage&&notReadWarning\?'warning':receiptTone\(stage,recognition\?\.phase\)\} className=\{!stage&&recognized\?'recognition-note':undefined\}>[^\n]*/)?.[0];
  assert.ok(line,'the receiving form keeps one status element');
  assert.doesNotMatch(receive,/recognition\?\.phase==='(reading|failed|unconfirmed)'&&<p/);
  assert.doesNotMatch(receive,/\{recognized&&<p className="field-help recognition-note" role="status">/);
  assert.match(line,/\{stage\?stageText:/);assert.doesNotMatch(line,/focus/);
  assert.match(receive,/offline:queueEnabled&&\(!!access\.offlineOnly\|\|!online\)&&!!localImage&&!receipt/);
  // Close Loan: the status and summary lines are one element.
- assert.match(close,/<ReceiptStatus tone=\{statusText\?receiptTone\(stage,recognition\?\.phase\):null\} className=\{!stage&&slipNotes\.summary\?'recognition-note':undefined\}>\{statusText\}<\/ReceiptStatus>/);
+ assert.match(close,/<ReceiptStatus tone=\{statusText\?\(!stage&&slipNotes\.notRead\?'warning':receiptTone\(stage,recognition\?\.phase\)\):null\} className=\{!stage&&slipNotes\.summary\?'recognition-note':undefined\}>\{statusText\}<\/ReceiptStatus>/);
  const status=await pwa('ReceiptStatus.tsx');assert.match(status,/<p className=\{'receipt-status'[^>]*role="status">/);assert.doesNotMatch(status,/\.focus\(/);
  assert.doesNotMatch(close,/\{slipNotes\.(status|summary)&&<p/);
  // Correction and manual receipt: Uploading and the slow-upload message only, directly above the picker.

@@ -353,7 +353,7 @@ test('CW3-01: destructive lines come first in the group; the rest keep their ord
  assert.equal(lines[0].card.group.id,lines[0].id);assert.deepEqual(lines[1].card.group.ids,lines.map(l=>l.id));
 });
 test('D12: refusals: 101 lines, the same target twice, a line using a record another line creates, a payment or close with edits for its borrower',async()=>{
- const drafts={'POST /api/payment-drafts/B-OUM/select-all':ok({businessDate:'2026-10-30',borrower:{id:'B-OUM',displayName:'Oum'},charges:[{id:'C1',chargeDate:'2026-10-29',loanDisplayKey:'k',principalRemaining:'0',interestRemaining:'100',amountRemaining:'100'}],accounts:[{id:'CA1',label:'Cash box'}],preferredReceivingAccountId:'CA1'}),
+ const drafts={'POST /api/payment-drafts/B-OUM/select-all':ok({businessDate:'2026-10-30',borrower:{id:'B-OUM',displayName:'Oum'},charges:[{id:'C1',chargeDate:'2026-10-29',loanDisplayKey:'k',principalRemaining:'0',interestRemaining:'100',amountRemaining:'100'}],accounts:[{id:'CA1',label:'Cash box'}],preferredReceivingAccountId:'CA1'/* a pre-R231 server field, ignored */}),
   'POST /api/payment-drafts/B-OUM/auto-assign':ok({charges:[],allocations:[{chargeId:'C1',principal:'0',interest:'100',lateCharge:'0',expectedPrincipalRemaining:'0',expectedInterestRemaining:'100',expectedLateChargeRemaining:'0',chargeDate:'2026-10-29'}],unallocated:'0'}),
   'POST /api/payment-drafts/B-OUM/review':ok({}),
   'GET /api/loan-records/L1/close-preview':ok({sourceVersion:W,businessDate:'2026-10-30',amount:'10300',planHash:'c'.repeat(64),plan:{borrowerId:'B-OUM'}})};
@@ -361,9 +361,9 @@ test('D12: refusals: 101 lines, the same target twice, a line using a record ano
  await assert.rejects(planner().proposeGroup(Array.from({length:101},(_,i)=>({operation:'charge.update',target:`C${i%6+1}`,values:{interestDue:'150'}}))),/^ToolError: TOO_MANY_CHANGES$/);
  await assert.rejects(planner().proposeGroup([]),/NO_CHANGES/);
  await assert.rejects(planner().proposeGroup([sixEdits()[0],{operation:'charge.update',target:'C1',values:{notes:null}}]),/DUPLICATE_TARGET:2/);
- await assert.rejects(planner().proposeGroup([{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash'}},sixEdits()[1]]),/PAYMENT_LINE_ALONE:1/);
+ await assert.rejects(planner().proposeGroup([{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash',cashAccountId:'CA1'}},sixEdits()[1]]),/PAYMENT_LINE_ALONE:1/);
  await assert.rejects(planner().proposeGroup([sixEdits()[0],{operation:'loan.close',target:'L1',values:{cashAccountId:'CA1',paymentMethod:'Cash'}}]),/PAYMENT_LINE_ALONE:2/);
- await assert.rejects(planner().proposeGroup([{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash'}},{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash'}}]),/DUPLICATE_TARGET:2/);
+ await assert.rejects(planner().proposeGroup([{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash',cashAccountId:'CA1'}},{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash',cashAccountId:'CA1'}}]),/DUPLICATE_TARGET:2/);
  // ids(): line 1 takes request id 1 and creates loan id 2; line 2 names that loan.
  const newLoan='00000000-0000-4000-8000-000000000002';
  await assert.rejects(planner().proposeGroup([{operation:'loan.create',target:'',values:{borrowerId:'B1',loanDate:'2026-10-30',principal:'1000',disbursingAccountId:'CA1',type:'ดอกเบี้ยรายวัน'}},
@@ -372,15 +372,17 @@ test('D12: refusals: 101 lines, the same target twice, a line using a record ano
  // Fail closed: with a payment or close in the group, a line whose borrower cannot be read (lookup failed or absent) is refused.
  const unreadable=()=>createProposalPlanner({client:service({...base,...oumCharges,...drafts,'GET /api/loan-records/L-DOWN':()=>{throw new Error('lookup down')},
   'GET /api/loan-records/L2':ok({item:{...loanItem,id:'L2',borrowerId:undefined}}),'GET /api/loan-records/L2/close-preview':ok({sourceVersion:W,businessDate:'2026-10-30',amount:'500',planHash:'d'.repeat(64),plan:{}})}).client,actor:{partnerId:'P1'},newId:ids()});
- const pay={operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash'}};
+ const pay={operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash',cashAccountId:'CA1'}};
  for(const loanId of ['L-DOWN','L-GONE'])
   await assert.rejects(unreadable().proposeGroup([pay,{operation:'charge.create',target:'',values:{loanId,chargeDate:'2026-10-31',principalDue:'0',interestDue:'10'}}]),/^ToolError: LINE_2:BORROWER_UNRESOLVED$/,loanId);
  await assert.rejects(unreadable().proposeGroup([sixEdits()[0],{operation:'loan.close',target:'L2',values:{cashAccountId:'CA1',paymentMethod:'Cash'}}]),/^ToolError: LINE_2:BORROWER_UNRESOLVED$/);
  // Without a payment or close the same line is fine (no borrower rule to apply), and a close alone needs no borrower.
  assert.equal((await unreadable().proposeGroup([sixEdits()[0],{operation:'charge.create',target:'',values:{loanId:'L-DOWN',chargeDate:'2026-10-31',principalDue:'0',interestDue:'10'}}])).length,2);
  assert.equal((await unreadable().proposeGroup([{operation:'loan.close',target:'L2',values:{cashAccountId:'CA1',paymentMethod:'Cash'}}])).length,1);
+ // R231 (owner): no borrower default account; a payment line without one asks for it.
+ await assert.rejects(planner().proposeGroup([{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash'}}]),/MISSING_FIELD:cashAccountId/);
  // A payment alone, and edits of other borrowers mixed, are fine.
- assert.equal((await planner().proposeGroup([{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash'}}])).length,1);
+ assert.equal((await planner().proposeGroup([{operation:'payment.record',target:'B-OUM',values:{amountReceived:'100',paymentMethod:'Cash',cashAccountId:'CA1'}}])).length,1);
  assert.equal((await planner().proposeGroup([sixEdits()[0],{operation:'loan.update',target:'L1',values:{currentDailyInterest:'120'}}])).length,2);
 });
 

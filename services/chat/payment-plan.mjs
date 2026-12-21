@@ -80,7 +80,8 @@ export async function planPayment({client,borrowerId,values,requestId,purpose=nu
  if(!Array.isArray(due.charges))throw new ToolError('COMMAND_UNAVAILABLE');
  const paymentDate=values.paymentDate===undefined||values.paymentDate===null?due.businessDate:values.paymentDate;
  if(!DAY(paymentDate))throw new ToolError('INVALID_FIELD:paymentDate');
- const cashAccountId=values.cashAccountId===undefined||values.cashAccountId===null?due.preferredReceivingAccountId??null:values.cashAccountId;
+ // R231 (owner): no borrower default account; a payment without an account asks for it (MISSING_FIELD).
+ const cashAccountId=values.cashAccountId===undefined||values.cashAccountId===null?null:values.cashAccountId;
  if(cashAccountId===null)throw new ToolError('MISSING_FIELD:cashAccountId');
  if(!ID(cashAccountId))throw new ToolError('INVALID_FIELD:cashAccountId');
  const accounts=Array.isArray(due.accounts)?due.accounts:[];

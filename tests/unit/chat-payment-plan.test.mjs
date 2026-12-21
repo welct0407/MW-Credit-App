@@ -10,6 +10,7 @@ const RID='00000000-0000-4000-8000-0000000000aa';
 const charge=(id,date,p,i,key='Somchai-฿10,000-01/10-1%',l='0')=>({id,chargeDate:date,loanDisplayKey:key,amountRemaining:String(BigInt(p)+BigInt(i)+BigInt(l)),principalRemaining:p,interestRemaining:i,lateChargeRemaining:l});
 const due=[charge('C2','2026-10-29','0','100'),charge('C1','2026-10-28','500','100')];
 const accounts=[{id:'CA1',label:'Cash box'},{id:'CA2',label:'KBank'}];
+// R231: a draft from a server before R231 may still carry preferredReceivingAccountId; the chat never uses it.
 const draft={businessDate:'2026-10-30',borrower:{id:'B1',displayName:'สมชาย'},charges:due,accounts,preferredReceivingAccountId:'CA2'};
 /** Auto-assign exactly as the command service computes it (store.mjs autoAssign), so the fake is faithful. R118: with
  * {lineVersion: 11} the lines are 8-key (interest, then late charge, then principal); without it 6-key. */
@@ -67,11 +68,13 @@ test('amount only: the screen Auto-assign split verbatim (lineVersion 11), v11, 
  assert.deepEqual(plan.split.map(r=>[r.chargeId,r.principal,r.interest,r.projected]),[['C2','0','100',false],['C1','500','100',false]]);
 });
 
-test('a partial amount: interest before principal, newest first; no settles-all consequence; preferred account by default',async()=>{
+test('a partial amount: interest before principal, newest first; no settles-all consequence; R231 no default account',async()=>{
  const {client}=fake();
- const {command,plan}=await planPayment({client,borrowerId:'B1',values:{amountReceived:'250',paymentMethod:'Bank Transfer'},requestId:RID});
+ const {command,plan}=await planPayment({client,borrowerId:'B1',values:{amountReceived:'250',paymentMethod:'Bank Transfer',cashAccountId:'CA1'},requestId:RID});
  assert.deepEqual(command.allocations.map(r=>[r.chargeId,r.principal,r.interest]),[['C1','50','100'],['C2','0','100']]);
- assert.equal(command.cashAccountId,'CA2');assert.equal(plan.settlesAllDue,false);
+ assert.equal(command.cashAccountId,'CA1');assert.equal(plan.settlesAllDue,false);
+ // R231 (owner): the borrower's preferred account is never a default; without an account the chat asks for one.
+ for(const cashAccountId of [undefined,null])await assert.rejects(planPayment({client,borrowerId:'B1',values:{amountReceived:'250',paymentMethod:'Bank Transfer',cashAccountId},requestId:RID}),/MISSING_FIELD:cashAccountId/);
 });
 
 test('refusals: amount above everything due, a model split, bad amounts, unknown account, plan_changed',async()=>{
