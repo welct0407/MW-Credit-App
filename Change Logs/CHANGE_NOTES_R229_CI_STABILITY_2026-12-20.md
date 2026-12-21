@@ -1,7 +1,7 @@
 # Change notes — R229 CI stability, 20 December 2026
 
 ## Purpose
-Make the pull request's `Development checks` run stable. Owner authority: "Start CI fixes now" (20 December 2026). Batch state: built, in verification; uncommitted on `d6043ab2`, not merged. Byte edited the test files and wrote the findings below; Dewey wrote the `ci.yml` section. The batch holds:
+Make the pull request's `Development checks` run stable. Owner authority: "Start CI fixes now" (20 December 2026). Batch state: Released to DEV and PROD on 21 December 2026 (PR #485). Byte edited the test files and wrote the findings below; Dewey wrote the `ci.yml` section. The batch holds:
 - the CI setup retries (the Playwright dependencies step has its own limit, fails fast and retries once);
 - the flaky-test fixes: list-return (an app fix plus test settling), the back-consumers harness `flushSync`, font-free receipt images, offline-delta and saved-drafts-list;
 - Android narrowed to the Chromium touch and CDP specs, by the owner's decision;
@@ -137,11 +137,33 @@ Revert the commit; the old two-step install returns. No data, cache key or evide
 - Whether to move to the Playwright container image later, with its own font-fit evidence run.
 
 ## Remaining work
-- Read the first pull request run: the new steps' durations, and confirm both retries never fire on a healthy mirror.
-- Read the pull request run's shard times against the estimate above; rebalance shards if one still runs long.
+Done: merged and Released on 21 December 2026 (records below). Still open:
+- The measured shard imbalance (the iPhone WebKit shard w2): queued as R230, see the closure records.
 - The not-done items under the clean-up (fake timers in `refresh-hold-independent` and the slow unit retry tests; splitting `payment-command` and `list-return`).
 - The load-sensitive tests found above: `upcoming-read:75`, `more-tab-independent:48`, `pay-forward-independent:79` and `:95`, and the `chooseLanguage` stability wait under heavy load.
 
 ## Owner decisions (21 December 2026)
 - The seven other DraftCancel forms (New Loan, expense and so on) keep discarding the draft on Cancel without asking. Will decided to leave them as they are: no Cancel confirmation will be added. This closes the R228 B4 follow-up that listed them as an owner decision; the R228 change notes stay as they were.
 - The R229 closure pull request is approved for merge in advance by Will. The closure step (freeze pin, promotion record, tag record and prune, as for R226 to R228) may therefore be merged once its checks pass, without a further owner approval.
+
+## DEV deployment (Forge, 21 December 2026 UTC)
+- Hosting only (generic-v1, frontend-only): version `448506843d19cf59`, release `1797817519260000`; smoke pass; Cloud Run revisions unchanged. Rollback: `b45ffb00d4891ed2` (release `1797791056357000`, R228).
+
+## PROD promotion record (Forge, 21 December 2026 UTC)
+Hosting only; no service, SQL or schema change (schema stays V172); the integration agent stays on R227. Pins live in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Freeze: `main` `a2e00478a948373416d41639dc51adb17abb0424` (PR #485, head `a4dba40a`); baseline R228 `5166d439`.
+- CI evidence: Development checks run 50707215972 passed on attempt 1; Database evidence run 50649004433, unchanged.
+- Hosting PROD: `554d822763974ea4` to `89d4e65dd055b420` (release `1797817648678000`; public version `5fe537325602413319b117f0`; package sha256 `be6b2b91…`). Rollback: `554d822763974ea4` (release `1797791682610000`, R228).
+- Verification (read-only): smoke pass; Cloud Run revisions unchanged. Drift: DEV 0; PROD 1 (PWA R229 against the R228 tag), which clears with the R229 tag.
+- Not verified: the list-return fix on a device; the CI e2e run covers it.
+- Evidence (private, by path only): `gs://mw-credit-operator-private-737787224638/promotion-packages/r229p/`.
+- Measured CI (run 50707215972): wall time about 19 minutes; the iPhone WebKit shard w2 took 1061 s and set the critical path, w1 took 521 s and w3 about 11 minutes; the other browser shards took 7 to 9 minutes; the Android shards dropped the most.
+
+## Tag record (Dewey, 21 December 2026)
+Tag `R229` (annotated, object `a00aa93c7abc5f7201b881ba2f68d00c8f59d935`) on `a2e00478a948373416d41639dc51adb17abb0424`, created by the Release tag workflow [run 50709911854](https://github.com/welct0407/MW-Credit-App/actions/runs/50709911854).
+
+## Closure records (Dewey)
+- Component versions (`derive --release R229`): PWA frontend R229; API read, command, notification, jobs and chat services and the database schema R228 (V172); the integration agent R227 (revision 51); Metabase reports R221; Grafana dashboards R204. `render --write` ok.
+- Release tracker: R229 Released, R230 Open (the iPhone WebKit shard rebalance, owner request of 21 December 2026), next unused R231. Environment inventory: the R229 DEV and PROD Hosting rows, the component versions block and the header line.
+- The R229 closure pull request was approved for merge in advance by Will (see Owner decisions).
+- Prune (21 December 2026): deleted `Change Logs/CHANGE_NOTES_R226_B11_IG_ACCOUNTS_AND_PHOTOS_2026-12-20.md` (R226 fell out of the three most recent Released releases R229, R228 and R227); its links point to commit `a2e00478`.
