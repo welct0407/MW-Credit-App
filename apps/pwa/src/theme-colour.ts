@@ -1,8 +1,8 @@
 // Self-contained (no relative imports) so unit tests can load it directly.
 /** V169 per-account theme colour (owner decisions of 16 December 2026). The partner's colour X fills the header and the
  * bottom navigation, tints the section and group heading fills and drives the tint family (R225: both appearances); null is "Environment colour",
- * today's look exactly (every variable is removed and the stylesheet fallbacks apply). The environment stays visible: the
- * theme-color meta (usePwa.ts), the header's environment border and the DEV tag do not use these variables.
+ * today's look exactly (every variable is removed and the stylesheet fallbacks apply). R232 B2: the installed app's title bar
+ * (the theme-color meta, usePwa.ts) shows colour X too, and the environment colour for null; the logo tells DEV from PROD.
  * The colour is applied as inline custom properties on <html> (CSSOM: the CSP forbids inline scripts, not this), and a
  * per-account localStorage mirror lets the next start paint it before the first render; blocked storage only loses the mirror. */
 export type ThemePreset={readonly id:string;readonly en:string;readonly th:string;readonly hex:string};
@@ -83,10 +83,23 @@ export function deriveTheme(hex:string):ThemeVariables{
  };
 }
 
+/** R232 B2: the title bar colour of the installed app (Windows and macOS paint it from the theme-color meta). The environment
+ * colour is the one the manifest and offline.html keep: DEV (and the synthetic preview) orange, PROD raspberry. */
+export const ENVIRONMENT_BAR_COLOURS={dev:'#e8710a',prod:'#d81b60'} as const;
+export const environmentBarColour=(environment:string)=>environment==='prod'?ENVIRONMENT_BAR_COLOURS.prod:ENVIRONMENT_BAR_COLOURS.dev;
+/** The chosen colour as stored (lowercase #rrggbb), else the environment colour (null is "Environment colour", and signed out). */
+export const barColour=(hex:unknown,environment:string)=>validThemeColour(hex)?hex:environmentBarColour(environment);
+/** usePwa.ts writes the environment colour on the meta it creates, so clearing the theme here restores it without knowing the build. */
+export const BAR_ENVIRONMENT_ATTRIBUTE='data-environment-colour';
+
 type RootLike={style:{setProperty(name:string,value:string):void;removeProperty(name:string):unknown};setAttribute(name:string,value:string):void;removeAttribute(name:string):void};
+type MetaLike={content:string;getAttribute(name:string):string|null};
 const documentRoot=():RootLike|null=>typeof document==='undefined'?null:document.documentElement;
-/** Applies colour X (or clears every variable for null or an invalid value) on the root element. */
-export function applyThemeColour(hex:string|null,root:RootLike|null=documentRoot()){
+const documentBar=():MetaLike|null=>typeof document==='undefined'?null:document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+/** Applies colour X (or clears every variable for null or an invalid value) on the root element, and sets the title bar meta when
+ * there is one (it exists only on the canonical installed origin; the pre-render mirror runs before it is created). */
+export function applyThemeColour(hex:string|null,root:RootLike|null=documentRoot(),bar:MetaLike|null=documentBar()){
+ if(bar){const environment=bar.getAttribute(BAR_ENVIRONMENT_ATTRIBUTE);bar.content=validThemeColour(hex)?hex:(validThemeColour(environment)?environment:ENVIRONMENT_BAR_COLOURS.dev)}
  if(!root)return;
  if(!validThemeColour(hex)){for(const name of THEME_VARIABLES)root.style.removeProperty(name);root.removeAttribute(THEME_ATTRIBUTE);return}
  for(const [name,value] of Object.entries(deriveTheme(hex)))root.style.setProperty(name,value);

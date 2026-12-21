@@ -103,7 +103,8 @@ self.addEventListener('push',event=>{
  const count=payload.badge,setBadge=self.navigator?.setAppBadge,clearBadge=self.navigator?.clearAppBadge;
  const badged=payload.v===2&&Number.isInteger(count)&&count>=0&&count<=99&&typeof setBadge==='function'
   ?(async()=>{try{await (count===0&&typeof clearBadge==='function'?clearBadge.call(self.navigator):setBadge.call(self.navigator,count))}catch{/* refused: ignored */}})():null;
- await self.registration.showNotification(own?payload.title:'MW Credit',{body:own?payload.body:'New activity · มีรายการใหม่',tag:'mw-credit-'+payload.eventId,data:{eventId:payload.eventId}});
+ // R232 B1: the app icon (precached) so a Windows toast shows the logo; no badge image (an Android monochrome asset).
+ await self.registration.showNotification(own?payload.title:'MW Credit',{body:own?payload.body:'New activity · มีรายการใหม่',tag:'mw-credit-'+payload.eventId,icon:'/icons/icon-192.png',data:{eventId:payload.eventId}});
  await badged;
  })());
 });

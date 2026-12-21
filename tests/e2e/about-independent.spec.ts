@@ -1,4 +1,4 @@
-import {chooseLanguage,openDestination} from './live-controls';
+import {chooseLanguage,openDestination,routeSyntheticPreferences,signOut} from './live-controls';
 import {test,expect,grantClipboard,type Page} from './fixtures/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {generateKeyPairSync} from 'node:crypto';
@@ -165,4 +165,83 @@ test('the troubleshooting file is saved on a computer and shared on a phone, fil
   await expect(about.getByRole('status')).toHaveText('Shared.');expect(downloads).toEqual([]);
  }
  expect(external).toEqual([]);
+});
+
+// R232 B2 (UX-R232): the title bar (theme-color meta) follows the About theme colour and falls back to the environment colour for
+// "Environment colour" and when signed out. The meta exists only on the canonical origin, so it is inserted here at document start
+// the way usePwa creates it (with data-environment-colour); the dev environment colour is #e8710a, Teal is #0b6e78.
+const COMMAND_ORIGIN='https://mw-credit-app-command-dev-test.run.app';
+async function routeTitleBar(page:Page){
+ const external:string[]=[];await routeApp(page,external);
+ await page.route(COMMAND_ORIGIN+'/**',route=>route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'},body:JSON.stringify({ok:true,items:[],accounts:[],dates:[],nextCursor:null})}).catch(()=>{}));
+ // A sign-in that survives a reload (the shared mock forgets it), so the saved colour can be checked after one.
+ const user="{uid:'synthetic-owner',getIdToken:async()=>'synthetic-bearer'}";
+ await page.route('**/deps/firebase_auth.js*',route=>route.fulfill({contentType:'text/javascript',body:authMock.replace('fn(null)',`fn(sessionStorage.getItem('about-signed-in')?${user}:null)`).replace('listener({uid:\'synthetic-owner\',getIdToken:async()=>\'synthetic-bearer\'})',`sessionStorage.setItem('about-signed-in','1');listener(${user})`).replace('listener(null)',`sessionStorage.removeItem('about-signed-in');listener(null)`)}));
+ await routeSyntheticPreferences(page);
+ // The dashboard read answering is what gives the partner command access, which the theme colour control needs.
+ await page.route(COMMAND_ORIGIN+'/api/dashboard',route=>route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]})}).catch(()=>{}));
+ await page.addInitScript(environment=>{const add=()=>{const meta=document.createElement('meta');meta.name='theme-color';meta.setAttribute('data-environment-colour',environment);meta.content=document.documentElement.getAttribute('data-theme-colour')||environment;document.head.append(meta)};
+  if(document.head)add();else document.addEventListener('DOMContentLoaded',add)},'#e8710a');
+ return external;
+}
+// The theme colour control and the Review tab need command access, which the server above (read-only) does not have; this pair of
+// tests runs against a second dev server with the command origin and the dev owner-testing mode, as the receiving specs do.
+test.describe('R232 title bar and Review pill (command access)',()=>{
+let commandServer:ChildProcess,commandBase:string;
+test.beforeAll(async()=>{
+ const port=7600+test.info().workerIndex;commandBase=`http://127.0.0.1:${port}`;
+ commandServer=spawn(process.execPath,['--input-type=module','-e',`import {createServer} from 'vite';const s=await createServer({mode:'live-dev',cacheDir:'node_modules/.cache/playwright-about-command-${port}-${Date.now()}',server:{host:'127.0.0.1',port:${port},strictPort:true}});await s.listen();`],{env:{...process.env,VITE_FIREBASE_PROJECT_ID:'clever-oasis-508610-n7',VITE_FIREBASE_AUTH_DOMAIN:'clever-oasis-508610-n7.firebaseapp.com',VITE_FIREBASE_API_KEY:'synthetic-public-test-key',VITE_FIREBASE_APP_ID:'synthetic-app-id',VITE_API_ORIGIN:'https://mw-credit-app-read-dev-test.run.app',VITE_COMMAND_API_ORIGIN:COMMAND_ORIGIN,VITE_COMMAND_MODE:'dev-owner-testing'},stdio:'pipe'});
+ await expect.poll(async()=>{try{return(await fetch(commandBase)).status}catch{return 0}},{timeout:20000}).toBe(200);
+});
+test.afterAll(()=>{commandServer?.kill()});test.setTimeout(60000);
+const titleBar=(page:Page)=>page.evaluate(()=>document.querySelector('meta[name="theme-color"]')?.getAttribute('content'));
+async function signInAndChooseTeal(page:Page){
+ await routeTitleBar(page);
+ await page.goto(commandBase);await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();
+ expect(await titleBar(page)).toBe('#e8710a');
+ await page.getByRole('button',{name:'Continue with Google'}).click();await expect(page.locator('.live-shell')).toBeVisible();
+ await openDestination(page,/^About$/);
+ await page.getByRole('group',{name:'Theme Colour',exact:true}).getByRole('radio',{name:'Teal',exact:true}).check();
+ await expect.poll(()=>titleBar(page)).toBe('#0b6e78');
+}
+test('the title bar colour follows the theme colour: Teal, and still Teal after a reload',async({page})=>{
+ await signInAndChooseTeal(page);
+ // The choice is kept on the device, so it is applied again after a reload (the sign-in survives it in this test's auth mock).
+ await page.reload();await expect(page.locator('.live-shell')).toBeVisible();await expect.poll(()=>titleBar(page),{timeout:15000}).toBe('#0b6e78');
+});
+/** The account already has Teal saved on the server (no unsynced change, which would keep the colour control and Sign Out disabled). */
+async function routeSavedTeal(page:Page){
+ await routeTitleBar(page);
+ await page.route(COMMAND_ORIGIN+'/api/preferences',route=>route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({ok:true,item:{id:'synthetic-preference-partner',version:'0'.repeat(63)+'1',language:'English',statementAccountId:null,statementDate:null,themeColour:'#0b6e78'},accounts:[],dates:[]})}).catch(()=>{}));
+ await page.goto(commandBase);await expect(page.getByRole('heading',{name:'Sign in to continue',exact:true})).toBeVisible();
+ expect(await titleBar(page)).toBe('#e8710a');
+ await page.getByRole('button',{name:'Continue with Google'}).click();await expect(page.locator('.live-shell')).toBeVisible();
+ await expect.poll(()=>titleBar(page)).toBe('#0b6e78');
+}
+test('choosing Environment colour puts the environment colour back in the title bar',async({page})=>{
+ await routeSavedTeal(page);
+ await openDestination(page,/^About$/);
+ await page.getByRole('group',{name:'Theme Colour',exact:true}).getByRole('radio',{name:/^Environment colour/}).check();
+ await expect.poll(()=>titleBar(page)).toBe('#e8710a');
+});
+test('the title bar takes the saved colour at sign-in and goes back to the environment colour when the partner signs out',async({page})=>{
+ await routeSavedTeal(page);
+ await openDestination(page,'Collection');await signOut(page);await expect(page.getByRole('button',{name:/Google/})).toBeVisible();
+ await expect.poll(()=>titleBar(page)).toBe('#e8710a');
+});
+// The Review count pill takes the tint button colours (a reviewer fixture: one open request on the command API).
+test('the Review count pill uses the tint button colour',async({page})=>{
+ await routeTitleBar(page);
+ const none={state:'none',code:null,outcome:null,requestedAt:null,completedAt:null,by:null,mine:false};
+ const row={id:'a'.repeat(64),kind:'manual',state:'open',createdAt:'2026-12-03T02:02:00Z',expiresAt:'2099-12-04T00:40:00Z',closedAt:null,hasImage:false,decision:none,answerable:true,codes:['reject'],designationOpen:false,
+  notice:{en:'Synthetic slip: record it in the app',th:'สลิปจำลอง'},decided:null,result:null,facts:{borrowerId:'B-1',borrowerName:{en:'Synthetic K.',th:'จำลอง'},amount:'100',lines:{en:['Synthetic'],th:['จำลอง']}},approvalAction:null,choices:[],notes:{en:[],th:[]},flags:{}};
+ await page.route(COMMAND_ORIGIN+'/api/review-items',route=>route.request().method()==='OPTIONS'?route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'}}):route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({ok:true,reviewer:true,items:[row]})}).catch(()=>{}));
+ await page.goto(commandBase);await page.getByRole('button',{name:'Continue with Google'}).click();await expect(page.locator('.live-shell')).toBeVisible();
+ await openDestination(page,/^Review/);
+ const pill=page.locator('.review-tab-count');await expect(pill).toHaveText('1');
+ // Compare with the tint button's own computed colours, which the page defines on the root.
+ const [pillColours,tint]=await Promise.all([pill.evaluate(node=>{const style=getComputedStyle(node);return {background:style.backgroundColor,colour:style.color}}),
+  page.evaluate(()=>{const probe=document.createElement('span');probe.style.cssText='background:var(--tint-button);color:var(--tint-on-button)';document.body.append(probe);const style=getComputedStyle(probe),result={background:style.backgroundColor,colour:style.color};probe.remove();return result})]);
+ expect(tint.background).not.toBe('rgba(0, 0, 0, 0)');expect(pillColours).toEqual(tint);
+});
 });

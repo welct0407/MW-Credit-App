@@ -2,7 +2,7 @@
 // and the per-account localStorage mirror (injectable storage, as startup-timing.ts; blocked storage is safe).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const {THEME_PRESETS,THEME_VARIABLES,THEME_ATTRIBUTE,LIGHT_SURFACES,DARK_SURFACES,GLASS_SURFACES,deriveTheme,contrastRatio,applyThemeColour,normalizeThemeColour,validThemeColour,readThemeMirror,writeThemeMirror,themeMirrorKey}=await import('../../apps/pwa/src/theme-colour.ts');
+const {THEME_PRESETS,THEME_VARIABLES,THEME_ATTRIBUTE,LIGHT_SURFACES,DARK_SURFACES,GLASS_SURFACES,deriveTheme,contrastRatio,applyThemeColour,normalizeThemeColour,validThemeColour,readThemeMirror,writeThemeMirror,themeMirrorKey,barColour,environmentBarColour,ENVIRONMENT_BAR_COLOURS,BAR_ENVIRONMENT_ATTRIBUTE}=await import('../../apps/pwa/src/theme-colour.ts');
 
 const memory=()=>{const values=new Map();return {values,getItem:key=>values.has(key)?values.get(key):null,setItem:(key,value)=>{values.set(key,String(value))},removeItem:key=>{values.delete(key)}}};
 const root=()=>{const style=new Map(),attributes=new Map();return {style:{setProperty:(name,value)=>style.set(name,value),removeProperty:name=>style.delete(name)},setAttribute:(name,value)=>attributes.set(name,value),removeAttribute:name=>attributes.delete(name),values:style,attributes}};
@@ -99,6 +99,29 @@ test('apply sets every variable and the attribute; null or an invalid value remo
  applyThemeColour(null,element);assert.equal(element.values.size,0);assert.equal(element.attributes.has(THEME_ATTRIBUTE),false);
  applyThemeColour('#0b6e78',element);applyThemeColour('#0B6E78',element);assert.equal(element.values.size,0,'an invalid value clears');
  assert.doesNotThrow(()=>applyThemeColour('#0b6e78',null));
+});
+
+// R232 B2: the installed app's title bar (theme-color meta) shows the chosen colour as stored, else the environment colour.
+const bar=(environment)=>{const attributes=new Map(environment?[[BAR_ENVIRONMENT_ATTRIBUTE,environment]]:[]);return {content:environment??'',getAttribute:name=>attributes.get(name)??null}};
+test('R232 bar colour: the chosen colour, else the environment colour (null, invalid, signed out)',()=>{
+ assert.deepEqual(ENVIRONMENT_BAR_COLOURS,{dev:'#e8710a',prod:'#d81b60'});
+ assert.equal(barColour('#0b6e78','dev'),'#0b6e78');assert.equal(barColour('#0b6e78','prod'),'#0b6e78');
+ assert.equal(barColour(null,'dev'),'#e8710a');assert.equal(barColour(null,'prod'),'#d81b60');assert.equal(barColour(null,'synthetic'),'#e8710a');
+ for(const bad of['#0B6E78','0b6e78','#fff','',undefined,42])assert.equal(barColour(bad,'prod'),'#d81b60',String(bad));
+ assert.equal(environmentBarColour('prod'),'#d81b60');assert.equal(environmentBarColour('dev'),'#e8710a');
+});
+
+test('R232 apply sets the title bar meta when there is one and restores its environment colour on null',()=>{
+ for(const environment of['#e8710a','#d81b60']){
+  const element=root(),meta=bar(environment);
+  applyThemeColour('#0b6e78',element,meta);assert.equal(meta.content,'#0b6e78');
+  applyThemeColour('#5b3cc4',element,meta);assert.equal(meta.content,'#5b3cc4');
+  applyThemeColour(null,element,meta);assert.equal(meta.content,environment);
+  applyThemeColour('#0b6e78',element,meta);applyThemeColour('#0B6E78',element,meta);assert.equal(meta.content,environment,'an invalid value is the environment colour');
+ }
+ const unmarked=bar(null);applyThemeColour(null,root(),unmarked);assert.equal(unmarked.content,'#e8710a','a meta without the attribute falls back to DEV orange');
+ assert.doesNotThrow(()=>applyThemeColour('#0b6e78',root(),null));assert.doesNotThrow(()=>applyThemeColour(null,null,null));
+ const meta=bar('#d81b60');applyThemeColour('#0b6e78',null,meta);assert.equal(meta.content,'#0b6e78','no root element: the meta still follows');
 });
 
 test('mirror: per account, written and read back, null removes, invalid values ignored',()=>{
