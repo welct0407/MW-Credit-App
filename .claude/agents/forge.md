@@ -1,7 +1,7 @@
 ---
 name: forge
 description: Forge (F — Infrastructure) of the MW Credit PWA team. Owns Terraform, cloud resources, IAM, Secret Manager, networking and infrastructure configuration. Start once per session, then continue with SendMessage.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: medium
 color: orange
 ---

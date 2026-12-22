@@ -91,12 +91,12 @@ run "chat_service_runtime" {
     error_message = "The chat service fails closed on any DEV_RECEIPT*, RECEIPT_*, AGENT_*, NOTIFICATION_*, WEB_PUSH_* or PWA_NOTIFICATIONS key; none may reach it (nor PROD, retired owner/fixture or API-key names)."
   }
   assert {
-    condition = (jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).default == "claude-opus-5-5"
+    condition = (jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).default == "claude-opus-5-6"
       && jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).location == "global"
       && jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).maxRounds == 16
-      && [for m in jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.id] == ["claude-opus-5-5"]
+      && [for m in jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.id] == ["claude-opus-5-6"]
     && alltrue([for m in jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.available && !can(m.reason)]))
-    error_message = "R108: CHAT_MODELS_JSON lists only Claude Opus 5.5 (the default) on global, 16 rounds, with no null reason keys."
+    error_message = "R108/R233: CHAT_MODELS_JSON lists only Claude Opus 5.6 (the default) on global, 16 rounds, with no null reason keys."
   }
 }
 
@@ -247,10 +247,10 @@ run "chat_relay_enabled_wiring" {
     error_message = "R102: the relay adds private-range egress on the default subnet and CHAT_RELAY_URL for the VM relay on 8791."
   }
   assert {
-    condition = ([for m in jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.id] == ["claude-opus-5-5"]
-      && jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models[0].label == "Claude Opus 5.5"
-    && jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).default == "claude-opus-5-5")
-    error_message = "R108: with the relay, the menu is Claude Opus 5.5 only, also the default."
+    condition = ([for m in jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.id] == ["claude-opus-5-6"]
+      && jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models[0].label == "Claude Opus 5.6"
+    && jsondecode(one([for e in google_cloud_run_v2_service.chat_api[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).default == "claude-opus-5-6")
+    error_message = "R108/R233: with the relay, the menu is Claude Opus 5.6 only, also the default."
   }
 }
 

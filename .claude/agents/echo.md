@@ -1,7 +1,7 @@
 ---
 name: echo
 description: Echo (E — User Experience Officer) of the MW Credit PWA team. Reviews affected user flows and relevant viewports and returns grouped, coded UX recommendations. Start once per session, then continue with SendMessage.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: medium
 color: pink
 ---

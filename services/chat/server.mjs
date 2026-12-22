@@ -1,4 +1,6 @@
-/** R090 chat service entry: node services/chat/server.mjs (the existing API image, a fifth Cloud Run service). */
+/** R090 chat service entry: node services/chat/server.mjs (the existing API image, a fifth Cloud Run service).
+ * The deployed menu (CHAT_MODELS_JSON) is one Claude model, Claude Opus 5.6 since R233 (Opus 5.5 before it), reached
+ * through the VM relay; its request contract is in claude.mjs and is the same for both. */
 import http from 'node:http';
 import {initializeApp,applicationDefault} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';

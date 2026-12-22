@@ -95,8 +95,8 @@ run "chat_authorized_exact_prod_service" {
       && one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "DB_NAME"]) == "loan_manager_prod"
       && one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "DB_USER"]) == "mw-credit-app-chat-prod@clever-oasis-508610-n7.iam"
       && one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].version if e.name == "PROD_CAPABILITY_POLICY_JSON"]) == "2"
-      && jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).default == "claude-opus-5-5"
-      && [for m in jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.id] == ["claude-opus-5-5"]
+      && jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).default == "claude-opus-5-6"
+      && [for m in jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.id] == ["claude-opus-5-6"]
       && jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).maxRounds == 16
       && alltrue([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : !startswith(e.name, "DEV_") && !startswith(e.name, "AGENT_") && !startswith(e.name, "NOTIFICATION_") && !startswith(e.name, "WEB_PUSH_") && !startswith(e.name, "PROD_RECEIPT") && !startswith(e.name, "RECEIPT_") && !strcontains(e.name, "RECEIPT")
     && !contains(["PWA_NOTIFICATIONS", "WEB_PUSH_PUBLIC_KEY", "OWNER_IDENTITY_MODE", "OWNER_IDENTITY_SECRET_VERSION", "PROD_OWNER_FIREBASE_UID", "FOUNDATION_MODE"], e.name)]))
@@ -242,9 +242,9 @@ run "chat_relay_prod_gated" {
     condition = (google_cloud_run_v2_service.chat[0].template[0].vpc_access[0].egress == "PRIVATE_RANGES_ONLY"
       && google_cloud_run_v2_service.chat[0].template[0].vpc_access[0].network_interfaces[0].subnetwork == "default"
       && one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_RELAY_URL"]) == "http://10.148.0.2:8791/v1/chat/messages"
-      && [for m in jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.id] == ["claude-opus-5-5"]
-    && jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).default == "claude-opus-5-5")
-    error_message = "R102/R108: the PROD relay gate adds private-range egress and CHAT_RELAY_URL; the menu is Claude Opus 5.5 only, also the default."
+      && [for m in jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).models : m.id] == ["claude-opus-5-6"]
+    && jsondecode(one([for e in google_cloud_run_v2_service.chat[0].template[0].containers[0].env : e.value if e.name == "CHAT_MODELS_JSON"])).default == "claude-opus-5-6")
+    error_message = "R102/R108/R233: the PROD relay gate adds private-range egress and CHAT_RELAY_URL; the menu is Claude Opus 5.6 only, also the default."
   }
 }
 

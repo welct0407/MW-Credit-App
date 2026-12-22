@@ -1,5 +1,5 @@
 # Anthropic public status (Statuspage, status.claude.com/api/v2/summary.json; status.anthropic.com answers
-# 301 to it and Grafana's Infinity proxy is pointed at the final host). R143: Claude Opus 5.5 reads PROD slips
+# 301 to it and Grafana's Infinity proxy is pointed at the final host). Claude Opus 5.6 (R233) reads PROD slips
 # and the chat uses Claude, both through api.anthropic.com, so only the component "Claude API
 # (api.anthropic.com)" (id k8w3r06qmzrp) counts; claude.ai, Console, Claude Code and the cloud-platform
 # components do not. Status codes as the Railway and Google Cloud rows: 0 Outage (the API component in

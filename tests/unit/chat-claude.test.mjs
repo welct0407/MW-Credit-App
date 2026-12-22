@@ -13,9 +13,9 @@ import {loadBusinessConfig} from '../../services/production/business-config.mjs'
 import {MODELS,chatEnv} from './chat-fixture.mjs';
 import {businessEnv} from './business-env-fixture.mjs';
 
-const RELAY='http://10.148.0.2:8791/v1/chat/messages',JWT='aaa.bbb.ccc',MODEL='claude-opus-5-5';
+const RELAY='http://10.148.0.2:8791/v1/chat/messages',JWT='aaa.bbb.ccc',MODEL='claude-opus-5-6';
 const CHAT={location:'global',default:MODEL,thinkingLevel:'LOW',maxRounds:16,requestTimeoutSeconds:120,turnTimeoutSeconds:240,
- historyTokenLimit:150000,seedChars:40000,maxOutputTokens:16384,models:[{id:MODEL,label:'Claude Opus 5.5',available:true}]};
+ historyTokenLimit:150000,seedChars:40000,maxOutputTokens:16384,models:[{id:MODEL,label:'Claude Opus 5.6',available:true}]};
 const ACTOR={issuer:'https://securetoken.google.com/clever-oasis-508610-n7',subject:'s1',partnerId:'P1',loginEmail:'p1@example.invalid'};
 const USAGE={input_tokens:50,cache_read_input_tokens:900,cache_creation_input_tokens:100,output_tokens:1};
 
@@ -65,10 +65,10 @@ async function turn(script,{chat=CHAT,history=null,model=MODEL,transport,mintTok
 }
 
 test('model ids: claude-<family>-<major>[-<minor>] joins gemini-*; date-suffixed and other spellings are refused',()=>{
- for(const id of ['claude-opus-5-5','claude-opus-5','claude-sonnet-5-5','gemini-4-argon','gemini-3.8-flash'])assert.ok(MODEL_ID.test(id),id);
+ for(const id of ['claude-opus-5-6','claude-opus-5-5','claude-opus-5','claude-sonnet-5-5','gemini-4-argon','gemini-3.8-flash'])assert.ok(MODEL_ID.test(id),id);
  for(const id of ['claude_opus','claude-opus-5-5-20260401','claude-Opus-5','claude-opus','claude-sonnet','anthropic-opus-5','claude-opus-5.5'])assert.equal(MODEL_ID.test(id),false,id);
  assert.deepEqual([providerFor(MODEL),providerFor('gemini-4-argon')],['claude','gemini']);
- const chat=parseChatModels(JSON.stringify({...MODELS,default:MODEL,models:[{id:MODEL,label:'Claude Opus 5.5',available:true},...MODELS.models]}));
+ const chat=parseChatModels(JSON.stringify({...MODELS,default:MODEL,models:[{id:MODEL,label:'Claude Opus 5.6',available:true},...MODELS.models]}));
  assert.equal(chat.models[0].id,MODEL);
 });
 
@@ -76,14 +76,14 @@ test('CHAT_RELAY_URL: required for an available claude model, validated like the
  for(const value of [RELAY,'http://172.16.0.9:8791/v1/chat/messages'])assert.equal(chatRelayUrl(value),value);
  for(const value of ['https://10.148.0.2:8791/v1/chat/messages','http://34.1.2.3:8791/v1/chat/messages','http://10.148.0.2:8790/v1/chat/messages',
   'http://10.148.0.2:8791/v1/messages','http://10.148.0.2:8791/v1/chat/messages?x=1','http://u:p@10.148.0.2:8791/v1/chat/messages',undefined,''])assert.equal(chatRelayUrl(value),null,String(value));
- const models=JSON.stringify({...MODELS,default:MODEL,models:[{id:MODEL,label:'Claude Opus 5.5',available:true},...MODELS.models]});
+ const models=JSON.stringify({...MODELS,default:MODEL,models:[{id:MODEL,label:'Claude Opus 5.6',available:true},...MODELS.models]});
  assert.throws(()=>loadBusinessConfig(chatEnv('dev',{CHAT_MODELS_JSON:models})),/Invalid chat configuration/);
  assert.throws(()=>loadBusinessConfig(chatEnv('dev',{CHAT_MODELS_JSON:models,CHAT_RELAY_URL:'http://10.148.0.2:8790/v1/chat/messages'})),/Invalid chat configuration/);
  const config=loadBusinessConfig(chatEnv('prod',{CHAT_MODELS_JSON:models,CHAT_RELAY_URL:RELAY}));
  assert.deepEqual(config.chatRelay,{url:RELAY,audience:RELAY});assert.ok(Object.isFrozen(config.chatRelay));
  assert.equal(loadBusinessConfig(chatEnv('dev')).chatRelay,null);
  // An unavailable claude entry needs no relay; a relay without claude models is harmless.
- const pending=parseChatModels(JSON.stringify({...MODELS,models:[...MODELS.models,{id:MODEL,label:'Claude Opus 5.5',available:false,reason:'temporarily unavailable'}]}));
+ const pending=parseChatModels(JSON.stringify({...MODELS,models:[...MODELS.models,{id:MODEL,label:'Claude Opus 5.6',available:false,reason:'temporarily unavailable'}]}));
  assert.equal(parseChatRelay(pending,undefined),null);
  assert.throws(()=>loadBusinessConfig({...businessEnv('dev','command'),CHAT_RELAY_URL:RELAY}),/Invalid DEV business candidate configuration/);
 });

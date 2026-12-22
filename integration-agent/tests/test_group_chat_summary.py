@@ -2130,7 +2130,7 @@ class ConfigurationTests(unittest.TestCase):
         example = self.config()
         validate_config(example)
         self.assertEqual({k: v for k, v in example.items() if k.startswith('group_chat_summary_')},
-                         {'group_chat_summary_enabled': False, 'group_chat_summary_cutoff': None, 'group_chat_summary_model': 'claude-opus-5-5',
+                         {'group_chat_summary_enabled': False, 'group_chat_summary_cutoff': None, 'group_chat_summary_model': 'claude-opus-5-6',
                           'group_chat_summary_effort': 'low', 'group_chat_summary_routine_prefixes': ['📌'], 'group_chat_summary_min_letters': 9})
         self.assertFalse(any(k.startswith('claude_') for k in example))
         summary.validate({})  # every key is optional while the switch is off

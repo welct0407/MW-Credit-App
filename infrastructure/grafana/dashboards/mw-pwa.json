@@ -6069,7 +6069,7 @@
           "type": "yesoreyeram-infinity-datasource",
           "uid": "mw-gcp-monitoring"
         },
-        "description": "The recognizer's provider and model for the PROD caller's route (R142 per-caller routing: the mw-credit-app-command-prod entry's provider, else the global default) from the Debian collector (worker_timing{recognizer} provider and model:<id> fields), e.g. Claude · claude-opus-5-5; the provider alone when the model is not readable.",
+        "description": "The recognizer's provider and model for the PROD caller's route (R142 per-caller routing: the mw-credit-app-command-prod entry's provider, else the global default) from the Debian collector (worker_timing{recognizer} provider and model:<id> fields), e.g. Claude · claude-opus-5-6; the provider alone when the model is not readable.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -6167,7 +6167,7 @@
     "schemaVersion": 42,
     "tags": [
       "mw-credit",
-      "release:R204"
+      "release:R233"
     ],
     "templating": {
       "list": [
