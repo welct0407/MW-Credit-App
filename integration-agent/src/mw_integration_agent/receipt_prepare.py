@@ -10,7 +10,7 @@ from .instagram import Instagram
 from .receipt_image import download,extract
 from .receipt_master import masters
 from .payment_match import check as check_existing_payment
-from .receipt_rules import BANGKOK,borrower_for,validate_receipt,username
+from .receipt_rules import BANGKOK,borrower_for,validate_receipt,username,usernames_of
 from .receipt_run import controls,conversation_identity
 
 
@@ -28,10 +28,10 @@ def prepare(config_path,catalogue_path,borrower_id,day,message_id=None):
         if after:query['after']=after
         page=api.request(config['instagram_account_id']+'/conversations',query)
         for conversation in page['data']:
-            if not any(username(p.get('username'))==username(borrower['username']) for p in conversation['participants']['data']):continue
+            if not any(username(p.get('username')) in usernames_of(borrower) for p in conversation['participants']['data']):continue
             for message in conversation.get('messages',{}).get('data',[]):
                 sender=message.get('from',{})
-                if username(sender.get('username'))!=username(borrower['username']):continue
+                if username(sender.get('username')) not in usernames_of(borrower):continue
                 if datetime.fromisoformat(message['created_time']).astimezone(BANGKOK).date()!=selected:continue
                 images=message.get('attachments',{}).get('data',[])
                 if images and (message_id is None or message['id']==message_id):candidates[message['id']]=message

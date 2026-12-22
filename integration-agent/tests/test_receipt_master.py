@@ -26,6 +26,16 @@ class ReceiptMasterTests(unittest.TestCase):
         self.assertNotIn('Login Email', sql)  # partner logins stay out of the receipt master
         self.assertIn('"Communication Name" payer', sql)  # R095: the borrower's payer name
 
+    def test_linked_accounts_are_read_only_with_the_people_rules(self):
+        """R234: V173 grants four columns of borrower_ig_accounts; without the switch the table is never named."""
+        with patch('mw_integration_agent.receipt_master.read_query', return_value={}) as query:
+            masters({'receipt_people_rules_enabled': True});masters({'receipt_people_rules_enabled': False});masters({'receipt_people_rules_enabled': 'true'})
+        on, off, malformed = (c.args[1] for c in query.call_args_list)
+        self.assertEqual(off, malformed);self.assertNotIn('borrower_ig_accounts', off)
+        self.assertEqual(len([s for s in on.split(';') if s.strip()]), 1)
+        self.assertIn('public.borrower_ig_accounts', on);self.assertIn("a.state='linked'", on)
+        self.assertEqual(set(re.findall(r'\ba\.(\w+)', on)), {'username', 'position', 'borrower_id', 'state'})
+
     def test_inside_a_job_the_read_is_summarised_not_audited(self):
         """The audited wrapper (READ operation + events) is bypassed; the job collects digest and row counts."""
         rows = {'borrowers': [{'id': 'b'}], 'accounts': [], 'reviewer_ids': ['p'], 'partners': [{'id': 'p'}, {'id': 'q'}]}

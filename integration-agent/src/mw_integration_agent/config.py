@@ -230,6 +230,22 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigurationError('receipt_outgoing_senders must map cash account ids to payer lines')
     if config.get('receipt_outgoing_ignore_enabled') and not senders:
         raise ConfigurationError('receipt_outgoing_ignore_enabled requires receipt_outgoing_senders')
+    # R234: group slips are decided by who the people are (receipt_people; default off). It reads the borrowers' linked
+    # accounts, so migration V173 must be applied first.
+    for key in ('receipt_people_rules_enabled','receipt_unhandled_review_enabled','receipt_second_read_enabled'):
+        if type(config.get(key,False)) is not bool:raise ConfigurationError(key+' must be boolean')
+    for key in ('receipt_forwarder_partner_ids','receipt_service_usernames'):
+        value=config.get(key,[])
+        if not isinstance(value,list) or any(not isinstance(v,str) or not v.strip() for v in value):
+            raise ConfigurationError(key+' must be a list of names')
+    if config.get('receipt_people_rules_enabled') and not (config.get('receipt_forwarding_enabled') is True and config.get('payer_name_cutoff')):
+        raise ConfigurationError('receipt_people_rules_enabled requires receipt_forwarding_enabled and payer_name_cutoff')
+    if config.get('receipt_unhandled_review_enabled') and config.get('receipt_people_rules_enabled') is not True:
+        raise ConfigurationError('receipt_unhandled_review_enabled requires receipt_people_rules_enabled')
+    if config.get('receipt_second_read_enabled') and not (config.get('payer_name_cutoff') and config.get('receipt_extraction_provider')=='claude'):
+        raise ConfigurationError('receipt_second_read_enabled requires payer_name_cutoff and the claude extraction provider')
+    if config.get('receipt_second_read_effort','high') not in ('low','medium','high'):
+        raise ConfigurationError('receipt_second_read_effort must be low, medium or high')
     # R192 (owner, 30 November 2026): a short printed mask ('x-9702') fits an account whose number ends with its digits
     # (receipt_rules.account_tail; default off, no dependencies); anything but true or false is refused.
     if type(config.get('receipt_short_account_mask_enabled',False)) is not bool:

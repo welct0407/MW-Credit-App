@@ -49,6 +49,8 @@ if (-not $IsWindows -and (Test-Selected 'migrations')) {
     if ($LASTEXITCODE) { throw 'V169 theme colour checks failed' }
     & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 169 --pre-sql scripts/database/Test-BorrowerIgAccounts-Before.sql --sql scripts/database/Test-BorrowerIgAccounts.sql --sql-only
     if ($LASTEXITCODE) { throw 'V170 and V171 Instagram accounts checks failed' }
+    & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 172 --pre-sql scripts/database/Test-AgentIgAccounts-Before.sql --sql scripts/database/Test-AgentIgAccounts.sql --sql-only
+    if ($LASTEXITCODE) { throw 'V173 agent Instagram accounts checks failed' }
 }
 
 if ($IsWindows -and (Test-Selected 'migrations')) {

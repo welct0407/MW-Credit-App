@@ -71,6 +71,11 @@ def extract_messages(payload: dict[str, Any], account_id: str, now: float | None
                     and isinstance(a.get("payload"), dict)
                     and isinstance(a["payload"].get("url"), str)
                     and len(a["payload"]["url"]) <= 8192
+                ] + [
+                    # R234: a slip sent as a file is not read, only shown to the Reviewer; the address is not kept.
+                    {"type": "file", "url": ""}
+                    for a in attachments[:10]
+                    if isinstance(a, dict) and a.get("type") == "file"
                 ],
             })
     return result
