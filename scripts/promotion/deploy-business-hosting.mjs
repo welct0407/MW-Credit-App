@@ -945,7 +945,7 @@ const chatRuntimeKinds={
  R104:{counts:{add:0,change:3,destroy:0},actions:()=>R104_PLAN_ACTIONS,planLabel:'reviewed read, command and chat image plan required',recoveryRoles:[...runtimeRoles,'chat'],recoveryLabel:'recovery pins exactly the five services',newRoles:[],changedRoles:['read','command','chat'],imageFirst:false,liveChat:'r102'},
  R106:{counts:{add:0,change:3,destroy:0},actions:()=>R106_PLAN_ACTIONS,planLabel:'reviewed read, command and chat image plan with CHAT_COMMAND_URL on chat required',recoveryRoles:[...runtimeRoles,'chat'],recoveryLabel:'recovery pins exactly the five services',newRoles:[],changedRoles:['read','command','chat'],imageFirst:false,liveChat:'r106',readPlan:(m,L)=>readR106Plan(m,L)},
  R107:{counts:{add:0,change:3,destroy:0},actions:()=>R107_PLAN_ACTIONS,planLabel:'reviewed read, command and chat image plan with request-based CPU on command and chat required',recoveryRoles:[...runtimeRoles,'chat'],recoveryLabel:'recovery pins exactly the five services',newRoles:[],changedRoles:['read','command','chat'],imageFirst:false,noSql:true,liveChat:'r106',requestCpu:true,readPlan:(m,L)=>readR107Plan(m,L)},
- R108:{counts:{add:0,change:1,destroy:0},actions:()=>R108_PLAN_ACTIONS,planLabel:'reviewed chat image and Claude-only CHAT_MODELS_JSON plan required',recoveryRoles:[...runtimeRoles,'chat'],recoveryLabel:'recovery pins exactly the five services',newRoles:[],changedRoles:['chat'],imageFirst:false,noSql:true,liveChat:'r108',requestCpu:true,readPlan:(m,L)=>readR108Plan(m,L)},
+ R108:{counts:{add:0,change:1,destroy:0},actions:()=>R108_PLAN_ACTIONS,planLabel:'reviewed chat image and Claude-only CHAT_MODELS_JSON plan required',recoveryRoles:[...runtimeRoles,'chat'],recoveryLabel:'recovery pins exactly the five services',newRoles:[],changedRoles:['chat'],imageFirst:false,noSql:true,liveChat:'r108',requestCpu:true,readPlan:(m,L)=>readChatModelPlan(m,L,R108_CHAT_MODEL_IDS)},
 };
 async function chatRuntimeHostingPlan(m,{requireApplied,git},L){
  const rule=sqlRuntimeReleases[L],kind=chatRuntimeKinds[L],roles=[...runtimeRoles,'chat'];
@@ -979,7 +979,7 @@ export async function r090HostingPlan(m,{requireApplied=true,git=sourceGit}={}){
 // API omits false), the jobs dispatch wake, the chat and jobs callers on notify, and the chat service (identity, image,
 // revision, 300 s timeout, cpu_idle false, dispatch wake, three Gemini models with maxRounds 16). Returns the five live
 // service documents for release-specific checks.
-// The generic kind passes its delivery allow-list and the current chat rule (R102, with the R108 Claude-only menu).
+// The generic kind passes its delivery allow-list and the current chat rule (R102, with the Claude-only menu of its era).
 // `requestCpu` (R107 onwards: the R107 kind and the generic kind): command and chat run with request-based CPU, so their
 // cpuIdle must be exactly true; an absent (false) or explicit false value is refused.
 async function verifyChatRuntimeLive(m,options,L,{allowed,liveChat=chatRuntimeKinds[L]?.liveChat,requestCpu=chatRuntimeKinds[L]?.requestCpu===true}={}){
@@ -1001,8 +1001,8 @@ async function verifyChatRuntimeLive(m,options,L,{allowed,liveChat=chatRuntimeKi
  requireValue(s.template.timeout==='300s'&&cpuIdle(s)===requestCpu,L+' live chat timeout 300s and cpu_idle '+requestCpu+' required');
  requireValue(dispatch(env),L+' live chat dispatch wake drift');
  let models;try{models=JSON.parse(env.CHAT_MODELS_JSON);}catch{models=null;}
- // R108 onwards ('r108', and 'current' for the generic kind): the chat menu is Claude Opus 5.5 only.
- if(['r102','r106','r108','current'].includes(liveChat)){verifyR102LiveChat(live,env,models,L,['r108','current'].includes(liveChat)?R108_CHAT_MODEL_IDS:R102_CHAT_MODEL_IDS);if(liveChat==='r106'||liveChat==='r108')verifyR106LiveCommandUrl(live,env,L);return live;}
+ // R108 onwards the chat menu is one Claude model: 'r108' Claude Opus 5.5; 'current' (the generic derivation) by release.
+ if(['r102','r106','r108','current'].includes(liveChat)){verifyR102LiveChat(live,env,models,L,liveChat==='current'?currentChatModelIds(L):liveChat==='r108'?R108_CHAT_MODEL_IDS:R102_CHAT_MODEL_IDS);if(liveChat==='r106'||liveChat==='r108')verifyR106LiveCommandUrl(live,env,L);return live;}
  requireValue(plainObject(models)&&models.maxRounds===16&&Array.isArray(models.models)&&models.models.length===3&&models.models.every(x=>/^gemini-[0-9]+(?:\.[0-9]+)?-[a-z0-9-]+$/.test(x?.id??'')),L+' live chat models must be three Gemini models with maxRounds 16');
  return live;
 }
@@ -1101,15 +1101,16 @@ export async function verifyR101LivePackage(m,options={}){await verifyChatRuntim
 export const R102_PLAN_ACTIONS=Object.freeze(['read.image','command.image','chat.image','chat.modelsJson','chat.relayUrl','chat.vpcAccess']);
 export const R102_CHAT_MODEL_IDS=Object.freeze(['claude-opus-5-5','gemini-4-argon','gemini-3.8-flash','gemini-3.5-flash']);
 export const R102_CHAT_RELAY_URL='http://10.148.0.2:8791/v1/chat/messages';
-/** The chat models of an era: version 1, global, MEDIUM, maxRounds 16, Claude Opus 5.5 default, exactly `expected`, all available. */
+/** The chat models of an era: version 1, global, MEDIUM, maxRounds 16, exactly `expected` with its first id the default, all available. */
 function chatModelsAre(models,expected){
  const ids=Array.isArray(models?.models)?models.models.map(x=>x?.id):[];
- return plainObject(models)&&models.version===1&&models.location==='global'&&models.thinkingLevel==='MEDIUM'&&models.maxRounds===16&&models.default==='claude-opus-5-5'
+ return plainObject(models)&&models.version===1&&models.location==='global'&&models.thinkingLevel==='MEDIUM'&&models.maxRounds===16&&models.default===expected[0]
   &&exact(ids,[...expected])&&models.models.every(x=>x.available===true&&(/^claude-[a-z]+-[0-9]+(?:-[0-9]+)?$/.test(x.id)||/^gemini-[0-9]+(?:\.[0-9]+)?-[a-z0-9-]+$/.test(x.id)));
 }
-// `ids`: R102 to R107 list Claude Opus 5.5 and the three Gemini models; R108 onwards Claude Opus 5.5 only.
+// `ids`: R102 to R107 list Claude Opus 5.5 and the three Gemini models; R108 to R232 Claude Opus 5.5 only; R233 onwards
+// Claude Opus 5.6 only.
 function verifyR102LiveChat(live,env,models,L,ids=R102_CHAT_MODEL_IDS){
- requireValue(chatModelsAre(models,ids),L+' live chat models must be Claude Opus 5.5 '+(ids===R108_CHAT_MODEL_IDS?'only (default), available,':'(default) and the three Gemini models, all available,')+' with maxRounds 16');
+ requireValue(chatModelsAre(models,ids),L+' live chat models must be '+chatModelName(ids)+' '+(ids===R102_CHAT_MODEL_IDS?'(default) and the three Gemini models, all available,':'only (default), available,')+' with maxRounds 16');
  requireValue(env.CHAT_RELAY_URL===R102_CHAT_RELAY_URL,L+' live chat relay URL drift');
  const vpc=live.chat.template?.vpcAccess;
  requireValue(vpc?.egress==='PRIVATE_RANGES_ONLY'&&Array.isArray(vpc.networkInterfaces)&&vpc.networkInterfaces.length===1&&vpc.networkInterfaces[0]?.network==='default'&&vpc.networkInterfaces[0]?.subnetwork==='default',L+' live chat private-range VPC egress required');
@@ -1234,15 +1235,20 @@ export async function verifyR107LivePackage(m,options={}){await verifyChatRuntim
 // The plan labels are Forge's reading of the reviewed saved PROD plan; edit them here only.
 export const R108_PLAN_ACTIONS=Object.freeze(['chat.image','chat.modelsJson']);
 export const R108_CHAT_MODEL_IDS=Object.freeze(['claude-opus-5-5']);
-/** The R108 plan, read back from its JSON export: chat updated in place once, changing its image and, in its env, only the
- * CHAT_MODELS_JSON value, which must list exactly Claude Opus 5.5 (default); the container must be fully known. */
-async function readR108Plan(m,L){
- const json=await readPlanExport(m,L);let chat=false;
+// R233 moves the chat to Claude Opus 5.6. The rule follows the release: up to R232 exactly Claude Opus 5.5, from R233 exactly
+// Claude Opus 5.6, for every kind on the generic derivation (R202, R226, R233 and the generic kind, frontend-only included).
+export const R233_CHAT_MODEL_IDS=Object.freeze(['claude-opus-5-6']);
+const currentChatModelIds=release=>Number(release.slice(1))>=233?R233_CHAT_MODEL_IDS:R108_CHAT_MODEL_IDS;
+const chatModelName=ids=>ids===R233_CHAT_MODEL_IDS?'Claude Opus 5.6':'Claude Opus 5.5';
+/** A chat model plan (R108, R233), read back from its JSON export: chat updated in place once, changing its image and, in its
+ * env, only the CHAT_MODELS_JSON value, which must list exactly `ids` (its default); the container must be fully known.
+ * Returns the parsed CHAT_MODELS_JSON values before and after. */
+async function readChatModelPlan(m,L,ids){
+ const json=await readPlanExport(m,L);let chat=null;
  for(const rc of json.resource_changes){
   const actions=rc?.change?.actions;
   if(exact(actions,['no-op'])||exact(actions,['read']))continue;
   requireValue(rc.type==='google_cloud_run_v2_service'&&exact(actions,['update'])&&rc.change.after?.name==='mw-credit-app-chat-prod'&&rc.change.before?.name===rc.change.after.name&&!chat,L+' plan may update only the chat service, once: '+(rc?.address??'unknown resource'));
-  chat=true;
   const {before,after,after_unknown:unknown}=rc.change,t=unknown?.template,c=t?.[0]?.containers?.[0];
   requireValue(![t,t?.[0],t?.[0]?.containers,c].includes(true)&&!anyTrue(c?.env)&&!anyTrue(c?.resources),L+' plan env or resources unknown on chat');
   const diffs=planDiffs(withoutEnv(before),withoutEnv(after),withoutEnv(unknown));
@@ -1252,13 +1258,15 @@ async function readR108Plan(m,L){
   const added=[...now.keys()].filter(name=>!was.has(name)),removed=[...was.keys()].filter(name=>!now.has(name)),edited=[...now.keys()].filter(name=>was.has(name)&&!isDeepStrictEqual(now.get(name),was.get(name)));
   requireValue(added.length===0&&removed.length===0&&exact(edited,['CHAT_MODELS_JSON']),L+' plan may change only CHAT_MODELS_JSON in the chat env: adds '+(added.join(', ')||'nothing')+', removes '+(removed.join(', ')||'nothing')+', changes '+(edited.join(', ')||'nothing'));
   const entry=now.get('CHAT_MODELS_JSON'),json=value=>{try{return JSON.parse(value);}catch{return null;}},models=json(entry.value),previous=json(was.get('CHAT_MODELS_JSON').value);
-  requireValue((entry.value_source==null||(Array.isArray(entry.value_source)&&entry.value_source.length===0))&&chatModelsAre(models,R108_CHAT_MODEL_IDS),L+' plan CHAT_MODELS_JSON must list exactly Claude Opus 5.5 (default)');
+  requireValue((entry.value_source==null||(Array.isArray(entry.value_source)&&entry.value_source.length===0))&&chatModelsAre(models,ids),L+' plan CHAT_MODELS_JSON must list exactly '+chatModelName(ids)+' (default)');
   // Only the model list and the default change: every other CHAT_MODELS_JSON field (timeouts, history and seed limits,
   // output tokens, rounds, thinking level, location, version) must equal the value before.
   const rest=value=>{if(!plainObject(value))return null;const {models:_m,default:_d,...other}=value;return other;},kept=rest(previous);
   requireValue(kept!==null&&isDeepStrictEqual(rest(models),kept),L+' plan CHAT_MODELS_JSON may change only models and default (other fields must equal the previous value)');
+  chat={previous,models};
  }
  requireValue(chat,L+' plan JSON must change the chat service');
+ return chat;
 }
 export function validateR108Source(m,git=sourceGit){return validateSqlRuntimeSource(m,git,'R108');}
 export async function validateR108Sql(m,git=sourceGit){return validateSqlRuntimeSql(m,git,'R108');}
@@ -1353,7 +1361,8 @@ export async function executeBusinessHosting(plan,{request,approvalReference}){
 // - plan: read back from the saved plan and its JSON export: image-only updates of exactly the changed services;
 // - tags: from origin; the release itself must not be tagged yet.
 // Order: SQL first, then the images. The live readback is the chat-era one with the current chat check (R102's, with
-// the R108 Claude-only menu); unchanged services must read back on their pinned image and revision. Anything the derivation cannot express (a new service, a
+// the Claude-only menu: Claude Opus 5.5 to R232, Claude Opus 5.6 from R233); unchanged services
+// must read back on their pinned image and revision. Anything the derivation cannot express (a new service, a
 // non-image Terraform action, infrastructure changes, recognizer wiring, images before SQL, a new scope) still needs a
 // hand-written kind, with one exception (R138 onwards): a chat engine settings change. When the infrastructure changes are
 // only chat-service.tf and its test (GENERIC_CHAT_SETTINGS_FILES), the chat update in the plan may also change the
@@ -1447,7 +1456,7 @@ async function readPlanExport(m,L){
 const parseJson=value=>{try{return JSON.parse(value);}catch{return null;}};
 /** R138: a CHAT_MODELS_JSON change limited to the bounded engine settings; the result still passes the current chat rule. */
 function validateChatSettingsChange(previous,next,L){
- requireValue(plainObject(previous)&&plainObject(next)&&exact(Object.keys(next).sort(),Object.keys(previous).sort())&&chatModelsAre(next,R108_CHAT_MODEL_IDS)&&isDeepStrictEqual(next.models,previous.models)&&next.default===previous.default,L+' generic plan CHAT_MODELS_JSON must keep the models, the default and the current chat rule');
+ requireValue(plainObject(previous)&&plainObject(next)&&exact(Object.keys(next).sort(),Object.keys(previous).sort())&&chatModelsAre(next,currentChatModelIds(L))&&isDeepStrictEqual(next.models,previous.models)&&next.default===previous.default,L+' generic plan CHAT_MODELS_JSON must keep the models, the default and the current chat rule');
  const edited=Object.keys(next).filter(key=>!isDeepStrictEqual(next[key],previous[key]));
  requireValue(edited.length>0&&edited.every(key=>Object.hasOwn(GENERIC_CHAT_SETTINGS_KEYS,key)&&Number.isSafeInteger(next[key])&&next[key]>=GENERIC_CHAT_SETTINGS_KEYS[key][0]&&next[key]<=GENERIC_CHAT_SETTINGS_KEYS[key][1])&&next.turnTimeoutSeconds>=next.requestTimeoutSeconds,L+' generic plan CHAT_MODELS_JSON may change only bounded engine settings ('+Object.keys(GENERIC_CHAT_SETTINGS_KEYS).join(', ')+'): changes '+(edited.join(', ')||'nothing'));
 }
@@ -1663,7 +1672,34 @@ export async function verifyR226LivePackage(m,options={}){
  const bindings=(await p.json())?.bindings;
  requireValue(Array.isArray(bindings)&&bindings.every(x=>Array.isArray(x?.members)&&!x.members.some(member=>['allUsers','allAuthenticatedUsers'].includes(member)))&&exact(bindings.filter(x=>x.role==='roles/storage.objectUser').flatMap(x=>x.members),[r226CommandMember]),L+' live photo bucket roles/storage.objectUser must be the PROD command service account only, with no public member');
 }
-/** Live: the chat-era readback with the current chat check (R108 menu); a frontend-only package re-reads CI and the five pins. */
+// R233 (the live product moves from Claude Opus 5.5 to Claude Opus 5.6, efforts and limits unchanged): the generic derivation
+// (the R232 release tag as baseline, no migration: a read-only V172 readback; the generic order, pins and live readback)
+// with exactly the two chat settings files under infrastructure/production and R108's plan shape: {add:0, change:1,
+// destroy:0}, on chat the image and the CHAT_MODELS_JSON value. The value before must be the Claude Opus 5.5 menu and the
+// value after the same settings with exactly Claude Opus 5.6. Only the chat image changes, so read, command, notify and jobs
+// read back on their pins. The VM's receipt reader and group chat summary models are agent configuration, not in this package.
+export const R233_SCHEMA=42;
+export const R233_SQL_VERSION=172;
+export const R233_PLAN_ACTIONS=R108_PLAN_ACTIONS;
+export const R233_CHAT_MODEL=Object.freeze({id:'claude-opus-5-6',label:'Claude Opus 5.6',available:true});
+export function r233KindMatches(m){return m?.schemaVersion===R233_SCHEMA&&m.release==='R233'&&m.kindRule===undefined;}
+/** The R233 plan JSON: the exact {actions, counts} it supports, or a refusal. */
+async function readR233Plan(m,L,roles){
+ requireValue(exact(roles,['chat']),L+' changed services must be exactly chat (the source changes '+(roles.join(', ')||'none')+')');
+ const {previous,models}=await readChatModelPlan(m,L,R233_CHAT_MODEL_IDS);
+ requireValue(chatModelsAre(previous,R108_CHAT_MODEL_IDS),L+' plan CHAT_MODELS_JSON before must list exactly Claude Opus 5.5 (default)');
+ requireValue(isDeepStrictEqual(models.models,[{...R233_CHAT_MODEL}]),L+' plan CHAT_MODELS_JSON model must be exactly '+JSON.stringify(R233_CHAT_MODEL));
+ return {actions:[...R233_PLAN_ACTIONS],counts:{add:0,change:1,destroy:0}};
+}
+export async function r233HostingPlan(m,options={}){
+ requireValue(r233KindMatches(m)&&m.environment==='prod'&&m.scope==='runtime-workers-frontend','wrong R233 package kind');
+ // The generic derivation then checks these against the source, so a source with a migration is refused as well.
+ requireValue(m.sql?.baselineVersion===R233_SQL_VERSION&&m.sql.targetVersion===R233_SQL_VERSION&&exact(m.sql.migrations,[]),'R233 requires a read-only V172 readback with no migration');
+ return genericRuntimeHostingPlan(m,options,{infrastructure:GENERIC_CHAT_SETTINGS_FILES,readPlan:readR233Plan});
+}
+/** Live: the generic readback, which holds chat to exactly Claude Opus 5.6 and to the planned CHAT_MODELS_JSON value. */
+export async function verifyR233LivePackage(m,options={}){await verifyGenericLivePackage(m,options);}
+/** Live: the chat-era readback with the current chat check (the release's Claude-only menu); a frontend-only package re-reads CI and the five pins. */
 export async function verifyGenericLivePackage(m,options={}){
  const L=m.release;
  // R107 moved command and chat to request-based CPU; the generic kind cannot change that (no infrastructure changes).
@@ -1687,7 +1723,7 @@ export async function verifyGenericLivePackage(m,options={}){
  }
  const env=Object.fromEntries((live.chat.template?.containers?.[0]?.env??[]).map(x=>[x.name,x.value]));let models;try{models=JSON.parse(env.CHAT_MODELS_JSON);}catch{models=null;}
  requireValue(live.chat.template?.serviceAccount===`mw-credit-app-chat-prod@${project}.iam.gserviceaccount.com`,L+' live chat identity drift');
- verifyR102LiveChat(live,env,models,L,R108_CHAT_MODEL_IDS);
+ verifyR102LiveChat(live,env,models,L,currentChatModelIds(L));
 }
 
 // Every current package kind in one row: its matcher (first match wins, in this order), its plan, its operator audience
@@ -1695,6 +1731,7 @@ export async function verifyGenericLivePackage(m,options={}){
 // verifier (the R104 apply was refused because the old if-chain had no R104 live branch). R061 and R059 keep the default
 // operator audience (R059); a package no row matches is the legacy business package.
 export const HOSTING_KINDS=Object.freeze([
+ {kind:'R233',match:i=>r233KindMatches(i),plan:(i,o)=>r233HostingPlan(i,o),operatorRelease:()=>'R233',live:(i,o)=>verifyR233LivePackage(i,o)},
  {kind:'R226',match:i=>r226KindMatches(i),plan:(i,o)=>r226HostingPlan(i,o),operatorRelease:()=>'R226',live:(i,o)=>verifyR226LivePackage(i,o)},
  {kind:'R202',match:i=>r202KindMatches(i),plan:(i,o)=>r202HostingPlan(i,o),operatorRelease:()=>'R202',live:(i,o)=>verifyR202LivePackage(i,o)},
  {kind:'R108',match:i=>i.schemaVersion===39&&i.release==='R108',plan:(i,o)=>r108HostingPlan(i,o),operatorRelease:()=>'R108',live:(i,o)=>verifyR108LivePackage(i,o)},

@@ -171,7 +171,7 @@ Source, 11 November 2026 (catalogue revision 37, services unchanged); deployed t
 
 | Setting | Meaning |
 | --- | --- |
-| `receipt_claude_model` | Fixed Claude model id, `claude-opus-5-5` in the example. |
+| `receipt_claude_model` | Fixed Claude model id, `claude-opus-5-6` in the example (R233; `claude-opus-5-5` before). One key for every caller and the cycle: a change applies to DEV and PROD together. |
 | `receipt_claude_effort` | `low` (default), `medium` or `high`. |
 | `receipt_cycle_fallback` | `null` (default) or `gemini`; only with `receipt_extraction_provider` `claude`. |
 | `receipt_cycle_clean_text` | Boolean, default false: the cycle strips invisible characters. |

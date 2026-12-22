@@ -731,12 +731,12 @@ test('D12: the derived group state: done only when every line is done; partial w
  assert.equal(of('pending','pending'),'pending');assert.equal(of('expired','expired'),'expired');assert.equal(of('expired','cancelled'),'cancelled');
 });
 
-// R108: the chat lists Claude Opus 5.5 only. A thread still on a Gemini model is refused a turn (MODEL_UNAVAILABLE, as
+// R108: the chat lists one Claude model (R233: Claude Opus 5.6). A thread still on a Gemini model is refused a turn (MODEL_UNAVAILABLE, as
 // before) unless the turn carries a listed model: the PWA sends the default, the claim applies it to the thread and the
 // turn runs on Claude. A Gemini body model is refused up front.
 test('R108: a Gemini thread runs its turn on Claude when the body carries the listed model; without it MODEL_UNAVAILABLE',async t=>{
- const relayUrl='http://10.148.0.2:8791/v1/chat/messages',claude='claude-opus-5-5';
- const cfg=loadBusinessConfig(chatEnv('dev',{CHAT_MODELS_JSON:JSON.stringify({...MODELS,default:claude,models:[{id:claude,label:'Claude Opus 5.5',available:true}]}),CHAT_RELAY_URL:relayUrl}));
+ const relayUrl='http://10.148.0.2:8791/v1/chat/messages',claude='claude-opus-5-6';
+ const cfg=loadBusinessConfig(chatEnv('dev',{CHAT_MODELS_JSON:JSON.stringify({...MODELS,default:claude,models:[{id:claude,label:'Claude Opus 5.6',available:true}]}),CHAT_RELAY_URL:relayUrl}));
  const anthropic=text=>[{type:'message_start',message:{id:'msg_1',type:'message',role:'assistant',content:[],usage:{input_tokens:5,output_tokens:1}}},
   {type:'content_block_start',index:0,content_block:{type:'text',text:''}},{type:'content_block_delta',index:0,delta:{type:'text_delta',text}},{type:'content_block_stop',index:0},
   {type:'message_delta',delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:3}},{type:'message_stop'}];

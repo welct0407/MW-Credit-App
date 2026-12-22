@@ -10,8 +10,8 @@ import {transliterationInput,transliterationBody,romanizedName,TRANSLITERATE_SYS
 import {loadBusinessConfig} from '../../services/production/business-config.mjs';
 import {chatEnv,MODELS} from './chat-fixture.mjs';
 
-const RELAY='http://10.148.0.2:8791/v1/chat/messages',CLAUDE='claude-opus-5-5',SONNET='claude-sonnet-5-5';
-const claudeConfig=loadBusinessConfig(chatEnv('dev',{CHAT_MODELS_JSON:JSON.stringify({...MODELS,default:CLAUDE,models:[{id:CLAUDE,label:'Claude Opus 5.5',available:true}]}),CHAT_RELAY_URL:RELAY}));
+const RELAY='http://10.148.0.2:8791/v1/chat/messages',CLAUDE='claude-opus-5-6',SONNET='claude-sonnet-5-5';
+const claudeConfig=loadBusinessConfig(chatEnv('dev',{CHAT_MODELS_JSON:JSON.stringify({...MODELS,default:CLAUDE,models:[{id:CLAUDE,label:'Claude Opus 5.6',available:true}]}),CHAT_RELAY_URL:RELAY}));
 /** No relay URL: the chat lists Gemini only, so no Claude transport exists. */
 const geminiConfig=loadBusinessConfig(chatEnv('dev'));
 /** The relay of a Gemini-only allowlist (no Claude model listed): transliterate still runs on its fixed model. */

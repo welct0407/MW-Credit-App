@@ -477,7 +477,7 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
 // maximum (35), every earlier id kept.
 {
   const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
-  assert.equal(L.DASHBOARD_RELEASE, 'R204');
+  assert.equal(L.DASHBOARD_RELEASE, 'R233');
   assert.deepEqual([36, 37, 38, 39, 40, 41].map(rowOf), Array(6).fill('Review app'));
   for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
   assert.equal(Math.max(...ids), 41);
@@ -800,11 +800,11 @@ for (const id of [50, 51, 52]) {
   assert.ok(sqlOf(id).includes(priceTable), 'Cost ' + id + ' prices from model-prices.json');
   for (const [m, p] of Object.entries(prices.models)) assert.ok(panelOf('mw-cost', id).description.includes(m + ' S$' + p.input.toFixed(2)), 'Cost ' + id + ' price text from the file');
 }
-// Owner, 8 November 2026 (chat fix): the PROD chat runs Claude, so the three Claude models are priced (Anthropic's
+// Owner, 8 November 2026 (chat fix): the PROD chat runs Claude, so the Claude models are priced (Anthropic's
 // USD prices at the fixed 1.2816 SGD per USD in the file); every chat model the deployment can select or the
 // transliteration uses has a price, so no Claude row shows No price (an unpriced model makes the estimate null).
 const USD_SGD = 1.2816;
-const claudeUsd = {'claude-opus-5-5': [4, 0.20, 20], 'claude-sonnet-5-5': [2, 0.20, 10], 'claude-haiku-5-5': [0.10, 0.01, 0.50]};
+const claudeUsd = {'claude-opus-5-6': [4, 0.20, 20], 'claude-opus-5-5': [4, 0.20, 20], 'claude-sonnet-5-5': [2, 0.20, 10], 'claude-haiku-5-5': [0.10, 0.01, 0.50]};
 for (const [m, usd] of Object.entries(claudeUsd)) {
   assert.deepEqual(['input', 'cached', 'output'].map(k => prices.models[m]?.[k]), usd.map(v => Math.round(v * USD_SGD * 1e4) / 1e4), m + ' priced at the stated rate');
 }
@@ -812,7 +812,7 @@ assert.ok(prices.source.includes('1.2816 SGD per USD') && /Claude API/.test(pric
 const deploySource = fs.readFileSync(require.resolve('../../../scripts/promotion/deploy-business-hosting.mjs'), 'utf8');
 const selectable = [...deploySource.matchAll(/R\d+_CHAT_MODEL_IDS=Object\.freeze\(\[([^\]]*)\]\)/g)].flatMap(x => [...x[1].matchAll(/'([^']+)'/g)].map(y => y[1]));
 const transliterate = fs.readFileSync(require.resolve('../../../services/chat/transliterate.mjs'), 'utf8').match(/TRANSLITERATE_MODEL='([^']+)'/)[1];
-assert.ok(selectable.includes('claude-opus-5-5') && transliterate.startsWith('claude-'), 'chat model ids found: ' + selectable + ', ' + transliterate);
+assert.ok(selectable.includes('claude-opus-5-6') && selectable.includes('claude-opus-5-5') && transliterate.startsWith('claude-'), 'chat model ids found: ' + selectable + ', ' + transliterate);
 for (const m of new Set([...selectable, transliterate])) assert.ok(m in prices.models, 'chat model ' + m + ' has a price (else No price)');
 // The No price rule is the LEFT JOIN: a usage row whose model matches no VALUES row. Each Claude model has its row.
 for (const id of [50, 51, 52]) for (const m of Object.keys(claudeUsd)) assert.ok(new RegExp("\\('" + m + "', [0-9.]+, [0-9.]+, [0-9.]+\\)").test(sqlOf(id)), 'Cost ' + id + ' prices ' + m);

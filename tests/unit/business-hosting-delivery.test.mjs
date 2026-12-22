@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {hashEntries,evidenceName,variantOf,loadStages} from '../../scripts/ci/reuse-evidence.mjs';
 import {migrationHead} from '../migration-head.mjs';
-import {executeBusinessHosting,appOnlyHostingPlan,verifyAppOnlyOperator,validateFrontendSource,validateFrontendCi,frontendOnlyHostingPlan,verifyFrontendOnlyLivePackage,validateSettingsSource,settingsHostingPlan,verifySettingsLivePackage,runtimeHostingPlan,validateRuntimeSource,validateRuntimeCi,verifyRuntimeLivePackage,waveHostingPlan,validateWaveSource,validateWaveCi,verifyWaveLivePackage,r065HostingPlan,validateR065Source,verifyR065LivePackage,hostingOnlyPlan,validateHostingOnlySource,verifyHostingOnlyLivePackage,r068HostingPlan,validateR068Source,verifyR068LivePackage,r069HostingPlan,validateR069Source,verifyR069LivePackage,validateR074Ci,r075HostingPlan,validateR075Source,validateR075Sql,verifyR075LivePackage,R075_RECOGNIZER_URL,r076HostingPlan,validateR076Source,verifyR076LivePackage,r077HostingPlan,validateR077Source,verifyR077LivePackage,R077_SERVICE_TIMEOUTS,r078HostingPlan,validateR078Source,validateR078Sql,verifyR078LivePackage,r079HostingPlan,validateR079Source,verifyR079LivePackage,r080HostingPlan,validateR080Source,validateR080Sql,verifyR080LivePackage,r081HostingPlan,validateR081Source,validateR081Sql,verifyR081LivePackage,validateR089Source,validateR089Sql,r089HostingPlan,verifyR089LivePackage,validateR090Source,validateR090Sql,r090HostingPlan,verifyR090LivePackage,R090_CHAT_ORIGIN,R090_PLAN_ACTIONS,R090_DISPATCH,validateR091Source,validateR091Sql,r091HostingPlan,verifyR091LivePackage,R091_PLAN_ACTIONS,validateR095Source,validateR095Sql,r095HostingPlan,verifyR095LivePackage,R095_PLAN_ACTIONS,validateR096Source,validateR096Sql,r096HostingPlan,verifyR096LivePackage,R096_PLAN_ACTIONS,validateR097Source,validateR097Sql,validateR100Source,validateR100Sql,r100HostingPlan,verifyR100LivePackage,R100_PLAN_ACTIONS,validateR101Source,validateR101Sql,r101HostingPlan,verifyR101LivePackage,R101_PLAN_ACTIONS,r102HostingPlan,validateR102Source,validateR102Sql,verifyR102LivePackage,R102_PLAN_ACTIONS,R102_CHAT_RELAY_URL,R103_RUNTIME,r097HostingPlan,verifyR097LivePackage,R097_PLAN_ACTIONS,R104_PLAN_ACTIONS,validateR104Source,validateR104Sql,r104HostingPlan,verifyR104LivePackage,R106_PLAN_ACTIONS,R106_CHAT_COMMAND_URL,validateR106Source,validateR106Sql,r106HostingPlan,verifyR106LivePackage,R107_PLAN_ACTIONS,validateR107Source,validateR107Sql,r107HostingPlan,verifyR107LivePackage,R108_PLAN_ACTIONS,R108_CHAT_MODEL_IDS,validateR108Source,validateR108Sql,r108HostingPlan,verifyR108LivePackage,HOSTING_KINDS,hostingKind,GENERIC_ROLES,GENERIC_ROLE_ENTRIES,genericRoleClosures,genericChangedRoles,genericKindMatches,deriveGenericRelease,genericHostingPlan,verifyGenericLivePackage,r202KindMatches,r202HostingPlan,R202_INFRASTRUCTURE,r226KindMatches,r226HostingPlan,verifyR226LivePackage,R226_INFRASTRUCTURE,R226_COMMAND_ENV,R226_PLAN_ACTIONS,R226_IG_PHOTO_BUCKET,R226_IG_PHOTO_PREFIX} from '../../scripts/promotion/deploy-business-hosting.mjs';
+import {executeBusinessHosting,appOnlyHostingPlan,verifyAppOnlyOperator,validateFrontendSource,validateFrontendCi,frontendOnlyHostingPlan,verifyFrontendOnlyLivePackage,validateSettingsSource,settingsHostingPlan,verifySettingsLivePackage,runtimeHostingPlan,validateRuntimeSource,validateRuntimeCi,verifyRuntimeLivePackage,waveHostingPlan,validateWaveSource,validateWaveCi,verifyWaveLivePackage,r065HostingPlan,validateR065Source,verifyR065LivePackage,hostingOnlyPlan,validateHostingOnlySource,verifyHostingOnlyLivePackage,r068HostingPlan,validateR068Source,verifyR068LivePackage,r069HostingPlan,validateR069Source,verifyR069LivePackage,validateR074Ci,r075HostingPlan,validateR075Source,validateR075Sql,verifyR075LivePackage,R075_RECOGNIZER_URL,r076HostingPlan,validateR076Source,verifyR076LivePackage,r077HostingPlan,validateR077Source,verifyR077LivePackage,R077_SERVICE_TIMEOUTS,r078HostingPlan,validateR078Source,validateR078Sql,verifyR078LivePackage,r079HostingPlan,validateR079Source,verifyR079LivePackage,r080HostingPlan,validateR080Source,validateR080Sql,verifyR080LivePackage,r081HostingPlan,validateR081Source,validateR081Sql,verifyR081LivePackage,validateR089Source,validateR089Sql,r089HostingPlan,verifyR089LivePackage,validateR090Source,validateR090Sql,r090HostingPlan,verifyR090LivePackage,R090_CHAT_ORIGIN,R090_PLAN_ACTIONS,R090_DISPATCH,validateR091Source,validateR091Sql,r091HostingPlan,verifyR091LivePackage,R091_PLAN_ACTIONS,validateR095Source,validateR095Sql,r095HostingPlan,verifyR095LivePackage,R095_PLAN_ACTIONS,validateR096Source,validateR096Sql,r096HostingPlan,verifyR096LivePackage,R096_PLAN_ACTIONS,validateR097Source,validateR097Sql,validateR100Source,validateR100Sql,r100HostingPlan,verifyR100LivePackage,R100_PLAN_ACTIONS,validateR101Source,validateR101Sql,r101HostingPlan,verifyR101LivePackage,R101_PLAN_ACTIONS,r102HostingPlan,validateR102Source,validateR102Sql,verifyR102LivePackage,R102_PLAN_ACTIONS,R102_CHAT_RELAY_URL,R103_RUNTIME,r097HostingPlan,verifyR097LivePackage,R097_PLAN_ACTIONS,R104_PLAN_ACTIONS,validateR104Source,validateR104Sql,r104HostingPlan,verifyR104LivePackage,R106_PLAN_ACTIONS,R106_CHAT_COMMAND_URL,validateR106Source,validateR106Sql,r106HostingPlan,verifyR106LivePackage,R107_PLAN_ACTIONS,validateR107Source,validateR107Sql,r107HostingPlan,verifyR107LivePackage,R108_PLAN_ACTIONS,R108_CHAT_MODEL_IDS,validateR108Source,validateR108Sql,r108HostingPlan,verifyR108LivePackage,HOSTING_KINDS,hostingKind,GENERIC_ROLES,GENERIC_ROLE_ENTRIES,genericRoleClosures,genericChangedRoles,genericKindMatches,deriveGenericRelease,genericHostingPlan,verifyGenericLivePackage,r202KindMatches,r202HostingPlan,R202_INFRASTRUCTURE,r226KindMatches,r226HostingPlan,verifyR226LivePackage,R226_INFRASTRUCTURE,R226_COMMAND_ENV,R226_PLAN_ACTIONS,R226_IG_PHOTO_BUCKET,R226_IG_PHOTO_PREFIX,r233KindMatches,r233HostingPlan,R233_PLAN_ACTIONS,R233_CHAT_MODEL_IDS,R233_SQL_VERSION} from '../../scripts/promotion/deploy-business-hosting.mjs';
 const site='mw-credit-prod-737787224638',version=`sites/${site}/versions/abc123`,release=`sites/${site}/releases/xyz123`;
 const plan=()=>({site,files:{'/index.html':'a'.repeat(64)},contents:new Map([['a'.repeat(64),Buffer.from('compressed')]]),headers:[],sourceCommit:'b'.repeat(40),publicVersion:'marker'});
 function transport({target=version,hash='a'.repeat(64),upload='https://upload-firebasehosting.googleapis.com/upload/'+version+'/files',failFinalize=false}={}){const calls=[];return {calls,request:async(url,method,body)=>{calls.push({url,method,body});if(url.endsWith('/versions'))return {name:target};if(url.endsWith(':populateFiles'))return {uploadRequiredHashes:[hash],uploadUrl:upload};if(method==='PATCH'){if(failFinalize)throw Error('Finalize failed');return {name:version,status:'FINALIZED'};}if(url.includes('/releases?'))return {name:release,version:{name:version}};return {};}};}
@@ -2148,6 +2148,8 @@ const r102Models={version:1,location:'global',default:'claude-opus-5-5',thinking
  models:[{id:'claude-opus-5-5',label:'Claude Opus 5.5',available:true},{id:'gemini-4-argon',label:'Gemini 4 Argon',available:true},{id:'gemini-3.8-flash',label:'Gemini 3.8 Flash',available:true},{id:'gemini-3.5-flash',label:'Gemini 3.5 Flash',available:true}]};
 // R108: the chat menu is Claude Opus 5.5 only (the R102 settings otherwise unchanged).
 const r108Models={...r102Models,models:r102Models.models.slice(0,1)};
+// R233: the chat menu is Claude Opus 5.6 only (every other setting unchanged).
+const r233Models={...r108Models,default:'claude-opus-5-6',models:[{id:'claude-opus-5-6',label:'Claude Opus 5.6',available:true}]};
 const r102ChatVpc={egress:'PRIVATE_RANGES_ONLY',networkInterfaces:[{network:'default',subnetwork:'default'}]};
 async function r102Package(t){
  const p=await r101Package(t),m=p.m,hash=value=>createHash('sha256').update(value).digest('hex');
@@ -2437,7 +2439,7 @@ async function genericRepo(t,{r105={},r106={},tagR105=false}={}){
  const r105Source=await commit({'database/migrations/V118__c.sql':'-- v118\n','services/payment-command/store.mjs':"import {a} from '../api/read.mjs';\nexport const b=2;\n",'services/chat/assets/rules.md':'rules 2\n','apps/pwa/src/App.tsx':'export const v=105;\n',...r105},'R105');
  if(tagR105){gitIn(root,'tag','-a','-m','R105','R105',r105Source);gitIn(root,'push','-q','origin','R105');}
  const r106Source=await commit({'apps/pwa/src/App.tsx':'export const v=106;\n','package.json':JSON.stringify({name:'x',scripts:{test:'b'},dependencies:{pg:'1'}}),...r106},'R106');
- return {root,origin,initial,r104,r105Source,r106Source,checkout:sha=>gitIn(root,'checkout','-q','--detach',sha)};
+ return {root,origin,initial,r104,r105Source,r106Source,commit,checkout:sha=>gitIn(root,'checkout','-q','--detach',sha)};
 }
 const genericMarker=(m,release)=>JSON.stringify({schemaVersion:1,version:m.frontend.publicVersion,entry:m.frontend.entry,release});
 async function genericBase(t,release){
@@ -2722,24 +2724,116 @@ test('generic R105 live readback: chat-era checks with the current chat rule (R1
   await assert.rejects(verifyGenericLivePackage(m,{token:'t',request:make(edit),readGithub:r074Readback(m).readGithub}),pattern,JSON.stringify(edit));
 });
 // R106 to R108 have hand-written kinds, so the synthetic third release here is R109 (the repository's third commit).
-test('generic R109 frontend-only on origin\'s R105 tag: no runtime or SQL change, five pins read back live',async t=>{
- const repo=await genericRepo(t,{tagR105:true}),p=await genericBase(t,'R109'),m=p.m,source=repo.r106Source;repo.checkout(source);
+async function genericFrontendPackage(t,release){
+ const repo=await genericRepo(t,{tagR105:true}),p=await genericBase(t,release),m=p.m,source=repo.r106Source;repo.checkout(source);
  for(const key of ['build','plan','applied','activation','recognition'])delete m[key];
  const pins=Object.fromEntries(GENERIC_ROLES.map(role=>[role,{...m.rollback.services[role]}]));
- Object.assign(m,{schemaVersion:36,kindRule:'generic-v1',release:'R109',scope:'frontend-only',status:'prepared',repoRoot:repo.root,sourceCommit:source,artifactSourceCommit:source,sourceBaseline:repo.r105Source,applicationCi:r074Ci(source),ownerWindows:[],runtime:{services:pins},
+ Object.assign(m,{schemaVersion:36,kindRule:'generic-v1',release,scope:'frontend-only',status:'prepared',repoRoot:repo.root,sourceCommit:source,artifactSourceCommit:source,sourceBaseline:repo.r105Source,applicationCi:r074Ci(source),ownerWindows:[],runtime:{services:pins},
   sql:{baselineVersion:118,targetVersion:118,migrations:[],verified:{database:'loan_manager_prod',latestVersion:'118',historyRows:118,allSuccessful:true,verifiedAt:'2026-10-31T03:00:00Z'}}});
+ const project='clever-oasis-508610-n7',relay=[{name:'CHAT_RELAY_URL',value:R102_CHAT_RELAY_URL}];
+ const make=(edit={})=>async url=>{const role=url.split('/services/mw-credit-app-')[1].replace('-prod',''),pin=pins[role],revision=edit.revision?.[role]??pin.revision;
+  const env=role==='chat'?[{name:'CHAT_MODELS_JSON',value:JSON.stringify(edit.models??r108Models)},...relay]:[];const vpc=role==='chat'||role==='command'?r102ChatVpc:undefined;
+  return {ok:true,json:async()=>({latestReadyRevision:'x/'+revision,terminalCondition:{state:'CONDITION_SUCCEEDED'},trafficStatuses:[{percent:100,revision}],template:{serviceAccount:`mw-credit-app-${role}-prod@${project}.iam.gserviceaccount.com`,containers:[{image:edit.image?.[role]??pin.image,env}],...(vpc?{vpcAccess:vpc}:{})}})};};
+ return {m,repo,make};
+}
+test('generic R109 frontend-only on origin\'s R105 tag: no runtime or SQL change, five pins read back live',async t=>{
+ const {m,repo,make}=await genericFrontendPackage(t,'R109');
  assert.equal(deriveGenericRelease(m).tag,'R105','the annotated tag is peeled to its commit');assert.deepEqual(deriveGenericRelease(m).changedRoles,[],'a scripts-only package.json change changes no image');
  assert.equal(hostingKind(m)?.kind,'generic');assert.equal((await genericHostingPlan(m)).site,site);
  for(const [mutate,pattern] of [[x=>{x.sourceBaseline=repo.r104},/R109 source baseline must be the previous release tag R105/],[x=>{x.sql.targetVersion=117},/R109 read-only V118 readback/],
   [x=>{x.ownerWindows=['mw_chat_owner_prod']},/R109 declared PROD owner windows/],[x=>{x.plan={actions:['read.image']}},/R109 frontend-only package must not apply/],
   [x=>{delete x.runtime.services.chat},/R109 unchanged runtime pins required/]]){const candidate=structuredClone(m);mutate(candidate);await assert.rejects(genericHostingPlan(candidate),pattern,String(mutate));}
  {const other=await genericRepo(t,{tagR105:true,r106:{'services/api/read.mjs':"import {x} from '../lib/x.mjs';\nexport const a=2;\n"}});other.checkout(other.r106Source);const x={...structuredClone(m),repoRoot:other.root,sourceCommit:other.r106Source,artifactSourceCommit:other.r106Source,sourceBaseline:other.r105Source,applicationCi:r074Ci(other.r106Source)};await assert.rejects(genericHostingPlan(x),/R109 frontend-only must not change runtime inputs or SQL: services\/api\/read.mjs/);}
- const project='clever-oasis-508610-n7',relay=[{name:'CHAT_RELAY_URL',value:R102_CHAT_RELAY_URL}];
- const make=(edit={})=>async url=>{const role=url.split('/services/mw-credit-app-')[1].replace('-prod',''),pin=pins[role],revision=edit.revision?.[role]??pin.revision;
-  const env=role==='chat'?[{name:'CHAT_MODELS_JSON',value:JSON.stringify(r108Models)},...relay]:[];const vpc=role==='chat'||role==='command'?r102ChatVpc:undefined;
-  return {ok:true,json:async()=>({latestReadyRevision:'x/'+revision,terminalCondition:{state:'CONDITION_SUCCEEDED'},trafficStatuses:[{percent:100,revision}],template:{serviceAccount:`mw-credit-app-${role}-prod@${project}.iam.gserviceaccount.com`,containers:[{image:edit.image?.[role]??pin.image,env}],...(vpc?{vpcAccess:vpc}:{})}})};};
  await verifyGenericLivePackage(m,{token:'t',request:make(),readGithub:r074Readback(m).readGithub});
  await assert.rejects(verifyGenericLivePackage(m,{token:'t',request:make({revision:{notify:'mw-credit-app-notify-prod-00099-new'}}),readGithub:r074Readback(m).readGithub}),/R109 live notify differs from its pinned image and revision/);
+});
+
+// R233 (Claude Opus 5.5 to 5.6): the hand-written kind on the generic derivation with exactly the two chat settings files, no
+// migration (a read-only V172 readback on the R232 tag) and R108's plan shape: the chat image and CHAT_MODELS_JSON only.
+const R233_FILES={'infrastructure/production/chat-service.tf':'# Claude Opus 5.6\n','infrastructure/production/tests/chat-service.tftest.hcl':'# test\n','services/chat/server.mjs':"import {run} from '../production/business-runtime.mjs';\n// R233\n"};
+const r233Settings=models=>({...models,maxOutputTokens:32768});
+const r233PlanJson=(edit=json=>json)=>planJson(['chat'],j=>{const c=j.resource_changes.find(x=>x.address.includes('chat')).change;
+ for(const [side,models] of [[c.before,r108Models],[c.after,r233Models]])side.template[0].containers[0].env.push({name:'CHAT_MODELS_JSON',value:JSON.stringify(r233Settings(models)),value_source:[]},{name:'CHAT_RELAY_URL',value:R102_CHAT_RELAY_URL,value_source:[]});
+ return edit(j);});
+async function r233Package(t,files=R233_FILES){
+ const p=await genericRuntimePackage(t,{},'R233'),{m,repo}=p;
+ const baseline=await repo.commit({'database/migrations/V172__notify_badge.sql':'-- v172\n'},'R232');gitIn(repo.root,'tag','R232',baseline);gitIn(repo.root,'push','-q','origin','R232');
+ const source=await repo.commit(files,'R233');
+ delete m.kindRule;Object.assign(m,{schemaVersion:42,sourceCommit:source,artifactSourceCommit:source,sourceBaseline:baseline,applicationCi:r074Ci(source),ownerWindows:[],
+  sql:{baselineVersion:172,targetVersion:172,migrations:[],verified:{database:'loan_manager_prod',latestVersion:'172',historyRows:172,allSuccessful:true,verifiedAt:'2026-10-30T03:01:00Z'}}});
+ m.build.sourceCommit=source;Object.assign(m.applied,{sourceCommit:source,sqlVersion:172});
+ for(const role of ['read','command','notify','jobs'])m.applied.services[role]={...m.rollback.services[role],ready:true,trafficPercent:100};
+ m.plan.counts={add:0,change:1,destroy:0};m.plan.actions=[...R233_PLAN_ACTIONS];await writePlanJson(m,p.root,r233PlanJson(),'plan-r233.json');
+ return {...p,source,baseline};
+}
+test('R233 kind: the two chat settings files, V172 readback, chat image and CHAT_MODELS_JSON from Claude Opus 5.5 to 5.6; refusals',async t=>{
+ const {m,root,repo}=await r233Package(t);
+ assert.deepEqual([...R233_CHAT_MODEL_IDS],['claude-opus-5-6']);assert.equal(R233_SQL_VERSION,172);assert.deepEqual([...R233_PLAN_ACTIONS],['chat.image','chat.modelsJson']);
+ assert.equal(r233KindMatches(m),true);assert.equal(hostingKind(m)?.kind,'R233');assert.equal(hostingKind(m).operatorRelease(m),'R233');
+ const facts=deriveGenericRelease(m);assert.deepEqual([facts.tag,facts.changedRoles,facts.sqlTarget,facts.migrations],['R232',['chat'],172,[]]);
+ assert.equal((await r233HostingPlan(m)).site,site);
+ const prepared={...structuredClone(m),status:'prepared'};delete prepared.applied;
+ assert.equal((await r233HostingPlan(prepared,{requireApplied:false})).site,site);await assert.rejects(r233HostingPlan(prepared),/R233 runtime apply\/readback required/);
+ // The generic kind refuses an R233 package.
+ const generic={...structuredClone(m),schemaVersion:36,kindRule:'generic-v1'};
+ assert.equal(genericKindMatches(generic),false);assert.equal(hostingKind(generic),null);await assert.rejects(genericHostingPlan(generic),/wrong generic package kind/);
+ for(const [mutate,pattern] of [
+  [x=>{x.kindRule='generic-v1'},/wrong R233 package kind/],[x=>{x.schemaVersion=41},/wrong R233 package kind/],[x=>{x.scope='frontend-only'},/wrong R233 package kind/],[x=>{x.release='R234'},/wrong R233 package kind/],[x=>{x.environment='dev'},/wrong R233 package kind/],
+  [x=>{x.sql.targetVersion=173},/R233 requires a read-only V172 readback with no migration/],[x=>{x.sql.migrations=[{name:'V173__x.sql',sha256:'0'.repeat(64)}]},/R233 requires a read-only V172/],[x=>{delete x.sql},/R233 requires a read-only V172/],
+  [x=>{x.sql.verified.latestVersion='171'},/R233 read-only V172 readback/],[x=>{x.ownerWindows=['mw_chat_owner_prod']},/R233 declared PROD owner windows/],[x=>{x.sourceBaseline=repo.r104},/R233 source baseline must be the previous release tag R232/],
+  [x=>{x.plan.counts={add:0,change:2,destroy:0}},/R233 plan.actions and plan.counts must equal the reviewed plan/],[x=>{x.plan.actions=['chat.image']},/R233 plan.actions and plan.counts must equal/],
+  [x=>{x.plan.jsonSha256='0'.repeat(64)},/R233 plan JSON export changed/],[x=>{delete x.rollback.services.jobs},/R233 recovery pins exactly the five services/],
+  [x=>{x.applied.services.read.image=x.build.image},/R233 unchanged read must read back/],[x=>{x.applied.services.chat.revision=x.rollback.services.chat.revision},/R233 ready service readback/],
+  [x=>{x.applied.appliedAt='2026-10-30T03:00:59Z'},/R233 applied source/]]){const x=structuredClone(m);mutate(x);await assert.rejects(r233HostingPlan(x),pattern,String(mutate));}
+ const chat=j=>j.resource_changes.find(x=>x.address.includes('"chat"')).change,entry=(side,name)=>side.template[0].containers[0].env.find(x=>x.name===name);
+ const after=models=>j=>{entry(chat(j).after,'CHAT_MODELS_JSON').value=JSON.stringify(r233Settings(models));return j;},before=models=>j=>{entry(chat(j).before,'CHAT_MODELS_JSON').value=JSON.stringify(r233Settings(models));return j;};
+ for(const [edit,pattern] of [
+  // After: exactly Claude Opus 5.6 under its label; before: exactly the Claude Opus 5.5 menu.
+  [after({...r233Models,models:[...r108Models.models,...r233Models.models]}),/R233 plan CHAT_MODELS_JSON must list exactly Claude Opus 5.6 \(default\)/],
+  [after({...r233Models,default:'claude-opus-5-5'}),/R233 plan CHAT_MODELS_JSON must list exactly Claude Opus 5.6/],
+  [after({...r233Models,models:[{...r233Models.models[0],available:false}]}),/R233 plan CHAT_MODELS_JSON must list exactly Claude Opus 5.6/],
+  [after({...r233Models,models:[{...r233Models.models[0],label:'Claude Opus 5.5'}]}),/R233 plan CHAT_MODELS_JSON model must be exactly/],
+  [after(r108Models),/R233 plan may change only CHAT_MODELS_JSON in the chat env: adds nothing, removes nothing, changes nothing/],
+  [before(r102Models),/R233 plan CHAT_MODELS_JSON before must list exactly Claude Opus 5.5 \(default\)/],
+  [before(r233Models),/R233 plan may change only CHAT_MODELS_JSON in the chat env: .*changes nothing/],
+  [after({...r233Models,maxRounds:12}),/R233 plan CHAT_MODELS_JSON must list exactly/],
+  [after({...r233Models,seedChars:20000}),/R233 plan CHAT_MODELS_JSON may change only models and default/],
+  [j=>{entry(chat(j).after,'CHAT_MODELS_JSON').value_source=[{secret_key_ref:[{secret:'x',version:'1'}]}];return j;},/R233 plan CHAT_MODELS_JSON must list exactly/],
+  [j=>{entry(chat(j).after,'CHAT_RELAY_URL').value='http://10.148.0.9:8791/v1/chat/messages';return j;},/R233 plan may change only CHAT_MODELS_JSON in the chat env: .*changes CHAT_MODELS_JSON, CHAT_RELAY_URL/],
+  [j=>{chat(j).after.template[0].containers[0].image='old';return j;},/R233 plan may change only the chat image .*changes no image/],
+  [j=>{chat(j).after.template[0].timeout='600s';return j;},/R233 plan may change only the chat image .*template.0.timeout/],
+  [j=>{chat(j).after_unknown.template=[{containers:[{env:true}]}];return j;},/R233 plan env or resources unknown on chat/],
+  [j=>{const c=j.resource_changes.find(x=>x.address.includes('"read"')).change;c.actions=['update'];return j;},/R233 plan may update only the chat service, once: google_cloud_run_v2_service.runtime\["read"\]/],
+  [j=>{j.resource_changes.push({address:'google_storage_bucket.x',type:'google_storage_bucket',change:{actions:['create'],before:null,after:{name:'x'}}});return j;},/R233 plan may update only the chat service, once: google_storage_bucket.x/],
+  [()=>planJson([]),/R233 plan JSON must change the chat service/]]){
+  const x=structuredClone(m);await writePlanJson(x,root,r233PlanJson(edit),'plan-r233-edited.json');await assert.rejects(r233HostingPlan(x),pattern,String(pattern));}
+});
+test('R233 kind refuses another infrastructure set, another changed service and a migration',async t=>{
+ const {'infrastructure/production/tests/chat-service.tftest.hcl':_test,...noTest}=R233_FILES;
+ for(const [files,pattern] of [[noTest,/R233 infrastructure changes must be exactly infrastructure\/production\/chat-service.tf, infrastructure\/production\/tests\/chat-service.tftest.hcl \(the source changes infrastructure\/production\/chat-service.tf\)/],
+  [{...R233_FILES,'infrastructure/production/runtime.tf':'# x\n'},/R233 infrastructure changes must be exactly/],
+  [{...R233_FILES,'services/chat/service.mjs':'export const c=2;\n'},/R233 changed services must be exactly chat \(the source changes read, command, chat\)/],
+  [{...R233_FILES,'database/migrations/V173__x.sql':'-- v173\n'},/R233 exact V172 to V173/]]){const {m}=await r233Package(t,files);await assert.rejects(r233HostingPlan(m),pattern,String(pattern));}
+});
+test('chat model era: exactly Claude Opus 5.5 live up to R232 and exactly Claude Opus 5.6 from R233, in the R233 kind and both generic scopes',async t=>{
+ const relay=[{name:'CHAT_RELAY_URL',value:R102_CHAT_RELAY_URL}];
+ const check=(m,image,models)=>{const pinned=Object.fromEntries(Object.entries(m.applied.services).map(([role,x])=>[role,x.image]));
+  return hostingKind(m).live(m,{token:'t',request:chatLive(m,image).make({image:pinned,models,env:{chat:relay},vpc:{chat:r102ChatVpc},commandCpuIdle:true,chatCpuIdle:true}),readGithub:r074Readback(m).readGithub});};
+ {const {m,image}=await r233Package(t);
+  await check(m,image,r233Settings(r233Models));await assert.rejects(check(m,image,r233Settings(r108Models)),/R233 live chat models must be Claude Opus 5.6 only \(default\)/);
+  await assert.rejects(check(m,image,r233Models),/R233 live chat CHAT_MODELS_JSON must equal the planned value/);}
+ for(const [release,ok,no,name] of [['R232',r108Models,r233Models,'5.5'],['R234',r233Models,r108Models,'5.6']]){
+  const refused=new RegExp(release+' live chat models must be Claude Opus '+name.replace('.','\\.')+' only \\(default\\)');
+  const runtime=await genericRuntimePackage(t,{},release);assert.equal(hostingKind(runtime.m)?.kind,'generic');
+  await check(runtime.m,runtime.image,ok);await assert.rejects(check(runtime.m,runtime.image,no),refused);
+  const frontend=await genericFrontendPackage(t,release),live=models=>verifyGenericLivePackage(frontend.m,{token:'t',request:frontend.make({models}),readGithub:r074Readback(frontend.m).readGithub});
+  await live(ok);await assert.rejects(live(no),refused);
+ }
+ // A later generic chat settings change keeps Claude Opus 5.6 and cannot move the model.
+ const {m,root}=await genericRuntimePackage(t,{r105:{'infrastructure/production/chat-service.tf':'# x\n'}},'R234');m.plan.actions=['read.image','command.image','chat.image','chat.modelsJson'];
+ const plan=(from,to)=>planJson(['read','command','chat'],j=>{const c=j.resource_changes.find(x=>x.address.includes('chat')).change;c.before.template[0].containers[0].env.push({name:'CHAT_MODELS_JSON',value:JSON.stringify(from)});c.after.template[0].containers[0].env.push({name:'CHAT_MODELS_JSON',value:JSON.stringify(to)});return j;});
+ await writePlanJson(m,root,plan(r233Models,r233Settings(r233Models)),'r234-a.json');assert.equal((await genericHostingPlan(m)).site,site);
+ for(const [from,to] of [[r108Models,r233Models],[r233Models,r108Models],[r108Models,r233Settings(r108Models)]]){await writePlanJson(m,root,plan(from,to),'r234-b.json');await assert.rejects(genericHostingPlan(m),/R234 generic plan CHAT_MODELS_JSON must keep the models, the default and the current chat rule/);}
 });
 
 // R106 (chat writes): V118 and V119 (PROD 117 to 119, one grouped transaction, owner window mw_chat_owner_prod), SQL first,
