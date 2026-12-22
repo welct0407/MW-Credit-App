@@ -89,7 +89,7 @@ export const ENVIRONMENT_BAR_COLOURS={dev:'#e8710a',prod:'#d81b60'} as const;
 export const environmentBarColour=(environment:string)=>environment==='prod'?ENVIRONMENT_BAR_COLOURS.prod:ENVIRONMENT_BAR_COLOURS.dev;
 /** The chosen colour as stored (lowercase #rrggbb), else the environment colour (null is "Environment colour", and signed out). */
 export const barColour=(hex:unknown,environment:string)=>validThemeColour(hex)?hex:environmentBarColour(environment);
-/** usePwa.ts writes the environment colour on the meta it creates, so clearing the theme here restores it without knowing the build. */
+/** startTitleBar (usePwa.ts) writes the environment colour on the meta it creates, so clearing the theme here restores it without knowing the build. */
 export const BAR_ENVIRONMENT_ATTRIBUTE='data-environment-colour';
 
 type RootLike={style:{setProperty(name:string,value:string):void;removeProperty(name:string):unknown};setAttribute(name:string,value:string):void;removeAttribute(name:string):void};
@@ -97,7 +97,7 @@ type MetaLike={content:string;getAttribute(name:string):string|null};
 const documentRoot=():RootLike|null=>typeof document==='undefined'?null:document.documentElement;
 const documentBar=():MetaLike|null=>typeof document==='undefined'?null:document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
 /** Applies colour X (or clears every variable for null or an invalid value) on the root element, and sets the title bar meta when
- * there is one (it exists only on the canonical installed origin; the pre-render mirror runs before it is created). */
+ * there is one (it exists only on the canonical installed origin; the pre-render mirror runs just before it is created). */
 export function applyThemeColour(hex:string|null,root:RootLike|null=documentRoot(),bar:MetaLike|null=documentBar()){
  if(bar){const environment=bar.getAttribute(BAR_ENVIRONMENT_ATTRIBUTE);bar.content=validThemeColour(hex)?hex:(validThemeColour(environment)?environment:ENVIRONMENT_BAR_COLOURS.dev)}
  if(!root)return;
