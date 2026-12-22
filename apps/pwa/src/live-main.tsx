@@ -56,7 +56,7 @@ import {ownerOfflineRepository} from './owner-offline';
 import {OfflinePayments} from './OfflinePayments';
 import { ErrorReference, ListPlaceholder, LoadFailure, responseReference, type ReadFailure } from './ReadFailure';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { usePwa } from './usePwa';
+import {startTitleBar,usePwa} from './usePwa';
 import {useOnline} from './online-status';
 import { createRoot } from 'react-dom/client';
 import { initializeApp } from 'firebase/app';
@@ -87,6 +87,8 @@ const configuration=()=>liveConfiguration(import.meta.env);
 // V169: the persisted account's theme colour (its localStorage mirror) is painted before the first render; any doubt keeps
 // the environment look. The App applies the server value once preferences arrive and clears the variables on sign-out.
 try{const identity=persistedSessionIdentity(configuration().firebase.apiKey??'');if(identity)applyThemeColour(readThemeMirror(identity.uid))}catch{/* No colour: the environment look. */}
+// R237: the title bar takes that colour now, before DOMContentLoaded (see startTitleBar).
+startTitleBar();
 // R225: this device's Text Size is applied before the first render too (Default on any doubt).
 applyTextSize(readTextSize());
 const businessWorkspace=import.meta.env.VITE_COMMAND_MODE==='dev-owner-testing'||(applicationEnvironment==='prod'&&import.meta.env.VITE_COMMAND_MODE==='production-business');

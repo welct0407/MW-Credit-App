@@ -12,6 +12,18 @@ type InstallEvent = Event & {
 const canonical = import.meta.env.PROD && applicationEnvironment !== 'synthetic'
   && location.origin === canonicalAppOrigin;
 
+/** The installed window's title bar colour (the theme-color meta; applyThemeColour keeps it in step). R237: live-main.tsx calls this while
+ * the entry module runs, before DOMContentLoaded, and not from a React effect. Chrome repaints the window at DOMContentLoaded, with the
+ * manifest colour (raspberry in PROD) when there is no meta yet; a meta added between that moment and the first frame is not painted
+ * when it equals the colour of the page before the reload, so after an app update the bar stayed in the manifest colour (Windows). */
+export function startTitleBar() {
+  if (!canonical || document.querySelector('meta[name="theme-color"]')) return;
+  const theme = document.createElement('meta'); theme.name = 'theme-color';
+  theme.setAttribute(BAR_ENVIRONMENT_ATTRIBUTE, environmentBarColour(applicationEnvironment));
+  theme.content = barColour(document.documentElement.getAttribute(THEME_ATTRIBUTE), applicationEnvironment);
+  document.head.append(theme);
+}
+
 export function usePwa() {
   const safe=useAppUpdateSafe();
   const [resumeTick,setResumeTick]=useState(0),[retryPending,setRetryPending]=useState(false);
@@ -36,18 +48,6 @@ export function usePwa() {
   const chosenActivation = useRef<ServiceWorker | null>(null);
   const activationCleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => { activationCleanup.current?.(); chosenActivation.current = null; }, []);
-  // R232 B2: the title bar follows the account's theme colour (applyThemeColour keeps it in step); the pre-render mirror has
-  // already set <html data-theme-colour>, and with none ("Environment colour", signed out) it is the environment colour.
-  // R236: its own effect, before and apart from the startup check, which stops early offline or while a form is open: without
-  // the meta the installed window falls back to the manifest colour (raspberry in PROD) whatever colour was chosen.
-  useEffect(() => {
-    if (!canonical) return;
-    const theme = document.createElement('meta'); theme.name = 'theme-color';
-    theme.setAttribute(BAR_ENVIRONMENT_ATTRIBUTE, environmentBarColour(applicationEnvironment));
-    theme.content = barColour(document.documentElement.getAttribute(THEME_ATTRIBUTE), applicationEnvironment);
-    document.head.append(theme);
-    return () => theme.remove();
-  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one startup check per attempt (attempt is the retry trigger); reload is recreated every render
   useEffect(() => {
     if (!canonical) return;

@@ -103,16 +103,21 @@ test('without a device lease the app shows a plain Connecting card until Firebas
 
 // R236: the installed window paints its title bar from the theme-color meta and falls back to the manifest colour (orange in DEV,
 // raspberry in PROD) without one. The startup check stops early offline, so the meta must not depend on it.
+// R237: Chrome repaints that window at DOMContentLoaded, and after a reload it can skip a colour set later (the bar then stays in the
+// manifest colour although the meta is right), so every load must have the chosen colour by DOMContentLoaded.
 test('the title bar keeps the chosen theme colour after an upgrade and on an offline launch',async()=>{
  const{context,page,kpis}=await launch('#0b6e78');
  const titleBar=()=>page.evaluate(()=>[...document.querySelectorAll('meta[name="theme-color"]')].map(meta=>meta.getAttribute('content')));
  const release=()=>page.evaluate(()=>new Promise<string|null>(done=>{const worker=navigator.serviceWorker.controller;if(!worker)return done(null);const channel=new MessageChannel();channel.port1.onmessage=event=>done(event.data.version);worker.postMessage({type:'GET_BUILD_VERSION'},[channel.port2])})).catch(()=>null);
+ await context.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{(window as any).__barAtReady=document.querySelector('meta[name="theme-color"]')?.getAttribute('content')??null}));
+ const atReady=()=>page.evaluate(()=>(window as any).__barAtReady);
  try{
   await expect.poll(titleBar).toEqual(['#0b6e78']);
+  await page.reload();await expect(kpis).toBeVisible();expect(await atReady()).toBe('#0b6e78');
   const before=await release();fixture.setVersion('R236-upgrade');
   await page.reload();await expect.poll(async()=>{const now=await release();return now!==null&&now!==before},{timeout:15000}).toBe(true);
-  await expect(kpis).toBeVisible();await expect.poll(titleBar).toEqual(['#0b6e78']);
-  await context.setOffline(true);await page.reload();await expect(kpis).toBeVisible();
+  await expect(kpis).toBeVisible();await expect.poll(titleBar).toEqual(['#0b6e78']);expect(await atReady()).toBe('#0b6e78');
+  await context.setOffline(true);await page.reload();await expect(kpis).toBeVisible();expect(await atReady()).toBe('#0b6e78');
   expect(await titleBar()).toEqual(['#0b6e78']);
   // Reconnecting runs the startup check again: still one meta, still the chosen colour.
   await context.setOffline(false);await expect(page.locator('link[rel=manifest]')).toHaveCount(1);
