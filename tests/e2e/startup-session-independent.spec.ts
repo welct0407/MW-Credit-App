@@ -12,7 +12,7 @@ const borrower={id:'S-borrower',borrowerDisplayName:'SYNTHETIC session borrower'
 const dashboard={collection:{notPaid:0,partiallyPaid:0,overdue:0,longOverdue:0,fullyPaid:0},forecast:{},portfolio:{},incomeMtd:{},businessCashHeld:[]};
 const account=(localId:string)=>({users:[{localId,email:'synthetic@example.test',emailVerified:true,providerUserInfo:[]}]});
 async function repo(page:Page,owner:string,method:'authorized'|'list'|'purge'|'cached',argument?:unknown){return page.evaluate(async({issuer,owner,method,argument})=>{const repository=(window as any).__syntheticRepo({issuer,uid:owner});return method==='list'?repository.list(argument):method==='purge'?repository.purge(argument):method==='cached'?repository.readCachedResponse(argument):repository.authorized()},{issuer,owner,method,argument})}
-async function launch(){
+async function launch(themeColour:string|null=null){
  const context=await chromium.launchPersistentContext('',{headless:true,...(mobile?devices['Pixel 7']:devices['Desktop Chrome']),viewport:{width:390,height:900},args:fixtureLaunchArgs(fixture.port)});const page=await context.newPage();page.on('pageerror',e=>console.log('S synthetic pageerror: '+e.message));
  const now=Math.floor(Date.now()/1000),token=[{alg:'none',typ:'JWT'},{sub:uid,user_id:uid,aud:'clever-oasis-508610-n7',iss:issuer,iat:now,exp:now+3600,auth_time:now,email:'synthetic@example.test',email_verified:true,firebase:{sign_in_provider:'custom'}}].map(x=>Buffer.from(JSON.stringify(x)).toString('base64url')).join('.')+'.synthetic';
  // The account lookup Firebase makes before it reports a persisted user: held, then answered with `reply`.
@@ -24,7 +24,7 @@ async function launch(){
  await context.route('**/*',async r=>{const u=new URL(r.request().url());if(u.hostname==='dev-lm.mw-credit.com')return r.continue();
   if(u.hostname==='identitytoolkit.googleapis.com'){if(u.pathname.includes('signInWithCustomToken'))return r.fulfill(json({idToken:token,refreshToken:'synthetic-refresh',expiresIn:'3600',isNewUser:false}));if(lookup.held)await new Promise<void>(done=>lookup.waiting.push(done));return r.fulfill(json(lookup.reply.body,lookup.reply.status)).catch(()=>{})}
   if(u.hostname==='mw-credit-app-read-dev-test.run.app')return r.fulfill(json({ok:true,source:'dev',businessDate:'2026-10-09',items:[borrower],item:borrower,nextCursor:null,asOf:new Date().toISOString()}));
-  if(u.hostname==='mw-credit-app-command-dev-test.run.app'){if(r.request().method()!=='GET')return r.abort('failed');if(u.pathname==='/api/dashboard')return r.fulfill(json(dashboard,dashboardStatus));if(u.pathname==='/api/preferences')return r.fulfill(json({item:{id:'S-partner',version:'a'.repeat(64),language:'English',statementAccountId:null,statementDate:null},accounts:[],dates:[]}));return r.fulfill(json({ok:true,items:[],nextCursor:null}))}
+  if(u.hostname==='mw-credit-app-command-dev-test.run.app'){if(r.request().method()!=='GET')return r.abort('failed');if(u.pathname==='/api/dashboard')return r.fulfill(json(dashboard,dashboardStatus));if(u.pathname==='/api/preferences')return r.fulfill(json({item:{id:'S-partner',version:'a'.repeat(64),language:'English',statementAccountId:null,statementDate:null,themeColour},accounts:[],dates:[]}));return r.fulfill(json({ok:true,items:[],nextCursor:null}))}
   return r.abort()});
  await page.goto('https://dev-lm.mw-credit.com');assertServed(fixture);await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
  await page.evaluate(async()=>{const sdk=(window as any).__syntheticSdk;await sdk.fixtureSignIn(sdk.fixtureGetAuth(),'synthetic-custom-token')});
@@ -99,4 +99,23 @@ test('without a device lease the app shows a plain Connecting card until Firebas
   await expect(kpis).toBeVisible();await expect(page.locator('main .access-blocked')).toHaveCount(0);
   expect(reads.filter(path=>path==='/api/dashboard')).toHaveLength(1);
  }finally{release();await context.close()}
+});
+
+// R236: the installed window paints its title bar from the theme-color meta and falls back to the manifest colour (orange in DEV,
+// raspberry in PROD) without one. The startup check stops early offline, so the meta must not depend on it.
+test('the title bar keeps the chosen theme colour after an upgrade and on an offline launch',async()=>{
+ const{context,page,kpis}=await launch('#0b6e78');
+ const titleBar=()=>page.evaluate(()=>[...document.querySelectorAll('meta[name="theme-color"]')].map(meta=>meta.getAttribute('content')));
+ const release=()=>page.evaluate(()=>new Promise<string|null>(done=>{const worker=navigator.serviceWorker.controller;if(!worker)return done(null);const channel=new MessageChannel();channel.port1.onmessage=event=>done(event.data.version);worker.postMessage({type:'GET_BUILD_VERSION'},[channel.port2])})).catch(()=>null);
+ try{
+  await expect.poll(titleBar).toEqual(['#0b6e78']);
+  const before=await release();fixture.setVersion('R236-upgrade');
+  await page.reload();await expect.poll(async()=>{const now=await release();return now!==null&&now!==before},{timeout:15000}).toBe(true);
+  await expect(kpis).toBeVisible();await expect.poll(titleBar).toEqual(['#0b6e78']);
+  await context.setOffline(true);await page.reload();await expect(kpis).toBeVisible();
+  expect(await titleBar()).toEqual(['#0b6e78']);
+  // Reconnecting runs the startup check again: still one meta, still the chosen colour.
+  await context.setOffline(false);await expect(page.locator('link[rel=manifest]')).toHaveCount(1);
+  expect(await titleBar()).toEqual(['#0b6e78']);
+ }finally{await context.close()}
 });

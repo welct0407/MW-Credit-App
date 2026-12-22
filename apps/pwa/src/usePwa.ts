@@ -36,6 +36,18 @@ export function usePwa() {
   const chosenActivation = useRef<ServiceWorker | null>(null);
   const activationCleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => { activationCleanup.current?.(); chosenActivation.current = null; }, []);
+  // R232 B2: the title bar follows the account's theme colour (applyThemeColour keeps it in step); the pre-render mirror has
+  // already set <html data-theme-colour>, and with none ("Environment colour", signed out) it is the environment colour.
+  // R236: its own effect, before and apart from the startup check, which stops early offline or while a form is open: without
+  // the meta the installed window falls back to the manifest colour (raspberry in PROD) whatever colour was chosen.
+  useEffect(() => {
+    if (!canonical) return;
+    const theme = document.createElement('meta'); theme.name = 'theme-color';
+    theme.setAttribute(BAR_ENVIRONMENT_ATTRIBUTE, environmentBarColour(applicationEnvironment));
+    theme.content = barColour(document.documentElement.getAttribute(THEME_ATTRIBUTE), applicationEnvironment);
+    document.head.append(theme);
+    return () => theme.remove();
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one startup check per attempt (attempt is the retry trigger); reload is recreated every render
   useEffect(() => {
     if (!canonical) return;
@@ -44,12 +56,7 @@ export function usePwa() {
     setStartup('checking');startupReload.current=false;
     const manifest = document.createElement('link'); manifest.rel = 'manifest'; manifest.href = '/manifest.webmanifest';
     const touch = document.createElement('link'); touch.rel = 'apple-touch-icon'; touch.href = '/icons/apple-touch-icon.png';
-    // R232 B2: the title bar follows the account's theme colour (applyThemeColour keeps it in step); the pre-render mirror has
-    // already set <html data-theme-colour>, and with none ("Environment colour", signed out) it is the environment colour.
-    const theme = document.createElement('meta'); theme.name = 'theme-color';
-    theme.setAttribute(BAR_ENVIRONMENT_ATTRIBUTE, environmentBarColour(applicationEnvironment));
-    theme.content = barColour(document.documentElement.getAttribute(THEME_ATTRIBUTE), applicationEnvironment);
-    document.head.append(manifest, touch, theme);
+    document.head.append(manifest, touch);
     const display = matchMedia('(display-mode: standalone)');
     const checkDisplay = () => setStandalone(display.matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
     checkDisplay(); display.addEventListener('change', checkDisplay);
@@ -128,7 +135,7 @@ export function usePwa() {
       document.addEventListener('visibilitychange', checkOnResume);
     } else {setUnavailable(true);setStartup('error');}
     return () => {
-      disposed = true;clearTimeout(startupActivationTimer); startupReload.current=false; manifest.remove(); touch.remove(); theme.remove();
+      disposed = true;clearTimeout(startupActivationTimer); startupReload.current=false; manifest.remove(); touch.remove();
       display.removeEventListener('change', checkDisplay);
       window.removeEventListener('beforeinstallprompt', beforeInstall); window.removeEventListener('appinstalled', installed);
       navigator.serviceWorker?.removeEventListener('controllerchange', changed);
