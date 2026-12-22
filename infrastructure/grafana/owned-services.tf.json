@@ -1534,7 +1534,37 @@
         "lifecycle": {
           "prevent_destroy": true
         },
-        "disable_provenance": true
+        "disable_provenance": false,
+        "policy": [
+          {
+            "contact_point": "Home Alerts (email)",
+            "continue": true,
+            "group_by": [
+              "alertname"
+            ],
+            "matcher": [
+              {
+                "label": "team",
+                "match": "=",
+                "value": "home-unifi"
+              }
+            ]
+          },
+          {
+            "contact_point": "MW Performance IRM",
+            "continue": false,
+            "group_by": [
+              "alertname"
+            ],
+            "matcher": [
+              {
+                "label": "team",
+                "match": "=",
+                "value": "home-unifi"
+              }
+            ]
+          }
+        ]
       }
     }
   }
