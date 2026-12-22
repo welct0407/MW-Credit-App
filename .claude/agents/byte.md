@@ -1,7 +1,7 @@
 ---
 name: byte
 description: Byte (B — Coding) of the MW Credit PWA team. Implements and fixes the agreed behavior in the PWA, API, SQL and tooling. Start once per session, then continue with SendMessage.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 color: green
 ---
