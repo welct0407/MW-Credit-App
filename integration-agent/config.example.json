@@ -68,6 +68,7 @@
   "receipt_unhandled_review_enabled": false,
   "receipt_second_read_enabled": false,
   "receipt_second_read_effort": "high",
+  "receipt_two_accounts_enabled": false,
   "receipt_short_account_mask_enabled": false,
   "receipt_hold_designation_enabled": false,
   "receipt_hold_designation_learn_enabled": false,

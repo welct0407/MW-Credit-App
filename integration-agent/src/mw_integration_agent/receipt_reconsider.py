@@ -42,7 +42,7 @@ def requeue(db,job,detail,review,url='',fresh_extraction=True):
             detail=? WHERE id=? AND status=?''',('VALIDATED' if 'receipt' in result else 'PENDING',url or '',detail,job['id'],job['status'])).rowcount
         if changed!=1:raise ConfigurationError('RECONSIDERATION_NOT_ELIGIBLE')
         if 'receipt' not in result and fresh_extraction:
-            result.pop('extraction',None)
+            result.pop('extraction',None);result.pop('accounts_read',None)  # R235: a fresh reading may be followed by a second one
             db.execute('UPDATE receipt_jobs SET result=? WHERE id=?',(json.dumps(result),job['id']))
     return 'VALIDATED' if 'receipt' in result else 'PENDING'
 

@@ -38,7 +38,7 @@ None.
 ## Remaining work
 Done: merged, deployed to DEV and PROD and Released on 22 December 2026 (records below). Still open:
 - Not observed: the first real slip under the new rules (a referrer's slip, a second account, a file, a second reading). The first ones should be read in the Review page and the agent journal.
-- Owner: the saved payer-name clean-up awaits the owner's review of the exact list; the owner may add the second service account to the one group now that the rules are live; the three Muse prompt changes are the owner's.
+- Owner: the saved payer-name clean-up is done (record below); the owner may add the second service account to the one group now that the rules are live; the three Muse prompt changes are the owner's.
 - Owner acceptance of R234 and the earlier releases.
 - Accepted drift: `component-versions.mjs derive` lists the API read, command and chat services as R234 (changed) only because `services/chat/assets/schema-digest.json` changed (`"migration"` 172 to 173, no behaviour), and Grafana dashboards as R234 (changed) because of PR #494 (source adoption of the live alert routes, no dashboard change). Neither was deployed; the services pick the digest up at their next deploy and the inventory shows what is live.
 
@@ -58,6 +58,11 @@ Schema V173 and the integration agent (code and configuration); read, command, c
 - Verification (read-only): the live masters read 57 borrowers with linked accounts, 4 of them with a second account; the conversation-poll, receipt-cycle, audit-relay, group-chat-summary and email-retry heartbeats COMPLETED on `2add294`; no error-level host log; `mw-resource-health` 13:23:44Z all healthy, `webhook_code_version` `2add2949`.
 - Not verified: no slip had arrived since activation when checked, so the first live slip under the new rules is not observed.
 - Not deployed: the read, command and chat services (accepted drift, see Remaining work). No payment, forced notification, mail or DM.
+
+## PROD saved payer-name clean-up (main session, 22 December 2026 UTC)
+Owner approval after seeing the exact list: "go ahead to remove those 9 saved names". One transaction at 14:09:52Z on `loan_manager_prod` removed 9 payer lines (names of a partner, an account holder of ours, a referrer or another borrower) from `"Communication Name"` of 6 borrowers; each row had to hold the reviewed text exactly, all other borrower rows were compared unchanged, and the audit triggers stayed on. One borrower now has no saved name and learns it from the next accepted slip. Restore point: the PROD backup above; the before and after values are in the session's private folder and in the row audit.
+- Replay of 662 saved slip readings with the names removed: no slip that was recognised now asks; 17 that asked are recognised, 9 as the right borrower and 8 as the partner's own outgoing transfers, which the outgoing rule ignores before this step.
+- Known gap (not changed): the outgoing rule needs both printed numbers with ours first. If the reading misses the sender's number on a transfer in an account holder's name, the slip is processed as a payment; the removed names used to stop some of these by accident.
 
 ## Tag record (Dewey, 22 December 2026)
 Tag `R234` (annotated, object `fb168fe95980d6d68d6612ff12bc92a5ce4b2022`) on `2add2949b7fbbec3ff0acc265a397d8eb01b6e88`, created by the Release tag workflow ([run 51068848672](https://github.com/welct0407/MW-Credit-App/actions/runs/51068848672)).
