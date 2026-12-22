@@ -256,9 +256,9 @@ Both page through contact point MW Performance IRM and link to the `mw-agent` da
 
 Order of activation (as done for R234): apply schema V173 first (the agent role reads four columns of `public.borrower_ig_accounts`; see [PostgreSQL operations](POSTGRESQL_OPERATIONS.md#agent-read-of-linked-instagram-accounts-v173-r234)), deploy the package, then turn each switch on as a configuration-only change after a configuration backup (`config-only-change.py apply --tag <tag> --config <new config.json>`). Real usernames and partner ids live only in the private configuration. Rollback is `config-only-change.py restore --tag r234-people` or setting the switches back to false; with `receipt_people_rules_enabled` off the agent never reads the table. Second-reading attempts are written to the job (`second_read`), so a slip is read twice at most.
 
-## From and to accounts switch (R235, not deployed)
+## From and to accounts switch (R235, live in PROD)
 
-`receipt_two_accounts_enabled` (strict boolean, default off in code and in `config.example.json`, reported by `check`; catalogue revision unchanged, no migration) needs `receipt_extraction_provider` `claude` and `receipt_outgoing_ignore_enabled`. After the package is deployed, back up the live config and apply the key with `config-only-change.py apply --tag r235-accounts --config <new config.json>`; roll back with `restore --tag r235-accounts`. Rules: [Receipts](RECEIPTS.md#from-and-to-accounts-on-every-slip-r235-open-not-deployed).
+`receipt_two_accounts_enabled` (strict boolean, default off in code and in `config.example.json`, reported by `check`; catalogue revision unchanged, no migration) needs `receipt_extraction_provider` `claude` and `receipt_outgoing_ignore_enabled`. Live in PROD since 22 December 2026 (package `d6c236fb`), applied with `config-only-change.py apply --tag r235-accounts --config <new config.json>`; roll back with `restore --tag r235-accounts`. Rules: [Receipts](RECEIPTS.md#from-and-to-accounts-on-every-slip-r235-live-in-prod).
 
 ## Short account mask switch (R192)
 
