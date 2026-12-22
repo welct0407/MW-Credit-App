@@ -24,7 +24,7 @@ On R236 the owner's installed app (Windows, Chrome 159) still went back to raspb
 
 ## Not run
 - The owner's own computer: the window runs were on Linux with the same Chrome version.
-- WebKit projects and the wide browser suite (the pull request's run covers them).
+- WebKit projects and the wide browser suite locally; the pull request's run passed them.
 - The six workers were not started: a small fix, done directly.
 
 ## Recovery
@@ -34,4 +34,22 @@ Revert this commit. No data, SQL, service or setting is involved.
 None.
 
 ## Remaining work
-Merge, then DEV and PROD Hosting deployment when the owner approves.
+Owner acceptance on the Windows app.
+
+## DEV deployment, 22 December 2026 (UTC)
+Hosting only, from a clean clone at `main` `281c2ee3` (merge of PR #502; tree identical to the tested head `d22878f9`). Every setting in the build equals the live DEV bundle; the env file was deleted after the build. dev-lm and web.app serve R237, `sw.js` is no-store. In a signed-out Chromium profile the `theme-color` meta is present at `DOMContentLoaded`, online and on an offline reload.
+
+## PROD promotion record, 22 December 2026 (UTC)
+PWA Hosting only, approved by the owner in chat ("Release R237 to PROD"). Schema, services, jobs, infrastructure and the integration agent unchanged.
+- Freeze: `main` `281c2ee31ba84b3b38061b7ab6fae0d555560239`; baseline R236 `3523fff7`. Runtime files that differ: `live-main.tsx`, `usePwa.ts` and comments in `theme-colour.ts`.
+- CI evidence: Development checks run 51118202616 on `d22878f9` (check and e2e 1 to 3, all WebKit shards), terraform from run 50989816822 and Database migrations run 51064932256, all with input hashes equal to the package commit. Attempt 1 failed in one iPad job: the package download stalled twice before any test ran. Its one re-run passed.
+- Database: read-only readback of `loan_manager_prod`, head V173, 173 rows, all successful. No backup needed.
+- Runner: `deploy-business-hosting.mjs` (generic-v1, frontend-only), `--check` then `--apply`, both exit 0; 19 files. Pins and rollback are in the [Environment inventory](../project/Documents/Environment_Inventory.md#firebase-hosting).
+- Verification: lm.mw-credit.com and web.app serve R237; `sw.js` no-store; manifest colour unchanged; five service revisions unchanged; no service ERROR logs. In a signed-out profile the meta was missing at `DOMContentLoaded` on R236 minutes before and is present on R237.
+- Not done: a signed-in PROD session, or an installed window on the owner's computer.
+
+## Tag record
+Tag `R237` on `281c2ee31ba84b3b38061b7ab6fae0d555560239`, created by the Release tag workflow ([run 51124036713](https://github.com/welct0407/MW-Credit-App/actions/runs/51124036713)).
+
+## Closure records
+R237 Released, R238 Open, next unused R239. Deleted under the retention rule: `integration-agent/Change Logs/CHANGE_NOTES_R234_SLIP_RECOGNITION_2026-12-22.md` (links now point to commit `281c2ee3`). Component versions rendered from the tag.
