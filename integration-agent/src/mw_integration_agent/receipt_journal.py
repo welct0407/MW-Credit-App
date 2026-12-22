@@ -20,7 +20,7 @@ def batch_hints(batch,sender,stamp,message_id):
 
 class ReceiptJournal:
     def __init__(self,path,config=None):
-        self.db=state_connect(path,config)
+        self.db=state_connect(path,config);self.config=config
         if is_postgres(self.db):
             return
         self.db.row_factory=sqlite3.Row
@@ -45,6 +45,14 @@ class ReceiptJournal:
         if 'source' not in {r[1] for r in self.db.execute('PRAGMA table_info(receipt_jobs)')}:
             self.db.execute('ALTER TABLE receipt_jobs ADD COLUMN source TEXT')
 
+    def arrival(self,attachment):
+        """(status, detail) of a new webhook job: a picture is read; R234: a file waits for the worker, which
+        shows it to the Reviewer unless one of our own accounts sent it (receipt_run.process); else ignored."""
+        from .receipt_people import unhandled_on
+        if attachment['url']:return 'PENDING',''
+        if attachment.get('type')=='file' and unhandled_on(self.config):return 'PENDING','RECEIPT_SENT_AS_FILE'
+        return 'IGNORED',''
+
     def ingest(self,ingress,cutoff):
         if is_postgres(self.db):
             return self._ingest_postgres(cutoff)
@@ -61,9 +69,8 @@ class ReceiptJournal:
                 for index,attachment in enumerate(attachments or [{'url':''}]):
                     key=hashlib.sha256(f"{row['message_id']}:{index}".encode()).hexdigest()
                     self.db.execute('''INSERT OR IGNORE INTO receipt_jobs
-                        (id,message_id,sender_id,url,status,created_at,source,result) VALUES (?,?,?,?,?,?,?,?)''',
-                        (key,row['message_id'],row['sender_id'],attachment['url'],
-                         'PENDING' if attachment['url'] else 'IGNORED',time.time(),
+                        (id,message_id,sender_id,url,status,detail,created_at,source,result) VALUES (?,?,?,?,?,?,?,?,?)''',
+                        (key,row['message_id'],row['sender_id'],attachment['url'],*self.arrival(attachment),time.time(),
                          source('webhook',row['message_id'],index,row['sender_id'],row['event_timestamp'],row['captured_at']),hints))
                 self.db.execute('UPDATE receipt_cursor SET value=? WHERE id=1',(row['rowid'],))
 
@@ -84,8 +91,8 @@ class ReceiptJournal:
                     for index,attachment in enumerate(attachments or [{'url':''}]):
                         key = hashlib.sha256(f'{message_id}:{index}'.encode()).hexdigest()
                         self.db.execute('''INSERT OR IGNORE INTO receipt_jobs
-                            (id,message_id,sender_id,url,status,created_at,source,result) VALUES (?,?,?,?,?,?,?,?)''',
-                            (key,message_id,sender,attachment['url'],'PENDING' if attachment['url'] else 'IGNORED',time.time(),
+                            (id,message_id,sender_id,url,status,detail,created_at,source,result) VALUES (?,?,?,?,?,?,?,?,?)''',
+                            (key,message_id,sender,attachment['url'],*self.arrival(attachment),time.time(),
                              source('webhook',message_id,index,sender,stamp,captured),hints))
                     state = 'DONE'
                 conn.execute('UPDATE runtime.ingress_work SET state=%s,updated_at=clock_timestamp() WHERE message_id=%s',(state,message_id))

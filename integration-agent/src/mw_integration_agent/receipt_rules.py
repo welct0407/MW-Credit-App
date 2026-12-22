@@ -11,7 +11,7 @@ from .config import ConfigurationError
 from .graph_email import valid_email
 from .payer_name import best, display, lines
 
-__all__ = ['BANGKOK', 'ReceiptInvalid', 'username', 'borrower_for', 'account_pattern', 'account_tail', 'match_account',
+__all__ = ['BANGKOK', 'ReceiptInvalid', 'username', 'usernames_of', 'borrower_for', 'account_pattern', 'account_tail', 'match_account',
            'validate_receipt', 'outgoing_transfer', 'recipients', 'summary']
 
 
@@ -32,9 +32,14 @@ def username(value):
     return str(value or '').strip().lstrip('@').casefold()
 
 
+def usernames_of(borrower):
+    """The borrower's Instagram usernames: the primary and, when the masters carry them (R234), the linked accounts."""
+    return {username(borrower['username']), *(username(n) for n in borrower.get('linked') or [])} - {''}
+
+
 def borrower_for(profile, borrowers):
     name = username(profile.get('username'))
-    matches = [b for b in borrowers if name and username(b['username']) == name]
+    matches = [b for b in borrowers if name and name in usernames_of(b)]
     if len(matches) != 1 or matches[0]['enabled'] is not True:
         raise ReceiptInvalid('BORROWER_NOT_UNIQUELY_ENABLED')
     return matches[0]
@@ -145,31 +150,25 @@ def validate_receipt(value, accounts, today=None, short=False):
             'payer_name':display(value.get('payer_name'))}
 
 
-def outgoing_transfer(value, accounts, senders, others=(), short=False):
-    """R177: True only when a slip is certainly our own outgoing transfer (sent FROM one of our cash accounts), so it is no
-    incoming payment. Every condition must hold; anything else, an exception included, is False (today's behaviour):
+def outgoing_transfer(value, accounts, senders, short=False):
+    """R177: True only when a slip is certainly money leaving one of our own cash accounts, so it is no incoming payment.
+    Every condition must hold; anything else, an exception included, is False (the slip is processed):
     1. a confirmed payment receipt;
-    2. 2 to 5 printed numbers, exactly one of our active accounts fits them, the number that fits it is printed first (the
-       sender), and no later number fits any of our accounts, active or not;
-    3. `senders` ({cash account id: payer lines of its holder}) has lines for that account and the slip's payer name is an
-       exact 'match' of one (near or unknown is not);
-    4. the slip's payer name neither matches nor nears any of `others` (payer lines texts of the borrowers the slip could
-       be from: the context borrower, or every candidate of a weak context).
+    2. 2 to 5 printed numbers, and the first (the sender) fits one or more of our active accounts;
+    3. `senders` ({cash account id: payer lines of its holder}) has lines for such an account and the slip's payer name is
+       an exact 'match' of one (near or unknown is not).
+    R234 (owner, 22 December 2026): whose name is saved on a borrower no longer matters (a holder's name saved there made
+    loan payouts look like payments), and a transfer to another of our own accounts is ignored too.
     R192: `short` is the same short-mask relaxation as validate_receipt, so a short-printed sender is still recognised."""
     try:
         if value.get('is_payment_receipt') is not True or value.get('transfer_successful') is not True:
             return False
-        numbers = value.get('account_numbers')
-        if not isinstance(numbers, list) or not 2 <= len(numbers) <= 5 or any(not isinstance(n, str) for n in numbers):
+        numbers, slip = value.get('account_numbers'), value.get('payer_name')
+        if (not isinstance(numbers, list) or not 2 <= len(numbers) <= 5 or any(not isinstance(n, str) for n in numbers)
+                or not isinstance(slip, str) or not isinstance(senders, dict)):
             return False
-        account = match_account(numbers, accounts, short=short)
-        if not account_fits(numbers[0], account, short=short) or any(account_fits(n, a, short=short) for n in numbers[1:] for a in accounts):
-            return False
-        holder = lines(senders.get(account['id'])) if isinstance(senders, dict) else []
-        slip = value.get('payer_name')
-        if not holder or not isinstance(slip, str) or best(holder, slip) != 'match':
-            return False
-        return all(best(lines(text), slip) is None for text in others)
+        return any(a['active'] is True and account_fits(numbers[0], a, short=short) and best(lines(senders.get(a['id'])), slip) == 'match'
+                   for a in accounts)
     except Exception:
         return False
 

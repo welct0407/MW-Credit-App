@@ -7,10 +7,11 @@ import time
 from datetime import datetime,timedelta
 from pathlib import Path
 
+from . import receipt_people as people
 from .config import ConfigurationError, cutoff_ts, load_json
 from .instagram import Instagram
 from .receipt_journal import ReceiptJournal
-from .receipt_rules import username
+from .receipt_rules import username, usernames_of
 from .receipt_master import masters
 from .receipt_run import controls
 
@@ -95,7 +96,7 @@ POLL_TABLES_SQLITE='''CREATE TABLE IF NOT EXISTS conversation_poll_state
 
 def enabled_usernames(master):
     """The normalised Instagram usernames of AI-enabled borrowers (the poll's eligibility set)."""
-    return {username(b['username']) for b in master['borrowers'] if b['enabled'] is True and username(b['username'])}
+    return {name for b in master['borrowers'] if b['enabled'] is True for name in usernames_of(b)}
 
 
 def scan(config,api,master,journal,now=None,day=None,recheck=None):
@@ -200,6 +201,11 @@ def recheck_ignored(config,api,master,db,conversation,newly,now):
     slips=[(m,ts) for m,ts in reversed(history_since(api,config,conversation,since,now))
            if str(m.get('from',{}).get('id','')) in senders and m.get('attachments',{}).get('data')]
     if not slips:return 0
+    if people.rules_on(config):
+        # R234: who the members are decides here too (a newly enabled referrer's slip is the group borrower's payment).
+        context=scope(config,master,participants,enabled_usernames(master),conversation_messages(conversation))
+        items=[(m,ts,*classify(config,master,participants,context,m,ts)) for m,ts in slips]
+        return promote(db,cid,[item for item in items if item[2] in JOB_OUTCOMES],now,since)['jobs']
     payer_cutoff,group_ids=group_context(config,master,participants)
     return promote(db,cid,[(m,ts,'BORROWER',group_evidence(payer_cutoff,group_ids,ts)) for m,ts in slips],now,since)['jobs']
 
@@ -252,9 +258,15 @@ def promote(db,cid,items,now,since,by_time=True):
 JOB_OUTCOMES=('BORROWER','FORWARDED','CANDIDATES','SENDER','UNIDENTIFIED')
 
 
-def scope(config,master,participants,enabled):
+def conversation_messages(conversation):
+    history=conversation.get('messages')
+    data=history.get('data') if isinstance(history,dict) else None
+    return data if isinstance(data,list) else []
+
+
+def scope(config,master,participants,enabled,messages=()):
     """Per-conversation inputs of classify: allowed sender ids, the C4' group evidence and, from payer_name_cutoff,
-    the group's enabled borrower ids (R151 UNIDENTIFIED narrowing)."""
+    the group's enabled borrower ids (R151 UNIDENTIFIED narrowing). R234 seen: borrowers who wrote (messages) but are not listed."""
     business=str(config['instagram_account_id'])
     allowed={str(p['id']) for p in participants if username(p.get('username')) in enabled}
     allowed.discard(business)
@@ -263,7 +275,22 @@ def scope(config,master,participants,enabled):
     if payer_cutoff is not None:
         from .receipt_identity import group_borrowers
         members=sorted(b['id'] for b in group_borrowers(master,[p for p in participants if str(p.get('id',''))!=business]))
-    return {'allowed':allowed,'enabled':enabled,'payer_cutoff':payer_cutoff,'group_ids':group_ids,'members':members}
+    seen=people.seen_borrowers(config,master,participants,messages) if people.rules_on(config) and len(participants)>2 else []
+    return {'allowed':allowed,'enabled':enabled,'payer_cutoff':payer_cutoff,'group_ids':group_ids,'members':members,'seen':seen}
+
+
+FILE_REASON='RECEIPT_SENT_AS_FILE'
+
+
+def file_slip(item):
+    """R234: an attachment that may be a slip sent as a file: an image or a PDF without the picture Instagram shows."""
+    if not isinstance(item,dict) or item.get('image_data') or item.get('video_data') or not item.get('file_url'):return False
+    kind=str(item.get('mime_type') or '').lower()
+    return kind.startswith('image/') or kind in ('application/pdf','application/octet-stream')
+
+
+def has_file(message):
+    return any(file_slip(item) for item in message.get('attachments',{}).get('data',[]))
 
 
 def has_image(message):
@@ -279,7 +306,10 @@ def classify(config,master,participants,context,message,ts,read=(),position=0):
     sender=str(message.get('from',{}).get('id',''))
     payer_cutoff=context['payer_cutoff']
     payer_time=payer_cutoff is not None and ts>=payer_cutoff
+    if people.rules_on(config) and payer_time and len(participants)>2 and ts>=cutoff_ts(config,'receipt_forwarding_cutoff'):
+        return classify_people(config,master,participants,context,message,ts,read,position)
     if sender in context['allowed']:
+        if people.rules_on(config) and len(participants)<=2:return 'BORROWER',json.dumps({'direct':True})
         return 'BORROWER',group_evidence(payer_cutoff,context['group_ids'],ts)
     if config.get('receipt_forwarding_enabled') is True:
         from .receipt_identity import forwarded_borrower,forwarded_candidates
@@ -314,6 +344,44 @@ def classify(config,master,participants,context,message,ts,read=(),position=0):
     return 'IGNORED',None
 
 
+def classify_people(config,master,participants,context,message,ts,read,position):
+    """R234: (outcome, evidence) of one group message under receipt_people.decide; the outcome names are unchanged."""
+    source=message.get('from') or {};sender=str(source.get('id',''))
+    if not sender:return 'IGNORED',None
+    seen=context.get('seen') or []
+    decision=people.decide(config,master,participants,sender,source.get('username') or '',seen)
+    outcome,borrower=decision['outcome'],decision['borrower']
+    if outcome=='BORROWER':return outcome,group_evidence(context['payer_cutoff'],context['group_ids'],ts)
+    if outcome=='SENDER':
+        return outcome,json.dumps({'sender_borrower_id':borrower['id'],'sender_username':username(source.get('username'))})
+    if outcome=='UNIDENTIFIED':
+        if not (has_image(message) or (people.unhandled_on(config) and has_file(message))):return 'IGNORED',None
+        return outcome,json.dumps({'unidentified_sender':True,'group_borrower_ids':context['members'] or []})
+    if outcome=='IGNORED':return outcome,None
+    evidence={'people_rules':True,'poster':decision['poster']}
+    if seen:evidence['seen_usernames']=seen
+    if sender not in {str(p.get('id','')) for p in participants}:evidence['sender_username']=username(source.get('username'))
+    if outcome=='FORWARDED':return outcome,json.dumps({'forwarded_borrower_id':borrower['id'],**evidence})
+    evidence['candidate_borrower_ids']=sorted(b['id'] for b in decision['candidates'])
+    # R095 hint, as in classify: the poster's immediately next message of this same read, a text within 60 s.
+    from .receipt_identity import hint_texts,next_hint
+    texts=hint_texts(next_hint(list(read),position)) if read else []
+    if texts:evidence['hint_texts']=texts
+    return outcome,json.dumps(evidence,ensure_ascii=False)
+
+
+# R234: a group read for the first time only because of the people rules starts this far back, never at the poll cutoff.
+FIRST_READ_SECONDS=2*86400
+
+
+def unread_group(config,conversation,participants):
+    """R234: a group without any known borrower whose newest messages hold a picture or a file from somebody else."""
+    if not people.unhandled_on(config) or len(participants)<=2:return False
+    ours=people.service_names(config)
+    return any(isinstance(m,dict) and (has_image(m) or has_file(m)) and username((m.get('from') or {}).get('username')) not in ours
+               for m in conversation_messages(conversation))
+
+
 def named_sender(config,conversation,enabled):
     """R151 eligibility without an extra read: a first-page message whose sender username is an enabled borrower."""
     history=conversation.get('messages')
@@ -339,7 +407,7 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
     allowed.discard(str(config['instagram_account_id']))
     # R151: a group is also scanned when Instagram dropped its borrower from participants but a first-page message
     # names an enabled borrower as its sender.
-    if not allowed and not named_sender(config,conversation,enabled):
+    if not allowed and not named_sender(config,conversation,enabled) and not unread_group(config,conversation,participants):
         # R146: a group whose last subject was disabled is no longer scanned; a group with a state row still gets the
         # marker when its subjects changed, so its summary rows are pruned.
         if summary is not None and conversation.get('id') in summary['known']:
@@ -348,10 +416,13 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
         return 0,0,False
     cid=conversation['id']
     # R095: the C4' group evidence (group_context; R119 shares it with recheck_ignored); R151 classify.
-    context=scope(config,master,participants,enabled)
     prior=db.execute('SELECT checked_through FROM conversation_poll_state WHERE conversation_id=?',(cid,)).fetchone()
     since=cutoff if day else max(cutoff,(prior[0]-300) if prior else cutoff)
+    if people.rules_on(config) and not day and prior is None:
+        primaries={username(b['username']) for b in master['borrowers'] if b['enabled'] is True}-{''}
+        if not any(username(p.get('username')) in primaries for p in participants):since=max(since,now-FIRST_READ_SECONDS)
     found=history_since(api,config,conversation,since,now)
+    context=scope(config,master,participants,enabled,conversation_messages(conversation)+[m for m,_ in found])
     added=images=0
     # Cursor and job reservations commit together. A failed read never advances this cursor.
     with db:
@@ -382,9 +453,19 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
             if outcome not in JOB_OUTCOMES:continue
             for index,item in enumerate(items):
                 url=item.get('image_data',{}).get('url')
-                if not url:continue
+                filed=not url and people.unhandled_on(config) and file_slip(item)
+                if not url and not filed:continue
                 key=hashlib.sha256(f"{message['id']}:{index}".encode()).hexdigest()
                 from .receipt_archive import source
+                if filed:
+                    # R234: never read or posted; it is shown to the Reviewer, who opens the chat.
+                    owner=people.person((message.get('from') or {}).get('username'),master)
+                    if owner:evidence=json.dumps({'sender_borrower_id':owner['id'],**json.loads(evidence or '{}')},ensure_ascii=False)
+                    db.execute('''INSERT OR IGNORE INTO receipt_jobs
+                      (id,message_id,sender_id,url,status,detail,created_at,result,source) VALUES (?,?,?,'','REVIEW',?,?,?,?)''',
+                      (key,message['id'],sender,FILE_REASON,now,evidence,
+                       source('poll',message['id'],index,sender,ts,now,cid,item.get('id'))))
+                    continue
                 images+=db.execute('''INSERT OR IGNORE INTO receipt_jobs
                   (id,message_id,sender_id,url,status,created_at,result,source) VALUES (?,?,?,?,'PENDING',?,?,?)''',
                   (key,message['id'],sender,url,now,evidence,
@@ -422,7 +503,7 @@ def reprocess_ignored(config,api,master,db,conversation_id,suffix=None,now=None)
     participants=peers.get('data')
     if not isinstance(participants,list):raise ConfigurationError('POLL_PARTICIPANTS_MISSING')
     # The poll's own eligibility gate (capture_conversation).
-    enabled=enabled_usernames(master);context=scope(config,master,participants,enabled)
+    enabled=enabled_usernames(master);context=scope(config,master,participants,enabled,conversation_messages(conversation))
     if not context['allowed'] and not named_sender(config,conversation,enabled):return {**result,'status':'not_eligible'}
     target=None
     if suffix is not None:

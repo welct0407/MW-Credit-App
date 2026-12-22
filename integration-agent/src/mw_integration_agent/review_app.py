@@ -462,7 +462,8 @@ def hold_item(run,job,live,now):
     from .hold_reply import archived,designation_open,preferred_ids,saved
     from .receipt_hold import event_key,held_layout
     job=dict(job);result=saved(job);people={b['id']:b for b in live.get('borrowers',[])}
-    borrower=result.get('borrower') if isinstance(result.get('borrower'),dict) else people.get(result.get('designated_borrower_id'))
+    borrower=result.get('borrower') if isinstance(result.get('borrower'),dict) else people.get(
+        result.get('designated_borrower_id') or result.get('forwarded_borrower_id') or result.get('sender_borrower_id'))
     designation=designation_open(run.config,job)
     words={}
     for key,language,_ in LANGUAGES:

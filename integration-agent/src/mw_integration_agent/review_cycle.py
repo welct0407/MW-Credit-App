@@ -66,12 +66,14 @@ def has_attachment(event):
 
 def automatic_payment(config,job,proposal):
     # R151: a slip whose sender is no known borrower (the payer name chose the borrower) always needs a Reviewer.
+    # R234: so does a referrer's direct message (review_required): it may be someone else's payment.
     # R179: a borrower a Reviewer named by replying to the hold is an identified sender (the owner: "can be processed will
     # be processed automatically"); the configured automatic actor posts it, as any automatic payment.
     evidence=provenance(job)
     return (config.get('receipt_auto_payment_enabled') is True and proposal['action']=='Lump Sum'
             and job['created_at']>=cutoff_ts(config,'receipt_auto_payment_cutoff')
-            and (evidence.get('unidentified_sender') is not True or bool(evidence.get('designated_borrower_id'))))
+            and (not (evidence.get('unidentified_sender') is True or evidence.get('review_required') is True)
+                 or bool(evidence.get('designated_borrower_id'))))
 
 
 def reviewer_partners(live):

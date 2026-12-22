@@ -80,6 +80,9 @@ REASONS={
     'PAYER_NAME_UNREADABLE':("The slip's payer name could not be read and no nickname was sent.",'อ่านชื่อผู้โอนในสลิปไม่ได้ และไม่ได้ส่งชื่อเล่นผู้กู้มา'),
     # R151 (Echo UX-R151-1): a forwarded slip (C3) whose payer name is another borrower's (receipt_identity.other_borrower).
     'PAYER_NAME_OTHER_BORROWER':("The slip's payer name matches a different borrower, not this group's borrower.",'ชื่อผู้โอนในสลิปตรงกับผู้กู้คนอื่น ไม่ใช่ผู้กู้ของกลุ่มนี้'),
+    # R234: a direct slip in the name of a borrower who refers others, and a slip sent as a file.
+    'PAYER_NAME_REFERRER':("The slip is in a referrer's name, so it may be for someone they referred.",'ชื่อผู้โอนในสลิปเป็นผู้แนะนำ อาจโอนแทนผู้กู้ที่แนะนำมา'),
+    'RECEIPT_SENT_AS_FILE':('A file was sent instead of a photo. Open the chat to check whether it is a slip.','มีการส่งเป็นไฟล์แทนรูปภาพ กรุณาเปิดแชทเพื่อตรวจสอบว่าเป็นสลิปหรือไม่'),
     'RECEIPT_ARCHIVE_UNAVAILABLE':('The slip image could not be saved as evidence (no longer available or damaged). Ask the borrower to resend it if needed.','ระบบจัดเก็บภาพสลิปเป็นหลักฐานไม่ได้ (ภาพไม่มีแล้วหรือข้อมูลไม่ตรงกัน) หากจำเป็นให้ขอสลิปจากผู้กู้ใหม่'),
     # R135 (Echo): every other code that can hold a receipt (receipt_run images, review_cycle proposals).
     'IG_CONVERSATION_IDENTITY_AMBIGUOUS':('Could not confirm which Instagram account sent this slip, so the borrower is unknown. Check the slip and the chat.','ยืนยันบัญชี Instagram ของผู้ส่งสลิปไม่ได้ จึงระบุผู้กู้ไม่ได้ กรุณาตรวจสอบสลิปและแชท'),
@@ -132,7 +135,7 @@ def held_layout(job,borrower,language,accounts,borrowers,resent_at,trim,designat
         except ReceiptInvalid:pass
     reason=REASONS.get(job['detail'],FALLBACK)[int(thai)]
     captured,name=captured_name(job,borrower,thai,limit)
-    payer=clean(display(receipt.get('payer_name')),thai,limit)
+    payer=clean(display(receipt.get('payer_name')),thai,limit)+second_name(result,thai,limit)
     try:
         value=Decimal(str(receipt.get('amount')).replace(',',''))
         amount=money(value) if value.is_finite() and value>0 else None
@@ -161,7 +164,7 @@ def held_layout(job,borrower,language,accounts,borrowers,resent_at,trim,designat
     return subject,'\n'.join(lines)+choice+'\n'+close
 
 
-CHOICE_REASONS=('PAYER_UNRESOLVED','PAYER_NAME_UNREADABLE','PAYER_NAME_OTHER_BORROWER')
+CHOICE_REASONS=('PAYER_UNRESOLVED','PAYER_NAME_UNREADABLE','PAYER_NAME_OTHER_BORROWER','PAYER_NAME_REFERRER')
 # R179 (Echo UX-R179-01): the closing line of a hold a Reply with the borrower's name can decide.
 NAME_CLOSE=("Reply with the borrower's name to check it again for them, or Reply Reject to clear it (for example if you already recorded it in the app).",
             'ใช้ Reply ตอบชื่อผู้กู้เพื่อตรวจสลิปใหม่สำหรับผู้กู้รายนั้น หรือตอบ ปฏิเสธ เพื่อนำออกจากรายการ (เช่น เมื่อบันทึกในแอปแล้ว)')
@@ -172,6 +175,14 @@ def named_line(result,live,thai):
     if not live or not result.get('designated_borrower_id') or not result.get('designated_by'):return ''
     from .partner_review import named_by,named_note
     return '\n'+named_note(named_by(result['designated_by'],live,thai),thai)
+
+
+def second_name(result,thai,limit):
+    """R234: the name the careful second reading found, when it differs from the first; '' otherwise."""
+    again=result.get('second_read') if isinstance(result.get('second_read'),dict) else {}
+    name=display(again.get('payer_name'));first=display((result.get('extraction') or {}).get('payer_name'))
+    if not name or name==first:return ''
+    return (' · อ่านครั้งที่สอง: ' if thai else ' · second read: ')+clean(name,thai,limit)
 
 
 def candidate_names(ids,borrowers,thai,limit=40):
@@ -192,7 +203,7 @@ def payer_choice(detail,result,borrowers,thai,tip=True,candidates=True,first=Fal
     left out (held_text's trim), and twin names show as @username."""
     if first and detail in CHOICE_REASONS:
         action=('\nครั้งหน้าให้ส่งชื่อเล่นผู้กู้ต่อจากสลิปทันที' if thai else "\nNext time, send the borrower's nickname right after the slip.")
-        if result.get('unidentified_sender') is True or detail=='PAYER_NAME_OTHER_BORROWER' or not tip:action=''
+        if result.get('unidentified_sender') is True or result.get('review_required') is True or detail=='PAYER_NAME_OTHER_BORROWER' or not tip:action=''
         ids=result.get('payer_candidates') if isinstance(result.get('payer_candidates'),list) else []
         names=candidate_names(ids,borrowers,thai,40) if candidates and detail!='PAYER_NAME_UNREADABLE' else []
         listed=(f'\nผู้กู้ที่เป็นไปได้: {", ".join(names)}' if thai else f'\nPossible borrowers: {", ".join(names)}') if names else ''
@@ -204,7 +215,7 @@ def payer_choice(detail,result,borrowers,thai,tip=True,candidates=True,first=Fal
     # R135: recording or rejecting is the hold's closing block; only the nickname tip stays here. R151 (Echo UX-R151-2/4):
     # no tip for a slip that was not forwarded (unidentified sender) nor for the other-borrower hold.
     action=('\nครั้งหน้าให้ส่งชื่อเล่นผู้กู้ต่อจากสลิปทันที' if thai else "\nNext time, send the borrower's nickname right after the slip.")
-    if result.get('unidentified_sender') is True or detail=='PAYER_NAME_OTHER_BORROWER':action=''
+    if result.get('unidentified_sender') is True or result.get('review_required') is True or detail=='PAYER_NAME_OTHER_BORROWER':action=''
     if detail=='PAYER_NAME_UNREADABLE':return action
     ids=result.get('payer_candidates') if isinstance(result.get('payer_candidates'),list) else []
     known={b['id']:b for b in borrowers}

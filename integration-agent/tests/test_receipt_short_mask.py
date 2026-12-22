@@ -102,9 +102,9 @@ class OutgoingTests(unittest.TestCase):
         accounts = payer_master()['accounts']
         self.assertTrue(outgoing_transfer(self.value(('x-7890', OTHER)), accounts, SENDERS, short=True))
         self.assertFalse(outgoing_transfer(self.value(('x-7890', OTHER)), accounts, SENDERS))
-        # Ours printed last, or a later number also ours: never outgoing.
+        # Ours printed last: never outgoing. R234: a later number that is also ours is a transfer between our accounts.
         self.assertFalse(outgoing_transfer(self.value((OTHER, 'x-7890')), accounts, SENDERS, short=True))
-        self.assertFalse(outgoing_transfer(self.value((OURS, 'x-7890')), accounts, SENDERS, short=True))
+        self.assertTrue(outgoing_transfer(self.value((OURS, 'x-7890')), accounts, SENDERS, short=True))
 
 
 class ProcessTests(PayerBase):

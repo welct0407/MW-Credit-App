@@ -23,10 +23,18 @@ identified sender for the automatic-payment policy (review_cycle.automatic_payme
 learned as a payer line of that borrower through the R095 path (command payerLines, applied only when the payment posts
 and only while the column still equals `before`), unless it is unreadable, the record already has 5 lines, or the name
 already matches another enabled borrower's line (designated_learning).
+
+R234 (`receipt_people_rules_enabled`; the group rules are in receipt_people): a poll job marked `people_rules` is decided by
+who the members are (people_context). A referrer's direct message (`referrer_dm`) and one from an unknown sender are resolved
+by payer name and always need a Reviewer (`review_required`); a slip in a referrer's name that no group explains is held
+(PAYER_NAME_REFERRER) unless the forwarder's nickname names the borrower. The name of an account holder of ours, of the
+borrower's referrer or of someone the borrower referred is never learned. `second_read` keeps the outcome of the one
+careful second reading of an unmatched payer name (receipt_run.read_again).
 """
 import json
 import math
 import sqlite3
+from . import receipt_people as people
 from .config import cutoff_ts
 from .payer_name import MAX_LINES, best, hint_key, joined, learn, lines, readable
 from .receipt_rules import borrower_for, username, ReceiptInvalid, SenderUnbound
@@ -36,7 +44,9 @@ from .instagram import Instagram
 PROVENANCE = ('forwarded_borrower_id', 'candidate_borrower_ids', 'payer_borrower_id', 'payer_step', 'hint_texts',
               'sender_borrower_id', 'sender_username', 'unidentified_sender', 'group_borrower_ids',
               # R179: the Reviewer's designation (borrower, the Partner and the inbound message that named it).
-              'designated_borrower_id', 'designated_by', 'designated_message')
+              'designated_borrower_id', 'designated_by', 'designated_message',
+              # R234: decided by the people rules, who posted, members Instagram no longer lists, never automatic, second read.
+              'people_rules', 'poster', 'seen_usernames', 'review_required', 'direct', 'second_read')
 HINT_LIMIT = 3
 HINT_WINDOW = 60  # seconds from the slip to the nickname (owner: one minute)
 
@@ -96,13 +106,14 @@ def forwarded_borrower(config, master, participants, sender):
 
 def group_borrowers(master, participants):
     """Enabled borrowers among the participants, by id, in participant order."""
-    found = []
+    found = {}
     for peer in participants:
         try:
-            found.append(borrower_for(peer, master['borrowers']))
+            borrower = borrower_for(peer, master['borrowers'])
         except ReceiptInvalid:
             continue
-    return found
+        found.setdefault(borrower['id'], borrower)  # R234: two accounts of one borrower are one borrower
+    return list(found.values())
 
 
 def forwarded_candidates(config, master, participants, sender):
@@ -230,11 +241,51 @@ def sender_context(config, job, master, identity_reader, evidence, active):
     return {'kind': 'sender', 'borrower': borrower, 'candidates': [], 'active': active, 'fill': active}
 
 
+def people_context(config, job, master, row, evidence, active, api):
+    """R234: a FORWARDED or CANDIDATES job of the people rules, decided again from the group's live membership."""
+    decision = people.decide(config, master, group_participants(config, row['conversation_id'], api or Instagram(config)), job['sender_id'],
+                             evidence.get('sender_username') or '', evidence.get('seen_usernames') or ())
+    if not active or decision['outcome'] != row['outcome']:
+        raise ReceiptInvalid('FORWARDED_BORROWER_CHANGED')
+    if decision['outcome'] == 'FORWARDED':
+        if decision['borrower']['id'] != evidence.get('forwarded_borrower_id'):
+            raise ReceiptInvalid('FORWARDED_BORROWER_CHANGED')
+        # A referrer's slip may carry the referrer's own name, so nothing is learned from it.
+        return {'kind': 'forwarded', 'borrower': decision['borrower'], 'candidates': [], 'active': True, 'fill': decision['poster'] == 'partner'}
+    if sorted(b['id'] for b in decision['candidates']) != sorted(evidence.get('candidate_borrower_ids') or []):
+        raise ReceiptInvalid('FORWARDED_BORROWER_CHANGED')
+    return {'kind': 'candidates', 'borrower': None, 'candidates': decision['candidates'], 'active': True, 'fill': False}
+
+
+def direct_context(config, job, master, identity, borrower, evidence, active):
+    """R234: a direct message the payer name must decide, or None (the sender decides, as before). A borrower who refers
+    others may send someone else's slip; a sender who is no enabled borrower is read so that no slip is missed."""
+    if not (active and people.rules_on(config) and (webhook_job(job) or evidence.get('direct') is True)):
+        return None
+    if borrower is not None:
+        referred = people.referred_by(borrower, master)
+        return {'kind': 'referrer_dm', 'borrower': None, 'candidates': [borrower, *(b for b in referred if b['enabled'] is True)], 'active': True, 'fill': False,
+                'flags': {'review_required': True}} if referred else None
+    if not people.unhandled_on(config) or username(identity.get('username')) in people.service_names(config):
+        return None
+    pool = [b for b in master['borrowers'] if b['enabled'] is True]
+    return {'kind': 'unidentified', 'borrower': None, 'candidates': pool, 'active': True, 'fill': False, 'group_ids': [],
+            'flags': {'review_required': True, 'unidentified_sender': True}}
+
+
 def receipt_context(config, job, journal, master, identity_reader, api=None):
+    """The context of `job` (arrival_context) with R234's `rules` and `holders` (the names on our own cash accounts)."""
+    context = arrival_context(config, job, journal, master, identity_reader, api)
+    if people.rules_on(config):
+        context.update(rules=True, holders=list((config.get('receipt_outgoing_senders') or {}).values()))
+    return context
+
+
+def arrival_context(config, job, journal, master, identity_reader, api=None):
     """How the job arrived and who can have paid, before extraction.
 
     kind: 'sender' (C1/C2, R151 SENDER), 'forwarded' (C3), 'group_sender' (C4'), 'candidates' (C4), 'forwarder_dm'
-    (C5) or 'unidentified' (R151). borrower is None for C4/C5/unidentified until resolve_payer; fill tells whether a
+    (C5), 'referrer_dm' (R234) or 'unidentified' (R151). borrower is None for C4/C5/unidentified until resolve_payer; fill tells whether a
     POSTED payment may store the slip name.
     """
     active = payer_active(config, job)
@@ -243,6 +294,8 @@ def receipt_context(config, job, journal, master, identity_reader, api=None):
         # Learning also needs the job to be after payer_name_cutoff (Chase R179 Low), as every R095 payer-name step.
         return designated_context(master, evidence['designated_borrower_id'], learn_enabled(config) and active)
     row = poll_row(journal, job['message_id'])
+    if row and row['outcome'] in ('FORWARDED', 'CANDIDATES') and evidence.get('people_rules') is True and config.get('receipt_forwarding_enabled') is True:
+        return people_context(config, job, master, row, evidence, active, api)
     # Forwarding is allowed only for the message captured by our group poller.
     # Re-read the exact group's membership before validation and before posting.
     if config.get('receipt_forwarding_enabled') is True:
@@ -271,18 +324,29 @@ def receipt_context(config, job, journal, master, identity_reader, api=None):
                 'group_ids': list(evidence.get('group_borrower_ids') or [])}
     identity = identity_reader(config, job['sender_id'])
     try:
+        if people.rules_on(config) and username(identity.get('username')) in people.forwarder_names(config, master):
+            raise ReceiptInvalid('BORROWER_NOT_UNIQUELY_ENABLED')  # R234: a partner, even when saved on a borrower by mistake
         borrower = borrower_for(identity, master['borrowers'])
     except ReceiptInvalid:
         # C5: the forwarder partner's direct message (webhook only; group messages arrive through the poll).
-        if active and config.get('receipt_forwarding_enabled') is True and webhook_job(job):
+        if active and config.get('receipt_forwarding_enabled') is True and (
+                webhook_job(job) or people.rules_on(config) and evidence.get('direct') is True):
             try:
                 is_forwarder = username(identity.get('username')) == forwarder(config, master)
             except ReceiptInvalid:
                 is_forwarder = False
+            if people.rules_on(config):
+                is_forwarder = username(identity.get('username')) in people.forwarder_names(config, master)
             if is_forwarder:
                 pool = [b for b in master['borrowers'] if b['enabled'] is True]
                 return {'kind': 'forwarder_dm', 'borrower': None, 'candidates': pool, 'active': True, 'fill': False}
+        unknown = direct_context(config, job, master, identity, None, evidence, active) if webhook_job(job) else None
+        if unknown:
+            return unknown
         raise
+    direct = direct_context(config, job, master, identity, borrower, evidence, active)
+    if direct:
+        return direct
     group = evidence.get('candidate_borrower_ids') if active else None
     if group:
         # C4': a borrower sends in a multi-borrower group; the sender decides and, as in the borrower's own chat,
@@ -306,7 +370,14 @@ def designated_context(master, borrower_id, fill=False):
     return {'kind': 'designated', 'borrower': matches[0], 'candidates': [], 'active': True, 'fill': fill is True}
 
 
-def designated_learning(borrower, slip, master):
+def related_names(borrower, master):
+    """R234: every name held for this borrower's referrer and for the borrowers they referred; never this borrower's own."""
+    return [text for b in master['borrowers'] if b['id'] != borrower['id']
+            and (b['id'] == borrower.get('referrer') or b.get('referrer') == borrower['id'])
+            for text in (b.get('payer'), b.get('name_en'), b.get('name_th')) if text]
+
+
+def designated_learning(borrower, slip, master, holders=()):
     """R179: (payer-lines change or None, reason or None) for a designated slip. Never an unreadable or empty name; never a
     sixth line (nothing is evicted); never a name that already matches a line of another enabled borrower (future slips
     would be ambiguous). A name already known (or near a line) changes nothing."""
@@ -314,6 +385,10 @@ def designated_learning(borrower, slip, master):
         return None, 'PAYER_NAME_UNREADABLE'
     if any(b['enabled'] is True and b['id'] != borrower['id'] and best(lines(b.get('payer')), slip) == 'match'
            for b in master['borrowers']):
+        return None, 'PAYER_NAME_OTHER_BORROWER'
+    if any(best(lines(text), slip) for text in holders):
+        return None, 'PAYER_NAME_OUR_ACCOUNT'  # R234: the holder of one of our own cash accounts
+    if any(best(lines(text), slip) == 'match' for text in related_names(borrower, master)):
         return None, 'PAYER_NAME_OTHER_BORROWER'
     change = learned(borrower, slip)
     if change:
@@ -350,11 +425,13 @@ def names_borrower(borrower, text):
 
 
 class PayerHeld(ReceiptInvalid):
-    """A weak-context payer hold; `candidates` are borrower ids the reviewer is shown."""
+    """A weak-context payer hold; `candidates` are borrower ids the reviewer is shown. R234: `unmatched` when the slip's
+    name is unreadable or fits no enabled borrower at all, so a second reading of the name may help."""
 
-    def __init__(self, code, candidates=()):
+    def __init__(self, code, candidates=(), unmatched=False):
         super().__init__(code)
         self.candidates = list(candidates)
+        self.unmatched = unmatched
 
 
 def hint_word(text):
@@ -408,21 +485,35 @@ def learned(borrower, slip):
     return {'before': borrower.get('payer'), 'after': joined(after)} if after else None
 
 
-def other_borrower(borrower, slip, master):
+def learnable(context, borrower, slip, master):
+    """`learned` under R234: never from a referrer's post, nor the name of a holder of our own cash accounts, of this
+    borrower's referrer or of a borrower they referred. Without the people rules, `learned` unchanged."""
+    if context.get('rules') is True:
+        if (context['kind'] == 'forwarded' and context.get('fill') is not True
+                or any(best(lines(text), slip) for text in [*related_names(borrower, master), *context.get('holders', ())])):
+            return None
+    return learned(borrower, slip)
+
+
+def other_borrower(borrower, slip, master, rules=False):
     """R151 C3 hold: a readable slip whose name neither matches nor nears the group's borrower but matches exactly
-    one other enabled borrower is held for the reviewer (group's borrower first); the line is not learned."""
+    one other enabled borrower is held for the reviewer (group's borrower first); the line is not learned. R234 (rules):
+    the borrower's referrer is no other borrower: their transfer in the borrower's group is the borrower's payment."""
     if not readable(slip) or best(lines(borrower.get('payer')), slip) in ('match', 'near'):
         return
+    if rules and any(b['id'] == borrower.get('referrer') and best(lines(b.get('payer')), slip) == 'match' for b in master['borrowers']):
+        return  # also when that name is saved on yet another borrower the referrer once paid for
     others = [b for b in master['borrowers'] if b['enabled'] is True and b['id'] != borrower['id']
               and best(lines(b.get('payer')), slip) == 'match']
     if len(others) == 1:
         raise PayerHeld('PAYER_NAME_OTHER_BORROWER', [borrower['id'], others[0]['id']])
 
 
-def resolve_payer(context, extraction, receipt, master, facts=None, hints=()):
+def resolve_payer(context, extraction, receipt, master, facts=None, hints=(), exact=False):
     """(borrower, payer lines change or None, step or None). Strong contexts never raise (except the R151 C3 hold,
     other_borrower); a weak context returns the
-    borrower and the step that chose it (name, participants, hint, due, amount) or raises PayerHeld."""
+    borrower and the step that chose it (name, participants, hint, due, amount) or raises PayerHeld. exact (R234, the
+    second reading): only a full match of exactly one enabled borrower counts, never a near line, a due or an amount."""
     slip = (extraction or {}).get('payer_name') or ''
     kind = context['kind']
     if not context['active']:
@@ -430,23 +521,32 @@ def resolve_payer(context, extraction, receipt, master, facts=None, hints=()):
     if kind == 'designated':
         # R179: the Reviewer's choice stands (no other-borrower hold); the name is learned only with the learning switch.
         borrower = context['borrower']
-        change = designated_learning(borrower, slip, master)[0] if context.get('fill') is True else None
+        change = designated_learning(borrower, slip, master, context.get('holders', ()))[0] if context.get('fill') is True else None
         return borrower, change, 'designated'
     if kind in ('sender', 'forwarded', 'group_sender'):
         borrower = context['borrower']
         if kind == 'forwarded':
-            other_borrower(borrower, slip, master)
-        return borrower, learned(borrower, slip), None
+            other_borrower(borrower, slip, master, context.get('rules') is True)
+        return borrower, learnable(context, borrower, slip, master), None
     enabled = [b for b in master['borrowers'] if b['enabled'] is True]
     hint = hint_borrower(hints, master)
     if not readable(slip) and hint is None:
-        raise PayerHeld('PAYER_NAME_UNREADABLE', [])
+        raise PayerHeld('PAYER_NAME_UNREADABLE', [], unmatched=True)
     scores = {b['id']: best(lines(b.get('payer')), slip) for b in enabled} if readable(slip) else {}
     matched = [b for b in enabled if scores.get(b['id']) == 'match']
     nearby = [b for b in enabled if scores.get(b['id']) == 'near']
+    unmatched = not matched and not nearby
+    if exact:
+        nearby = []
+        if len(matched) != 1:
+            raise PayerHeld('PAYER_UNRESOLVED', [b['id'] for b in matched])
     # A near line counts only when no other borrower has a match or near line for the same slip.
     pool = matched + (nearby if len(matched) + len(nearby) == 1 else [])
-    participants = {b['id'] for b in context['candidates']} if kind == 'candidates' else None
+    if context.get('rules') is True:
+        pool, settled = referrer_rules(context, pool, hint, master)
+        if settled:
+            return settled[0], learnable(context, settled[0], slip, master), settled[1]
+    participants = {b['id'] for b in context['candidates']} if kind in ('candidates', 'referrer_dm') else None
     if participants is not None:
         pool = [b for b in pool if b['id'] in participants]
     if kind == 'unidentified' and len(pool) > 1:
@@ -454,10 +554,10 @@ def resolve_payer(context, extraction, receipt, master, facts=None, hints=()):
         group = set(context.get('group_ids') or [])
         narrowed = [b for b in pool if b['id'] in group]
         if len(narrowed) == 1:
-            return narrowed[0], learned(narrowed[0], slip), 'participants'
+            return narrowed[0], learnable(context, narrowed[0], slip, master), 'participants'
 
     def chosen(borrower, step):
-        return borrower, learned(borrower, slip), step
+        return borrower, learnable(context, borrower, slip, master), step
     if len(pool) == 1:
         return chosen(pool[0], 'participants' if participants is not None else 'name')
     if hint is not None and (any(b['id'] == hint['id'] for b in pool)
@@ -473,7 +573,34 @@ def resolve_payer(context, extraction, receipt, master, facts=None, hints=()):
         fitting = [b for b in pool if fits(receipt, b, current[b['id']])]
         if len(fitting) == 1:
             return chosen(fitting[0], 'amount')
-    raise PayerHeld('PAYER_UNRESOLVED', [b['id'] for b in pool])
+    shown = pool or (context['candidates'] if context.get('rules') is True and kind == 'candidates' else [])
+    raise PayerHeld('PAYER_UNRESOLVED', [b['id'] for b in shown], unmatched=unmatched)
+
+
+def referrer_rules(context, pool, hint, master):
+    """R234, before a weak context is narrowed: (pool, None) to go on, (pool, (borrower, step)) when settled, or a hold.
+
+    A referrer sometimes pays with their own account for someone they referred, so a referrer's name alone names nobody:
+    - an unknown sender in the group of one borrower: that borrower when the name is their referrer's;
+    - a direct message: held, unless the forwarder's nickname names the referrer or someone they referred."""
+    kind = context['kind']
+    if kind not in ('forwarder_dm', 'referrer_dm', 'unidentified') or not pool:
+        return pool, None
+    if kind == 'unidentified' and context.get('group_ids'):
+        members = [b for b in master['borrowers'] if b['id'] in set(context['group_ids']) and b['enabled'] is True]
+        subjects, _ = people.subjects_of(members)
+        if len(subjects) == 1:
+            payer_ids = {b['id'] for b in pool}
+            if subjects[0]['id'] in payer_ids or payer_ids == {subjects[0].get('referrer')}:
+                return pool, (subjects[0], 'participants')
+            return pool, None
+    referrers = [b for b in pool if people.referred_by(b, master)]
+    if not referrers:
+        return pool, None
+    related = {b['id'] for b in pool} | {r['id'] for b in referrers for r in people.referred_by(b, master)}
+    if hint is not None and hint['id'] in related:
+        return pool, (hint, 'hint')
+    raise PayerHeld('PAYER_NAME_REFERRER', [b['id'] for b in pool])
 
 
 def receipt_borrower(config, job, journal, master, identity_reader, api=None):

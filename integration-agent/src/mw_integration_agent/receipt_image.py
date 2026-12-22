@@ -292,6 +292,32 @@ def _extract_claude(config, image_data, deadline):
                      qr_reference=cycle_qr_reference(config), environment='prod', clean_text=cycle_clean_text(config))['result']
 
 
+# R234: the careful second reading of an unmatched payer name (receipt_run.read_again).
+SECOND_SIDE = 2400
+SECOND_NOTE = '''Read this image with extra care, because one reading was not certain. Copy payer_name letter by letter
+exactly as printed. Thai letters that look alike (such as ก ถ ภ, ด ต, บ ป, ช ซ, ผ พ, ฝ ฟ, น ณ, ค ศ, ท ห, อ ฮ) and vowel or
+tone marks must be told apart by their printed shape, never by which name is more common.'''
+
+
+def second_plan(config, *_args, **_kwargs):
+    return {'provider': 'claude', 'model': provider_module('claude').model(config), 'reading': 'second'}
+
+
+@audited('receipt_image_extraction',route='internal',action='PROCESS',plan=second_plan)
+def second_read(config, image_data):
+    """One Claude reading of the same slip from a larger image and at receipt_second_read_effort; no names are given to it,
+    and there is no fallback: when it is unavailable the first reading stands."""
+    module = provider_module('claude')
+    attempt, total = provider_module('gemini').cycle_timeouts(config)
+    careful = {**config, 'receipt_claude_effort': config.get('receipt_second_read_effort', 'high')}
+    result = checked(module.extract(careful, image_data, deadline=time.monotonic() + total, attempt_timeout=attempt, environment='prod',
+                                    prepared_image=module.prepared(image_data, SECOND_SIDE), note=SECOND_NOTE), cycle_clean_text(config))
+    if cycle_qr_reference(config):
+        from .receipt_qr import apply
+        result, _ = apply(result, image_data, config)
+    return result
+
+
 def extract(config, image_data):
     """Receipt cycle entry point: the configured provider's validated result (Codex by default).
 

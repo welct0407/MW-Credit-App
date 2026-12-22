@@ -1,7 +1,8 @@
 """R177 item B: a slip sent FROM one of our cash accounts by its holder is our own outgoing transfer, not an incoming
 payment: with `receipt_outgoing_ignore_enabled` on it is IGNORED / OUTGOING_TRANSFER (no hold, request or reply). Two
-independent keys must both hold (our number printed first, the holder's own name an exact match); any doubt keeps today's
-behaviour. Synthetic names, accounts and identities only."""
+independent keys must both hold (our number printed first, the holder's own name an exact match); any doubt is processed.
+R234: a holder's name saved on a borrower no longer blocks the rule, and a transfer between our own accounts is ignored
+too. Synthetic names, accounts and identities only."""
 import json
 import unittest
 
@@ -27,25 +28,29 @@ class RuleTests(unittest.TestCase):
     def test_our_number_first_and_the_holders_name_is_outgoing(self):
         self.assertTrue(outgoing_transfer(value(), ACCOUNTS, SENDERS))
         self.assertTrue(outgoing_transfer(value((OURS, OTHER, '111-1-11111-1')), ACCOUNTS, SENDERS))
-        self.assertTrue(outgoing_transfer(value(), ACCOUNTS, SENDERS, ['สมชาย ใจดี', None]))
+
+    def test_between_our_own_accounts_is_outgoing(self):
+        second = ACCOUNTS + [{'id': 'b', 'label': 'Second', 'active': True, 'number': '9876543210', 'alternative': None}]
+        retired = ACCOUNTS + [{'id': 'old', 'label': 'Old', 'active': False, 'number': '9876543210', 'alternative': None}]
+        for name, accounts in (('to an active account of ours', second), ('to an inactive account of ours', retired)):
+            with self.subTest(name):
+                self.assertTrue(outgoing_transfer(value((OURS, OTHER)), accounts, SENDERS))
+        # The holder decides which of two accounts the printed mask fits.
+        twin = ACCOUNTS + [{'id': 'b', 'label': 'Second', 'active': True, 'number': '9999967899', 'alternative': None}]
+        self.assertTrue(outgoing_transfer(value(), twin, SENDERS))
 
     def test_every_doubt_is_not_outgoing(self):
         near = {'a': 'ภาวิณี บัญชีเรา'}  # the slip prints ก for ภ: near, not a match
-        second = ACCOUNTS + [{'id': 'b', 'label': 'Second', 'active': True, 'number': '9999967899', 'alternative': None}]
-        retired = ACCOUNTS + [{'id': 'old', 'label': 'Old', 'active': False, 'number': '9876543210', 'alternative': None}]
+        closed = [dict(ACCOUNTS[0], active=False)]
         cases = {
             'ours printed last (an incoming payment)': (value((OTHER, OURS)), ACCOUNTS, SENDERS, ()),
             'another payer name': (value(payer='นาย สมชาย ใจดี'), ACCOUNTS, SENDERS, ()),
             'near name only': (value(payer='กาวิณี บัญชีเรา'), ACCOUNTS, near, ()),
             'one number only': (value((OURS,)), ACCOUNTS, SENDERS, ()),
             'six numbers': (value((OURS,) + (OTHER,) * 5), ACCOUNTS, SENDERS, ()),
-            'both numbers ours': (value((OURS, '1234567890')), ACCOUNTS, SENDERS, ()),
-            'our number fits two accounts': (value(), second, SENDERS, ()),
-            'a later number fits an inactive account of ours': (value((OURS, '987-6-54321-0')), retired, SENDERS, ()),
+            'the sending account is inactive': (value(), closed, SENDERS, ()),
             'empty payer name': (value(payer=''), ACCOUNTS, SENDERS, ()),
             'masked payer name only': (value(payer='ท***'), ACCOUNTS, SENDERS, ()),
-            'the name also fits the borrower': (value(), ACCOUNTS, SENDERS, ['ทดลอง บัญชีเรา']),
-            'the name is near a candidate': (value(), ACCOUNTS, SENDERS, ['สมชาย ใจดี', 'สมชาย ใจดี\nหดลอง บัญชีเรา']),
             'transfer not confirmed': (value(transfer_successful=False), ACCOUNTS, SENDERS, ()),
             'not a payment receipt': (value(is_payment_receipt=False), ACCOUNTS, SENDERS, ()),
             'no lines for that account': (value(), ACCOUNTS, {'b': 'ทดลอง บัญชีเรา'}, ()),
@@ -54,28 +59,21 @@ class RuleTests(unittest.TestCase):
             'malformed accounts': (value(), [{'id': 'a'}], SENDERS, ()),
             'malformed extraction': ({'is_payment_receipt': True, 'transfer_successful': True, 'account_numbers': 'x'}, ACCOUNTS, SENDERS, ()),
         }
-        for name, (slip_value, accounts, senders, others) in cases.items():
+        for name, (slip_value, accounts, senders, _) in cases.items():
             with self.subTest(name):
-                self.assertFalse(outgoing_transfer(slip_value, accounts, senders, others))
+                self.assertFalse(outgoing_transfer(slip_value, accounts, senders))
 
     def test_match_account_is_unchanged(self):
         self.assertEqual(match_account([OTHER, OURS], ACCOUNTS)['id'], 'a')
         with self.assertRaisesRegex(Exception, 'RECIPIENT_UNKNOWN_OR_AMBIGUOUS'):
             match_account([OTHER], ACCOUNTS)
 
-    def test_context_people_and_switch(self):
-        holder_borrower = borrower('b1', 'borrower', 'ทดลอง บัญชีเรา')
-        plain = borrower('b2', 'other', 'สมชาย ใจดี')
-        m = master(plain)
-        sender = {'borrower': plain, 'candidates': []}
-        self.assertTrue(outgoing(ON, value(), m, sender))
-        self.assertFalse(outgoing({}, value(), m, sender))
-        self.assertFalse(outgoing(dict(ON, receipt_outgoing_ignore_enabled='true'), value(), m, sender))
-        self.assertFalse(outgoing(ON, value(), m, {'borrower': holder_borrower, 'candidates': []}))
-        # A weak context: every enabled candidate's lines count; a disabled one does not.
-        self.assertFalse(outgoing(ON, value(), m, {'borrower': None, 'candidates': [plain, holder_borrower]}))
-        self.assertTrue(outgoing(ON, value(), m, {'borrower': None, 'candidates': [plain, dict(holder_borrower, enabled=False)]}))
-        self.assertFalse(outgoing(ON, value(), {'accounts': None}, sender))  # a fault is never outgoing
+    def test_switch_and_faults(self):
+        m = master(borrower('b1', 'borrower', 'ทดลอง บัญชีเรา'))  # the holder's name saved on a borrower changes nothing
+        self.assertTrue(outgoing(ON, value(), m))
+        self.assertFalse(outgoing({}, value(), m))
+        self.assertFalse(outgoing(dict(ON, receipt_outgoing_ignore_enabled='true'), value(), m))
+        self.assertFalse(outgoing(ON, value(), {'accounts': None}))  # a fault is never outgoing
 
 
 class ProcessTests(PayerBase):
@@ -108,10 +106,10 @@ class ProcessTests(PayerBase):
             with self.subTest(mid):
                 row = self.run_job(self.webhook(mid), self.people, dict(slip_value, reference='SYNIN' + mid.upper()), config=config)
                 self.assertEqual(row['status'], 'VALIDATED')
-        # The holder's name is also this borrower's payer line: never ignored.
+        # R234: a loan payout is ignored even when the holder's name was saved on the borrower who received it.
         mine = master(borrower('b1', 'borrower', 'ทดลอง บัญชีเรา'))
         row = self.run_job(self.webhook('m5'), mine, dict(value(), reference='SYNINM5'), config=config)
-        self.assertEqual(row['status'], 'VALIDATED')
+        self.assertEqual(self.status(row), ('IGNORED', OUTGOING))
         # An unconfirmed transfer holds exactly as today.
         row = self.run_job(self.webhook('m6'), self.people, dict(value(transfer_successful=False), reference='SYNINM6'), config=config)
         self.assertEqual(self.status(row), ('REVIEW', 'TRANSFER_NOT_CONFIRMED'))

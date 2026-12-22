@@ -6,9 +6,10 @@ from pathlib import Path
 from .config import ConfigurationError,cutoff_ts,load_controls
 from .graph_email import GraphEmail,EmailRejected
 from .instagram import Instagram
-from .receipt_image import download,extract
+from .receipt_image import download,extract,second_read
 from .receipt_journal import ReceiptJournal
 from .receipt_master import masters
+from .receipt_people import service_names
 from .receipt_identity import TWIN_RECHECK,PayerHeld,group_twin,provenance as job_provenance,receipt_context,resolve_payer
 from .payment_match import check as check_existing_payment
 from .receipt_rules import ReceiptInvalid,SenderUnbound,borrower_for,outgoing_transfer,recipients,summary,validate_receipt,username
@@ -125,29 +126,68 @@ def images(journal,config_path,catalogue_path,directory,budget,clock=None):
             # attempts or discard source evidence. Let later intake run.
             with journal.db:
                 journal.db.execute('UPDATE receipt_jobs SET retry_after=?,detail=? WHERE id=?',
-                    (time.time()+300,'RECEIPT_MASTER_UNAVAILABLE',job['id']))
+                    (time.time()+300,SENT_AS_FILE if job['detail']==SENT_AS_FILE else 'RECEIPT_MASTER_UNAVAILABLE',job['id']))
             continue
         process(job,journal,config,master,identity_reader=directory.identity)
 
 
 OUTGOING='OUTGOING_TRANSFER'
+SENT_AS_FILE='RECEIPT_SENT_AS_FILE'
 
 
-def outgoing(config,value,master,context):
+def outgoing(config,value,master):
     """R177: with receipt_outgoing_ignore_enabled on, True when the slip is certainly a transfer sent from one of our cash
-    accounts by its holder (receipt_rules.outgoing_transfer) and the payer name fits none of the borrowers the slip could be
-    from (the context borrower and its candidates). Any doubt or fault is False: the slip is processed as today."""
+    accounts by its holder (receipt_rules.outgoing_transfer). Any doubt or fault is False: the slip is processed."""
     try:
         if config.get('receipt_outgoing_ignore_enabled') is not True:return False
-        people=([context['borrower']] if context.get('borrower') else [])+[b for b in context.get('candidates') or [] if b.get('enabled') is True]
-        return outgoing_transfer(value,master['accounts'],config.get('receipt_outgoing_senders'),[b.get('payer') for b in people],
+        return outgoing_transfer(value,master['accounts'],config.get('receipt_outgoing_senders'),
                                  short=config.get('receipt_short_account_mask_enabled') is True)
     except Exception:
         return False
 
 
-def process(job,journal,config,master,fetch=download,extractor=extract,identity_reader=conversation_identity):
+def read_again(journal,config,job,value,receipt,master,context,held,provenance,save,second):
+    """R234 (owner, 22 December 2026: "there's a chance the borrower's name was read wrongly in the first try"): one careful
+    second reading of a slip whose payer name is unreadable or fits no borrower. It is never told any name. Its name is used
+    only when date, amount, reference and receiving account equal the first reading and the name fully matches exactly one
+    borrower: then (borrower, payer lines, step), and the slip goes on as usual. OUTGOING when the name now shows our own
+    transfer. None keeps the hold, which shows both names. Written down before the call, so a slip is read twice at most."""
+    if (config.get('receipt_second_read_enabled') is not True or not held.unmatched or not context['active']
+            or provenance.get('second_read')):return None
+    # The same picture sent to two chats is one slip: when the other copy had its second reading, this one keeps its hold.
+    if any((json.loads(row[0] or '{}') or {}).get('second_read') for row in journal.db.execute(
+            'SELECT result FROM receipt_jobs WHERE image_hash=? AND id<>?',(job['image_hash'],job['id'])).fetchall()):return None
+    provenance['second_read']={'state':'started'};save(payer_candidates=held.candidates)
+    short=config.get('receipt_short_account_mask_enabled') is True
+    try:
+        again=second(config,job['image'])
+        name=str(again.get('payer_name') or '')
+        provenance['second_read']={'state':'differs','payer_name':name}
+        checked=validate_receipt(again,master['accounts'],short=short)
+        same=all(checked[key]==receipt[key] for key in ('date','amount','reference','account_id'))
+    except ReceiptInvalid:same=False
+    except Exception:
+        # The second reading is a help, never a need: any failure leaves the first reading's hold as it was.
+        provenance['second_read']={'state':'unavailable'};same=False
+    if same and name:
+        provenance['second_read']['state']='agreed'
+        merged={**value,'payer_name':name}
+        if outgoing(config,merged,master):save(payer_candidates=held.candidates);return OUTGOING
+        try:found=resolve_payer(context,merged,receipt,master,exact=True)
+        except PayerHeld as still:found=None;held.candidates=still.candidates or held.candidates
+        if found:
+            provenance['second_read']['state']='used';receipt['payer_name']=name
+            save();return found
+    save(payer_candidates=held.candidates);return None
+
+
+def process(job,journal,config,master,fetch=download,extractor=extract,identity_reader=conversation_identity,second=second_read):
     from .receipt_archive import Archive,required
+    if job.get('detail')==SENT_AS_FILE:
+        # R234: a file by direct message is never read. Our own accounts' files are nothing; every other one is shown.
+        try:own=username(identity_reader(config,job['sender_id']).get('username')) in service_names(config)
+        except Exception:own=False
+        journal.mark(job['id'],'IGNORED' if own else 'REVIEW','' if own else SENT_AS_FILE);return
     archive=None
     if required(config,job):
         try:
@@ -194,13 +234,13 @@ def process(job,journal,config,master,fetch=download,extractor=extract,identity_
         saved=json.loads(job.get('result') or '{}')
         value=saved.get('extraction') or extractor(config,job['image'])
         if archive:archive.classify(job['id'],value)
-        provenance=job_provenance(job)
+        provenance=job_provenance(job);provenance.update(context.get('flags') or {})
         def save(**extra):
             with journal.db:
                 journal.db.execute('UPDATE receipt_jobs SET result=? WHERE id=?',(json.dumps({'extraction':value,'borrower':borrower,**provenance,**extra}),job['id']))
         save()
         # R177: our own outgoing transfer is no incoming payment: IGNORED before validation, so no hold, request or reply.
-        if outgoing(config,value,master,context):
+        if outgoing(config,value,master):
             journal.mark(job['id'],'IGNORED',OUTGOING);return
         receipt=validate_receipt(value,master['accounts'],short=config.get('receipt_short_account_mask_enabled') is True)
         try:
@@ -209,14 +249,19 @@ def process(job,journal,config,master,fetch=download,extractor=extract,identity_
                                                     hints=provenance.get('hint_texts'))
         except PayerHeld as held:
             # Weak context only: the hold names the candidates the reviewer can choose from in the app.
-            save(payer_candidates=held.candidates);raise
+            save(payer_candidates=held.candidates)
+            found=read_again(journal,config,job,value,receipt,master,context,held,provenance,save,second)
+            if found is None:raise
+            if found==OUTGOING:
+                journal.mark(job['id'],'IGNORED',OUTGOING);return
+            borrower,payer_lines,step=found
         if context['borrower'] is None:
             provenance.update(payer_borrower_id=borrower['id'],payer_step=step);save()
         if context['kind']=='designated' and context.get('fill') is True and payer_lines is None:
             # R179: a designated slip's name that is not learned says why in the audit (never the name itself).
             from .hold_reply import audit_not_learned
             from .receipt_identity import designated_learning
-            audit_not_learned(config,job['id'],borrower['id'],designated_learning(borrower,value.get('payer_name') or '',master)[1])
+            audit_not_learned(config,job['id'],borrower['id'],designated_learning(borrower,value.get('payer_name') or '',master,context.get('holders',()))[1])
         # The payer-lines change the posting command carries (guarded by the value read here), or None.
         receipt['payer_lines']=payer_lines
         # The fresh reference check distinguishes posted matches from conflicting/error rows.
