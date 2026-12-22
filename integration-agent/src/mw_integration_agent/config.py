@@ -246,6 +246,11 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigurationError('receipt_second_read_enabled requires payer_name_cutoff and the claude extraction provider')
     if config.get('receipt_second_read_effort','high') not in ('low','medium','high'):
         raise ConfigurationError('receipt_second_read_effort must be low, medium or high')
+    # R235 (owner, 22 December 2026): every slip needs a from and a to account, else a second reading, else a Reviewer.
+    if type(config.get('receipt_two_accounts_enabled',False)) is not bool:
+        raise ConfigurationError('receipt_two_accounts_enabled must be boolean')
+    if config.get('receipt_two_accounts_enabled') and not (config.get('receipt_extraction_provider')=='claude' and config.get('receipt_outgoing_ignore_enabled') is True):
+        raise ConfigurationError('receipt_two_accounts_enabled requires the claude extraction provider and receipt_outgoing_ignore_enabled')
     # R192 (owner, 30 November 2026): a short printed mask ('x-9702') fits an account whose number ends with its digits
     # (receipt_rules.account_tail; default off, no dependencies); anything but true or false is refused.
     if type(config.get('receipt_short_account_mask_enabled',False)) is not bool:

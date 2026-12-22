@@ -18,7 +18,7 @@ from PIL import Image
 
 from . import http
 from .config import ConfigurationError
-from .receipt_image import PROMPT, SCHEMA, RecognitionUnavailable
+from .receipt_image import RecognitionUnavailable, asked
 
 ATTEMPT_TIMEOUT = 36  # recognizer: one attempt inside its 40 s provider deadline (42 s request bound)
 MAX_SIDE = 1600  # long side sent to Gemini; phone photos are downscaled, aspect kept
@@ -109,15 +109,16 @@ def downscaled(image_data):
     return (jpeg.getvalue(), 'image/jpeg') if len(jpeg.getvalue()) <= len(png.getvalue()) else (png.getvalue(), 'image/png')
 
 
-def body(image_data, model_id, mime_type='image/png'):
+def body(image_data, model_id, mime_type='image/png', sides=False):
+    prompt, schema = asked(sides)
     generation = {'temperature': 0, 'candidateCount': 1, 'maxOutputTokens': 2048,
-                  'responseMimeType': 'application/json', 'responseSchema': vertex_schema(SCHEMA)}
+                  'responseMimeType': 'application/json', 'responseSchema': vertex_schema(schema)}
     thinking = thinking_config(model_id)
     if thinking:
         generation['thinkingConfig'] = thinking
     return {'contents': [{'role': 'user', 'parts': [
                 {'inlineData': {'mimeType': mime_type, 'data': base64.b64encode(image_data).decode('ascii')}},
-                {'text': PROMPT}]}],
+                {'text': prompt}]}],
             'generationConfig': generation}
 
 
@@ -168,10 +169,10 @@ def transient(exc):
     return isinstance(exc, (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError))
 
 
-def extract(config, image_data, deadline=None, attempt_timeout=ATTEMPT_TIMEOUT, prepared_image=None):
+def extract(config, image_data, deadline=None, attempt_timeout=ATTEMPT_TIMEOUT, prepared_image=None, sides=False):
     # R142: only the Claude route's fallback passes the image it already prepared; every Gemini-only route downscales here.
     sent, mime_type = prepared_image or downscaled(image_data)
-    url, data = endpoint(config), json.dumps(body(sent, model(config), mime_type), separators=(',', ':')).encode()
+    url, data = endpoint(config), json.dumps(body(sent, model(config), mime_type, sides), separators=(',', ':')).encode()
     deadline = time.monotonic() + 2 * attempt_timeout if deadline is None else deadline
     for number in (1, 2):
         remaining = deadline - time.monotonic()

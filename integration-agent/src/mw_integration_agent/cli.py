@@ -224,6 +224,7 @@ def execute(args, outcome=None) -> int:
                 "receipt_people_rules": config.get('receipt_people_rules_enabled',False),
                 "receipt_unhandled_review": config.get('receipt_unhandled_review_enabled',False),
                 "receipt_second_read": config.get('receipt_second_read_enabled',False),
+                "receipt_two_accounts": config.get('receipt_two_accounts_enabled',False),
                 "receipt_hold_designation": config.get('receipt_hold_designation_enabled',False),
                 "receipt_hold_designation_learn": config.get('receipt_hold_designation_learn_enabled',False),
                 "generic_sending": config["sending_enabled"],

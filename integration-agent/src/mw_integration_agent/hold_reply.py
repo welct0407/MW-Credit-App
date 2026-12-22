@@ -16,7 +16,9 @@ from .receipt_hold import base_key,event_key
 REJECT={'reject','rejected','no','ignore','drop','ปฏิเสธ','ไม่อนุมัติ'}
 # R179: the holds a borrower name can cure (the reason is "which borrower"); IG_CONVERSATION_IDENTITY_AMBIGUOUS holds before
 # extraction, so it needs the archived image (as every rerun does: the worker reads the image again).
-DESIGNATION_REASONS=('PAYER_UNRESOLVED','PAYER_NAME_UNREADABLE','PAYER_NAME_OTHER_BORROWER','PAYER_NAME_REFERRER','IG_CONVERSATION_IDENTITY_AMBIGUOUS')
+DESIGNATION_REASONS=('PAYER_UNRESOLVED','PAYER_NAME_UNREADABLE','PAYER_NAME_OTHER_BORROWER','PAYER_NAME_REFERRER','IG_CONVERSATION_IDENTITY_AMBIGUOUS',
+                     # R235: naming the borrower confirms that the slip is that borrower's payment.
+                     'ACCOUNTS_UNREADABLE','OWN_ACCOUNT_SENDER')
 DESIGNATED='HOLD_BORROWER_DESIGNATED'
 UNCLEAR='HOLD_BORROWER_UNCLEAR'
 TOO_OLD='HOLD_TOO_OLD'

@@ -11,8 +11,8 @@ from .config import ConfigurationError
 from .graph_email import valid_email
 from .payer_name import best, display, lines
 
-__all__ = ['BANGKOK', 'ReceiptInvalid', 'username', 'usernames_of', 'borrower_for', 'account_pattern', 'account_tail', 'match_account',
-           'validate_receipt', 'outgoing_transfer', 'recipients', 'summary']
+__all__ = ['BANGKOK', 'ReceiptInvalid', 'username', 'usernames_of', 'borrower_for', 'account_pattern', 'account_tail', 'account_fits',
+           'match_account', 'two_accounts', 'same_number', 'validate_receipt', 'outgoing_transfer', 'recipients', 'summary']
 
 
 class ReceiptInvalid(ConfigurationError):
@@ -84,6 +84,25 @@ def account_fits(number, account, short=False):
         elif len(candidate) == len(pattern) and all(a == 'x' or a == b for a,b in zip(pattern,candidate)):
             return True
     return False
+
+
+def two_accounts(value, short=False):
+    """R235: (from, to) as printed, each '' when it is missing or too masked to compare with an account; the same number on
+    both sides tells neither, so both are ''."""
+    def usable(number):
+        if not isinstance(number, str):
+            return ''
+        if short is True and account_tail(number):
+            return number
+        return number if sum(c.isdigit() for c in account_pattern(number)) >= 4 else ''
+    sender, recipient = usable(value.get('from_account')), usable(value.get('to_account'))
+    if sender and account_text(sender) == account_text(recipient):
+        return '', ''
+    return sender, recipient
+
+
+def same_number(first, second):
+    return account_text(first) == account_text(second)
 
 
 def match_account(numbers, accounts, short=False):

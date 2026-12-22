@@ -69,6 +69,9 @@ REASONS={
     'REFERENCE_UNREADABLE':('The bank reference could not be read.','อ่านเลขอ้างอิงธนาคารไม่ได้'),
     'RECIPIENT_UNKNOWN_OR_AMBIGUOUS':('The receiving account could not be uniquely matched.','ไม่สามารถระบุบัญชีรับเงินได้แน่ชัด'),
     'RECIPIENT_UNREADABLE':('The receiving account could not be read.','อ่านบัญชีรับเงินไม่ได้'),
+    # R235: a from or to account is still missing after the second reading; the sender's account is ours, the name is not certain.
+    'ACCOUNTS_UNREADABLE':('The sending and receiving accounts could not both be read, even at higher resolution.','อ่านบัญชีผู้โอนและบัญชีผู้รับได้ไม่ครบ แม้อ่านซ้ำด้วยภาพที่ละเอียดขึ้น'),
+    'OWN_ACCOUNT_SENDER':('The sending account looks like one of ours, so this may be our own transfer, not a payment.','บัญชีผู้โอนตรงกับบัญชีของเรา อาจเป็นการโอนออกของเรา ไม่ใช่การชำระเงิน'),
     'TRANSFER_NOT_CONFIRMED':('The image does not confirm a successful transfer.','ภาพไม่ยืนยันว่าโอนเงินสำเร็จ'),
     'RECEIPT_PROCESSING_UNAVAILABLE':('The slip could not be read after several tries.','ระบบอ่านสลิปไม่สำเร็จหลังลองซ้ำ'),
     'RECEIPT_RETRY_LIMIT':('The slip could not be processed after three tries.','ระบบประมวลผลสลิปไม่สำเร็จหลังลองสามครั้ง'),

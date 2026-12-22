@@ -1,5 +1,6 @@
 """Receipt-only orchestration. No AppSheet or PostgreSQL mutation clients."""
 import json
+from decimal import Decimal,InvalidOperation
 from .state import connect as state_connect
 from pathlib import Path
 
@@ -11,8 +12,10 @@ from .receipt_journal import ReceiptJournal
 from .receipt_master import masters
 from .receipt_people import service_names
 from .receipt_identity import TWIN_RECHECK,PayerHeld,group_twin,provenance as job_provenance,receipt_context,resolve_payer
+from .payer_name import best,lines,readable
 from .payment_match import check as check_existing_payment
-from .receipt_rules import ReceiptInvalid,SenderUnbound,borrower_for,outgoing_transfer,recipients,summary,validate_receipt,username
+from .receipt_rules import (ReceiptInvalid,SenderUnbound,account_fits,borrower_for,outgoing_transfer,recipients,same_number,summary,
+                            two_accounts,validate_receipt,username)
 from .statement_delivery import resolve_recipient
 
 # Extraction-class failure ladder per attempt: next run, then 60 s; attempt 3 ends REVIEW.
@@ -135,11 +138,93 @@ OUTGOING='OUTGOING_TRANSFER'
 SENT_AS_FILE='RECEIPT_SENT_AS_FILE'
 
 
+ACCOUNTS_UNREADABLE='ACCOUNTS_UNREADABLE'
+OWN_ACCOUNT_SENDER='OWN_ACCOUNT_SENDER'
+
+
+def short_on(config):return config.get('receipt_short_account_mask_enabled') is True
+
+
+def sides_on(config,value):
+    """R235: the from and to accounts were asked for (the switch is on and this reading has both fields; a reading saved
+    before the switch keeps the earlier rules)."""
+    return config.get('receipt_two_accounts_enabled') is True and 'from_account' in value and 'to_account' in value
+
+
+def recipient_only(config,value):
+    """The reading as validate_receipt gets it: only the to account can be the receiving account. Without a readable one,
+    every printed number but the sender's (reached only for a slip whose borrower a Reviewer named)."""
+    if not sides_on(config,value):return value
+    sender,recipient=two_accounts(value,short=short_on(config))
+    numbers=value.get('account_numbers')
+    if recipient:numbers=[recipient]
+    elif sender and isinstance(numbers,list):numbers=[n for n in numbers if not same_number(n,sender)]
+    return {**value,'account_numbers':numbers}
+
+
+def accounts_doubt(config,value,master):
+    """R235: why the two accounts do not settle the slip's direction, or None: one is missing, or the sender's fits an account
+    of ours and the slip is not certainly our own transfer (a borrower's masked number can look like ours)."""
+    short=short_on(config);sender,recipient=two_accounts(value,short=short)
+    if not (sender and recipient):return ACCOUNTS_UNREADABLE
+    if any(a['active'] is True and account_fits(sender,a,short=short) for a in master['accounts']) and not outgoing(config,value,master):
+        return OWN_ACCOUNT_SENDER
+    return None
+
+
+def same_slip(first,again):
+    """Both readings show one completed transfer: equal date, amount and bank reference."""
+    def facts(value):
+        return (value.get('is_payment_receipt'),value.get('transfer_successful'),value.get('date'),
+                Decimal(str(value.get('amount')).replace(',','')),''.join(c for c in str(value.get('reference')).upper() if c.isalnum()))
+    try:return facts(first)==facts(again)
+    except InvalidOperation:return False
+
+
+def other_name(first,second):
+    """True when the first reading shows a readable name that is not, even nearly, the second one."""
+    return readable(first) and best(lines(second),first) is None
+
+
+def accounts_again(config,job,value,master,provenance,save,second,last=True):
+    """R235 (owner, 22 December 2026: "re-process the slip with a higher resolution. only when the 2nd round still missing
+    info ... ask me"): one second reading when accounts_doubt finds one. It fills a missing side only when it is the same
+    slip and contradicts no side the first reading had. Returns the reading to use and the doubt that is left. The reading is
+    kept (accounts_read), so read_again uses its payer name instead of a third reading, and a restart never repeats it. A reading the provider could
+    not give is tried again with the job's own retries; on the `last` attempt the doubt goes to the Reviewer."""
+    doubt=accounts_doubt(config,value,master)
+    if doubt is None:return value,None
+    if not provenance.get('accounts_read'):
+        provenance['accounts_read']={'state':'started'};save()
+        try:provenance['accounts_read']={'state':'read','reading':dict(second(config,job['image']))}
+        except Exception:
+            if not last:
+                del provenance['accounts_read'];save();raise
+            provenance['accounts_read']={'state':'unavailable'}
+        save()
+    again=provenance['accounts_read'].get('reading')
+    if not again or not same_slip(value,again):return value,doubt
+    short=short_on(config);first,fresh=two_accounts(value,short=short),two_accounts(again,short=short)
+    if any(a and b and not same_number(a,b) for a,b in zip(first,fresh)):return value,doubt
+    sender,recipient=(a or b for a,b in zip(first,fresh))
+    merged={**value,'from_account':sender,'to_account':recipient}
+    if sender and recipient:merged['account_numbers']=[sender,recipient]
+    # The second name counts here only to show our own transfer, and only when the first was unreadable or close to it: a slip
+    # that first showed somebody else's name is never ignored on the second reading alone.
+    named={**merged,'payer_name':again.get('payer_name')}
+    if outgoing(config,named,master) and not other_name(value.get('payer_name'),again.get('payer_name')):merged=named
+    return merged,accounts_doubt(config,merged,master)
+
+
 def outgoing(config,value,master):
     """R177: with receipt_outgoing_ignore_enabled on, True when the slip is certainly a transfer sent from one of our cash
     accounts by its holder (receipt_rules.outgoing_transfer). Any doubt or fault is False: the slip is processed."""
     try:
         if config.get('receipt_outgoing_ignore_enabled') is not True:return False
+        if sides_on(config,value):
+            sender,recipient=two_accounts(value,short=short_on(config))
+            if not (sender and recipient):return False
+            value={**value,'account_numbers':[sender,recipient]}
         return outgoing_transfer(value,master['accounts'],config.get('receipt_outgoing_senders'),
                                  short=config.get('receipt_short_account_mask_enabled') is True)
     except Exception:
@@ -154,8 +239,13 @@ def read_again(journal,config,job,value,receipt,master,context,held,provenance,s
     transfer. None keeps the hold, which shows both names. Written down before the call, so a slip is read twice at most."""
     if (config.get('receipt_second_read_enabled') is not True or not held.unmatched or not context['active']
             or provenance.get('second_read')):return None
+    # R235: a slip already read twice for its accounts is not read a third time; that reading's name is used, if there is one.
+    earlier=provenance.get('accounts_read')
+    if earlier:
+        if not earlier.get('reading'):return None
+        second=lambda *_:earlier['reading']
     # The same picture sent to two chats is one slip: when the other copy had its second reading, this one keeps its hold.
-    if any((json.loads(row[0] or '{}') or {}).get('second_read') for row in journal.db.execute(
+    if not earlier and any((json.loads(row[0] or '{}') or {}).get('second_read') for row in journal.db.execute(
             'SELECT result FROM receipt_jobs WHERE image_hash=? AND id<>?',(job['image_hash'],job['id'])).fetchall()):return None
     provenance['second_read']={'state':'started'};save(payer_candidates=held.candidates)
     short=config.get('receipt_short_account_mask_enabled') is True
@@ -163,7 +253,7 @@ def read_again(journal,config,job,value,receipt,master,context,held,provenance,s
         again=second(config,job['image'])
         name=str(again.get('payer_name') or '')
         provenance['second_read']={'state':'differs','payer_name':name}
-        checked=validate_receipt(again,master['accounts'],short=short)
+        checked=validate_receipt(recipient_only(config,again),master['accounts'],short=short)
         same=all(checked[key]==receipt[key] for key in ('date','amount','reference','account_id'))
     except ReceiptInvalid:same=False
     except Exception:
@@ -239,10 +329,15 @@ def process(job,journal,config,master,fetch=download,extractor=extract,identity_
             with journal.db:
                 journal.db.execute('UPDATE receipt_jobs SET result=? WHERE id=?',(json.dumps({'extraction':value,'borrower':borrower,**provenance,**extra}),job['id']))
         save()
+        doubt=None
+        if (sides_on(config,value) and value.get('is_payment_receipt') is True and value.get('transfer_successful') is True
+                and context['kind']!='designated'):
+            value,doubt=accounts_again(config,job,value,master,provenance,save,second,last=attempt>=3);save()
         # R177: our own outgoing transfer is no incoming payment: IGNORED before validation, so no hold, request or reply.
         if outgoing(config,value,master):
             journal.mark(job['id'],'IGNORED',OUTGOING);return
-        receipt=validate_receipt(value,master['accounts'],short=config.get('receipt_short_account_mask_enabled') is True)
+        if doubt:raise ReceiptInvalid(doubt)
+        receipt=validate_receipt(recipient_only(config,value),master['accounts'],short=short_on(config))
         try:
             from .review_proposal import facts as proposal_facts
             borrower,payer_lines,step=resolve_payer(context,value,receipt,master,facts=lambda borrower_id:proposal_facts(config,borrower_id),

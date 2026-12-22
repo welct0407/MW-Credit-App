@@ -23,7 +23,7 @@ from PIL import Image
 from . import chat_relay_api as relay
 from . import http
 from .config import ConfigurationError
-from .receipt_image import PROMPT, SCHEMA, RecognitionUnavailable
+from .receipt_image import RecognitionUnavailable, asked
 from .receipt_provider_gemini import JPEG_QUALITY, MAX_SIDE
 
 URL = 'https://api.anthropic.com/v1/messages'
@@ -60,15 +60,20 @@ def exchange(body):
 CREDENTIALS = relay.CredentialProvider(identity=identity, exchange=exchange)
 
 
-def prepared(image_data, side=MAX_SIDE):
+def prepared(image_data, side=MAX_SIDE, enlarge=False):
     """R142 (DEV measurement): the Claude route's image, prepared once before the Claude phase starts. The same Lanczos
     resize to a long side of at most MAX_SIDE as Gemini's `downscaled`, encoded as JPEG quality 85 only: no PNG attempt and
-    no optimize pass (the PNG optimize cost seconds on the VM's shared vCPU). Gemini-only routes keep `downscaled`."""
+    no optimize pass (the PNG optimize cost seconds on the VM's shared vCPU). Gemini-only routes keep `downscaled`.
+    R235: `enlarge` (the second reading) also scales a smaller picture up to `side`, at most three times its size: most slips
+    are about 1400 pixels tall, so the first reading already had every pixel."""
     try:
         with Image.open(io.BytesIO(image_data)) as source:
             image = source.convert('RGB')
         if max(image.size) > side:
             image.thumbnail((side, side), Image.Resampling.LANCZOS)
+        elif enlarge and max(image.size) < side:
+            scale = min(3, side / max(image.size))
+            image = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.LANCZOS)
         output = io.BytesIO()
         image.save(output, format='JPEG', quality=JPEG_QUALITY)
     except Exception as exc:
@@ -94,13 +99,14 @@ def effort(config):
     return config.get('receipt_claude_effort', DEFAULT_EFFORT)
 
 
-def body(image_data, model_id, effort_level, mime_type='image/png', note=''):
+def body(image_data, model_id, effort_level, mime_type='image/png', note='', sides=False):
+    prompt, schema = asked(sides)
     return {'model': model_id, 'max_tokens': MAX_TOKENS, 'thinking': {'type': 'adaptive'},
-            'output_config': {'effort': effort_level, 'format': {'type': 'json_schema', 'schema': SCHEMA}},
+            'output_config': {'effort': effort_level, 'format': {'type': 'json_schema', 'schema': schema}},
             'messages': [{'role': 'user', 'content': [
                 {'type': 'image', 'source': {'type': 'base64', 'media_type': mime_type,
                                              'data': base64.b64encode(image_data).decode('ascii')}},
-                {'type': 'text', 'text': PROMPT + ('\n' + note if note else '')}]}]}
+                {'type': 'text', 'text': prompt + ('\n' + note if note else '')}]}]}
 
 
 def parse(raw):
@@ -125,7 +131,7 @@ def credential_cause(code):
     return 'claude_' + code.lower().removeprefix('relay_')
 
 
-def extract(config, image_data, deadline=None, attempt_timeout=ATTEMPT_TIMEOUT, environment='prod', credentials=None, prepared_image=None, note=''):
+def extract(config, image_data, deadline=None, attempt_timeout=ATTEMPT_TIMEOUT, environment='prod', credentials=None, prepared_image=None, note='', sides=False):
     """The candidate dict of one Claude call, bounded by min(deadline, now + attempt_timeout) including the exchange.
 
     prepared_image is (bytes, mime type) from `prepared`, made by the caller before its timer started; without it the
@@ -135,7 +141,7 @@ def extract(config, image_data, deadline=None, attempt_timeout=ATTEMPT_TIMEOUT, 
         raise RecognitionUnavailable(cause='claude_env_credential')
     model_id, level = model(config), effort(config)
     sent, mime_type = prepared_image or prepared(image_data)
-    data = json.dumps(body(sent, model_id, level, mime_type, note), separators=(',', ':')).encode()
+    data = json.dumps(body(sent, model_id, level, mime_type, note, sides), separators=(',', ':')).encode()
     now = time.monotonic()
     deadline = now + attempt_timeout if deadline is None else min(deadline, now + attempt_timeout)
     credentials = credentials or CREDENTIALS

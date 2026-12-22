@@ -47,6 +47,24 @@ payer_name is the SENDER (payer, from-account holder) name exactly as printed, t
 (for example นาย, นางสาว, MR.), in the printed script and case; keep every masked or hidden character as x;
 never the recipient name; empty when no sender name is printed or it is unreadable.
 An unfamiliar bank name is fine. Empty strings/array for unreadable fields. Output JSON only.'''
+# R235 (owner, 22 December 2026: "for every slip, we expect two accounts: from & to"): the receipt cycle also asks which
+# printed number is the sender's and which is the recipient's. The PWA recognizer never asks: its result contract is fixed.
+SIDES_SCHEMA = {**SCHEMA, 'properties': {**SCHEMA['properties'], 'from_account': {'type': 'string'}, 'to_account': {'type': 'string'}}}
+SIDES_SCHEMA['required'] = list(SIDES_SCHEMA['properties'])
+SIDES_PROMPT = PROMPT.replace('An unfamiliar bank name is fine.', '''from_account is the SENDER's bank account or PromptPay number, printed in the from (จาก) part of the slip;
+to_account is the RECIPIENT's, printed in the to (ไปยัง, ไปที่) part. Copy each with every masked digit as x; empty when
+that part prints no number or it is unreadable. Never put the number of one part in the other.
+An unfamiliar bank name is fine.''')
+
+
+def cycle_sides(config):
+    """R235: whether the receipt cycle reads the from and to accounts apart (default off)."""
+    return config.get('receipt_two_accounts_enabled', False) is True
+
+
+def asked(sides=False):
+    """(prompt, schema) of one reading."""
+    return (SIDES_PROMPT, SIDES_SCHEMA) if sides else (PROMPT, SCHEMA)
 
 
 def allowed_url(url):
@@ -177,7 +195,7 @@ def visible(text):
     return ''.join(ch for ch in text if unicodedata.category(ch) != 'Cf')
 
 
-def checked(value, clean=False):
+def checked(value, clean=False, sides=False):
     """Host-side shape validation shared by every provider: exactly the schema keys and their JSON types.
 
     The value is returned as it is, unless the route opted in to clean text (R142: caller clean_text, cycle
@@ -185,9 +203,10 @@ def checked(value, clean=False):
     account number without format characters. Business rules (amounts, references, account matching) stay with the
     caller (receipt_rules / PWA API).
     """
-    if not isinstance(value, dict) or set(value) != set(SCHEMA['required']):
+    schema = asked(sides)[1]
+    if not isinstance(value, dict) or set(value) != set(schema['required']):
         raise RecognitionUnavailable(cause='shape_invalid')
-    for key, rule in SCHEMA['properties'].items():
+    for key, rule in schema['properties'].items():
         item = value[key]
         if rule['type'] == 'boolean':
             valid = type(item) is bool
@@ -208,18 +227,20 @@ def failure_cause(exc, provider):
     return exc.cause if isinstance(exc, RecognitionUnavailable) else f'{provider}_{type(exc).__name__}'
 
 
-def _run(config, name, image_data, deadline, attempt_timeout, environment, clean_text=False, prepared_image=None):
+def _run(config, name, image_data, deadline, attempt_timeout, environment, clean_text=False, prepared_image=None, sides=False):
     module = provider_module(name)
     options = {} if attempt_timeout is None else {'attempt_timeout': attempt_timeout}
     if name == 'claude':
         options['environment'] = environment
     if prepared_image is not None:
         options['prepared_image'] = prepared_image
-    return module.model(config), checked(module.extract(config, image_data, deadline=deadline, **options), clean_text)
+    if sides:
+        options['sides'] = True
+    return module.model(config), checked(module.extract(config, image_data, deadline=deadline, **options), clean_text, sides)
 
 
 def recognize(config, image_data, provider=None, deadline=None, attempt_timeout=None, fallback=None, qr_reference=False,
-              environment='prod', clean_text=False):
+              environment='prod', clean_text=False, sides=False):
     """Unaudited extraction: result with the provider name and pinned model that actually served it.
 
     The recognizer passes only its request deadline; the receipt cycle passes its own deadline and per-attempt
@@ -227,7 +248,8 @@ def recognize(config, image_data, provider=None, deadline=None, attempt_timeout=
     fallback 'gemini' a failed Claude phase (at most CLAUDE_PHASE seconds) is followed by Gemini with the remaining
     deadline, and the value gains fallback_cause. With qr_reference a valid slip QR reference of an allowlisted bank
     replaces the model's and the value gains reference_source and qr (receipt_qr.apply). With clean_text every provider's
-    text loses invisible format characters (checked); without it the reading is exactly as before.
+    text loses invisible format characters (checked); without it the reading is exactly as before. R235: `sides` (receipt cycle
+    only) also reads from_account and to_account.
 
     The Claude route prepares the model image once (receipt_provider_claude.prepared, JPEG only) before its phase timer
     starts; its Gemini fallback reuses that image, and the value gains prepare_ms and model_ms. Every other route is
@@ -243,19 +265,19 @@ def recognize(config, image_data, provider=None, deadline=None, attempt_timeout=
         if fallback == 'gemini':
             phase = ready + CLAUDE_PHASE if deadline is None else min(deadline, ready + CLAUDE_PHASE)
             try:
-                model, result = _run(config, 'claude', image_data, phase, attempt_timeout, environment, clean_text, image)
+                model, result = _run(config, 'claude', image_data, phase, attempt_timeout, environment, clean_text, image, sides)
             except Exception as first:  # any Claude failure falls back, not only RecognitionUnavailable
                 try:
-                    model, result = _run(config, 'gemini', image_data, deadline, attempt_timeout, environment, clean_text, image)
+                    model, result = _run(config, 'gemini', image_data, deadline, attempt_timeout, environment, clean_text, image, sides)
                 except Exception as second:
                     reason = second.reason if isinstance(second, RecognitionUnavailable) else 'provider_error'
                     raise RecognitionUnavailable(reason, failure_cause(first, 'claude') + '+' + failure_cause(second, 'gemini')) from None
                 name, value['fallback_cause'] = 'gemini', failure_cause(first, 'claude')
         else:
-            model, result = _run(config, 'claude', image_data, deadline, attempt_timeout, environment, clean_text, image)
+            model, result = _run(config, 'claude', image_data, deadline, attempt_timeout, environment, clean_text, image, sides)
         value['model_ms'] = int((time.monotonic() - ready) * 1000)
     else:
-        model, result = _run(config, name, image_data, deadline, attempt_timeout, environment, clean_text)
+        model, result = _run(config, name, image_data, deadline, attempt_timeout, environment, clean_text, sides=sides)
     if qr_reference:
         from .receipt_qr import apply
         result, trace = apply(result, image_data, config)
@@ -270,7 +292,7 @@ def cycle_plan(name):
 
 @audited('receipt_image_extraction',route='codex',action='PROCESS',plan=cycle_plan('codex'))
 def _extract_codex(config, image_data):
-    return recognize(config, image_data, 'codex', qr_reference=cycle_qr_reference(config), clean_text=cycle_clean_text(config))['result']
+    return recognize(config, image_data, 'codex', qr_reference=cycle_qr_reference(config), clean_text=cycle_clean_text(config), sides=cycle_sides(config))['result']
 
 
 # audit.events.route has a fixed CHECK list without 'gemini' or 'claude'; the plan names the provider.
@@ -281,7 +303,7 @@ def _extract_gemini(config, image_data, deadline=None):
     attempt, total = module.cycle_timeouts(config)
     deadline = time.monotonic() + total if deadline is None else deadline
     return recognize(config, image_data, 'gemini', deadline=deadline, attempt_timeout=attempt,
-                     qr_reference=cycle_qr_reference(config), clean_text=cycle_clean_text(config))['result']
+                     qr_reference=cycle_qr_reference(config), clean_text=cycle_clean_text(config), sides=cycle_sides(config))['result']
 
 
 @audited('receipt_image_extraction',route='internal',action='PROCESS',plan=cycle_plan('claude'))
@@ -289,7 +311,7 @@ def _extract_claude(config, image_data, deadline):
     # R142: the cycle's per-attempt bound inside its total (receipt_cycle_gemini_*), always with the PROD rule.
     attempt, _ = provider_module('gemini').cycle_timeouts(config)
     return recognize(config, image_data, 'claude', deadline=deadline, attempt_timeout=attempt,
-                     qr_reference=cycle_qr_reference(config), environment='prod', clean_text=cycle_clean_text(config))['result']
+                     qr_reference=cycle_qr_reference(config), environment='prod', clean_text=cycle_clean_text(config), sides=cycle_sides(config))['result']
 
 
 # R234: the careful second reading of an unmatched payer name (receipt_run.read_again).
@@ -297,6 +319,8 @@ SECOND_SIDE = 2400
 SECOND_NOTE = '''Read this image with extra care, because one reading was not certain. Copy payer_name letter by letter
 exactly as printed. Thai letters that look alike (such as ก ถ ภ, ด ต, บ ป, ช ซ, ผ พ, ฝ ฟ, น ณ, ค ศ, ท ห, อ ฮ) and vowel or
 tone marks must be told apart by their printed shape, never by which name is more common.'''
+SECOND_SIDES_NOTE = '''Look for two different numbers: the sender's in the from part and the recipient's in the to part.
+Copy both digit by digit; leave one empty rather than guess it.'''
 
 
 def second_plan(config, *_args, **_kwargs):
@@ -309,9 +333,12 @@ def second_read(config, image_data):
     and there is no fallback: when it is unavailable the first reading stands."""
     module = provider_module('claude')
     attempt, total = provider_module('gemini').cycle_timeouts(config)
+    sides = cycle_sides(config)
     careful = {**config, 'receipt_claude_effort': config.get('receipt_second_read_effort', 'high')}
     result = checked(module.extract(careful, image_data, deadline=time.monotonic() + total, attempt_timeout=attempt, environment='prod',
-                                    prepared_image=module.prepared(image_data, SECOND_SIDE), note=SECOND_NOTE), cycle_clean_text(config))
+                                    prepared_image=module.prepared(image_data, SECOND_SIDE, **({'enlarge': True} if sides else {})),
+                                    **({'note': SECOND_NOTE + '\n' + SECOND_SIDES_NOTE, 'sides': True} if sides else {'note': SECOND_NOTE})),
+                     cycle_clean_text(config), sides)
     if cycle_qr_reference(config):
         from .receipt_qr import apply
         result, _ = apply(result, image_data, config)

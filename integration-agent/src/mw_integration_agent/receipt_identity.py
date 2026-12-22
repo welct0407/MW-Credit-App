@@ -46,7 +46,9 @@ PROVENANCE = ('forwarded_borrower_id', 'candidate_borrower_ids', 'payer_borrower
               # R179: the Reviewer's designation (borrower, the Partner and the inbound message that named it).
               'designated_borrower_id', 'designated_by', 'designated_message',
               # R234: decided by the people rules, who posted, members Instagram no longer lists, never automatic, second read.
-              'people_rules', 'poster', 'seen_usernames', 'review_required', 'direct', 'second_read')
+              'people_rules', 'poster', 'seen_usernames', 'review_required', 'direct', 'second_read',
+              # R235: the one second reading for the from and to accounts, with what it read.
+              'accounts_read')
 HINT_LIMIT = 3
 HINT_WINDOW = 60  # seconds from the slip to the nickname (owner: one minute)
 
