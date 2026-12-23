@@ -437,3 +437,31 @@ test('R184 deleting the older of two settlements of one rebate: the link stays o
  const log=(await admin.query(`SELECT count(*)::int AS n FROM public.pwa_row_changes WHERE table_name='Business Expenses' AND row_key=$1 AND seq>$2`,[id,seq])).rows[0].n;assert.ok(log>=1,'the expense is in the change log');
  await assertInvariants(s.referrer,'older deleted');
 });
+
+test('R241 payment=unpaid lists the pending manual expenses and the rebates still owed with their pending amounts; payment=pending stays the Cash Position line',async()=>{
+ const list=async query=>{const seen=[];let cursor=null,first=null;do{const page=await store.expenses(principal,{limit:2,cursor,...query});assert.equal(page.status,200,JSON.stringify(page));first??=page;seen.push(...page.items);cursor=page.nextCursor}while(cursor&&seen.length<500);return {total:first.filter.total,seen,ids:seen.map(row=>row.id)}};
+ // One referrer: a pending rebate, a part-paid one (100 of 300) and a settled one; a pending and a paid manual expense for it.
+ const s=await scenario({count:3});for(const loan of s.loans)await close(loan);
+ const [pending,part,paid]=s.loans.map(loan=>'rr1:'+loan);
+ assert.equal(outcomeOf(await store.operation(principal,await partCommand(s.referrer,linesOf([[part,100,300]])))),'applied');
+ assert.equal(outcomeOf(await store.operation(principal,await partCommand(s.referrer,linesOf([[paid,300,300]])))),'applied');
+ const manual=async(amount,account)=>{const id=randomUUID();const created=await store.operation(principal,{requestId:randomUUID(),operation:'expense.create',targetId:id,expectedVersion:null,predecessorRequestId:null,receiptId:null,
+  inputs:{expenseDate:today,category:'Other / อื่น ๆ',amount,payeeName:null,relatedBorrowerId:null,relatedLoanId:null,notes:null,paidByAccountId:account,payeeBorrowerId:s.referrer}});assert.equal(outcomeOf(created),'applied',JSON.stringify(created));return id};
+ const owedManual=await manual('40',null),paidManual=await manual('7',fixture.receivingAccountId);
+ // This payee: 300 + 200 + 40, over every page, no repeats, newest first.
+ const mine=await list({payment:'unpaid',payeeBorrowerId:s.referrer});
+ assert.deepEqual([...mine.ids].sort(),[pending,part,owedManual].sort());assert.deepEqual(mine.total,{count:3,amount:'540.00'});
+ assert.deepEqual(Object.fromEntries(mine.seen.map(row=>[row.id,[row.rebateState,row.paymentState,row.pendingAmount]])),{[pending]:['pending',null,'300.00'],[part]:['part-paid',null,'200.00'],[owedManual]:[null,'pending','40.00']});
+ // Everyone: the manual rows of payment=pending plus every rebate with a pending amount, and the total is the rows' pending sum.
+ const all=await list({payment:'unpaid'}),manualOnly=await list({payment:'pending'});
+ assert.equal(new Set(all.ids).size,all.ids.length);assert.equal(all.ids.includes(paid)||all.ids.includes(paidManual),false);
+ const rebates=(await admin.query(`SELECT "Row ID" AS id FROM public."Business Expenses" WHERE "Source Type"='Referral Rebate' AND public.pwa_rebate_pending_v1("Row ID")>0`)).rows.map(row=>row.id);
+ assert.deepEqual([...all.ids].sort(),[...manualOnly.ids,...rebates].sort());
+ assert.equal(all.total.count,all.ids.length);assert.equal(cents(all.total.amount),all.seen.reduce((sum,row)=>sum+cents(row.pendingAmount),0));
+ for(let k=1;k<all.seen.length;k++){const a=all.seen[k-1],b=all.seen[k];assert.ok(a.expenseDate>b.expenseDate||(a.expenseDate===b.expenseDate&&(a.createdAt>b.createdAt||(a.createdAt===b.createdAt&&a.id>b.id))),'descending order at '+k)}
+ const position=await store.management(principal,'cash-position');assert.equal(position.status,200,JSON.stringify(position));
+ assert.ok(manualOnly.seen.every(row=>row.paymentState==='pending'&&row.rebateState===null));assert.deepEqual(manualOnly.total,{count:position.expensesPayable.count,amount:position.expensesPayable.amount});
+ // The cursor belongs to its filter.
+ const page=await store.expenses(principal,{limit:1,payment:'unpaid'});assert.equal((await store.expenses(principal,{limit:1,cursor:page.nextCursor,payment:'pending'})).status,400);
+ for(const id of [owedManual,paidManual]){const item=(await store.expenseRecord(principal,id)).item;assert.equal(outcomeOf(await store.operation(principal,{requestId:randomUUID(),operation:'expense.delete',targetId:id,expectedVersion:item.version,predecessorRequestId:null,receiptId:null,inputs:{}})),'applied')}
+});

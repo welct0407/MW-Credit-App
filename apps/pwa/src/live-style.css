@@ -1095,9 +1095,12 @@ button.cash-rebates-payable.line-action:not(#_){border:0;border-top:1px solid va
 button.borrower-field-value.line-action:not(#_){width:auto;padding:8px 10px;border:1px solid var(--separator);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 button.line-action:not(#_):hover{background:rgba(0,0,0,.04)}button.line-action:not(#_):focus-visible{outline:2px solid var(--tint);outline-offset:2px}
 button.line-action:not(#_):disabled{cursor:default;opacity:.7}
-.expense-filter-bar{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:4px 0 8px;padding:4px 0 4px 10px;border:1px solid var(--separator);border-radius:8px}
+/* R241: the button that opens the same bar from the full list; a compact 44 px capsule under the heading. */
+.expense-filter-open:not(#_){display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:8px 0;padding:4px 14px 4px 10px;font-size:var(--type-subhead);font-weight:600}.expense-filter-open .app-icon{width:18px;height:18px}
+/* The close stays at the bar's right edge, so the text wraps beside it and never pushes it onto a line of its own. */
+.expense-filter-bar{position:relative;box-sizing:border-box;min-width:0;min-height:46px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:8px 0;padding:10px 48px 10px 10px;border:1px solid var(--separator);border-radius:8px}
 .expense-filter-bar .rebate-chip{margin-top:0;font-size:var(--type-subhead);overflow-wrap:anywhere}.expense-filter-total{font-variant-numeric:tabular-nums;color:var(--label-secondary)}
-.expense-filter-bar .expense-filter-clear:not(#_){margin-left:auto;min-width:44px;min-height:44px}
+.expense-filter-bar .expense-filter-clear:not(#_){position:absolute;top:0;right:0;display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--label)}
 /* R156 D4/D5/D7: the Discard confirmation and the Full sync choice; native modal dialogs, actions wrap on a phone, the
    destructive choice last. */
 .saved-discard-dialog{box-sizing:border-box;width:min(440px,calc(100vw - 32px));border:1px solid var(--separator);border-radius:8px;padding:16px;background:var(--bg-cell);color:var(--label)}

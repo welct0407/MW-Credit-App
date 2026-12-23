@@ -83,6 +83,53 @@ test('R141 the Expenses owed line opens this payee\'s pending expenses; Mark as 
  await page.getByRole('button',{name:'ล้างตัวกรอง',exact:true}).click();await expect(page.locator('.expense-tile')).toHaveCount(4);
 });
 
+// R241 (owner, 23 December 2026): the Pending payment button on Expenses lists what is still owed, manual expenses and
+// referral rebates, grouped by payee; opening one and Back keep the filter, Mark as paid drops the row, Clear Filter returns.
+const rebateRow=(id:string,date:string,amount:string,state:string,pendingAmount:string,over:any={})=>({...expenseFullC,id,expenseDate:date,createdAt:date+' 09:00:00',category:expenseCategoriesUiC[5],amount,sourceType:'Referral Rebate',ruleVersion:'REFERRAL_REBATE_V3',notes:null,canEdit:false,canDelete:false,paidByAccountId:null,paidByAccountLabel:null,paidByHolderId:null,paidByHolderLabel:null,rebateState:state,paymentState:null,pendingAmount,settledAmount:(Number(amount)-Number(pendingAmount)).toFixed(2),settlementId:null,settlements:[],payeeName:null,payeeBorrowerId:'C-mai',payeeBorrowerName:'มาย จำลอง',payeeBorrowerDescription:'Synthetic Mai',...over});
+const manualRow=(id:string,date:string,amount:string,over:any={})=>({...expenseFullC,id,expenseDate:date,createdAt:date+' 10:00:00',amount,notes:null,paidByAccountId:null,paidByAccountLabel:null,paidByHolderId:null,paidByHolderLabel:null,rebateState:null,paymentState:'pending',pendingAmount:amount,paidDate:null,storedPaidDate:null,...over});
+const unpaidRows=()=>[manualRow('E-GARAGE-1','2026-10-09','450.00',{payeeName:'Synthetic Garage'}),{...expenseFullC,id:'E-PAID',expenseDate:'2026-10-09',paymentState:null,pendingAmount:null},rebateRow('E-MAI-1','2026-10-08','1000.00','pending','1000.00'),manualRow('E-NOBODY','2026-10-07','2000.00',{payeeName:null}),rebateRow('E-MAI-2','2026-10-05','900.00','part-paid','650.00'),rebateRow('E-MAI-3','2026-10-04','500.00','paid','0.00',{settlementId:'S-1',settlementDate:'2026-10-06'}),manualRow('E-GARAGE-2','2026-09-28','120.00',{payeeName:' synthetic garage '})];
+for(const [name,width,height] of [['phone',390,844],['desktop',1280,900]] as const)test(`R241 Pending payment lists what is still owed grouped by payee (${name})`,async({page})=>{await page.setViewportSize({width,height});const s=await setup(page);s.expenseQueries=[];s.preferenceItem={id:'C-partner',version:'b'.repeat(64),language:null,statementAccountId:null,statementDate:null};
+ s.expenseList=unpaidRows();s.expenseById=Object.fromEntries(s.expenseList.map((row:any)=>[row.id,row]));
+ s.onWrite=body=>{if(body.operation!=='expense.update')return;const paidRow={...s.expenseById![body.targetId],paidByAccountId:'C-account',paymentState:null,pendingAmount:null,paidDate:body.inputs.paidDate,version:'f'.repeat(64)};s.expenseById![body.targetId]=paidRow;s.expenseList=s.expenseList!.map((row:any)=>row.id===body.targetId?paidRow:row)};
+ await openExpensesC(page);
+ const open=page.getByRole('button',{name:'Pending payment',exact:true}),bar=page.getByRole('group',{name:'Filter',exact:true}),clear=page.getByRole('button',{name:'Clear Filter',exact:true}),tiles=page.locator('.expense-tile'),headings=page.locator('.expense-month-heading');
+ const ids=()=>tiles.evaluateAll(rows=>rows.map(row=>row.getAttribute('data-record-id')));
+ await expect(tiles).toHaveCount(7);await expect(headings.first()).toContainText('Oct');await expect(bar).toHaveCount(0);
+ const box=(await open.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeLessThan(260);
+ await open.focus();await page.keyboard.press('Enter');
+ await expect(bar).toContainText('Pending payment');await expect(bar).toContainText('5 expenses · ฿4,220');await expect(open).toHaveCount(0);await expect(clear).toBeFocused();
+ expect(s.expenseQueries.at(-1)).toBe('payment=unpaid&limit=100');
+ // Most owed first, no payee last though it is owed more; the rows of a group newest first, at what is still owed.
+ await expect(headings).toHaveText(['Synthetic Mai฿1,650','Synthetic Garage฿570','No payee฿2,000']);
+ expect(await ids()).toEqual(['E-MAI-1','E-MAI-2','E-GARAGE-1','E-GARAGE-2','E-NOBODY']);
+ await expect(page.locator('[data-record-id="E-MAI-2"]>strong')).toHaveText('฿650');await expect(page.locator('[data-record-id="E-MAI-2"]')).toContainText('Part settled ฿250 · ฿650 pending');
+ await expect(page.locator('[data-record-id="E-GARAGE-1"]')).toContainText('Pending payment');await expect(page.locator('.expense-tile-payee')).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+ // Open and Back: the same filtered list.
+ await page.locator('[data-record-id="E-MAI-1"]').click();await expect(page.locator('.expense-summary')).toContainText('Synthetic Mai');
+ await page.getByRole('button',{name:/^Back to Expenses/}).first().click();await expect(bar).toContainText('5 expenses · ฿4,220');await expect(tiles).toHaveCount(5);
+ // Mark as paid: the row and its amount are gone on return.
+ await page.locator('[data-record-id="E-GARAGE-1"]').click();await page.getByRole('button',{name:'Mark as Paid',exact:true}).click();
+ await page.getByRole('combobox',{name:/^Paid By Cash Account(?: \*)?$/}).selectOption('C-account');await page.getByRole('button',{name:'Review',exact:true}).click();await page.getByRole('button',{name:'Confirm and Save',exact:true}).click();
+ await expect.poll(()=>s.writes.length).toBe(1);await expect(page.locator('.expense-summary .rebate-chip-paid')).toBeVisible();
+ await page.getByRole('button',{name:/^Back to Expenses/}).first().click();
+ await expect(page.locator('[data-record-id="E-GARAGE-1"]')).toHaveCount(0);await expect(headings.nth(1)).toHaveText('synthetic garage฿120');await expect(bar).toContainText('4 expenses · ฿3,770');
+ // Thai labels, then Clear Filter: the whole list by month, from its first page, with focus on the button.
+ await chooseLanguagePreservingForm(page,'ไทย');
+ await expect(page.getByRole('group',{name:'ตัวกรอง',exact:true})).toContainText('ค้างจ่าย');await expect(page.getByRole('group',{name:'ตัวกรอง',exact:true})).toContainText('4 รายการ · ฿3,770');
+ await expect(headings.first()).toHaveText('มาย จำลอง฿1,650');await expect(headings.last()).toHaveText('ไม่ระบุผู้รับเงิน฿2,000');
+ await page.getByRole('button',{name:'ล้างตัวกรอง',exact:true}).click();
+ await expect(tiles).toHaveCount(7);await expect(page.getByRole('button',{name:'ค้างจ่าย',exact:true})).toBeFocused();expect(s.expenseQueries.at(-1)).toBe('');
+});
+test('R241 the pending filter: one sentence when nothing is owed, and no group totals on a paged list',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);const s=await setup(page);s.expenseList=[{...expenseFullC,paymentState:null,pendingAmount:null}];
+ await openExpensesC(page);await expect(page.locator('.expense-tile')).toHaveCount(1);await page.getByRole('button',{name:'Pending payment',exact:true}).click();
+ await expect(page.getByText('No pending expenses.',{exact:true})).toBeVisible();await expect(page.getByText('No expenses.',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Clear Filter',exact:true}).click();await expect(page.locator('.expense-tile')).toHaveCount(1);
+ await page.route('**/api/expense-records?payment=unpaid**',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,items:unpaidRows().filter((row:any)=>Number(row.pendingAmount)>0),nextCursor:'more',filter:{payment:'unpaid',payeeBorrowerId:null,total:{count:140,amount:'90000.00'}}})}));
+ await page.getByRole('button',{name:'Pending payment',exact:true}).click();await expect(page.locator('.expense-filter-total')).toHaveText('140 expenses · ฿90,000');
+ await expect(page.locator('.expense-month-heading')).toHaveText(['Synthetic Mai','Synthetic Garage','No payee']);await expect(page.getByRole('button',{name:'Next Expenses Page',exact:true})).toBeEnabled();
+});
+
 test('R140 Echo EXP-REC-15 to 19: names in the viewer language, plain Paid beside the Paid date, one Paid by label, no date row in Details',async({page})=>{test.skip(!logicTier(test.info()),LOGIC_TIER);const s=await setup(page);s.preferenceItem={id:'C-partner',version:'b'.repeat(64),language:null,statementAccountId:null,statementDate:null};s.expenseItem={...expenseFullC,paidByHolderLabel:'Synthetic Dad paying account',paymentState:null,paidDate:'2026-10-11',storedPaidDate:'2026-10-11',relatedBorrowerId:'C-related',relatedBorrowerLabel:'ผู้กู้จำลอง - Synthetic Related',relatedBorrowerName:'ผู้กู้จำลอง',relatedBorrowerDescription:'Synthetic Related',payeeBorrowerId:'C-payee',payeeBorrowerLabel:'ผู้รับจำลอง - Synthetic Payee',payeeBorrowerName:'ผู้รับจำลอง',payeeBorrowerDescription:'Synthetic Payee'};await openExpensesC(page);await page.locator('.borrower-card').click();
  await expect(page.locator('.expense-summary')).toContainText('09-Oct · Paid 11-Oct · Synthetic Payee');await expect(page.locator('main')).not.toContainText('ผู้รับจำลอง');
  const value=(label:string)=>page.locator('dt',{hasText:new RegExp('^'+label+'$')}).locator('+dd');

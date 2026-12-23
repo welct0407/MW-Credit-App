@@ -194,7 +194,7 @@ test('Expenses: an expense saved offline appears when it syncs, on Back from the
 // R141 (owner, 11 November 2026): the Cash Position "Expenses Payable" line opens Expenses filtered to pending payment,
 // with the line's count and amount on the filter bar; Clear filter shows every expense; Back returns to Cash Position.
 test('R141 Cash Position: the Expenses payable line opens the pending expenses; Clear filter; Back returns to the line',async({page})=>{
- const pendingA=expense('E-P1','2026-10-12',{amount:'15.00'}),pendingB=expense('E-P2','2026-10-11',{amount:'5.00',payeeName:'Synthetic second payee'}),paidRow=paid(expense('E-PAID','2026-10-13'));
+ const pendingA=expense('E-P1','2026-10-12',{amount:'15.00',pendingAmount:'15.00'}),pendingB=expense('E-P2','2026-10-11',{amount:'5.00',pendingAmount:'5.00',payeeName:'Synthetic second payee'}),paidRow=paid(expense('E-PAID','2026-10-13'));
  const all=[paidRow,pendingA,pendingB],asked:string[]=[];
  const body=position(2);body.expensesPayable={count:2,amount:'20.00'};
  await fixture(page,'r141-position',{management:{position:body}});
@@ -206,7 +206,7 @@ test('R141 Cash Position: the Expenses payable line opens the pending expenses; 
  expect((await line.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await line.click();
  const bar=page.getByRole('group',{name:'Filter',exact:true});await expect(bar).toContainText('Pending payment');await expect(bar).toContainText('2 expenses · ฿20');
- await expect(page.locator('.expense-tile')).toHaveCount(2);await expect(page.locator('[data-record-id="E-PAID"]')).toHaveCount(0);expect(asked).toContain('?payment=pending');
+ await expect(page.locator('.expense-tile')).toHaveCount(2);await expect(page.locator('[data-record-id="E-PAID"]')).toHaveCount(0);expect(asked).toContain('?payment=pending&limit=100');/* R241: grouped by payee, one group each */await expect(page.locator('.expense-month-heading')).toHaveText(['Synthetic payee E-P1฿15','Synthetic second payee฿5']);
  const clear=bar.getByRole('button',{name:'Clear Filter',exact:true});expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);await clear.click();
  await expect(page.getByRole('group',{name:'Filter',exact:true})).toHaveCount(0);await expect(page.locator('.expense-tile')).toHaveCount(3);
  await page.getByRole('button',{name:'Back to Cash Movement'}).click();

@@ -25,8 +25,7 @@ Locally: `test_receipt_qr` (missing module) and the PostgreSQL tests (no test se
 None.
 
 ## Remaining work
-- The relabel of the last marked groups finishes on its own (below).
-- Owner acceptance. An account that still shows "Other" on a new summary is not linked to a borrower in the app.
+- None for the release: the relabel finished (below) and the owner accepted R240 on 23 December 2026 ("I accept R240"). An account that still shows "Other" on a new summary is not linked to a borrower in the app.
 - The chat relay process still reports R239: the deploy helper does not restart it and its code did not change. It reports R240 after its next restart.
 
 ## PROD promotion record (main session, 23 December 2026 UTC)
@@ -35,7 +34,7 @@ Owner instruction: "Deploy R240 to PROD". Integration agent only. Schema V173, a
 - CI evidence on `44981d9d`: `Development checks result` success (run 51345305577; lint, check, e2e and terraform skipped, not affected); agent `test` and `lab` success (run 51345305648).
 - Agent on `vm-mw-credit-agent`: dry-run showed one changed file (`group_chat_summary.py`); freeze 13:39:20Z (rollback runtime `runtime-20261223T133920278518Z`), installed 13:39:30Z, activated by 13:39:34Z. The temporary operator file (one-hour token) was removed.
 - Verification to 13:41:45Z: receiver and recognizer ready on R240, all ten triggers active, no failed unit, conversation poll, receipt cycle, audit relay and group chat summary runs successful, host monitor healthy.
-- Relabel: `group-chat-summary --mark-all` at 13:39:44Z marked 41 of 42 groups (one was already due). Role counts only, no chat text read: before, 10 of 24 cards had an "Other" point. At 13:44Z, with 15 groups done and no failure, 7 cards were new and none had an "Other" point; 9 groups had nothing for a collection officer in the last 3 days and show no card. The other groups follow at up to 5 a minute.
+- Relabel: `group-chat-summary --mark-all` at 13:39:44Z marked 41 of 42 groups (one was already due). Role counts only, no chat text read: before, 10 of 24 cards had an "Other" point. At 13:44Z, with 15 groups done and no failure, 7 cards were new and none had an "Other" point; 9 groups had nothing for a collection officer in the last 3 days and show no card. The other groups followed at up to 5 a minute. Finished the same day: 42 groups, no failure; 13 cards rewritten, none with an "Other" point; 11 cards of 20 December or earlier were not rewritten, and one of them still has an "Other" point.
 
 ## Tag record
 Tag `R240` on `47fd47fad6291059652a767f2e48830b17615a94`, created by the Release tag workflow ([run 51346609844](https://github.com/welct0407/MW-Credit-App/actions/runs/51346609844)).

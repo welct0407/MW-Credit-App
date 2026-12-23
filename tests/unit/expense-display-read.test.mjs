@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readExpenseRecord,readExpensePage,expenseListFilter} from '../../services/business/expenses.mjs';
 import {createServer} from 'node:http';
 import {createPaymentCommandHandler} from '../../services/payment-command/handler.mjs';
-import {expensePendingSql} from '../../services/business/rebate-state.mjs';
+import {expensePendingSql,rebatePendingSql} from '../../services/business/rebate-state.mjs';
 import {readManagementPosition} from '../../services/business/management-position.mjs';
 import {readBorrowerRecord} from '../../services/business/borrowers.mjs';
 // R184: the expense, payment and position reads ask rebateRules first (one catalog read: do the SQL rebate rules of V137
@@ -129,6 +129,21 @@ test('R141 the list filters to pending payment (the Cash Position rule) and to o
  for(const bad of [{payment:'paid'},{payment:''},{payeeBorrowerId:''},{payeeBorrowerId:'a\nb'},{payeeBorrowerId:'x'.repeat(500)}])assert.throws(()=>expenseListFilter(bad),/invalid_request/,JSON.stringify(bad));
  assert.deepEqual(expenseListFilter({payment:'pending'}),{payment:'pending',payeeBorrowerId:null});
 });
+test('R241 payment=unpaid reads pending manual expenses or rebates with a pending amount and totals what is pending; before V137 only the manual rows',async()=>{
+ const seen=[];const rows=['E3','E2','E1'].map((id,k)=>({id,expenseDate:'2026-11-1'+(2-k),createdAt:'2026-11-11 10:00:02',sourceType:'Referral Rebate',amount:'400.00',pendingAmount:'150.00'}));
+ const client={query:async(sql,args)=>{seen.push([sql,args]);if(/ORDER BY e\."Expense Date" DESC/.test(sql))return {rows:args[0]===null?rows:rows.slice(2)};if(/count\(\*\)::int AS count/.test(sql))return {rows:[{count:3,amount:'450.00'}]};return {rows:[]}}};
+ const first=await readExpensePage(probed(client),{limit:2,payment:'unpaid'});
+ const rule=(at,payee,pending)=>`($${at}::boolean IS NOT TRUE OR (${expensePendingSql('e')} OR (e."Source Type"='Referral Rebate' AND ${pending}>0))) AND ($${payee}::text IS NULL OR e."Ref Payee Borrower"=$${payee}::text)`;
+ const [listSql,listArgs]=seen.find(([sql])=>/ORDER BY/.test(sql)),[totalSql,totalArgs]=seen.find(([sql])=>/count\(\*\)::int AS count/.test(sql));
+ assert.ok(listSql.includes(rule(5,6,rebatePendingSql('e',true))));assert.deepEqual(listArgs,[null,null,null,3,true,null]);
+ assert.ok(totalSql.includes(rule(1,2,rebatePendingSql('e',true))));assert.ok(totalSql.includes(`sum(coalesce(${rebatePendingSql('e',true)},e."Amount"::numeric))`),'the pending amount, not the full one');assert.deepEqual(totalArgs,[true,null]);
+ assert.deepEqual(first.filter,{payment:'unpaid',payeeBorrowerId:null,total:{count:3,amount:'450.00'}});
+ assert.deepEqual((await readExpensePage(probed(client),{limit:2,cursor:first.nextCursor,payment:'unpaid'})).items.map(i=>i.id),['E1']);
+ for(const other of [{},{payment:'pending'},{payment:'unpaid',payeeBorrowerId:'B-1'}])await assert.rejects(readExpensePage(probed(client),{cursor:first.nextCursor,...other}),/invalid_request/,JSON.stringify(other));
+ seen.length=0;await readExpensePage(probed(client,false),{payment:'unpaid'});assert.ok(seen.length>1);
+ for(const [sql] of seen)assert.doesNotMatch(sql,/pwa_rebate_pending_v1\(/,'no V137 function on an older database');
+ assert.deepEqual(expenseListFilter({payment:'unpaid'}),{payment:'unpaid',payeeBorrowerId:null});
+});
 test('R141 route: GET /api/expense-records passes payment and payeeBorrowerId; other parameters are 400',async()=>{
  const reached=[];const store={expenses:async(_principal,options)=>{reached.push(options);return {ok:true,status:200,items:[],nextCursor:null}}};
  const handler=createPaymentCommandHandler({origins:['http://127.0.0.1:9'],verifyPrincipal:async()=>({ok:true,email:'owner@example.invalid',subject:'s'}),store});
@@ -137,8 +152,9 @@ test('R141 route: GET /api/expense-records passes payment and payeeBorrowerId; o
  try{
   assert.equal((await call('/api/expense-records?payment=pending&payeeBorrowerId=B-1&limit=25')).status,200);
   assert.deepEqual(reached.at(-1),{limit:25,cursor:null,payment:'pending',payeeBorrowerId:'B-1'});
+  assert.equal((await call('/api/expense-records?payment=unpaid&limit=100')).status,200);assert.deepEqual(reached.at(-1),{limit:100,cursor:null,payment:'unpaid',payeeBorrowerId:null});
   assert.equal((await call('/api/expense-records')).status,200);assert.deepEqual(reached.at(-1),{limit:25,cursor:null,payment:null,payeeBorrowerId:null});
   for(const path of ['/api/expense-records?scope=due','/api/expense-records?payee=B-1','/api/expense-records?payment=pending&payment=pending'])assert.equal((await call(path)).status,400,path);
-  assert.equal(reached.length,2);
+  assert.equal(reached.length,3);
  }finally{await new Promise(resolve=>server.close(resolve))}
 });
