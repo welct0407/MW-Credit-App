@@ -1133,5 +1133,265 @@ class GeneratedSelectors(unittest.TestCase):
         self.assertNotIn('group_by', t['url'])
         self.assertEqual(run(t['root_selector'], {'data': [AnthropicCostMonth().bucket(1, '5000')], 'has_more': False}), [{'USD': 50, 'Share': 25}])
 
+
+def bkk(clock, days=0):
+    """Epoch of HH:MM[:SS] Asia/Bangkok on 23 December 2026 plus days (a fixed synthetic day)."""
+    parts = [int(x) for x in clock.split(':')] + [0]
+    return int(dt.datetime(2026, 12, 23, tzinfo=dt.timezone.utc).timestamp()) + days * 86400 - 25200 + parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+
+def run_at(code, now, data):
+    return run('def now: %d;\n%s' % (now, code), data)
+
+
+def muse(*samples):
+    """Synthetic Muse report points: (job, field, end time epoch, value)."""
+    found = {}
+    for job, field, t, value in samples:
+        end = dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        found.setdefault((job, field), []).append({'interval': {'startTime': end, 'endTime': end}, 'value': {'int64Value': str(value)}})
+    return {'timeSeries': [{'metric': {'labels': {'environment': 'prod', 'job': j, 'field': f}}, 'points': points[::-1]} for (j, f), points in found.items()]}
+
+
+def report(job, t, ok=True, state=None, **fields):
+    """One report's points: reported_at always, last_ok_at when it was ok."""
+    values = {'reported_at': t, 'state': state if state is not None else (1 if ok else 0), **({'last_ok_at': t} if ok else {}), **fields}
+    return [(job, k.replace('__', ':'), t, v) for k, v in values.items()]
+
+
+class MuseAlerts(unittest.TestCase):
+    """R242: the four Muse rules. Fixtures: never reported, healthy, each failure, just after midnight (Asia/Bangkok)."""
+    RULES = {'mw-muse-message-failed': ('MW | Muse message failed or unconfirmed', '0s', 'muse-message-alert.jq', 86400),
+             'mw-muse-ack-stopped': ('MW | Muse acknowledgments stopped', '2m', 'muse-ack-alert.jq', 604800),
+             'mw-muse-daily-incomplete': ('MW | Muse daily amounts incomplete', '2m', 'muse-daily-alert.jq', 604800),
+             'mw-muse-job-missed': ('MW | Muse job missed', '2m', 'muse-job-alert.jq', 604800)}
+
+    def rule(self, uid):
+        owned = json.loads((ROOT.parents[2] / 'infrastructure/grafana/owned-services.tf.json').read_text())['resource']['grafana_rule_group']
+        return next(r for r in owned['performance']['rule'] if r['uid'] == uid)
+
+    def test_embedded_selectors_are_the_canonical_files(self):
+        # The rule's jq lives in a file and is copied into owned-services.tf.json; Terraform needs $${ for a literal ${.
+        files = {'afz3o5cmmfabkb': 'debian-alert.jq', **{uid: r[2] for uid, r in self.RULES.items()}}
+        for uid, file in files.items():
+            with self.subTest(file=file):
+                selector = json.loads(self.rule(uid)['data'][0]['model'])['root_selector']
+                self.assertEqual(selector.replace('$${', '${'), (ROOT / file).read_text().rstrip('\n'), 'copy ' + file + ' into its rule')
+        self.assertNotIn('codex', json.dumps(self.rule('afz3o5cmmfabkb')))
+        self.assertEqual(len(run((ROOT / 'debian-alert.jq').read_text(), {})), 9)
+
+    def test_rule_settings(self):
+        backlog = GroupChatSelectors.rule(self)
+        for uid, (name, wait, _, window) in self.RULES.items():
+            with self.subTest(uid=uid):
+                rule = self.rule(uid)
+                self.assertEqual((rule['name'], rule['for'], rule['no_data_state'], rule['exec_err_state'], rule['is_paused'], rule['condition']),
+                                 (name, wait, 'OK', 'KeepLast', False, 'C'))
+                self.assertEqual((rule['notification_settings'], rule['labels'], rule['data'][1:]), (backlog['notification_settings'], backlog['labels'], backlog['data'][1:]))
+                self.assertEqual(rule['annotations']['runbook_url'], 'https://monitor.mw-credit.com/d/mw-agent')
+                self.assertEqual(rule['data'][0]['relative_time_range'], [{'from': window, 'to': 0}])
+                url = json.loads(rule['data'][0]['model'])['url']
+                self.assertIn('interval.startTime=$${__timeFrom:date:iso}&interval.endTime=$${__timeTo:date:iso}', url)
+                filter_ = urllib.parse.unquote(url.split('filter=')[1].split('&')[0])
+                self.assertTrue(filter_.startswith('metric.type = "custom.googleapis.com/mw_resource_monitoring/muse" AND resource.type = "global" AND metric.labels.environment = "prod" AND '))
+                # Only the rules that read epoch seconds may use aligned maxima; counts are read raw.
+                self.assertEqual('alignmentPeriod=1800s&aggregation.perSeriesAligner=ALIGN_MAX' in url, uid in ('mw-muse-ack-stopped', 'mw-muse-job-missed'))
+
+    def firing(self, uid, now, *reports):
+        selector = json.loads(self.rule(uid)['data'][0]['model'])['root_selector']
+        rows = run_at(selector, now, muse(*[p for r in reports for p in r]))
+        self.assertTrue(all(set(r) in ({'job', 'value'}, {'problem', 'value'}) and r['value'] in (0, 1) for r in rows), rows)
+        return [r.get('job', r.get('problem')) for r in rows if r['value']]
+
+    def test_never_reported_never_fires_and_errors_fail(self):
+        for uid in self.RULES:
+            for now in (bkk('00:01'), bkk('12:50'), bkk('23:50')):
+                self.assertEqual(self.firing(uid, now), [], uid)
+            selector = json.loads(self.rule(uid)['data'][0]['model'])['root_selector']
+            self.assertGreaterEqual(len(run(selector, {})), 2, 'always a row per instance, so an alert resolves')
+            for data in FAILURES:
+                with self.assertRaises(ValueError):
+                    run(selector, data)
+
+    def test_message_failed_or_unconfirmed(self):
+        f = lambda now, *r: self.firing('mw-muse-message-failed', now, *r)
+        ack = lambda clock, failed, unconfirmed, days=0: report('payment_ack', bkk(clock, days), failed=failed, unconfirmed=unconfirmed)
+        self.assertEqual(f(bkk('10:05'), ack('09:00', 0, 0), ack('10:00', 0, 0)), [], 'healthy')
+        self.assertEqual(f(bkk('10:05'), ack('09:00', 0, 0), ack('10:00', 1, 0)), ['acknowledgments'])
+        self.assertEqual(f(bkk('10:05'), ack('09:00', 1, 0), ack('10:00', 1, 1)), ['acknowledgments'])
+        self.assertEqual(f(bkk('10:05'), ack('09:00', 0, 1), ack('10:00', 1, 0)), [], 'the same message, unconfirmed then failed')
+        self.assertEqual(f(bkk('11:05'), ack('09:00', 0, 0), ack('10:00', 1, 0), ack('11:00', 1, 0)), [], 'an hour after the rise')
+        self.assertEqual(f(bkk('10:05'), ack('09:30', 0, 1), ack('10:00', 0, 0)), [], 'reconciled')
+        self.assertEqual(f(bkk('10:05'), ack('08:00', 2, 0), ack('09:30', 0, 0), ack('10:00', 1, 0)), ['acknowledgments'], 'a new one after a drop')
+        # The first report of the day counts from 0; a field missing from one report keeps its last value.
+        self.assertEqual(f(bkk('12:40'), report('daily_amount', bkk('12:35'), failed=2)), ['daily amounts'])
+        self.assertEqual(f(bkk('10:05'), ack('08:00', 0, 1), report('payment_ack', bkk('09:30'), failed=0), ack('10:00', 0, 1)), [])
+        # Midnight: yesterday's total is not a drop or a rise of today; a failure just before midnight still pages.
+        self.assertEqual(f(bkk('00:05', 1), ack('20:00', 3, 0), ack('23:57', 3, 0), ack('00:02', 0, 0, 1)), [])
+        self.assertEqual(f(bkk('00:05', 1), ack('20:00', 3, 0), ack('23:57', 4, 0), ack('00:02', 0, 0, 1)), ['acknowledgments'])
+        self.assertEqual(f(bkk('01:05', 1), ack('20:00', 3, 0), ack('23:57', 4, 0), ack('00:59', 0, 0, 1)), [])
+
+    def test_acknowledgments_stopped(self):
+        f = lambda now, *r: self.firing('mw-muse-ack-stopped', now, *r)
+        now = bkk('00:10', 1)  # just after midnight: ages do not restart
+        self.assertEqual(f(now, report('payment_ack', now - 1500), report('ack_detector', now - 600)), [], 'healthy')
+        self.assertEqual(f(now, report('payment_ack', now - 1801), report('ack_detector', now - 600)), ['acknowledgments'])
+        self.assertEqual(f(now, report('payment_ack', now - 60), report('ack_detector', now - 901)), ['new payment check'])
+        self.assertEqual(f(now, report('payment_ack', now - 60), report('ack_detector', now - 960), report('ack_detector', now - 60, ok=False)), ['new payment check'], 'reports, but only failures')
+        self.assertEqual(f(now, report('payment_ack', now - 60)), [], 'the detector is not set up yet')
+        self.assertEqual(f(now, report('payment_ack', now - 60, ok=False)), [], 'first report failed: measured from it')
+        self.assertEqual(f(now, report('payment_ack', now - 2000, ok=False), report('payment_ack', now - 60, ok=False)), ['acknowledgments'], 'never succeeded')
+
+    def test_daily_amounts_incomplete(self):
+        f = lambda now, *r: self.firing('mw-muse-daily-incomplete', now, *r)
+        at = lambda clock, days=0, **fields: report('daily_amount', bkk(clock, days), **fields)
+        before = at('20:05', -1, main_started_at=bkk('12:30', -1), main_done_at=bkk('12:50', -1), final_done_at=bkk('20:05', -1), unreached=2)
+        start = at('12:30:10', state=4, main_started_at=bkk('12:30'))
+        done = at('12:52', main_started_at=bkk('12:30'), main_done_at=bkk('12:52'), unreached=0)
+        final = at('20:06', final_done_at=bkk('20:06'), unreached=0)
+        for clock, reports in (('00:01', []), ('12:44', []), ('12:46', [start]), ('13:29', [start]), ('13:31', [start, done]), ('20:14', [start, done]), ('23:59', [start, done, final])):
+            self.assertEqual(f(bkk(clock), before, *reports), [], clock)
+        self.assertEqual(f(bkk('12:46'), before), ['main run not started by 12:45'])
+        self.assertEqual(f(bkk('13:31'), before), ['main run not started by 12:45'], 'one page, not two')
+        self.assertEqual(f(bkk('13:31'), before, start), ['main run not finished by 13:30'])
+        self.assertEqual(f(bkk('20:16'), before, start, done), ['no final run by 20:15'])
+        self.assertEqual(f(bkk('15:00'), before, start, done, at('14:00', unreached=1)), ['borrowers not reached'])
+        self.assertEqual(f(bkk('16:00'), before, start, done, at('14:00', unreached=1), at('15:00', unreached=0)), [], 'the newest count')
+        self.assertEqual(f(bkk('00:01', 1), start, done, at('23:00', unreached=1)), [], 'a new day')
+        self.assertEqual(f(bkk('23:00'), start, at('14:00', unreached=1)), [], 'the set-up day is silent')
+
+    def test_job_missed(self):
+        f = lambda now, *r: self.firing('mw-muse-job-missed', now, *r)
+        monitor = lambda now, age=60: report('group_monitor', now - age)
+        now = bkk('00:05', 1)
+        fixed = [report('ig_photo_sync', bkk('06:10')), report('evening_close', bkk('22:05')), report('ack_unverified_list', bkk('22:10'))]
+        self.assertEqual(f(now, monitor(now, 1700), report('pin_mismatch', bkk('19:00')), *fixed), [], 'healthy just after midnight')
+        self.assertEqual(f(now, monitor(now, 1801), *fixed), ['group monitor'])
+        self.assertEqual(f(bkk('12:59'), report('pin_mismatch', bkk('22:00', -1))), [], 'not checked before 13:00')
+        self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('22:00', -1))), ['amount check'])
+        self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('10:05'))), [])
+        for job, name, limit, early in (('ig_photo_sync', 'profile sync', '07:01', '06:59'), ('evening_close', 'evening close', '22:31', '22:29'),
+                                        ('ack_unverified_list', 'unverified list', '22:31', '22:29')):
+            with self.subTest(job=job):
+                yesterday, now = report(job, bkk('06:00', -1)), bkk(limit)
+                self.assertEqual(f(now, yesterday), [name])
+                self.assertEqual(f(bkk(early), yesterday), [])
+                self.assertEqual(f(now, yesterday, report(job, bkk('06:00'))), [])
+                self.assertEqual(f(now, yesterday, report(job, bkk('06:00'), ok=False)), [name], 'a failed run is not a successful one')
+                self.assertEqual(f(now, report(job, bkk('06:00'), ok=False)), [], 'the set-up day is silent')
+
+
+class MuseTiles(unittest.TestCase):
+    """R242: the Muse tile on Now (18) and the Muse row on Agent (46-52), exactly as the builder wrote them."""
+    def tile(self, uid, pid, now, *reports, target=0):
+        panel = GeneratedSelectors.panel(self, uid, pid)
+        rows = run_at(panel['targets'][target]['root_selector'], now, muse(*[p for r in reports for p in r]))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(list(rows[0]), [c['selector'] for c in panel['targets'][target]['columns']])
+        return rows[0]
+
+    def test_before_the_first_report_everything_is_no_report(self):
+        for uid, pid, targets in (('mw-now', 18, 2), ('mw-agent', 47, 1), ('mw-agent', 48, 1), ('mw-agent', 49, 1), ('mw-agent', 50, 1), ('mw-agent', 51, 1), ('mw-agent', 52, 1)):
+            for t in range(targets):
+                self.assertEqual(set(self.tile(uid, pid, bkk('10:00'), target=t).values()), {None}, (uid, pid, t))
+            for data in FAILURES:
+                with self.assertRaises(ValueError):
+                    run(GeneratedSelectors.panel(self, uid, pid)['targets'][0]['root_selector'], data)
+
+    def test_totals_count_today_only(self):
+        ack = lambda clock, days=0, **f: report('payment_ack', bkk(clock, days), **f)
+        full = dict(sent=8, failed=0, unconfirmed=1, awaiting_approval=2)
+        want = {'Acknowledged': 8, 'Failed': 0, 'Unconfirmed': 1, 'Waiting for approval': 2}
+        self.assertEqual(self.tile('mw-agent', 47, bkk('10:00'), ack('09:00', sent=5, failed=0), ack('09:55', **full)), want)
+        self.assertEqual(self.tile('mw-agent', 47, bkk('00:03', 1), ack('23:58', **full)), dict.fromkeys(want), 'yesterday is never shown as today')
+        self.assertEqual(self.tile('mw-agent', 47, bkk('00:03', 1), ack('23:58', **full), ack('00:02', 1, sent=0))['Acknowledged'], 0)
+        self.assertEqual(self.tile('mw-now', 18, bkk('14:00'), ack('13:55', **full), report('daily_amount', bkk('12:50'), failed=2, unconfirmed=0), target=1),
+                         {'Acknowledged today': 8, 'Failed or unconfirmed': 3, 'Waiting for approval': 2})
+
+    def test_daily_amounts_before_the_first_run_is_none_today(self):
+        last = report('daily_amount', bkk('20:05', -1), sent=30, held=1, unreached=0, failed=0, unconfirmed=0)
+        self.assertEqual(set(self.tile('mw-agent', 50, bkk('09:00'), last).values()), {-1})
+        now = self.tile('mw-agent', 50, bkk('13:00'), last, report('daily_amount', bkk('12:50'), sent=28, held=2, unreached=1, failed=1, unconfirmed=1))
+        self.assertEqual(now, {'Sent': 28, 'Held': 2, 'Not reached': 1, 'Failed or unconfirmed': 2})
+
+    def test_fast_path_takes_one_newest_sample_and_waits_must_be_fresh(self):
+        both = [report('ack_detector', bkk('09:50'), triggers_waiting=1, oldest_trigger_seconds=40, fast_path=6, fallbacks=1),
+                report('payment_ack', bkk('09:55'), triggers_waiting=0, oldest_trigger_seconds=0, fast_path=7, fallbacks=1)]
+        self.assertEqual(self.tile('mw-agent', 49, bkk('10:00'), *both), {'Payments waiting': 0, 'Oldest waiting': 0, 'Answered at once': 7, 'Left to 5-min job': 1})
+        self.assertEqual(self.tile('mw-agent', 49, bkk('11:00'), *both), {'Payments waiting': None, 'Oldest waiting': None, 'Answered at once': 7, 'Left to 5-min job': 1})
+
+    def test_connection_and_last_send_error_in_words(self):
+        now = bkk('10:00')
+        self.assertEqual(self.tile('mw-agent', 51, now, report('group_monitor', now - 60, connected=1)), {'Connected': 1, 'Last send error': 'None'})
+        failed = report('payment_ack', now - 7300, connected=1, last_send_error__RATE_LIMITED_429=1)
+        self.assertEqual(self.tile('mw-agent', 51, now, failed, report('payment_ack', now - 60, connected=0)), {'Connected': 0, 'Last send error': 'Rate limited · 2 h'})
+        self.assertEqual(self.tile('mw-agent', 51, now, failed)['Connected'], None, 'over an hour old')
+        self.assertEqual(self.tile('mw-agent', 51, now, report('payment_ack', now - 90, last_send_error__NEW=1))['Last send error'], 'Other error · 1 min')
+
+    def test_profile_sync_age(self):
+        self.assertEqual(self.tile('mw-agent', 52, bkk('10:00'), report('ig_photo_sync', bkk('06:00')), report('ig_photo_sync', bkk('09:00'), ok=False)), {'Last sync': 14400})
+
+    def test_overall_state(self):
+        now = bkk('14:00')
+        ack, detector, daily = report('payment_ack', now - 300), report('ack_detector', now - 120), report('daily_amount', bkk('12:50'))
+        state = lambda *r, at=now: self.tile('mw-now', 18, at, *r)['State']
+        self.assertEqual(state(ack, detector, daily), 1)
+        self.assertEqual(state(report('payment_ack', now - 1900), detector, daily), 0, 'acknowledgments stopped')
+        self.assertEqual(state(ack, report('ack_detector', now - 1000), daily), 0, 'detector stopped')
+        self.assertEqual(state(ack, detector), 4, 'one of the three never reported: not green')
+        self.assertEqual(state(ack, report('payment_ack', now - 60, ok=False), detector, daily), 2, 'one failed run')
+        self.assertEqual(state(ack, detector, report('daily_amount', bkk('12:50'), ok=False)), 0)
+        # A failed final run is Down on its own Bangkok day only, then Degraded until today's first finished report.
+        final = report('daily_amount', bkk('20:05'), ok=False)
+        for clock, days, want in (('20:30', 0, 0), ('23:59', 0, 0), ('00:30', 1, 2), ('09:00', 1, 2), ('12:00', 1, 2)):
+            at = bkk(clock, days)
+            live = [report('payment_ack', at - 300), report('ack_detector', at - 120)]
+            self.assertEqual(state(*live, final, at=at), want, clock)
+        at = bkk('12:40', 1)
+        live = [report('payment_ack', at - 300), report('ack_detector', at - 120)]
+        self.assertEqual(state(*live, final, report('daily_amount', at - 300, state=4), at=at), 2, 'still running')
+        self.assertEqual(state(*live, final, report('daily_amount', at - 60), at=at), 1, 'finished today')
+        self.assertEqual(state(ack, detector, report('daily_amount', bkk('20:05', -1))), 2, 'nothing today after 12:45')
+        self.assertEqual(state(ack, detector, daily, report('daily_amount', bkk('13:59'), state=4)), 1, 'running counts by the run before')
+        self.assertEqual(state(*[report(j, now - 60, state=3) for j in ('payment_ack', 'ack_detector', 'daily_amount')]), 3)
+        self.assertEqual(state(ack, detector, report('daily_amount', bkk('12:50'), state=3)), 1, 'one skipped job is not Paused')
+
+    def test_job_lanes(self):
+        panel = GeneratedSelectors.panel(self, 'mw-agent', 46)
+        now, start = bkk('14:00'), bkk('08:00')
+        lanes = {t['columns'][1]['text']: t['root_selector'].replace('${__from}', str(start * 1000)) for t in panel['targets']}
+        self.assertEqual(len(lanes), 9)
+        at = lambda name, *r: [(stamp_s(e['time']), e['value']) for e in run_at(lanes[name], now, muse(*[p for p in sum(r, []) if p[1] == 'state']))]
+        for name in lanes:
+            self.assertEqual(at(name), [(start, 5), (now, 5)], name + ': No report across the range')
+        self.assertEqual(at('Profile sync', report('ig_photo_sync', bkk('06:00'))), [(start, 1)], 'this morning holds through the day')
+        self.assertEqual(at('Daily amounts', report('daily_amount', bkk('12:30'), state=4), report('daily_amount', bkk('12:50'), state=2)),
+                         [(start, None), (bkk('12:30'), 4), (bkk('12:50'), 2)])
+        self.assertEqual(at('New payment check', report('ack_detector', bkk('13:00'), ok=False)), [(start, None), (bkk('13:00'), 0), (bkk('13:15'), None), (now, None)])
+
+
+class ReceiptStages(unittest.TestCase):
+    """R242: Agent 42-44 read only monitoring.receipt_stage_times_v1(), one string label and one number per stage."""
+    def test_queries(self):
+        import re
+        stages = ['Noticed', 'Waiting its turn', 'Reading', 'Checking and posting', 'Acknowledged in chat']
+        person = ['Sent to posted, including the wait for a person', 'Acknowledged in chat']
+        for pid, series, sentence in ((42, stages, 'No automatic group slip in the last 8 days'), (43, stages, 'No automatic slip yet today'), (44, person, 'No slip needed a person today')):
+            with self.subTest(pid=pid):
+                panel = GeneratedSelectors.panel(self, 'mw-agent', pid)
+                (target,) = panel['targets']
+                sql = target['rawSql']
+                self.assertEqual((panel['type'], target['datasource']['uid'], target['format']), ('barchart', 'mw-agent-receipts', 'table'))
+                self.assertEqual(re.findall(r'[a-z_]+\.[a-z_0-9]+\(', sql), ['monitoring.receipt_stage_times_v1('])
+                self.assertNotRegex(sql, r'(?i)\b(insert|update|delete|runtime\.|audit\.)')
+                self.assertEqual(re.findall(r'AS "([^"]+)"', sql), ['Slip'] + series)
+                self.assertEqual('acknowledged_seconds) IS NOT NULL' in sql, pid == 42, 'no slip without a known stage in the averages')
+                self.assertEqual(sql.count(' / 60.0, 2) AS "'), len(series), 'minutes')
+                self.assertEqual("acknowledged_seconds IS NULL THEN '+'" in sql, pid != 42)
+                self.assertEqual((panel['fieldConfig']['defaults']['noValue'], panel['fieldConfig']['defaults']['unit']), (sentence, 'suffix:min'))
+                o = panel['options']
+                self.assertEqual((o['orientation'], o['stacking'], o['xField'], o['showValue']), ('horizontal', 'normal', 'Slip', 'never'))
+
+
 if __name__ == '__main__':
     unittest.main()

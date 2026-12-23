@@ -107,6 +107,45 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(sorted(c for c in api.calls if c.isdigit()),['456','789'])
         self.assertEqual(api.calls.count('999/messages'),2)
 
+    def full_reviews(self,notices,changed=()):
+        """Ids of the full partner_reviews rows (with their proposal) one notify() reads, and its failures."""
+        import sqlite3
+        from mw_integration_agent.review_cycle import notify
+        read,failures=[],[];usual=self.j.db.row_factory
+        def factory(cursor,row):
+            row=sqlite3.Row(cursor,row)
+            if 'proposal' in row.keys():read.append(row['id'])
+            return row
+        self.j.db.row_factory=factory
+        try:notify(self.config,self.j,notices,lambda *_:{'id':'123','username':'borrower'},failures,changed=changed)
+        finally:self.j.db.row_factory=usual
+        self.assertEqual(failures,[]);return read
+
+    def test_r242_a_full_review_is_read_only_for_a_result_handled_now(self):
+        # 916 closed reviews (12 MB of proposals) were loaded twice per run; now only the ones to handle, however many are closed.
+        self.j.db.execute("UPDATE partner_reviews SET state='REJECTED'");self.j.db.commit()
+        notices=NoticeJournal(self.root/'partner-notices.db');self.addCleanup(notices.close)
+        def results(key):return notices.db.execute('SELECT count(*) FROM partner_notices WHERE event_key LIKE ?',('review-result:'+key+':%',)).fetchone()[0]
+        self.assertEqual(self.full_reviews(notices),[self.key]);self.assertEqual(results(self.key),1)
+        self.assertEqual(self.full_reviews(notices),[])
+        for count in (5,25):
+            closed=[]
+            for i in range(count):
+                key=self.store.reserve(f'closed-{count}-{i}',dict(self.proposal,receipt=dict(self.proposal['receipt'],reference=f'C{count}N{i}')))
+                notices.reserve('review-result:'+key+':REJECTED',self.p,'s','b');closed.append(key)
+            self.j.db.executemany("UPDATE partner_reviews SET state='REJECTED' WHERE id=?",[(k,) for k in closed]);self.j.db.commit()
+            self.assertEqual(self.full_reviews(notices),[])
+        # A result decided in this run is read although it is reserved, and is not reserved twice.
+        self.assertEqual(self.full_reviews(notices,{self.key}),[self.key]);self.assertEqual(results(self.key),1)
+        # A new state of a review has its own result.
+        self.j.db.execute("UPDATE partner_reviews SET state='POSTED',payment_id='pay' WHERE id=?",(self.key,));self.j.db.commit()
+        self.assertEqual(self.full_reviews(notices),[self.key]);self.assertEqual(results(self.key),2)
+        # Every Partner opted out: nothing is reserved, so the review stays a candidate until one opts in (as before).
+        self.p['enabled']=False;self.j.db.execute("UPDATE partner_reviews SET state='STALE' WHERE id=?",(self.key,));self.j.db.commit()
+        for _ in range(2):self.assertEqual(self.full_reviews(notices),[self.key]);self.assertEqual(results(self.key),2)
+        self.p['enabled']=True
+        self.assertEqual(self.full_reviews(notices),[self.key]);self.assertEqual(results(self.key),3);self.assertEqual(self.full_reviews(notices),[])
+
     def test_results_of_this_run_lead_capped_delivery(self):
         old=self.store.reserve('job3',dict(self.proposal,receipt=dict(self.proposal['receipt'],reference='OLD')))
         self.j.db.execute("UPDATE partner_reviews SET state='REJECTED' WHERE id=?",(old,));self.j.db.commit()

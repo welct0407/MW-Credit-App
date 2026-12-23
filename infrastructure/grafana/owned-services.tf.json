@@ -635,7 +635,7 @@
                     "to": 0
                   }
                 ],
-                "model": "{\"columns\":[{\"selector\":\"component\",\"text\":\"\",\"type\":\"string\"},{\"selector\":\"value\",\"text\":\"\",\"type\":\"number\"}],\"datasource\":{\"type\":\"yesoreyeram-infinity-datasource\",\"uid\":\"mw-gcp-monitoring\"},\"filters\":[],\"format\":\"table\",\"global_query_id\":\"\",\"instant\":true,\"intervalMs\":1000,\"maxDataPoints\":43200,\"parser\":\"jq-backend\",\"refId\":\"A\",\"root_selector\":\"def stamp: sub(\\\"[.][0-9]+Z$\\\";\\\"Z\\\") | fromdateiso8601;\\nif .nextPageToken or .error then error(\\\"Health response unavailable or truncated\\\") else\\n[\\\"tunnel\\\",\\\"tailscale_node\\\",\\\"webhook_local\\\",\\\"receipts\\\",\\\"polling\\\",\\\"ig_token\\\",\\\"daily_jobs\\\",\\\"database\\\",\\\"audit_relay\\\",\\\"codex_ready\\\"] as $wanted |\\n[(.timeSeries // [])[] | {c:.metric.labels.component,p:(.points|sort_by(.interval.endTime)|last)}] as $rows |\\n$wanted[] as $n | ($n==\\\"receipts\\\" or $n==\\\"polling\\\") as $critical |\\n([$rows[]|select(.c==$n)]|sort_by(.p.interval.endTime)|last|.p) as $p |\\n(try ($p.interval.endTime|stamp) catch null) as $t |\\n(try ($p.value.int64Value|tonumber) catch null) as $v |\\n($t!=null and now-$t<=360 and $t-now<=120 and ($v|IN(0,1,2,3,4))) as $valid |\\n{component:$n,value:(if ($valid|not) then (if $critical then 1 else 0 end)\\n elif $v==0 or ($v==2 and $n!=\\\"polling\\\") or ($critical and $v==4) then 1 else 0 end)}\\nend\",\"source\":\"url\",\"type\":\"json\",\"url\":\"https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fhealth%22%20AND%20resource.labels.instance_id%20%3D%20%228223265527494214160%22&interval.startTime=$${__timeFrom:date:iso}&interval.endTime=$${__timeTo:date:iso}&pageSize=100000\",\"url_options\":{\"data\":\"\",\"method\":\"GET\"}}"
+                "model": "{\"columns\":[{\"selector\":\"component\",\"text\":\"\",\"type\":\"string\"},{\"selector\":\"value\",\"text\":\"\",\"type\":\"number\"}],\"datasource\":{\"type\":\"yesoreyeram-infinity-datasource\",\"uid\":\"mw-gcp-monitoring\"},\"filters\":[],\"format\":\"table\",\"global_query_id\":\"\",\"instant\":true,\"intervalMs\":1000,\"maxDataPoints\":43200,\"parser\":\"jq-backend\",\"refId\":\"A\",\"root_selector\":\"def stamp: sub(\\\"[.][0-9]+Z$\\\";\\\"Z\\\") | fromdateiso8601;\\nif .nextPageToken or .error then error(\\\"Health response unavailable or truncated\\\") else\\n[\\\"tunnel\\\",\\\"tailscale_node\\\",\\\"webhook_local\\\",\\\"receipts\\\",\\\"polling\\\",\\\"ig_token\\\",\\\"daily_jobs\\\",\\\"database\\\",\\\"audit_relay\\\"] as $wanted |\\n[(.timeSeries // [])[] | {c:.metric.labels.component,p:(.points|sort_by(.interval.endTime)|last)}] as $rows |\\n$wanted[] as $n | ($n==\\\"receipts\\\" or $n==\\\"polling\\\") as $critical |\\n([$rows[]|select(.c==$n)]|sort_by(.p.interval.endTime)|last|.p) as $p |\\n(try ($p.interval.endTime|stamp) catch null) as $t |\\n(try ($p.value.int64Value|tonumber) catch null) as $v |\\n($t!=null and now-$t<=360 and $t-now<=120 and ($v|IN(0,1,2,3,4))) as $valid |\\n{component:$n,value:(if ($valid|not) then (if $critical then 1 else 0 end)\\n elif $v==0 or ($v==2 and $n!=\\\"polling\\\") or ($critical and $v==4) then 1 else 0 end)}\\nend\",\"source\":\"url\",\"type\":\"json\",\"url\":\"https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fhealth%22%20AND%20resource.labels.instance_id%20%3D%20%228223265527494214160%22&interval.startTime=$${__timeFrom:date:iso}&interval.endTime=$${__timeTo:date:iso}&pageSize=100000\",\"url_options\":{\"data\":\"\",\"method\":\"GET\"}}"
               },
               {
                 "ref_id": "reducer",
@@ -816,6 +816,246 @@
                   }
                 ],
                 "model": "{\"columns\":[{\"selector\":\"component\",\"text\":\"\",\"type\":\"string\"},{\"selector\":\"value\",\"text\":\"\",\"type\":\"number\"}],\"datasource\":{\"type\":\"yesoreyeram-infinity-datasource\",\"uid\":\"mw-gcp-monitoring\"},\"filters\":[],\"format\":\"table\",\"global_query_id\":\"\",\"instant\":true,\"intervalMs\":1000,\"maxDataPoints\":43200,\"parser\":\"jq-backend\",\"refId\":\"A\",\"root_selector\":\"def stamp: sub(\\\"[.][0-9]+Z$\\\";\\\"Z\\\") | fromdateiso8601;\\nif .nextPageToken or .error then error(\\\"Worker timing response unavailable or truncated\\\") else\\n[(.timeSeries // [])[] | {f:.metric.labels.field,p:(.points|sort_by(.interval.endTime)|last)} | select(.p != null and .f == \\\"last_push_age_seconds\\\")] as $rows |\\n($rows|map(.p)|sort_by(.interval.endTime)|last) as $p |\\n(try ($p.interval.endTime|stamp) catch null) as $t |\\n(try ($p.value.int64Value|tonumber) catch null) as $v |\\n{component:\\\"review_app\\\",value:(if $t != null and now - $t <= 360 and $t - now <= 120 and $v != null and $v > 600 then 1 else 0 end)}\\nend\",\"source\":\"url\",\"type\":\"json\",\"url\":\"https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fworker_timing%22%20AND%20resource.labels.instance_id%20%3D%20%228223265527494214160%22%20AND%20metric.labels.component%20%3D%20%22review_app%22%20AND%20metric.labels.field%20%3D%20%22last_push_age_seconds%22&interval.startTime=$${__timeFrom:date:iso}&interval.endTime=$${__timeTo:date:iso}&pageSize=100000\",\"url_options\":{\"data\":\"\",\"method\":\"GET\"}}"
+              },
+              {
+                "ref_id": "reducer",
+                "datasource_uid": "__expr__",
+                "query_type": "expression",
+                "relative_time_range": [
+                  {
+                    "from": 0,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"conditions\":[{\"evaluator\":{\"params\":[0,0],\"type\":\"gt\"},\"operator\":{\"type\":\"and\"},\"query\":{\"params\":[]},\"reducer\":{\"params\":[],\"type\":\"avg\"},\"type\":\"query\"}],\"datasource\":{\"name\":\"Expression\",\"type\":\"__expr__\",\"uid\":\"__expr__\"},\"expression\":\"A\",\"intervalMs\":1000,\"maxDataPoints\":43200,\"reducer\":\"last\",\"refId\":\"reducer\",\"type\":\"reduce\"}"
+              },
+              {
+                "ref_id": "C",
+                "datasource_uid": "__expr__",
+                "query_type": "expression",
+                "relative_time_range": [
+                  {
+                    "from": 0,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"conditions\":[{\"evaluator\":{\"params\":[0],\"type\":\"gt\"},\"operator\":{\"type\":\"and\"},\"query\":{\"params\":[\"C\"]},\"reducer\":{\"params\":[],\"type\":\"last\"},\"type\":\"query\"}],\"datasource\":{\"type\":\"__expr__\",\"uid\":\"__expr__\"},\"expression\":\"reducer\",\"intervalMs\":1000,\"maxDataPoints\":43200,\"refId\":\"C\",\"type\":\"threshold\"}"
+              }
+            ],
+            "notification_settings": [
+              {
+                "contact_point": "MW Performance IRM"
+              }
+            ]
+          },
+          {
+            "uid": "mw-muse-message-failed",
+            "name": "MW | Muse message failed or unconfirmed",
+            "condition": "C",
+            "for": "0s",
+            "no_data_state": "OK",
+            "exec_err_state": "KeepLast",
+            "is_paused": false,
+            "annotations": {
+              "description": "Muse's count of failed or unconfirmed messages for today rose in the last 60 minutes. An unconfirmed message may have been delivered: read the Instagram chat before anything is sent again. See Agent & Receipts, Muse row: acknowledgments and daily amounts today, Instagram connection (last send error). Payments are not affected. The alert clears 60 minutes after the last rise. No report does not page.",
+              "runbook_url": "https://monitor.mw-credit.com/d/mw-agent",
+              "summary": "Muse {{ $labels.job }}: a message to a borrower failed or is unconfirmed"
+            },
+            "labels": {
+              "severity": "page"
+            },
+            "data": [
+              {
+                "ref_id": "A",
+                "datasource_uid": "mw-gcp-monitoring",
+                "query_type": "",
+                "relative_time_range": [
+                  {
+                    "from": 86400,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"columns\":[{\"selector\":\"job\",\"text\":\"\",\"type\":\"string\"},{\"selector\":\"value\",\"text\":\"\",\"type\":\"number\"}],\"datasource\":{\"type\":\"yesoreyeram-infinity-datasource\",\"uid\":\"mw-gcp-monitoring\"},\"filters\":[],\"format\":\"table\",\"global_query_id\":\"\",\"instant\":true,\"intervalMs\":1000,\"maxDataPoints\":43200,\"parser\":\"jq-backend\",\"refId\":\"A\",\"root_selector\":\"# R242 alert \\\"Muse message failed or unconfirmed\\\": 1 when failed + unconfirmed rose within the last 60 minutes, one row\\n# per job. The counts are Muse's running totals of the Bangkok day, so a rise is taken inside one day only: the day's\\n# newest total against the lowest total since 60 minutes ago (0 when the day had no report yet then). Yesterday is judged\\n# too while its last report is at most 60 minutes old, so a failure just before midnight still pages. A field left out\\n# of one report keeps its last value of the day. Never reported, or nothing new: 0. Provider errors and truncation error.\\ndef stamp: sub(\\\"[.][0-9]+Z$\\\"; \\\"Z\\\") | fromdateiso8601;\\ndef day: (. + 25200) / 86400 | floor;\\nif .error then error(\\\"Muse report query failed\\\")\\nelif .nextPageToken then error(\\\"Muse report response truncated\\\")\\nelse\\n  now as $now |\\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\\n    {job: $l.job, field: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120 and (.field | IN(\\\"failed\\\", \\\"unconfirmed\\\")))] as $points |\\n  {payment_ack: \\\"acknowledgments\\\", daily_amount: \\\"daily amounts\\\"} | to_entries[] | . as $job |\\n  ([$points[] | select(.job == $job.key)] | group_by(.t | day) | map(\\n    . as $day |\\n    [[$day[].t] | unique[] | . as $t |\\n      {t: $t, v: ([(\\\"failed\\\", \\\"unconfirmed\\\") as $f | [$day[] | select(.field == $f and .t <= $t)] | (max_by(.t) | .v) // 0] | add)}] |\\n    last as $newest |\\n    ((map(select(.t <= $now - 3600)) | last | .v) // 0) as $before |\\n    ($newest.t > $now - 3600 and $newest.v > ([$before, (.[] | select(.t > $now - 3600) | .v)] | min))) | any) as $rose |\\n  {job: $job.value, value: (if $rose then 1 else 0 end)}\\nend\",\"source\":\"url\",\"type\":\"json\",\"url\":\"https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20one_of(%22payment_ack%22%2C%22daily_amount%22)%20AND%20metric.labels.field%20%3D%20one_of(%22failed%22%2C%22unconfirmed%22)&interval.startTime=$${__timeFrom:date:iso}&interval.endTime=$${__timeTo:date:iso}&pageSize=100000\",\"url_options\":{\"data\":\"\",\"method\":\"GET\"}}"
+              },
+              {
+                "ref_id": "reducer",
+                "datasource_uid": "__expr__",
+                "query_type": "expression",
+                "relative_time_range": [
+                  {
+                    "from": 0,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"conditions\":[{\"evaluator\":{\"params\":[0,0],\"type\":\"gt\"},\"operator\":{\"type\":\"and\"},\"query\":{\"params\":[]},\"reducer\":{\"params\":[],\"type\":\"avg\"},\"type\":\"query\"}],\"datasource\":{\"name\":\"Expression\",\"type\":\"__expr__\",\"uid\":\"__expr__\"},\"expression\":\"A\",\"intervalMs\":1000,\"maxDataPoints\":43200,\"reducer\":\"last\",\"refId\":\"reducer\",\"type\":\"reduce\"}"
+              },
+              {
+                "ref_id": "C",
+                "datasource_uid": "__expr__",
+                "query_type": "expression",
+                "relative_time_range": [
+                  {
+                    "from": 0,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"conditions\":[{\"evaluator\":{\"params\":[0],\"type\":\"gt\"},\"operator\":{\"type\":\"and\"},\"query\":{\"params\":[\"C\"]},\"reducer\":{\"params\":[],\"type\":\"last\"},\"type\":\"query\"}],\"datasource\":{\"type\":\"__expr__\",\"uid\":\"__expr__\"},\"expression\":\"reducer\",\"intervalMs\":1000,\"maxDataPoints\":43200,\"refId\":\"C\",\"type\":\"threshold\"}"
+              }
+            ],
+            "notification_settings": [
+              {
+                "contact_point": "MW Performance IRM"
+              }
+            ]
+          },
+          {
+            "uid": "mw-muse-ack-stopped",
+            "name": "MW | Muse acknowledgments stopped",
+            "condition": "C",
+            "for": "2m",
+            "no_data_state": "OK",
+            "exec_err_state": "KeepLast",
+            "is_paused": false,
+            "annotations": {
+              "description": "No successful new payment check for 15 minutes, or no successful acknowledgment run for 30. Payments are recorded, but borrowers get no acknowledgment. See Agent & Receipts, Muse row: jobs, quick replies, Instagram connection; then check the job in Muse. Armed only once Muse has reported the job in the last 7 days.",
+              "runbook_url": "https://monitor.mw-credit.com/d/mw-agent",
+              "summary": "Muse {{ $labels.job }}: no successful run in time"
+            },
+            "labels": {
+              "severity": "page"
+            },
+            "data": [
+              {
+                "ref_id": "A",
+                "datasource_uid": "mw-gcp-monitoring",
+                "query_type": "",
+                "relative_time_range": [
+                  {
+                    "from": 604800,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"columns\":[{\"selector\":\"job\",\"text\":\"\",\"type\":\"string\"},{\"selector\":\"value\",\"text\":\"\",\"type\":\"number\"}],\"datasource\":{\"type\":\"yesoreyeram-infinity-datasource\",\"uid\":\"mw-gcp-monitoring\"},\"filters\":[],\"format\":\"table\",\"global_query_id\":\"\",\"instant\":true,\"intervalMs\":1000,\"maxDataPoints\":43200,\"parser\":\"jq-backend\",\"refId\":\"A\",\"root_selector\":\"# R242 alert \\\"Muse acknowledgments stopped\\\": 1 when the job's last successful run (last_ok_at) is older than its limit:\\n# ack_detector 15 minutes, payment_ack 30. A job is armed only once Muse has reported it in the last 7 days; one that\\n# has never succeeded is measured from its first report. The values are epoch seconds, so the 1 800 s aligned maxima of\\n# the query are exact. Never reported: 0. Provider errors and truncation error.\\nif .error then error(\\\"Muse report query failed\\\")\\nelif .nextPageToken then error(\\\"Muse report response truncated\\\")\\nelse\\n  now as $now |\\n  [.timeSeries[]? | .metric.labels as $l | .points[]? | {job: $l.job, field: $l.field, v: (try (.value.int64Value | tonumber) catch null)} |\\n    select(.v != null and .v > 0 and .v <= $now + 120)] as $points |\\n  ({key: \\\"ack_detector\\\", name: \\\"new payment check\\\", limit: 900}, {key: \\\"payment_ack\\\", name: \\\"acknowledgments\\\", limit: 1800}) as $job |\\n  ([$points[] | select(.job == $job.key and .field == \\\"reported_at\\\") | .v] | min) as $first |\\n  ([$points[] | select(.job == $job.key and .field == \\\"last_ok_at\\\") | .v] | max) as $ok |\\n  {job: $job.name, value: (if ($ok // $first) != null and $now - ($ok // $first) > $job.limit then 1 else 0 end)}\\nend\",\"source\":\"url\",\"type\":\"json\",\"url\":\"https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20one_of(%22payment_ack%22%2C%22ack_detector%22)%20AND%20metric.labels.field%20%3D%20one_of(%22last_ok_at%22%2C%22reported_at%22)&interval.startTime=$${__timeFrom:date:iso}&interval.endTime=$${__timeTo:date:iso}&aggregation.alignmentPeriod=1800s&aggregation.perSeriesAligner=ALIGN_MAX&pageSize=100000\",\"url_options\":{\"data\":\"\",\"method\":\"GET\"}}"
+              },
+              {
+                "ref_id": "reducer",
+                "datasource_uid": "__expr__",
+                "query_type": "expression",
+                "relative_time_range": [
+                  {
+                    "from": 0,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"conditions\":[{\"evaluator\":{\"params\":[0,0],\"type\":\"gt\"},\"operator\":{\"type\":\"and\"},\"query\":{\"params\":[]},\"reducer\":{\"params\":[],\"type\":\"avg\"},\"type\":\"query\"}],\"datasource\":{\"name\":\"Expression\",\"type\":\"__expr__\",\"uid\":\"__expr__\"},\"expression\":\"A\",\"intervalMs\":1000,\"maxDataPoints\":43200,\"reducer\":\"last\",\"refId\":\"reducer\",\"type\":\"reduce\"}"
+              },
+              {
+                "ref_id": "C",
+                "datasource_uid": "__expr__",
+                "query_type": "expression",
+                "relative_time_range": [
+                  {
+                    "from": 0,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"conditions\":[{\"evaluator\":{\"params\":[0],\"type\":\"gt\"},\"operator\":{\"type\":\"and\"},\"query\":{\"params\":[\"C\"]},\"reducer\":{\"params\":[],\"type\":\"last\"},\"type\":\"query\"}],\"datasource\":{\"type\":\"__expr__\",\"uid\":\"__expr__\"},\"expression\":\"reducer\",\"intervalMs\":1000,\"maxDataPoints\":43200,\"refId\":\"C\",\"type\":\"threshold\"}"
+              }
+            ],
+            "notification_settings": [
+              {
+                "contact_point": "MW Performance IRM"
+              }
+            ]
+          },
+          {
+            "uid": "mw-muse-daily-incomplete",
+            "name": "MW | Muse daily amounts incomplete",
+            "condition": "C",
+            "for": "2m",
+            "no_data_state": "OK",
+            "exec_err_state": "KeepLast",
+            "is_paused": false,
+            "annotations": {
+              "description": "Bangkok time: the main run had not started by 12:45 or not finished by 13:30, no final run had finished by 20:15, or the newest report of today has borrowers not reached. See Agent & Receipts, Muse row: daily amounts today and jobs; then check the job in Muse. Do not send again before the sent count is reconciled. Armed only once a report from an earlier day exists in the last 7 days; everything resets at midnight.",
+              "runbook_url": "https://monitor.mw-credit.com/d/mw-agent",
+              "summary": "Muse daily amounts: {{ $labels.problem }}"
+            },
+            "labels": {
+              "severity": "page"
+            },
+            "data": [
+              {
+                "ref_id": "A",
+                "datasource_uid": "mw-gcp-monitoring",
+                "query_type": "",
+                "relative_time_range": [
+                  {
+                    "from": 604800,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"columns\":[{\"selector\":\"problem\",\"text\":\"\",\"type\":\"string\"},{\"selector\":\"value\",\"text\":\"\",\"type\":\"number\"}],\"datasource\":{\"type\":\"yesoreyeram-infinity-datasource\",\"uid\":\"mw-gcp-monitoring\"},\"filters\":[],\"format\":\"table\",\"global_query_id\":\"\",\"instant\":true,\"intervalMs\":1000,\"maxDataPoints\":43200,\"parser\":\"jq-backend\",\"refId\":\"A\",\"root_selector\":\"# R242 alert \\\"Muse daily amounts incomplete\\\", one row per problem, all in Asia/Bangkok (UTC+7, no DST): the main run not\\n# started by 12:45; started but not finished by 13:30; no final run finished by 20:15; or borrowers not reached in the\\n# day's newest count. Armed only once a daily_amount report from before today exists in the last 7 days, so the set-up day\\n# is silent. Everything starts at 0 again at midnight. Raw points (a few runs a day): `unreached` must be the newest\\n# count, not a maximum. Provider errors and truncation error.\\ndef stamp: sub(\\\"[.][0-9]+Z$\\\"; \\\"Z\\\") | fromdateiso8601;\\ndef day: (. + 25200) / 86400 | floor;\\nif .error then error(\\\"Muse report query failed\\\")\\nelif .nextPageToken then error(\\\"Muse report response truncated\\\")\\nelse\\n  now as $now | ($now | day) as $today | ((($now + 25200) % 86400) / 60) as $minute |\\n  [.timeSeries[]? | .metric.labels as $l | select($l.job == \\\"daily_amount\\\") | .points[]? |\\n    {field: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\\n    select(.t != null and .v != null and .t <= $now + 120)] as $points |\\n  any($points[]; .field == \\\"reported_at\\\" and (.v | day) < $today) as $armed |\\n  (def today($field): any($points[]; .field == $field and (.v | day) == $today);\\n   today(\\\"main_started_at\\\") as $started | today(\\\"main_done_at\\\") as $done | today(\\\"final_done_at\\\") as $final |\\n   ([$points[] | select(.field == \\\"unreached\\\" and (.t | day) == $today)] | max_by(.t) | .v // 0) as $unreached |\\n   {problem: \\\"main run not started by 12:45\\\", bad: ($minute >= 765 and ($started or $done | not))},\\n   {problem: \\\"main run not finished by 13:30\\\", bad: ($minute >= 810 and $started and ($done | not))},\\n   {problem: \\\"no final run by 20:15\\\", bad: ($minute >= 1215 and ($final | not))},\\n   {problem: \\\"borrowers not reached\\\", bad: ($unreached > 0)}) |\\n  {problem, value: (if $armed and .bad then 1 else 0 end)}\\nend\",\"source\":\"url\",\"type\":\"json\",\"url\":\"https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22daily_amount%22%20AND%20metric.labels.field%20%3D%20one_of(%22reported_at%22%2C%22main_started_at%22%2C%22main_done_at%22%2C%22final_done_at%22%2C%22unreached%22)&interval.startTime=$${__timeFrom:date:iso}&interval.endTime=$${__timeTo:date:iso}&pageSize=100000\",\"url_options\":{\"data\":\"\",\"method\":\"GET\"}}"
+              },
+              {
+                "ref_id": "reducer",
+                "datasource_uid": "__expr__",
+                "query_type": "expression",
+                "relative_time_range": [
+                  {
+                    "from": 0,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"conditions\":[{\"evaluator\":{\"params\":[0,0],\"type\":\"gt\"},\"operator\":{\"type\":\"and\"},\"query\":{\"params\":[]},\"reducer\":{\"params\":[],\"type\":\"avg\"},\"type\":\"query\"}],\"datasource\":{\"name\":\"Expression\",\"type\":\"__expr__\",\"uid\":\"__expr__\"},\"expression\":\"A\",\"intervalMs\":1000,\"maxDataPoints\":43200,\"reducer\":\"last\",\"refId\":\"reducer\",\"type\":\"reduce\"}"
+              },
+              {
+                "ref_id": "C",
+                "datasource_uid": "__expr__",
+                "query_type": "expression",
+                "relative_time_range": [
+                  {
+                    "from": 0,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"conditions\":[{\"evaluator\":{\"params\":[0],\"type\":\"gt\"},\"operator\":{\"type\":\"and\"},\"query\":{\"params\":[\"C\"]},\"reducer\":{\"params\":[],\"type\":\"last\"},\"type\":\"query\"}],\"datasource\":{\"type\":\"__expr__\",\"uid\":\"__expr__\"},\"expression\":\"reducer\",\"intervalMs\":1000,\"maxDataPoints\":43200,\"refId\":\"C\",\"type\":\"threshold\"}"
+              }
+            ],
+            "notification_settings": [
+              {
+                "contact_point": "MW Performance IRM"
+              }
+            ]
+          },
+          {
+            "uid": "mw-muse-job-missed",
+            "name": "MW | Muse job missed",
+            "condition": "C",
+            "for": "2m",
+            "no_data_state": "OK",
+            "exec_err_state": "KeepLast",
+            "is_paused": false,
+            "annotations": {
+              "description": "No successful run (Bangkok time): group monitor for 30 minutes; amount check for 3 hours, checked 13:00 to 24:00; profile sync today by 07:00; evening close or unverified list today by 22:30. See Agent & Receipts, Muse row: jobs; then check the job in Muse. Armed only once Muse has reported the job in the last 7 days (fixed-time jobs: on an earlier day).",
+              "runbook_url": "https://monitor.mw-credit.com/d/mw-agent",
+              "summary": "Muse {{ $labels.job }}: no successful run in time"
+            },
+            "labels": {
+              "severity": "page"
+            },
+            "data": [
+              {
+                "ref_id": "A",
+                "datasource_uid": "mw-gcp-monitoring",
+                "query_type": "",
+                "relative_time_range": [
+                  {
+                    "from": 604800,
+                    "to": 0
+                  }
+                ],
+                "model": "{\"columns\":[{\"selector\":\"job\",\"text\":\"\",\"type\":\"string\"},{\"selector\":\"value\",\"text\":\"\",\"type\":\"number\"}],\"datasource\":{\"type\":\"yesoreyeram-infinity-datasource\",\"uid\":\"mw-gcp-monitoring\"},\"filters\":[],\"format\":\"table\",\"global_query_id\":\"\",\"instant\":true,\"intervalMs\":1000,\"maxDataPoints\":43200,\"parser\":\"jq-backend\",\"refId\":\"A\",\"root_selector\":\"# R242 alert \\\"Muse job missed\\\", one row per job, all in Asia/Bangkok (UTC+7, no DST). Interval jobs: group_monitor's last\\n# successful run older than 30 minutes; pin_mismatch older than 3 hours, checked from 13:00 to 24:00 only (it runs from\\n# 10:00). Armed once any report exists in the last 7 days; one that never succeeded is measured from its first report.\\n# Fixed-time jobs: no successful run today after 07:00 (ig_photo_sync) or 22:30 (evening_close, ack_unverified_list).\\n# Armed once a report from before today exists, so the set-up day is silent. The values are epoch seconds, so the 1 800 s\\n# aligned maxima of the query are exact. Never reported: 0. Provider errors and truncation error.\\ndef day: (. + 25200) / 86400 | floor;\\nif .error then error(\\\"Muse report query failed\\\")\\nelif .nextPageToken then error(\\\"Muse report response truncated\\\")\\nelse\\n  now as $now | ($now | day) as $today | ((($now + 25200) % 86400) / 60) as $minute |\\n  [.timeSeries[]? | .metric.labels as $l | .points[]? | {job: $l.job, field: $l.field, v: (try (.value.int64Value | tonumber) catch null)} |\\n    select(.v != null and .v > 0 and .v <= $now + 120)] as $points |\\n  ({key: \\\"group_monitor\\\", name: \\\"group monitor\\\", from: 0, limit: 1800},\\n   {key: \\\"pin_mismatch\\\", name: \\\"amount check\\\", from: 780, limit: 10800},\\n   {key: \\\"ig_photo_sync\\\", name: \\\"profile sync\\\", from: 420},\\n   {key: \\\"evening_close\\\", name: \\\"evening close\\\", from: 1350},\\n   {key: \\\"ack_unverified_list\\\", name: \\\"unverified list\\\", from: 1350}) as $job |\\n  [$points[] | select(.job == $job.key and .field == \\\"reported_at\\\") | .v] as $reports |\\n  ([$points[] | select(.job == $job.key and .field == \\\"last_ok_at\\\") | .v] | max) as $ok |\\n  (if $job.limit then ($ok // ($reports | min)) as $last | $last != null and $now - $last > $job.limit\\n   else any($reports[]; day < $today) and ($ok == null or ($ok | day) < $today) end) as $missed |\\n  {job: $job.name, value: (if $minute >= $job.from and $missed then 1 else 0 end)}\\nend\",\"source\":\"url\",\"type\":\"json\",\"url\":\"https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20one_of(%22group_monitor%22%2C%22pin_mismatch%22%2C%22ig_photo_sync%22%2C%22evening_close%22%2C%22ack_unverified_list%22)%20AND%20metric.labels.field%20%3D%20one_of(%22last_ok_at%22%2C%22reported_at%22)&interval.startTime=$${__timeFrom:date:iso}&interval.endTime=$${__timeTo:date:iso}&aggregation.alignmentPeriod=1800s&aggregation.perSeriesAligner=ALIGN_MAX&pageSize=100000\",\"url_options\":{\"data\":\"\",\"method\":\"GET\"}}"
               },
               {
                 "ref_id": "reducer",

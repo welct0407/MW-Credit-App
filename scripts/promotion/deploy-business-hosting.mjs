@@ -1236,7 +1236,7 @@ export async function verifyR107LivePackage(m,options={}){await verifyChatRuntim
 export const R108_PLAN_ACTIONS=Object.freeze(['chat.image','chat.modelsJson']);
 export const R108_CHAT_MODEL_IDS=Object.freeze(['claude-opus-5-5']);
 // R233 moves the chat to Claude Opus 5.6. The rule follows the release: up to R232 exactly Claude Opus 5.5, from R233 exactly
-// Claude Opus 5.6, for every kind on the generic derivation (R202, R226, R233 and the generic kind, frontend-only included).
+// Claude Opus 5.6, for every kind on the generic derivation (R202, R226, R233, R242 and the generic kind, frontend-only included).
 export const R233_CHAT_MODEL_IDS=Object.freeze(['claude-opus-5-6']);
 const currentChatModelIds=release=>Number(release.slice(1))>=233?R233_CHAT_MODEL_IDS:R108_CHAT_MODEL_IDS;
 const chatModelName=ids=>ids===R233_CHAT_MODEL_IDS?'Claude Opus 5.6':'Claude Opus 5.5';
@@ -1699,6 +1699,63 @@ export async function r233HostingPlan(m,options={}){
 }
 /** Live: the generic readback, which holds chat to exactly Claude Opus 5.6 and to the planned CHAT_MODELS_JSON value. */
 export async function verifyR233LivePackage(m,options={}){await verifyGenericLivePackage(m,options);}
+// R242 (Muse's job reports, written by the command service to Cloud Monitoring): the generic derivation (the R241 release tag
+// as baseline, no migration: a read-only V173 readback; the generic order, pins and live readback) with exactly the two
+// files of the new permission under infrastructure/production and its own plan readback: one create (the project-level
+// roles/monitoring.metricWriter binding of the PROD command identity), no destroy, and image-only updates of exactly read,
+// command and chat (services/muse is reached by all three entry points); no env entry changes. The live readback adds that
+// binding to the generic one.
+export const R242_SCHEMA=43;
+export const R242_SQL_VERSION=173;
+export const R242_INFRASTRUCTURE=Object.freeze(['infrastructure/production/muse-monitoring.tf','infrastructure/production/tests/muse-monitoring.tftest.hcl']);
+export const R242_ROLES=Object.freeze(['read','command','chat']);
+export const R242_METRIC_ROLE='roles/monitoring.metricWriter';
+export const R242_PLAN_ACTIONS=Object.freeze(['read.image','command.image','chat.image','command.metricWriter']);
+const r242CommandMember=`serviceAccount:mw-credit-app-command-prod@${project}.iam.gserviceaccount.com`;
+const unconditional=condition=>condition==null||(Array.isArray(condition)&&condition.length===0);
+export function r242KindMatches(m){return m?.schemaVersion===R242_SCHEMA&&m.release==='R242'&&m.kindRule===undefined;}
+/** The R242 plan JSON: the exact {actions, counts} it supports, or a refusal. */
+async function readR242Plan(m,L,roles){
+ requireValue(exact(roles,[...R242_ROLES]),L+' changed services must be exactly read, command and chat (the source changes '+(roles.join(', ')||'none')+')');
+ const json=await readPlanExport(m,L),seen=new Set();
+ const mark=action=>{requireValue(!seen.has(action),L+' plan repeats '+action);seen.add(action);};
+ for(const rc of json.resource_changes){
+  const actions=rc?.change?.actions,address=rc?.address??'unknown resource';
+  if(exact(actions,['no-op'])||exact(actions,['read']))continue;
+  requireValue(Array.isArray(actions)&&!actions.includes('delete'),L+' plan must destroy nothing: '+address);
+  if(exact(actions,['create'])){
+   const a=rc.change.after;
+   requireValue(rc.type==='google_project_iam_member'&&plainObject(a)&&a.project===project&&a.role===R242_METRIC_ROLE&&a.member===r242CommandMember&&unconditional(a.condition)&&!anyTrue(rc.change.after_unknown?.condition),L+' plan may create only the unconditional '+R242_METRIC_ROLE+' binding of the PROD command service account on '+project+': '+address);
+   mark('command.metricWriter');continue;
+  }
+  const role=/^mw-credit-app-(read|command|notify|jobs|chat)-prod$/.exec(rc?.change?.after?.name??'')?.[1];
+  requireValue(rc.type==='google_cloud_run_v2_service'&&exact(actions,['update'])&&R242_ROLES.includes(role)&&rc.change.before?.name===rc.change.after.name,L+' plan may update only the read, command and chat services: '+address);
+  const t=rc.change.after_unknown?.template,c=t?.[0]?.containers?.[0];
+  requireValue(![t,t?.[0],t?.[0]?.containers,c].includes(true)&&!anyTrue(c?.env),L+' plan env unknown on '+role);
+  const diffs=planDiffs(rc.change.before,rc.change.after,rc.change.after_unknown);
+  requireValue(diffs.length>0&&diffs.every(d=>d==='template.0.containers.0.image'),L+' plan may change only the image of '+role+': '+address+' changes '+(diffs.join(', ')||'no image'));
+  mark(role+'.image');
+ }
+ const planned=R242_PLAN_ACTIONS.filter(action=>seen.has(action));
+ requireValue(exact(planned,[...R242_PLAN_ACTIONS]),L+' reviewed plan must create the metric writer binding and update exactly read, command and chat (the plan JSON has '+(planned.join(', ')||'nothing')+')');
+ return {actions:[...R242_PLAN_ACTIONS],counts:{add:1,change:3,destroy:0}};
+}
+export async function r242HostingPlan(m,options={}){
+ requireValue(r242KindMatches(m)&&m.environment==='prod'&&m.scope==='runtime-workers-frontend','wrong R242 package kind');
+ requireValue(m.sql?.baselineVersion===R242_SQL_VERSION&&m.sql.targetVersion===R242_SQL_VERSION&&exact(m.sql.migrations,[]),'R242 requires a read-only V173 readback with no migration');
+ return genericRuntimeHostingPlan(m,options,{infrastructure:R242_INFRASTRUCTURE,readPlan:readR242Plan});
+}
+/** Live: the generic readback, then the project IAM policy (read only) with the command identity's unconditional binding. */
+export async function verifyR242LivePackage(m,options={}){
+ const L='R242';
+ await verifyGenericLivePackage(m,options);
+ const {token,request=fetch}=options;
+ // Policy version 3 returns conditions; a lower version would show a conditional binding without its condition.
+ const r=await request(`https://cloudresourcemanager.googleapis.com/v1/projects/${project}:getIamPolicy`,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({options:{requestedPolicyVersion:3}})});
+ requireValue(r.ok,L+' live project IAM readback failed');
+ const bindings=(await r.json())?.bindings;
+ requireValue(Array.isArray(bindings)&&bindings.some(x=>x?.role===R242_METRIC_ROLE&&x.condition==null&&Array.isArray(x.members)&&x.members.includes(r242CommandMember)),L+' live project IAM must grant '+R242_METRIC_ROLE+' to the PROD command service account without a condition');
+}
 /** Live: the chat-era readback with the current chat check (the release's Claude-only menu); a frontend-only package re-reads CI and the five pins. */
 export async function verifyGenericLivePackage(m,options={}){
  const L=m.release;
@@ -1731,6 +1788,7 @@ export async function verifyGenericLivePackage(m,options={}){
 // verifier (the R104 apply was refused because the old if-chain had no R104 live branch). R061 and R059 keep the default
 // operator audience (R059); a package no row matches is the legacy business package.
 export const HOSTING_KINDS=Object.freeze([
+ {kind:'R242',match:i=>r242KindMatches(i),plan:(i,o)=>r242HostingPlan(i,o),operatorRelease:()=>'R242',live:(i,o)=>verifyR242LivePackage(i,o)},
  {kind:'R233',match:i=>r233KindMatches(i),plan:(i,o)=>r233HostingPlan(i,o),operatorRelease:()=>'R233',live:(i,o)=>verifyR233LivePackage(i,o)},
  {kind:'R226',match:i=>r226KindMatches(i),plan:(i,o)=>r226HostingPlan(i,o),operatorRelease:()=>'R226',live:(i,o)=>verifyR226LivePackage(i,o)},
  {kind:'R202',match:i=>r202KindMatches(i),plan:(i,o)=>r202HostingPlan(i,o),operatorRelease:()=>'R202',live:(i,o)=>verifyR202LivePackage(i,o)},

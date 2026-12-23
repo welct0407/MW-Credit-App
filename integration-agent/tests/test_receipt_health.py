@@ -55,6 +55,17 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(assess([],[r],[held],self.now)['failed_notifications'],1)
         held['partner']='not json'
         self.assertEqual(assess([],[r],[held],self.now)['failed_notifications'],1)
+    def test_hold_answered_in_the_app_has_no_result_notice_to_miss(self):
+        from mw_integration_agent.hold_reply import result_key
+        job=dict(self.job,id='j',status='REJECTED',created_at=9000)
+        def reply(message_id):return {'message_id':message_id,'review_id':'receipt-held:j:'+'a'*64,'outcome':'HOLD_REJECTED'}
+        # decide_app queues no acknowledgement (the app shows the outcome); an Instagram reply without one is a failure.
+        self.assertEqual(assess([job],[],[],self.now,[reply('app:request-1')])['failed_notifications'],0)
+        self.assertEqual(assess([job],[],[],self.now,[reply('mid.instagram-1')])['failed_notifications'],1)
+        self.assertEqual(assess([job],[],[],self.now,[reply('app:request-1'),reply('mid.instagram-1')])['notification_status'],2)
+        # A result notice that does exist and failed still counts, whichever channel answered.
+        failed=self.notice(result_key('app:request-1'),'UNKNOWN','UNKNOWN')
+        self.assertEqual(assess([job],[],[failed],self.now,[reply('app:request-1')])['failed_notifications'],1)
     def test_acknowledged_exhausted_result_no_longer_counts(self):
         r=dict(self.review,state='POSTED',created_at=9000)
         failed=self.notice('review-result:r:POSTED','UNAVAILABLE','REJECTED')

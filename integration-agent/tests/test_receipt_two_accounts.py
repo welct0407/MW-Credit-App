@@ -14,6 +14,7 @@ from mw_integration_agent.config import ConfigurationError, load_json, validate_
 from mw_integration_agent.hold_reply import DESIGNATION_REASONS
 from mw_integration_agent.receipt_hold import held_text
 from mw_integration_agent.receipt_rules import two_accounts
+from mw_integration_agent.receipt_run import process
 from test_config import ROOT
 from test_receipt_people import (GONE, HOLDER, NAMES, OTHER, OURS, OUTGOING, RULES, SECOND, Crash, PeopleBase, booked, held)
 
@@ -62,6 +63,16 @@ class DirectionTests(TwoAccountsBase):
         self.assertEqual((got, reads), (held('RECIPIENT_UNKNOWN_OR_AMBIGUOUS'), 0))
         got, reads = self.read(NAMES['bea'], EXT, OURS, numbers=[EXT, OURS, OTHER])
         self.assertEqual((got, reads), (booked('bea'), 0), 'another printed number of ours no longer makes it ambiguous')
+
+    def test_r242_both_audited_readings_name_the_slip(self):
+        self.fresh(*FLAGS);self.add_group(['bea', 'p'], [('m1', 'bea', 'image')]);self.poll()
+        value = self.value('m1', NAMES['bea'], from_account='', to_account=OURS, account_numbers=[OURS])
+        with patch('mw_integration_agent.receipt_run.extract', return_value=value) as first, \
+                patch('mw_integration_agent.receipt_run.second_read', return_value={**value, 'from_account': EXT}) as second:
+            process(self.j.pending()[0], self.j, self.config, self.m, fetch=lambda _url: (b'image', 'digest'), identity_reader=self.identity)
+        job = self.rows('m1')[0]['id']
+        self.assertEqual((first.call_args.kwargs, second.call_args.kwargs), ({'job_id': job}, {'job_id': job}))
+        self.expect(self.verdict('m1'), booked('bea'))
 
     def test_a_missing_side_is_read_again_and_filled(self):
         for label, payer, sender, recipient, again, want in (

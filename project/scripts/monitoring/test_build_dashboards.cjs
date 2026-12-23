@@ -79,7 +79,8 @@ for (const uid of L.DASHBOARD_UIDS) {
       // LIVE-1: fixed grey base so the mappings colour each state (thresholds colour hides them).
       assert.deepEqual(p.fieldConfig.defaults.color, {fixedColor: '#6E7079', mode: 'fixed'}, uid + ' panel ' + p.id + ' timeline colour');
       const texts = Object.values(p.fieldConfig.defaults.mappings[0].options).map(o => o.text);
-      assert.deepEqual(texts, ['Down', 'OK', 'Degraded', 'Paused', 'Unknown']);
+      // R242: Muse's lanes have their own words for the same codes (4 is a running job) and code 5, no report at all.
+      assert.deepEqual(texts, uid === 'mw-agent' && p.id === 46 ? ['Failed', 'OK', 'Partly done', 'Skipped', 'Running', 'No report'] : ['Down', 'OK', 'Degraded', 'Paused', 'Unknown']);
       // TIMELINE-GAP: no word for null, so no data is an empty gap, not "Unknown".
       assert.ok(p.fieldConfig.defaults.mappings.every(m => m.type !== 'special'), uid + ' panel ' + p.id + ' no null mapping');
     }
@@ -389,6 +390,8 @@ for (const [uid, id] of [['mw-pwa', 32], ['mw-agent', 6]]) {
 // tables md rows; and the layout model finds no truncation at 1440 px (docked menu) or on a 390 px phone.
 const MODEL = {'mw-pwa:30': {names: ['Clean', 'Slip not confirmed', 'Amount unreadable', 'Reference unreadable']},
   // UX-CSMON-10: the longest Last error the selector can build (the longest words, +N and an age).
+  // R242: the longest last send error in words, with an age.
+  'mw-agent:51': {samples: {'Last send error': ['Chat unreadable · 59 min', 'Invite unclear · 23 h']}},
   'mw-agent:28': {samples: {'Last error': ['Bad model reply +2 · 59 min', 'Group too large +2 · 23 h', 'Members unclear · 59 min', 'Other error +2 · 6 d']}}};
 // R093: ten Cloud Run services; Cost 50 ten questions and 52 three models, each with a footer row.
 const TABLE_ROWS = {'mw-now:3': 4, 'mw-now:19': 6, 'mw-infra:5': 1, 'mw-infra:6': 4, 'mw-infra:8': 1, 'mw-infra:9': 10, 'mw-infra:17': 7, 'mw-cost:7': 11,
@@ -420,22 +423,23 @@ assert.ok(modelled > 100, 'panels modelled: ' + modelled);
 // R166: the group chat summary row after the recognizer); each tile title names its component.
 const agent = built['mw-agent'].spec.panels;
 assert.deepEqual(agent.filter(p => p.type === 'row').map(p => p.title), ['Receipt pipeline · Instagram to recorded payment',
-  'Receipt recognizer · mw-receipt-recognition on Debian', 'Group chat summary · mw-group-chat-summary on Debian', 'Review app · answers from the Review page', 'Agent workers and timers · Debian units', 'Connectivity and providers']);
+  'Receipt recognizer · mw-receipt-recognition on Debian', 'Group chat summary · mw-group-chat-summary on Debian', 'Review app · answers from the Review page', 'Muse · Instagram messages to borrowers', 'Agent workers and timers · Debian units', 'Connectivity and providers']);
 const rowOf = id => { let current; for (const p of agent) { if (p.type === 'row') current = p.title; if (p.id === id) return current.split(' ·')[0]; } };
 assert.deepEqual([1, 2, 14, 6, 12, 7, 8, 9, 10, 11, 13].map(rowOf), ['Receipt pipeline', 'Receipt pipeline', 'Receipt pipeline', 'Receipt recognizer',
   'Receipt recognizer', 'Receipt recognizer', 'Receipt recognizer', 'Agent workers and timers', 'Connectivity and providers', 'Connectivity and providers', 'Connectivity and providers']);
 for (const id of [3, 4, 5, 15, 22]) assert.ok(!agent.some(p => p.id === id), 'mw-agent ' + id + ' retired with the Instagram conversation (R091)');
-for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Receipts|Recognizer|Group chat|Review app|Agent workers|Connectivity|Providers) /.test(p.title), 'mw-agent ' + p.id + ' title names its component: ' + p.title);
+for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Receipts|Recognizer|Group chat|Review app|Muse|Agent workers|Connectivity|Providers) /.test(p.title), 'mw-agent ' + p.id + ' title names its component: ' + p.title);
 // R166: the group chat summary row (25) and tiles 26-33, new ids after the former maximum (24); existing ids kept.
 {
   const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
   assert.deepEqual([25, 26, 27, 28, 29, 30, 31, 32, 33].map(rowOf), Array(9).fill('Group chat summary'));
   for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
   const gp = id => agent.find(p => p.id === id).gridPos;
-  // R177: every row below the receipt pipeline moved down by 9 for the first-time-right chart and tile (34, 35).
-  assert.deepEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 23, 9, 24].map(gp), [{x: 0, y: 37, w: 24, h: 1}, {x: 0, y: 38, w: 8, h: 7}, {x: 8, y: 38, w: 8, h: 7},
-    {x: 16, y: 38, w: 8, h: 7}, {x: 0, y: 45, w: 8, h: 10}, {x: 8, y: 45, w: 8, h: 5}, {x: 8, y: 50, w: 8, h: 5}, {x: 16, y: 45, w: 8, h: 10},
-    {x: 0, y: 55, w: 24, h: 6}, {x: 0, y: 74, w: 24, h: 1}, {x: 0, y: 75, w: 24, h: 10}, {x: 0, y: 85, w: 24, h: 1}]);  // R204: the last three moved down by 13
+  // R177: every row below the receipt pipeline moved down by 9 for the first-time-right chart and tile (34, 35);
+  // R242: by 27 for the receipt stage panels (42-44), and the last two rows by 23 more for the Muse row (45).
+  assert.deepEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 23, 9, 24].map(gp), [{x: 0, y: 64, w: 24, h: 1}, {x: 0, y: 65, w: 8, h: 7}, {x: 8, y: 65, w: 8, h: 7},
+    {x: 16, y: 65, w: 8, h: 7}, {x: 0, y: 72, w: 8, h: 10}, {x: 8, y: 72, w: 8, h: 5}, {x: 8, y: 77, w: 8, h: 5}, {x: 16, y: 72, w: 8, h: 10},
+    {x: 0, y: 82, w: 24, h: 6}, {x: 0, y: 124, w: 24, h: 1}, {x: 0, y: 125, w: 24, h: 10}, {x: 0, y: 135, w: 24, h: 1}]);  // R204: the last three moved down by 13
   for (const id of [26, 27, 28, 29, 30, 31, 32, 33]) assert.ok(agent.find(p => p.id === id).title.length <= 31, 'mw-agent ' + id + ' title at most 31 characters');
   const fieldsOf = id => agent.find(p => p.id === id).targets.flatMap(t => t.columns.map(c => c.text)).filter(n => n !== 'Time');
   assert.deepEqual([26, 27, 28, 29, 30, 32].map(fieldsOf), [['State', 'Last run', 'Run took'], ['Waiting', 'Oldest wait'], ['In back-off', 'Last error'],
@@ -453,11 +457,11 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   for (const name of ['Median', 'Longest']) assert.deepEqual(none(30, name), ['-1', 'None · 24 h', L.COLOR.info, 'No report']);
   assert.deepEqual(none(32, 'Taps'), ['0', 'None · 24 h', L.COLOR.info, 'No report']);
   for (const name of ['Median wait', 'Longest wait']) assert.deepEqual(none(32, name), ['-1', 'None', L.COLOR.info, 'No report']);
-  // Thresholds: Last run orange at 360 s; Run took orange 120, red 150; Oldest wait and Delay orange from 600 (no red); refresh waits from 240.
+  // Thresholds: Last run orange at 360 s; Run took orange 120, red 150; Oldest wait and Delay orange from 900 (R242, 600 before; no red); refresh waits from 240.
   const stepsOf = (id, name) => prop(id, name, 'thresholds').value.steps.map(s => [s.value, s.color]);
   assert.deepEqual(stepsOf(26, 'Last run'), [[null, L.COLOR.ok], [360, L.COLOR.degraded]]);
   assert.deepEqual(stepsOf(26, 'Run took'), [[null, L.COLOR.ok], [120, L.COLOR.degraded], [150, L.COLOR.down]]);
-  for (const [id, name, limit] of [[27, 'Oldest wait', 600], [30, 'Median', 600], [30, 'Longest', 600], [32, 'Median wait', 240], [32, 'Longest wait', 240]])
+  for (const [id, name, limit] of [[27, 'Oldest wait', 900], [30, 'Median', 900], [30, 'Longest', 900], [32, 'Median wait', 240], [32, 'Longest wait', 240]])
     assert.deepEqual(stepsOf(id, name), [[null, L.COLOR.ok], [limit, L.COLOR.degraded]], id + ' ' + name);
   // The durations keep the collector's -1 (signed fields of ops-health.jq); the counts do not need to.
   const fields = JSON.stringify(agent.find(p => p.id === 30).targets[0].root_selector);
@@ -477,18 +481,17 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
 // maximum (35), every earlier id kept.
 {
   const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
-  assert.equal(L.DASHBOARD_RELEASE, 'R233');
+  assert.equal(L.DASHBOARD_RELEASE, 'R242');
   assert.deepEqual([36, 37, 38, 39, 40, 41].map(rowOf), Array(6).fill('Review app'));
   for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
-  assert.equal(Math.max(...ids), 41);
   assert.equal(new Set(ids).size, ids.length, 'mw-agent panel ids are unique');
   const panel = id => agent.find(p => p.id === id);
-  assert.deepEqual([36, 37, 38, 39, 40, 41].map(id => panel(id).gridPos), [{x: 0, y: 61, w: 24, h: 1}, {x: 0, y: 62, w: 8, h: 7}, {x: 8, y: 62, w: 8, h: 7},
-    {x: 16, y: 62, w: 8, h: 7}, {x: 0, y: 69, w: 12, h: 5}, {x: 12, y: 69, w: 12, h: 5}]);
+  assert.deepEqual([36, 37, 38, 39, 40, 41].map(id => panel(id).gridPos), [{x: 0, y: 88, w: 24, h: 1}, {x: 0, y: 89, w: 8, h: 7}, {x: 8, y: 89, w: 8, h: 7},
+    {x: 16, y: 89, w: 8, h: 7}, {x: 0, y: 96, w: 12, h: 5}, {x: 12, y: 96, w: 12, h: 5}]);
   // The rows do not overlap: each row starts where the one before ends.
-  const order = [25, 36, 23, 24].map(id => panel(id).gridPos.y);
+  const order = [21, 25, 36, 45, 23, 24].map(id => panel(id).gridPos.y);
   const bottom = rowId => Math.max(...agent.filter(p => p.type !== 'row' && rowOf(p.id) === rowOf(rowId)).map(p => p.gridPos.y + p.gridPos.h));
-  assert.deepEqual([bottom(25), bottom(36), bottom(23)], order.slice(1));
+  assert.deepEqual([20, 21, 25, 36, 45, 23].map(bottom), order);
   for (const id of [37, 38, 39, 40, 41]) {
     assert.ok(panel(id).title.startsWith('Review app · '), 'mw-agent ' + id + ' title');  // the layout model checks that it fits
     assert.ok(panel(id).targets.every(t => t.url.includes('review_app')), 'mw-agent ' + id + ' reads the review_app component');
@@ -542,11 +545,11 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   assert.ok(panel(9).description.endsWith('Review watch: Paused unless all three Review switches are on; this lane does not page.'));
 }
 // R177 item D (Echo UX-R177-08..13): the receipt first-time-right chart (34) and its 30-day tile (35) in the Receipt pipeline
-// row, below the pipeline tiles; both read only monitoring.receipt_ftr_daily_v1() through mw-agent-receipts, the only
-// panels that use that datasource; the chart keeps its own range, the last 30 days (R178), as the tile.
+// row, below the pipeline tiles; both read only monitoring.receipt_ftr_daily_v1() through mw-agent-receipts (shared since
+// R242 with the stage panels 42-44); the chart keeps its own range, the last 30 days (R178), as the tile.
 {
   assert.deepEqual([34, 35].map(rowOf), ['Receipt pipeline', 'Receipt pipeline']);
-  assert.deepEqual([20, 21].map(id => agent.find(p => p.id === id).gridPos), [{x: 0, y: 0, w: 24, h: 1}, {x: 0, y: 25, w: 24, h: 1}]);
+  assert.deepEqual([20, 21].map(id => agent.find(p => p.id === id).gridPos), [{x: 0, y: 0, w: 24, h: 1}, {x: 0, y: 52, w: 24, h: 1}]);
   const chart = agent.find(p => p.id === 34), tile = agent.find(p => p.id === 35);
   assert.deepEqual([chart.gridPos, tile.gridPos], [{x: 0, y: 16, w: 16, h: 9}, {x: 16, y: 16, w: 8, h: 9}]);
   assert.deepEqual([chart.type, chart.title, tile.type, tile.title], ['timeseries', 'Receipts · daily first-time right', 'bargauge', 'Receipts · yesterday']);
@@ -556,7 +559,7 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   for (const uid of L.DASHBOARD_UIDS) for (const {panel: p} of allPanels(built[uid].spec)) {
     if (JSON.stringify(p.datasource || {}).includes('mw-agent-receipts') || (p.targets || []).some(t => (t.datasource || {}).uid === 'mw-agent-receipts')) receipts.push(uid + ':' + p.id);
   }
-  assert.deepEqual(receipts, ['mw-agent:34', 'mw-agent:35'], 'only the first-time-right panels read mw-agent-receipts');
+  assert.deepEqual(receipts, ['mw-agent:34', 'mw-agent:35', 'mw-agent:42', 'mw-agent:43', 'mw-agent:44'], 'only the first-time-right and stage panels read mw-agent-receipts');
   assert.ok(L.ALLOWED_DATASOURCE_UIDS.includes('mw-agent-receipts') && L.DS.agentReceipts.type === 'grafana-postgresql-datasource');
   for (const p of [chart, tile]) {
     assert.equal(p.targets.length, 1);
@@ -619,6 +622,32 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
     assert.ok(5 * (16 * 1.2 + o.minVizHeight) + 4 * 8 <= box.height, '35 rows fit at ' + screen + ' (' + box.height + ' px)');
   }
   assert.ok(tile.description.includes('may add to 99–101 %') && tile.description.includes('÷ genuine incoming slips'));
+}
+// R242: receipt stage times (42-44) below the first-time-right panels, in the owner-confirmed mock-up's order and colours, and
+// the Muse row (45, tiles 46-52) and Now tile (18). Selectors and queries: test_dashboard_queries.py.
+{
+  const ids = agent.map(p => p.id), panel = id => agent.find(p => p.id === id);
+  assert.equal(Math.max(...ids), 52);
+  assert.deepEqual([42, 43, 44].map(rowOf), Array(3).fill('Receipt pipeline'));
+  assert.deepEqual([45, 46, 47, 48, 49, 50, 51, 52].map(rowOf), Array(8).fill('Muse'));
+  assert.deepEqual([42, 43, 44].map(id => panel(id).gridPos), [{x: 0, y: 25, w: 24, h: 7}, {x: 0, y: 32, w: 24, h: 13}, {x: 0, y: 45, w: 24, h: 7}]);
+  assert.deepEqual([45, 46, 47, 48, 49, 50, 51, 52].map(id => panel(id).gridPos), [{x: 0, y: 101, w: 24, h: 1}, {x: 0, y: 102, w: 16, h: 14}, {x: 0, y: 116, w: 8, h: 8},
+    {x: 16, y: 102, w: 8, h: 5}, {x: 8, y: 116, w: 8, h: 8}, {x: 16, y: 116, w: 8, h: 8}, {x: 16, y: 107, w: 8, h: 6}, {x: 16, y: 113, w: 8, h: 3}]);
+  const colours = id => panel(id).fieldConfig.overrides.map(o => [o.matcher.options, o.properties[0].value.fixedColor]);
+  const stages = [['Noticed', '#338ced'], ['Waiting its turn', '#e76624'], ['Reading', '#00a888'], ['Checking and posting', '#d28e05'], ['Acknowledged in chat', '#e24d8b']];
+  assert.deepEqual([42, 43].map(colours), [stages, stages]);
+  assert.deepEqual(colours(44), [['Sent to posted, including the wait for a person', '#7b7e87'], stages[4]]);
+  // Muse tiles read their own fixed window of at least 24 hours, PROD reports on the global resource only.
+  const now18 = panelOf('mw-now', 18);
+  for (const p of [now18, ...[47, 48, 49, 50, 51, 52].map(panel)]) {
+    assert.deepEqual([p.type, p.timeFrom, p.hideTimeOverride], ['stat', p.id === 52 ? '7d' : '24h', true], p.title);
+    assert.ok(JSON.stringify(p.fieldConfig).includes('No report'), p.title + ' reads No report');
+  }
+  for (const p of [now18, ...[46, 47, 48, 49, 50, 51, 52].map(panel)]) for (const t of p.targets) {
+    assert.ok(decodeURIComponent(t.url).includes('mw_resource_monitoring/muse" AND resource.type = "global" AND metric.labels.environment = "prod"'), p.title + ' ' + t.refId);
+  }
+  assert.deepEqual(now18.gridPos, {x: 0, y: 29, w: 8, h: 8});
+  assert.ok(!/codex/i.test(JSON.stringify(panel(10))), 'no Codex lane');
 }
 // FINAL2-1: the PWA scheduler lanes carry short names that fit the label axis.
 assert.deepEqual(panelOf('mw-pwa', 20).targets.map(t => t.columns[1].text), ['Notify · 1 min', 'Charges · 00:05', 'Analytics · hourly']);

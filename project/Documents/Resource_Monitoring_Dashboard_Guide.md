@@ -49,11 +49,12 @@ Conventions on all five (owner review, `8d77284`; fit pass `9ea0209`): a tile fi
 | 7 | Scheduled jobs | Age of the newest completed run of Notify job · last run, daily charges and recent analytics (jobs have no failed state, V94) | Alert: scheduled job overdue |
 | 8 | Cloud SQL capacity | Four LCD bar gauges: CPU (red 85 %), RAM used (85 %), connections (max 200, red 160), disk (red 80 %) | Alerts: Cloud SQL connections, CPU, memory and disk |
 | 9 | Hosts and services | Four LCD bar gauges: Debian VM RAM (red 85 %), Metabase RAM (90 %), command instances (max 2, no red), reader p95 over 5 min (max 15 000 ms, no red) | Shows "idle" without requests |
+| 18 | Muse (R242; 0, 29, 8, 8) | State of the three jobs that write to borrowers (acknowledgments, new payment check, daily amounts), Acknowledged today, Failed or unconfirmed (both jobs), Waiting for approval | Reads the last 24 h whatever the picker; counts are of the Bangkok day; Failed or unconfirmed orange above 0; "No report" (grey) until Muse reports. Cloud SQL capacity (8) and Hosts and services (9) are 8 columns wide beside it. Alerts: the four Muse rules |
 | 16 | Edge · last 3 h | State timeline: webhook (Singapore checker only), tunnel, Tailscale, ingress, database, audit relay | The uptime check keeps three regions; only the Singapore series is read |
 | 17 | Provider status | Railway and Google Cloud status; one stat, current status only (OpenAI is no longer on the new dashboards): Railway from the Instatus feed `https://railway.instatus.com/summary.json` (0 Outage for a major outage; 2 Incident open for an active incident or HASISSUES; 3 Maintenance for maintenance in progress or UNDERMAINTENANCE; 1 No incident for UP; otherwise 4 Feed unreadable), and open Google Cloud incidents touching Cloud Run, Cloud SQL, Vertex AI, Cloud Scheduler, Cloud Monitoring or Firebase Hosting in asia-southeast1 or global | Google Cloud: 1 none, 2 open incident, 4 feed unreadable |
 | 19 | Backups and recovery points | Six rows: Cloud SQL backup, Debian snapshot, PITR archive, Audit retention, Metabase daily, Metabase weekly: age and state | Alerts: Cloud SQL backup overdue, Debian snapshot overdue |
 
-Not on Now by design: DEV, Codex readiness, the bridge, request charts and raw-data tables.
+Not on Now by design: DEV, the bridge, request charts and raw-data tables.
 
 ### PWA & APIs (`mw-pwa`)
 
@@ -78,7 +79,7 @@ HTTP metrics do not prove job-boundary completion, push provider acceptance or d
 
 ### Agent & Receipts (`mw-agent`)
 
-Everything is Debian-backed except the webhook check and the two public status feeds. The 12 Debian alert components keep their metric labels.
+Everything is Debian-backed except the webhook check and the two public status feeds. The Muse row reads Muse's own counts-only reports. The nine Debian alert components keep their metric labels (Codex readiness was removed in R242).
 
 | ID | Panel | Shows | Notes |
 | --- | --- | --- | --- |
@@ -90,7 +91,7 @@ Everything is Debian-backed except the webhook check and the two public status f
 | 7 | Recognizer · extractions 24 h | Extractions, valid, timeouts and unreadable | Counts from the agent audit schema, no content |
 | 8 | Recognizer · extraction time | Duration of the newest extraction per run | Red dashed at 25 s (per-attempt bound) |
 | 9 | Agent workers and timers | State timeline: receipts, polling, daily jobs, audit relay, audit retention | Holds last state 2 min, 65 min or 25 h by job cadence |
-| 10 | Connectivity · edge and data | State timeline: webhook (Singapore), tunnel, Tailscale, ingress, database, Codex readiness | |
+| 10 | Connectivity · edge and data | State timeline: webhook (Singapore), tunnel, Tailscale, ingress, database | R242 removed the Codex lane |
 | 11 | Providers · status | Railway, Google Cloud and (R143) Anthropic status; 12 rows on Agent (Now 17 keeps its nine). The Anthropic row reads the public status page through the `mw-public-status` datasource and watches only the "Claude API (api.anthropic.com)" component: Outage, Incident open, Maintenance, No incident, or Feed unreadable (also on a fetch failure, and until the host is allowed on the datasource) | Feeds have no history, so a stat |
 | 13 | Connectivity · code version | 1 when the receiver's code version matches the deployed commit prefix | Closes the former known gap for `webhook_code_version` |
 
@@ -101,7 +102,17 @@ R177 adds two panels to the Receipt pipeline row of Agent & Receipts, reading `m
 | 34 | Receipts · daily first-time right | Stacked bars per Bangkok day (auto-posted, after review, manual in the PWA, rejected or held) and the first-time-right % line, from the last 30 days by default (a 30-day time-range override on the panel, since R178; before, 180 days); the history from 21 September 2026 stays in `monitoring.receipt_ftr_daily_v1()`. Non-receipts, duplicates and known outgoing slips are excluded; outgoing slips from 20 November until the agent's outgoing switch is live count as rejected or held. |
 | 35 | Receipts · yesterday | (R180; before, the last 30 days) Horizontal LCD bars for the previous Bangkok day, from the same function: First-time right, After review, By hand in the app and Rejected or held, each as a % of genuine slips with its count in the label and in panel 34's order and colours, plus a neutral 100 % bar "Genuine slips, <date>" with the total and the date. An empty day shows "No genuine slips yesterday". |
 
-Rows by component: Receipt pipeline (20: panels 1, 2, 14, 34, 35), Receipt recognizer (21: 6, 12, 7, 8), Agent workers and timers (23: 9), Connectivity and providers (24: 10, 11, 13).
+R242 adds the time each posted slip spends per stage, three horizontal stacked bar charts below 34 and 35. They read only `monitoring.receipt_stage_times_v1()` (posted slips of the last 8 Bangkok days, no borrower data) through `mw-agent-receipts`; the bars are minutes.
+
+| ID | Panel (grid x, y, w, h) | Shows | Notes |
+| --- | --- | --- | --- |
+| 42 | Receipts · average time by stage (0, 25, 24, 7) | Average today and over the previous 7 days, automatic group slips only: Noticed, Waiting its turn, Reading, Checking and posting, Acknowledged in chat | Labels: `Today (8) · 2m 34s`, `7 days (57) · 6m 37s`; in brackets the number of slips; 7 days excludes today |
+| 43 | Receipts · today, automatic slips (0, 32, 24, 13) | One bar per automatic slip of today, in time order: time sent, group or direct, total | A stage that is not known draws no segment and the total reads "—"; a direct message has no acknowledgment stage. `+` after the total = no acknowledgment seen yet |
+| 44 | Receipts · today, needed a person (0, 45, 24, 7) | One bar per slip a person decided: Sent to posted (includes the wait for the person), Acknowledged in chat | Its own scale: these take minutes to hours. `+` as in 43 |
+
+An empty day reads "No automatic slip yet today" or "No slip needed a person today".
+
+Rows by component: Receipt pipeline (20: panels 1, 2, 14, 34, 35, 42, 43, 44), Receipt recognizer (21: 6, 12, 7, 8), Agent workers and timers (23: 9), Connectivity and providers (24: 10, 11, 13).
 
 **Group chat summary (R166, row 25 "Group chat summary · mw-group-chat-summary on Debian")** shows how the integration agent's `group_chat_summary` service performs: when it last ran, what is waiting, what failed, outcomes, how long groups wait, the model and its call time, and the refresh button's taps (R165). It reads the collector's `worker_timing{component="group_chat_summary"}`, `health{group_chat_summary}` and `worker_timing{group_chat_summary_call}` series (Debian-backed; counts and timings only, no chat text, no borrower data). The collector sends a count as 0 and a duration as -1 when there is nothing to report, so a quiet day reads None and never a healthy-looking zero; a missing or stale value reads No report. Requested by the owner on 17 November 2026 (all seven candidate tiles accepted). There is no DEV Grafana, so it is checked in CI until PROD.
 
@@ -109,10 +120,10 @@ Rows by component: Receipt pipeline (20: panels 1, 2, 14, 34, 35), Receipt recog
 | --- | --- | --- | --- |
 | 25 | Group chat summary · mw-group-chat-summary on Debian (row) | Plain header | Rows below it |
 | 26 | Group chat · last run (0, 29, 8, 7) | State, time since the newest run finished, and how long it took | State: OK, Degraded (oldest waiting group over 20 minutes), Down (no run finished for 10 minutes; the timer has run every minute since R168; panel 26's text says every minute since R172, it said every 2), Paused (blue; `group_chat_summary_enabled` off; does not page), Unknown (agent database unreadable); since R167 these words apply to the State field only (a by-name override), because the panel-level state map showed 0 to 4 s run times as "Down" to "Unknown" on 17 November 2026. Last run orange from 6 minutes; Run took orange from 120 s and red from 150 s (the run budget); None until a run is recorded (shown transparent, not grey) |
-| 27 | Group chat · waiting (8, 29, 8, 7) | Groups waiting for a summary and how long the oldest has waited | Oldest wait orange from 10 minutes (the target); the backlog alert pages after 20 minutes; None (green) when nothing waits or the service is Paused (the collector sends -1; the alert does not page on -1) |
+| 27 | Group chat · waiting (8, 29, 8, 7) | Groups waiting for a summary and how long the oldest has waited | Oldest wait orange from 15 minutes (R242; 10 before); the backlog alert pages after 20 minutes; None (green) when nothing waits or the service is Paused (the collector sends -1; the alert does not page on -1) |
 | 28 | Group chat · failures (16, 29, 8, 7) | Groups in back-off (last run failed; retry after 10 minutes doubling to 6 hours), and the last error as the most frequent code in words, plus the number of other codes, with its age, for example "Model timeout +1 · 2 h" (text-tile size, 20 px values, including In back-off) | In back-off orange above 0; last error from the newest run with a failure in 7 days (up to three codes ranked, most frequent first; the tile shows the first and "+N" for the others), None when there was none; the words are at most 15 characters (for example "Bad model reply") and an unknown code reads "Other error"; the previous summary always stays |
 | 29 | Group chat · outcomes 24 h (0, 36, 8, 10) | New summary, Unchanged (including superseded), Cleared, Postponed (by the run budget), Failed in the last 24 hours | Failed orange above 0; the others neutral; None when nothing of that kind |
-| 30 | Group chat · delay 24 h (8, 36, 8, 5) | Median and longest wait from a group's first new message to its summary, 24 hours | Orange from 10 minutes; None · 24 h (transparent) when no waiting group was summarised |
+| 30 | Group chat · delay 24 h (8, 36, 8, 5) | Median and longest wait from a group's first new message to its summary, 24 hours | Orange from 15 minutes (R242; 10 before); None · 24 h (transparent) when no waiting group was summarised |
 | 31 | Group chat · model (8, 41, 8, 5) | Provider and model (Claude, `group_chat_summary_model`) | From the `provider` and `model:<id>` fields; neutral |
 | 32 | Group chat · refresh 24 h (16, 36, 8, 10) | Refresh taps served, median and longest wait from tap to the start of the run that served it (not to the answer; the report follows after the run's own time), Timed out (over the PWA's 6-minute wait) and Failed (failed or no group) | Waits orange from 4 minutes; Timed out and Failed orange above 0; None · 24 h (transparent) when no tap |
 | 33 | Group chat · model time (0, 46, 24, 6) | The slowest summary model call since the collector's previous run, at that call's end time (each call once) | Points; red dashed line at 36 s, the model timeout; empty range reads "No summaries in selected range" |
@@ -137,6 +148,20 @@ Rows by component (R166 adds): Group chat summary (25: panels 26 to 33).
 | 9 | Agent workers and timers (lane "Review watch", added) | The watcher's timer and service state | Description: "Review watch: Paused unless all three Review switches are on; this lane does not page."; no alert component of its own |
 
 Rows by component (R204 adds): Review app (36: panels 37 to 41). Agent & Receipts moves the Workers and Connectivity rows down. `DASHBOARD_RELEASE` is `R204` and all five dashboards carry the tag `release:R204`; Now and Cost change in nothing else.
+
+**Muse (R242, row 45 "Muse · Instagram messages to borrowers", y 101)** shows the jobs that write to borrowers on Instagram. Muse posts a counts-only report after each run; the command service writes it to `custom.googleapis.com/mw_resource_monitoring/muse` (no names, no message text). Tiles read at least 24 hours whatever the picker, counts are of the Bangkok day, and everything reads "No report" until the first report. Fields, limits and alerts: the [operating reference](Resource_Monitoring.md#muse-r242).
+
+| ID | Panel (grid x, y, w, h) | Shows | Notes |
+| --- | --- | --- | --- |
+| 46 | Muse · jobs (0, 102, 16, 14) | One lane per job: Acknowledgments, New payment check, Daily amounts, Amount check, Group monitor, Unverified list, Evening close, Profile sync, Window ping | Own words: OK, Partly done, Failed, Skipped (also a draft or dry run), Running, No report |
+| 48 | Muse · acknowledgment time (16, 102, 8, 5) | Median and longest time from the posted payment to the acknowledgment, today | |
+| 51 | Muse · Instagram connection (16, 107, 8, 6) | Connected (reports of the last hour) and the last send error in words with its age | None = no error in the last 24 h |
+| 52 | Muse · last profile sync (16, 113, 8, 3) | Time since the last successful profile sync | Reads 7 days |
+| 47 | Muse · acknowledgments today (0, 116, 8, 8) | Acknowledged, Failed, Unconfirmed, Waiting for approval | Failed and Unconfirmed orange above 0 |
+| 49 | Muse · quick replies (8, 116, 8, 8) | Payments waiting, Oldest waiting, Answered at once, Left to 5-min job | The two waits need a fresh report |
+| 50 | Muse · daily amounts today (16, 116, 8, 8) | Sent, Held, Not reached, Failed or unconfirmed | "None today" before the day's first run |
+
+R242 moves the rows below the receipt pipeline: recognizer 52, group chat 64, Review app 88, Muse 101, workers 124, connectivity 135. `DASHBOARD_RELEASE` is `R242`.
 
 The bridge tiles of the previous row 5 (121 to 127) are not carried over; the Grafana-to-Dots bridge is being decommissioned and has no panel.
 
@@ -215,6 +240,10 @@ The nine remaining Performance 2m rules keep their names, labels and conditions 
 | Review app answer waiting (R204; oldest app answer above 180 s, pending 2 minutes) | none | Agent & Receipts 38, 40, 41 |
 | Review app projection stale (R204; no completed projection pass for above 600 s, pending 4 minutes) | none | Agent & Receipts 37 |
 | Group chat summary backlog (R166; oldest unserved group over 1,200 s, pending 5 minutes; a permanently failing group is cleared by hand, see the [operations note](../../integration-agent/docs/OPERATIONS.md#clearing-a-permanently-failing-group-summary-r166)) | none | Agent & Receipts 27 (waiting), 28 (failures), 26 |
+| Muse message failed or unconfirmed (R242) | 18 | Agent & Receipts 47, 50, 51 |
+| Muse acknowledgments stopped (R242) | 18 | Agent & Receipts 46, 49, 51 |
+| Muse daily amounts incomplete (R242; a final report is expected every day, also when nothing was due) | 18 | Agent & Receipts 46, 50 |
+| Muse job missed (R242) | none | Agent & Receipts 46, 52 |
 
 ## Retired dashboards
 

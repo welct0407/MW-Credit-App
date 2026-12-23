@@ -34,7 +34,7 @@ const LOG_METRIC = 'logging.googleapis.com/user/';
 const STALE_SECONDS = 360;
 const ALIGNED_STALE_SECONDS = 720;
 // R144: the release that last changed the dashboard definitions; bump it whenever a release changes any of them.
-const DASHBOARD_RELEASE = 'R233';
+const DASHBOARD_RELEASE = 'R242';
 const DASHBOARD_UIDS = ['mw-now', 'mw-pwa', 'mw-agent', 'mw-infra', 'mw-cost'];
 const DASHBOARD_TITLES = {
   'mw-now': 'Now', 'mw-pwa': 'PWA & APIs', 'mw-agent': 'Agent & Receipts',
@@ -53,7 +53,7 @@ const DS = {
   // with, so the live datasource and its password are kept.
   chatQuestions: {type: 'grafana-postgresql-datasource', uid: 'mw-agent-questions'},
   // R177: mw_agent through the same Grafana PDC and login (mw_grafana_reader, member of mw_agent_dashboard), limited to
-  // the agent's monitoring.receipt_ftr_daily_v1 (agent migration V15).
+  // the agent's monitoring.receipt_ftr_daily_v1 (agent migration V15) and receipt_stage_times_v1 (V17, R242).
   agentReceipts: {type: 'grafana-postgresql-datasource', uid: 'mw-agent-receipts'},
   // Anthropic Admin API cost report; the Admin key (x-api-key) is the datasource's encrypted field, outside Terraform.
   anthropic: {type: INFINITY, uid: 'mw-anthropic-cost'},
@@ -142,21 +142,27 @@ const POLICY = {
     // R166: the group chat summary (Agent 26-32).
     'Group chat · last run › State',
     // R204: the Review app (Agent 37-41).
-    'Review app · last update › State'],
+    'Review app · last update › State',
+    // R242: Muse (Now 18, Agent 46-52).
+    'Muse › State', 'Connected'],
   problem: ['Failed · 24 h', 'Failed', 'Timed out', 'Unreadable', 'Open ingress reviews', '503 · session check unavailable',
     '503 · body timeout', '5xx · all services', '3 · Validate · holds', 'Validation holds', '4 · Review · overdue', '5 · Post · unconfirmed',
-    'Posting unconfirmed', '6 · Notify · failed', 'Notify failures', 'In back-off'],
+    'Posting unconfirmed', '6 · Notify · failed', 'Notify failures', 'In back-off', 'Failed or unconfirmed', 'Unconfirmed', 'Not reached'],
   work: ['Sent · 24 h', 'Turns', 'Turns · 24 h', 'Extractions', 'Valid', '2 · Extract · waiting', 'Extraction waiting', 'Reviews waiting',
-    'Waiting', 'New summary', 'Unchanged', 'Cleared', 'Postponed', 'Taps', 'Items open', 'Not applied', 'Accepted in app', 'Refused in app', 'On Instagram', 'Checks', 'Wakes'],
+    'Waiting', 'New summary', 'Unchanged', 'Cleared', 'Postponed', 'Taps', 'Items open', 'Not applied', 'Accepted in app', 'Refused in app', 'On Instagram', 'Checks', 'Wakes',
+    'Acknowledged today', 'Acknowledged', 'Waiting for approval', 'Payments waiting', 'Answered at once', 'Left to 5-min job', 'Sent', 'Held'],
   limit: ['Pending', '401 · session invalid', 'Median turn', 'Median rounds', 'Limit used', 'Run took'],
   age: ['Daily charges', 'Recent analytics', 'Notify job · last run', 'Oldest pending', 'Last notification',
     'Group chat · last run › Last run', 'Oldest wait', 'Group chat · delay 24 h › Median', 'Group chat · delay 24 h › Longest', 'Median wait', 'Longest wait',
-    'Review app · last update › Last update', 'Review app · pickup time 24 h › Median', 'Review app · pickup time 24 h › Longest'],
+    'Review app · last update › Last update', 'Review app · pickup time 24 h › Median', 'Review app · pickup time 24 h › Longest',
+    'Last sync'],
   // Lifted Cost detail tiles without a named field are classed by their title.
   // Owner, 8 November 2026: Azure left the Cost page; To yesterday (UTC) is the Claude API tile's USD figure.
   money: ['This month', 'GCP', 'Railway', 'UsageUSD', 'GCP · before credits (SGD)',
     'GCP · credits (SGD)', 'GCP · net cost (SGD)', 'Est. cost', 'Per turn', 'Claude API USD', 'To yesterday (UTC)'],
-  info: ['Provider', 'Running for', 'Uptime', 'GCP budget', 'Last turn', 'Last error']
+  info: ['Provider', 'Running for', 'Uptime', 'GCP budget', 'Last turn', 'Last error',
+    // R242: no owner-set limit on Muse's times.
+    'Muse · acknowledgment time › Median', 'Muse · acknowledgment time › Longest', 'Oldest waiting', 'Last send error']
 };
 /* R090 owner decision: limits for tiles without an alert value (recommended by the team, set on 22 October
  * 2026). A push goes out on most days, so two days without one is unusual; a sign-out (401) is normal, ten in
@@ -203,6 +209,13 @@ function labelClause(key, value) {
 function customFilter(metric, labels = {}) {
   return 'metric.type = "custom.googleapis.com/mw_resource_monitoring/' + metric + '" AND resource.labels.instance_id = "' + INSTANCE_ID + '"' +
     Object.entries(labels).map(([k, v]) => labelClause(k, v)).join('');
+}
+// R242: Muse's reports (POST /internal/muse/reports on the PROD command service), counts only, on the global resource.
+// field: one name, a list, or {matching: '<RE2 expression>'} for fields that carry a code (last_send_error:<CODE>).
+function museFilter({job, field}) {
+  return 'metric.type = "custom.googleapis.com/mw_resource_monitoring/muse" AND resource.type = "global"' + labelClause('environment', 'prod') +
+    (job ? labelClause('job', job) : '') +
+    (!field ? '' : field.matching ? ' AND metric.labels.field = monitoring.regex.full_match("' + field.matching + '")' : labelClause('field', field));
 }
 function sqlFilter(metricType, labels = {}) {
   return 'metric.type = "' + metricType + '" AND resource.labels.database_id = "' + SQL_DATABASE_ID + '"' +
@@ -415,7 +428,8 @@ function dashboard({uid, title, description, time, refresh, panels, templating =
 function laneAxisWidth(names) {
   return Math.ceil((Math.max(...names.map(n => n.length)) * 7.2 + 16 + 8) / 10) * 10;
 }
-function stateTimeline({id, title, description, gridPos, rows, noValue = 'No report'}) {
+// mappings: a panel's own state words (R242, Muse); the default is the shared five.
+function stateTimeline({id, title, description, gridPos, rows, noValue = 'No report', mappings = stateMappings(STATE_TEXT, null)}) {
   return {
     id, type: 'state-timeline', title, description, gridPos,
     datasource: rows.every(r => r.datasource === rows[0].datasource) ? rows[0].datasource : DS.mixed,
@@ -426,7 +440,7 @@ function stateTimeline({id, title, description, gridPos, rows, noValue = 'No rep
       // FINAL2-1: a fixed label axis as wide as the longest lane name (12 px text), so no name is cut.
       defaults: {color: {mode: 'fixed', fixedColor: COLOR.unknown}, displayName: '${__field.name}', custom: {axisWidth: laneAxisWidth(rows.map(r => r.name)),
         fillOpacity: 80, hideFrom: {legend: false, tooltip: false, viz: false},
-        insertNulls: false, lineWidth: 0, spanNulls: false}, mappings: stateMappings(STATE_TEXT, null), noValue,
+        insertNulls: false, lineWidth: 0, spanNulls: false}, mappings, noValue,
         thresholds: steps([null, COLOR.unknown])},
       overrides: rows.map((r, i) => ({matcher: {id: 'byFrameRefID', options: String.fromCharCode(65 + i)},
         properties: [{id: 'displayName', value: r.name}]}))
@@ -627,7 +641,7 @@ module.exports = {
   UPTIME_SINGAPORE_LOCATION, SCHEDULER_ATTEMPT_METRIC, SCHEDULER_STATUS_LABEL, SCHEDULER_HTTP_LABEL,
   NUM_BACKENDS_DATABASE_LABEL, ALERT_FOLDER_UID, LOG_METRIC, STALE_SECONDS, ALIGNED_STALE_SECONDS, DASHBOARD_RELEASE, DASHBOARD_UIDS,
   DASHBOARD_TITLES, DS, ALLOWED_DATASOURCE_UIDS, ALLOWED_URL_HOSTS, RETIRED_DATASOURCE_UIDS, RETIRED_URL_HOSTS, FROM, TO, CHART_PERIOD, COLOR, STATE_TEXT,
-  stateMappings, valueMap, nullMap, steps, encodeFilter, monitoringUrl, customFilter, sqlFilter, labelClause, col, target,
+  stateMappings, valueMap, nullMap, steps, encodeFilter, monitoringUrl, customFilter, museFilter, sqlFilter, labelClause, col, target,
   inlineTarget, jq, receiptFields, stateSelector, rowSelector, stateRow, lookbackVariable, LOOKBACK_FROM, LOOKBACK_SECONDS, RANGE_START, canonical, findPanel, lift, liftTarget, nameQueries, queryName, joinsFrames, PERF, COST, PWA_PLATFORM,
   numericSelector, pos, linkBar, dashboard, stateTimeline, stat, statOptions, byName, byRef, AGE, timeseries,
   timeseriesDefaults, dashedLine, table, row, text, sortKeys, serialize, healthRow, workerRow, probeRow, webhookRow, sqlUpRow,

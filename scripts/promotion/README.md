@@ -33,7 +33,7 @@ From R105 a release needs no runner edit when it fits this kind. The package is 
 - a frontend-only package may change no runtime input and no migration;
 - the live readback: the chat-era checks with the current chat rule (R102's, with a one-model chat menu that follows the release: exactly Claude Opus 5.5 from R108 to R232, exactly Claude Opus 5.6 from R233, for runtime and frontend-only packages alike; the R102 four-model list is refused), command and chat `cpuIdle` exactly `true` (request-based CPU since R107; an absent or `false` value is refused), and unchanged services on their pins. A later generic release therefore requires `cpu_idle = true` on command and chat: if PROD is ever rolled back to `cpu_idle = false`, the generic live readback fails by design, and that rollback needs a hand-written kind; the same holds if the chat is rolled back to Claude Opus 5.5 after R233. The operator audience is `https://lm.mw-credit.com/promotion/rnnn`.
 
-**Still needs a hand-written kind (a code edit; R233 is the latest example):** a new service or role; a Terraform action other than an image or the chat settings change above (environment, scaling, IAM, VPC, a new resource) or any other change under `infrastructure/production` or `infrastructure/modules` (R106 is the example: four infrastructure files and an added chat env entry); a change to the receipt recognizer wiring; images before SQL (as R091); a new scope; a change to the chat rule, including the chat model (R233); and growing the delivery allow-list.
+**Still needs a hand-written kind (a code edit; R242 is the latest example):** a new service or role; a Terraform action other than an image or the chat settings change above (environment, scaling, IAM, VPC, a new resource) or any other change under `infrastructure/production` or `infrastructure/modules` (R106 is the example: four infrastructure files and an added chat env entry; R242 for an IAM binding); a change to the receipt recognizer wiring; images before SQL (as R091); a new scope; a change to the chat rule, including the chat model (R233); and growing the delivery allow-list.
 
 ## Component versions (R144 onwards)
 
@@ -64,6 +64,18 @@ node scripts/promotion/deploy-business-hosting.mjs --apply --inputs ABSOLUTE_PRI
 ```
 
 The private root is `MW_PRIVATE_ROOT/MW-Credit-App` (default `~/.mw-private`); each receipt write is also copied to `gs://mw-credit-operator-private-737787224638/promotion-receipts/`. Keep packages there too, since the session disk is discarded.
+
+## R242 Muse job reports with the command metric writer binding
+
+`schemaVersion: 43`, `release: R242`, `scope: runtime-workers-frontend`, `status: prepared|applied`, no `kindRule`. R242 (Muse's job reports, which the command service writes to Cloud Monitoring) needs a hand-written kind because it carries two `infrastructure/production` files and its plan creates an IAM binding, which the generic kind refuses. It is the generic kind's derivation and checks (`r242HostingPlan` calls the shared generic code path with its own plan reader). The integration agent, its migration V17 and the Grafana dashboards of R242 are not part of this package.
+
+- **Source.** The baseline is the R241 tag. The changes under `infrastructure/production` and `infrastructure/modules` must be exactly `infrastructure/production/muse-monitoring.tf` and `infrastructure/production/tests/muse-monitoring.tftest.hcl` (`R242_INFRASTRUCTURE`), and the changed services exactly read, command and chat: all three entry points reach `services/muse/`.
+- **SQL.** None: `sql` holds `baselineVersion` and `targetVersion` 173, `migrations: []` and the read-only V173 `verified` readback; `ownerWindows: []`. The images follow the readback.
+- **Plan** (`plan.counts` `{add:1, change:3, destroy:0}`, `plan.actions` `R242_PLAN_ACTIONS`: `read.image`, `command.image`, `chat.image`, `command.metricWriter`). The one create is a `google_project_iam_member` granting `roles/monitoring.metricWriter` on `clever-oasis-508610-n7` to `mw-credit-app-command-prod`, without a condition. Read, command and chat are updated in place and change only their image: no env entry of any service changes, or may be unknown. Nothing is destroyed or replaced.
+- **Pins.** `rollback` names Hosting and all five services; `applied.services` shows read, command and chat on the new image and new revisions, and notify and jobs on their pinned image and revision.
+- **Live readback.** The generic readback, then the project IAM policy (`getIamPolicy`, version 3, read only) must hold that binding for the command identity without a condition. The operator identity needs `resourcemanager.projects.getIamPolicy`.
+- **Artifact and operator.** The marker and the entry bundle carry `"R242"`. The operator audience is `https://lm.mw-credit.com/promotion/r242`.
+- **Generic kind.** An R242 package with `kindRule: generic-v1` is refused.
 
 ## R233 chat and frontend promotion with Claude Opus 5.6
 

@@ -286,18 +286,23 @@ def recognize(config, image_data, provider=None, deadline=None, attempt_timeout=
 
 
 def cycle_plan(name):
-    """Audit plan of a cycle extraction: provider and pinned model, so codex, gemini and claude runs are told apart."""
-    return lambda config, *_args, **_kwargs: {'provider': name, 'model': provider_module(name).model(config)}
+    """Audit plan of a cycle extraction: provider and pinned model, so codex, gemini and claude runs are told apart, and
+    (R242) the slip's receipt job, which monitoring.receipt_stage_times_v1 (agent V17) matches the reading by."""
+    return lambda config, *_args, job_id=None, **_kwargs: {'provider': name, 'model': provider_module(name).model(config), **slip(job_id)}
+
+
+def slip(job_id):
+    return {'jobId': job_id} if job_id else {}
 
 
 @audited('receipt_image_extraction',route='codex',action='PROCESS',plan=cycle_plan('codex'))
-def _extract_codex(config, image_data):
+def _extract_codex(config, image_data, job_id=None):
     return recognize(config, image_data, 'codex', qr_reference=cycle_qr_reference(config), clean_text=cycle_clean_text(config), sides=cycle_sides(config))['result']
 
 
 # audit.events.route has a fixed CHECK list without 'gemini' or 'claude'; the plan names the provider.
 @audited('receipt_image_extraction',route='internal',action='PROCESS',plan=cycle_plan('gemini'))
-def _extract_gemini(config, image_data, deadline=None):
+def _extract_gemini(config, image_data, deadline=None, job_id=None):
     # The cycle is not interactive: its own, longer Gemini bounds (the recognizer keeps 18/17/12 s).
     module = provider_module('gemini')
     attempt, total = module.cycle_timeouts(config)
@@ -307,7 +312,7 @@ def _extract_gemini(config, image_data, deadline=None):
 
 
 @audited('receipt_image_extraction',route='internal',action='PROCESS',plan=cycle_plan('claude'))
-def _extract_claude(config, image_data, deadline):
+def _extract_claude(config, image_data, deadline, job_id=None):
     # R142: the cycle's per-attempt bound inside its total (receipt_cycle_gemini_*), always with the PROD rule.
     attempt, _ = provider_module('gemini').cycle_timeouts(config)
     return recognize(config, image_data, 'claude', deadline=deadline, attempt_timeout=attempt,
@@ -323,12 +328,12 @@ SECOND_SIDES_NOTE = '''Look for two different numbers: the sender's in the from 
 Copy both digit by digit; leave one empty rather than guess it.'''
 
 
-def second_plan(config, *_args, **_kwargs):
-    return {'provider': 'claude', 'model': provider_module('claude').model(config), 'reading': 'second'}
+def second_plan(config, *_args, job_id=None, **_kwargs):
+    return {'provider': 'claude', 'model': provider_module('claude').model(config), 'reading': 'second', **slip(job_id)}
 
 
 @audited('receipt_image_extraction',route='internal',action='PROCESS',plan=second_plan)
-def second_read(config, image_data):
+def second_read(config, image_data, job_id=None):
     """One Claude reading of the same slip from a larger image and at receipt_second_read_effort; no names are given to it,
     and there is no fallback: when it is unavailable the first reading stands."""
     module = provider_module('claude')
@@ -345,22 +350,22 @@ def second_read(config, image_data):
     return result
 
 
-def extract(config, image_data):
+def extract(config, image_data, job_id=None):
     """Receipt cycle entry point: the configured provider's validated result (Codex by default).
 
     R142 Claude: one audited Claude operation; when it is unavailable and receipt_cycle_fallback is 'gemini', a
-    second audited Gemini operation with the rest of the same total deadline.
+    second audited Gemini operation with the rest of the same total deadline. `job_id` is only recorded in the audit plan.
     """
     name = extraction_provider(config)
     if name == 'claude':
         _, total = provider_module('gemini').cycle_timeouts(config)
         deadline = time.monotonic() + total
         try:
-            return _extract_claude(config, image_data, deadline)
+            return _extract_claude(config, image_data, deadline, job_id=job_id)
         except RecognitionUnavailable:
             if cycle_fallback(config) != 'gemini':
                 raise
-            return _extract_gemini(config, image_data, deadline)
+            return _extract_gemini(config, image_data, deadline, job_id=job_id)
     if name == 'gemini':
-        return _extract_gemini(config, image_data)
-    return _extract_codex(config, image_data)
+        return _extract_gemini(config, image_data, job_id=job_id)
+    return _extract_codex(config, image_data, job_id=job_id)

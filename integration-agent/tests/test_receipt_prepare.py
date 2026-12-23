@@ -58,9 +58,10 @@ class PrepareTests(unittest.TestCase):
              patch('mw_integration_agent.receipt_prepare.Instagram') as api,\
              patch('mw_integration_agent.receipt_prepare.conversation_identity',return_value={'id':'123','username':'borrower'}),\
              patch('mw_integration_agent.receipt_prepare.download',return_value=(b'image','digest')),\
-             patch('mw_integration_agent.receipt_prepare.extract',return_value=raw):
+             patch('mw_integration_agent.receipt_prepare.extract',return_value=raw) as extract:
             api.return_value.request.return_value=page
             result=prepare('config','catalogue','borrower-A',today)
+            self.assertEqual(extract.call_args.kwargs,{'job_id':result['job_id']})  # R242: the audited reading names its slip
             self.assertEqual(result['amount'],'1300.00');self.assertFalse(result['payment_created'])
             self.assertTrue(Path(result['candidate']).exists())
             self.assertEqual(prepare('config','catalogue','borrower-A',today)['job_id'],result['job_id'])

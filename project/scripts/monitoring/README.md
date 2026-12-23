@@ -73,6 +73,8 @@ The four Live tiles and PITR share rule `MW | Metabase component unhealthy` (`ff
 
 ## Payment monitoring selectors
 
+R242 (Muse): `muse-message-alert.jq`, `muse-ack-alert.jq`, `muse-daily-alert.jq` and `muse-job-alert.jq` are the selectors of the four Muse rules; copy a changed file (without its last newline) into its rule in `infrastructure/grafana/owned-services.tf.json`, as for `debian-alert.jq`; `test_dashboard_queries.py` fails when they differ. `muse-state.jq`, `muse-totals.jq`, `muse-connection.jq` and `muse-last-ok.jq` feed Now 18 and Agent 46 to 52.
+
 `receipt-pipeline.jq` aligns queue fields with fresh status; `receipt-trend.jq` inserts null gaps; `group-scanning.jq` emits the Group scanning status and same-sample last-completion epoch; `debian-alert.jq` is the Debian rule selector (Terraform-owned rule; its no-data/error policies remain Alerting, four-minute pending and direct MW Performance IRM contact). Canonical files contain no secrets or borrower data. Tests: `test_receipt_queries.py` (requires jq) and `test_dashboard_queries.py`. Synthetic fixtures are never sent to live monitoring or business APIs.
 
 ### Receipt notification health correction — 2 October 2026
