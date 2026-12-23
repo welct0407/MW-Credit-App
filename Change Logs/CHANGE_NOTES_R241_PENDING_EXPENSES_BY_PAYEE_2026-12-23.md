@@ -39,7 +39,7 @@ Roll back Hosting first, then the services with the previous activation file (pi
 None.
 
 ## Remaining work
-Owner acceptance.
+None. The owner accepted R241 on 23 December 2026 ("Accept R241").
 
 ## DEV deployment (main session, 23 December 2026 UTC)
 From the pushed branch commit `6db7049c`, before a pull request, because the owner asked to check it in DEV first. No SQL; notify and jobs unchanged.
