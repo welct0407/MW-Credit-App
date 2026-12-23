@@ -769,6 +769,42 @@ class CycleTests(unittest.TestCase):
         notices=NoticeJournal(self.root/'partner-notices.db')
         try:self.assertEqual({r[0] for r in notices.db.execute("SELECT partner_id FROM partner_notices WHERE event_key LIKE 'review-result:%'")},{'p'})
         finally:notices.close()
+    def statements(self,closed):
+        """The journal statements of one idle run with `closed` more finished reviews, each with its request, its answer
+        and its result already handled."""
+        notices=NoticeJournal(self.root/'partner-notices.db');ingress=IngressJournal(self.root/'instagram-ingress.db')
+        for _ in range(closed):
+            n=self.closed=getattr(self,'closed',0)+1
+            key=self.store.reserve(f'old{n}',{**self.proposal,'n':n})
+            self.j.db.execute("UPDATE partner_reviews SET state='POSTED',payment_id=?,created_at=1 WHERE id=?",('pwa:'+str(n),key))
+            self.j.db.execute('INSERT INTO partner_review_replies VALUES (?,?,?)',(f'reply{n}',key,'APPROVED'))
+            sent=notices.reserve('review:'+key,self.p,'subject','body')
+            notices.db.execute("UPDATE partner_notices SET ig_status='ACCEPTED',message_id=? WHERE id=?",(f'request{n}',sent))
+            sent=notices.reserve('review-result:'+key+':POSTED',self.p,'subject','body')
+            notices.db.execute("UPDATE partner_notices SET ig_status='ACCEPTED' WHERE id=?",(sent,))
+            ingress.db.execute("INSERT INTO messages(message_id,sender_id,event_timestamp,text,captured_at,status,reply_to) VALUES (?,'456',1767300000,'yes',1767300000,'CAPTURED_NO_PROCESSING',?)",
+                               (f'reply{n}',f'request{n}'))
+        self.j.db.commit();notices.db.commit();ingress.db.commit();notices.close();ingress.close()
+        seen=[];opened=NoticeJournal.__init__
+        def traced(journal,*args,**kwargs):
+            opened(journal,*args,**kwargs);journal.db.set_trace_callback(seen.append)
+        self.j.db.set_trace_callback(seen.append)
+        try:
+            with patch.object(NoticeJournal,'__init__',traced):result=self.run_cycle()
+        finally:self.j.db.set_trace_callback(None)
+        self.assertEqual((result['failures'],result['notification_failures']),([],[]))
+        return len(seen)
+
+    def test_an_idle_run_reads_no_more_often_as_closed_reviews_and_answers_grow(self):
+        # R239: with 909 closed reviews and 314 replies an idle run made 2,645 single lookups and took about 34 s.
+        self.run_cycle()  # settles the fixture's own approved review
+        few=self.statements(3);many=self.statements(40)
+        self.assertEqual(many,few)
+        self.assertEqual(self.submit.call_count,1)
+        notices=NoticeJournal(self.root/'partner-notices.db')
+        self.assertEqual(notices.db.execute("SELECT count(*) FROM partner_notices WHERE event_key LIKE 'review-result:%'").fetchone()[0],44)
+        notices.close()
+
     def test_result_with_no_notice_yet_is_reserved_on_a_later_run(self):
         self.j.db.execute("UPDATE partner_reviews SET state='REJECTED'");self.j.db.commit()
         self.run_cycle()

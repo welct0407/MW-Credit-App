@@ -235,6 +235,14 @@ class Run:
         try:
             events=ingress.execute("SELECT * FROM messages WHERE captured_at>=? AND (reply_to<>'' OR event_timestamp>=?) " + ("AND message_id NOT IN (SELECT message_id FROM ingress_work WHERE state='REVIEW') " if state_enabled(config) else "") + "ORDER BY event_timestamp,message_id",(self.cutoff,time.time()-86340)).fetchall()
         finally:ingress.close()
+        # R239: every reply since the cutoff is looked at in every run, so what is already handled is read once here (one
+        # query each), not once per reply. Only this run writes these rows (receipt-worker.lock), and a reply writes only its
+        # own message's, so the sets stay true for the replies still to come.
+        answered={r['message_id'] for r in db.execute('SELECT message_id FROM partner_review_replies').fetchall()}
+        requests={r['message_id']:r['event_key'] for r in notices.db.execute(
+            "SELECT message_id,event_key FROM partner_notices WHERE (event_key LIKE 'review:%' OR event_key LIKE 'receipt-held:%')").fetchall() if r['message_id']}
+        acknowledged={r['event_key'] for r in notices.db.execute(
+            "SELECT event_key FROM partner_notices WHERE event_key LIKE 'hold-reply-result:%'").fetchall()}
         for event in events:
             with isolated(self.failures,'reply'):
                 event=dict(event)
@@ -243,7 +251,7 @@ class Run:
                 if not str(event.get('text') or '').strip() and has_attachment(event):continue
                 from .review_resend import is_command,queue
                 if is_command(event):
-                    if db.execute('SELECT 1 FROM partner_review_replies WHERE message_id=?',(event['message_id'],)).fetchone():continue
+                    if event['message_id'] in answered:continue
                     if not config.get('review_resend_cutoff'):continue
                     command_cutoff=cutoff_ts(config,'review_resend_cutoff')
                     if min(event['captured_at'],event['event_timestamp'])<command_cutoff or not 0<=time.time()-event['event_timestamp']<86340:continue
@@ -258,10 +266,14 @@ class Run:
                     # R175 (Archie E-X-02b): a reviewer's bare answer without Reply gets one "Use Reply" acknowledgement.
                     bare_answer(db,notices,config,event,identity_reader)
                     continue
+                replied=requests.get(event['reply_to'])
+                if not replied or (replied.startswith('review:') and event['message_id'] in answered):continue
+                from .hold_reply import result_key
+                if replied.startswith('receipt-held:') and result_key(event['message_id']) in acknowledged:continue
                 notice=notices.db.execute("SELECT * FROM partner_notices WHERE message_id=? AND (event_key LIKE 'review:%' OR event_key LIKE 'receipt-held:%')",(event['reply_to'],)).fetchone()
                 if not notice:continue
                 if notice['event_key'].startswith('receipt-held:'):
-                    from .hold_reply import decide,queue_result,result_key
+                    from .hold_reply import decide,queue_result
                     if not config.get('receipt_hold_reply_cutoff'):continue
                     hold_cutoff=cutoff_ts(config,'receipt_hold_reply_cutoff')
                     if event['event_timestamp']<hold_cutoff or event['captured_at']<hold_cutoff:continue
@@ -735,14 +747,16 @@ def notify(config,journal,notices,identity_reader,failures,resolver=resolve_reci
     """Optional delivery phase; payment/reviewer state is committed first."""
     db=journal.db
     result_master=masters(config)
+    # R239: the results already reserved, read once. Every closed review of all time is walked here, twice per run; one lookup
+    # each made an idle run take half a minute, which every new slip waited for. A review reserves only its own result below.
+    reserved={r['event_key'] for r in notices.db.execute("SELECT DISTINCT event_key FROM partner_notices WHERE event_key LIKE 'review-result:%'").fetchall()}
     for review in db.execute("SELECT * FROM partner_reviews WHERE state IN ('POSTED','REJECTED','MANUAL_REQUIRED','STALE','EXPIRED','UNKNOWN')").fetchall():
         with isolated(failures,'result'):
             # No catch-up (owner, 22 October 2026): a result is reserved in the run that reaches it, or
             # later only while no Partner has it yet (crash recovery). A Partner opted in later does
             # not receive results decided while they were opted out.
             event='review-result:'+review['id']+':'+review['state']
-            if review['id'] not in changed and notices.db.execute(
-                    'SELECT 1 FROM partner_notices WHERE event_key=? LIMIT 1',(event,)).fetchone():continue
+            if review['id'] not in changed and event in reserved:continue
             proposal=json.loads(review['proposal']);live=result_master
             for p in live['partners']:
                 with isolated(failures,'result-recipient'):
