@@ -1,7 +1,7 @@
 # Change notes — R239 faster slip to acknowledgment (agent part), 23 December 2026
 
 ## Purpose
-Owner instruction of 23 December 2026: review and optimize the time from a slip landing on Instagram (group or direct message) to its acknowledgment. This note covers the integration agent, up to the posted payment. The acknowledgment is sent by the owner's messaging tool (Meta Muse), outside this repository. Batch state: built and tested, not deployed.
+Owner instruction of 23 December 2026: review and optimize the time from a slip landing on Instagram (group or direct message) to its acknowledgment. This note covers the integration agent, up to the posted payment. The acknowledgment is sent by the owner's messaging tool (Meta Muse), outside this repository. Batch state: Released to PROD on 23 December 2026 (PR #506, tag `R239`).
 
 Baseline, read-only in PROD on 23 December 2026 (seconds; automatic payments):
 
@@ -31,16 +31,36 @@ Baseline, read-only in PROD on 23 December 2026 (seconds; automatic payments):
 | `ruff check --no-cache integration-agent` | Pass |
 
 ## Not run
-- Timing of the changed cycle in PROD: needs the deployment. Expected idle run: a few seconds.
-- The poll at its new pace against Meta.
+- Real slips on the new version: none had arrived when this record was written; the same measurement follows.
 
 ## Recovery
-`deploy-runtime.py rollback --commit <package before R239>` and reinstall the saved copy of the former timer, then `systemctl daemon-reload` and restart the timer. No data changes.
+`deploy-runtime.py rollback --commit 65b19a9a6c3afad3c9a00aff332afbe8d0190359` returns the agent to the R238 package. For the direct-message wait alone, `config-only-change.py restore --tag dm-wait-off-20261223` (only while no later configuration change has been made; otherwise set the key back to 180). For the timer, install `/root/mw-conversation-poll.timer.pre-r239` back to `/etc/systemd/system/mw-conversation-poll.timer`, then `systemctl daemon-reload` and restart it. No data changes.
 
 ## Open questions
 - Direct-message slips get no automatic acknowledgment (owner decision of 16 December 2026). Whether that stays is the owner's choice.
 
 ## Remaining work
-- Owner authorization for PROD, then the same measurements after it.
-- A forwarder's direct message waits up to 180 s for its group copy (`receipt_forwarder_dm_twin_wait_seconds`); shorten it only after the faster poll is measured.
+- The same measurements on real slips, and owner acceptance of R239.
+- The next forwarded direct-message slips, measured without the group-copy wait (below).
 - The owner's messaging tool: its five-minute schedule and run time.
+
+## PROD promotion record (main session, 23 December 2026 UTC)
+Owner instruction: "Release R239 to PROD". Integration agent and one timer file only. Schema V173, read, command, chat, notify, jobs, PWA Hosting, catalogue revision 51, agent schema V16 and configuration switches unchanged; no DEV step (DEV has no agent).
+- Freeze: `main` `65b19a9a6c3afad3c9a00aff332afbe8d0190359` (PR #506, tested head `7d0d8a35`, identical tree); baseline R238 `67385b7e`.
+- CI evidence on `7d0d8a35`: `Development checks result` success (run 51250989783; lint, check, e2e and terraform skipped, not affected); agent `test` and `lab` success (run 51250989842).
+- Agent on `vm-mw-credit-agent`: freeze 04:57:30Z (rollback runtime `runtime-20261223T045730890578Z`), installed 04:57:52Z, activated 04:58:05Z; no unit changed by the helper. The new `mw-conversation-poll.timer` was installed by hand in the same window. The workers were paused for 35 s. The temporary operator file (one-hour token) was removed.
+- Verification to 04:59:37Z: receiver ready on R239, no failed unit, receipt cycle, conversation poll, audit relay and group chat summary completed, host monitor healthy for receipts, polling, token and receiver.
+- First timings (few runs): idle receipt run about 4 s (median 34 s before; the first run after the restart took 20 s), started about every 24 s; group poll about 8 s, started about every 23 s (71 s before).
+- Cost, from one day of Cloud Monitoring: about 2,000 more short app-service requests a day on about 46,000; well under one US dollar a month. The VM and database prices are fixed.
+
+## Direct-message wait switched off (configuration only, 23 December 2026 UTC)
+Owner instruction: "Remove DM wait". `receipt_forwarder_dm_twin_wait_seconds` 180 to 0 in PROD, nothing else.
+- Why: the wait (R227 B3) only keeps the group origin of a slip that the forwarder sends twice, so its acknowledgment needs no manual approval. It is not the duplicate-payment protection; that is the image and bank-reference check, unchanged. Of 347 forwarded direct messages in 90 days, 328 had no group copy. Since it was switched on, 12 forwarded slips were posted (automatic ones a median 222 s from sent to planned, 51 s before) and 2 yielded to a group copy. Before it, 8 slips since 1 November were sent by direct message and then in the group; each was posted once.
+- Effect: a slip sent both ways is normally posted from the direct message, and its group copy becomes `DUPLICATE`; the owner approves that acknowledgment.
+- Applied 12:52:39Z to 12:52:44Z by `config-only-change.py apply --tag dm-wait-off-20261223` on the R239 package (configuration sha `31d09a78...` to `51c344b5...`): `check` true, receiver, recognizer and chat relay R239, all triggers resumed; receipt cycle, group chat summary and audit relay completed afterwards.
+
+## Tag record
+Tag `R239` on `65b19a9a6c3afad3c9a00aff332afbe8d0190359`, created by the Release tag workflow ([run 51251869668](https://github.com/welct0407/MW-Credit-App/actions/runs/51251869668)).
+
+## Closure records
+R239 Released, R240 Open, next unused R241. No change note left the retention window. Component versions rendered from the tag.
