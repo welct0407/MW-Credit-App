@@ -21,8 +21,12 @@ Owner request of 23 December 2026: "in R241, i want to add a sub-page or filter 
 | `rebate-settlement-independent` and `pending-expense-independent` on PostgreSQL 18.6 at the migration head | 13 of 13 and 5 of 5 pass |
 | Six related browser specs, expense, rebate and owed tests, `desktop-chromium` | 72 pass, 1 fail (inconsistent amounts in the new test's fixture) |
 | `dataset-replay-independent.spec.ts -g R141` after the fixture fix | 3 of 3 pass |
+| Independent review by Chase on `6db7049c`: scratch browser and grouping runs (double taps, a filter change during a read, offline, an older command service, phone and desktop bars) | No blocking defect; two low display points, left as they are (below) |
+
+Left as they are: a payee borrower without any name is headed by its id, as elsewhere in the app; and rows are shown in whole baht while headings add exact amounts, so they could differ by a baht only if an amount had satang, which the app's forms do not accept.
 
 ## Not run
+- More than 100 pending rows in the browser: read in the code only.
 - WebKit (iPhone and iPad): not installed in the cloud container; the pull request's `Development checks` is the first run.
 - The fallback for a database before V137 is unit-tested only.
 
