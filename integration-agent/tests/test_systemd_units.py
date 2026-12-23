@@ -173,12 +173,14 @@ class TriggerUnitTests(unittest.TestCase):
         self.assertNotIn(PROXY, words(watch['Unit'], 'After') + words(watch['Unit'], 'Wants'))
         self.assertTrue(any(state == p or state.startswith(p.rstrip('/') + '/') for p in words(service, 'ReadWritePaths')))
 
-    def test_conversation_poll_runs_every_minute(self):
-        # B2 (owner, 20 October 2026): one scan per minute, 60 requests per hour.
+    def test_conversation_poll_runs_every_15_seconds(self):
+        # R239 (owner, 23 December 2026: speed up slip to acknowledgment): one scan is one or two list reads about every
+        # 25 s, far inside Meta's 2 calls per second per account. One minute before (B2, 20 October 2026).
         timer = parse(UNITS / 'mw-conversation-poll.timer')
-        self.assertEqual(timer['Timer']['OnUnitInactiveSec'], ['1min'])
+        self.assertEqual(timer['Timer']['OnUnitInactiveSec'], ['15s'])
+        self.assertEqual(timer['Timer']['AccuracySec'], ['1s'])
         self.assertEqual(timer['Timer']['Unit'], ['mw-conversation-poll.service'])
-        self.assertIn('every minute', timer['Unit']['Description'][0])
+        self.assertIn('every 15 seconds', timer['Unit']['Description'][0])
 
     def test_every_timer_and_path_unit_targets_an_existing_service(self):
         for path in sorted(UNITS.glob('*.timer')) + sorted(UNITS.glob('*.path')):

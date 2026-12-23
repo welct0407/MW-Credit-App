@@ -31,6 +31,14 @@ class DialectTests(unittest.TestCase):
         self.assertIn("'review:%%'",sql)
         self.assertEqual(sql.count('%s'),1)
 
+    def test_the_receipt_cycles_one_read_lookups_stay_in_their_stream(self):
+        # R239: the stream filter is put before the condition, so an OR must stay inside its own parentheses.
+        for query in ("SELECT DISTINCT event_key FROM partner_notices WHERE event_key LIKE 'review-result:%'",
+                      "SELECT message_id,event_key FROM partner_notices WHERE (event_key LIKE 'review:%' OR event_key LIKE 'receipt-held:%')"):
+            with self.subTest(query=query):
+                sql=state.dialect(query,state.TABLES['partner-notices.db'],'receipt')
+                self.assertRegex(sql,r"WHERE stream='receipt' AND (\([^()]* OR [^()]*\)|[^()]*)$")
+
     def test_no_model_or_ddl_sql(self):
         for query in ('DELETE FROM receipt_jobs','CREATE TABLE x(y int)','SELECT * FROM audit.events','SELECT * FROM secret'):
             with self.subTest(query=query),self.assertRaises(ConfigurationError):
