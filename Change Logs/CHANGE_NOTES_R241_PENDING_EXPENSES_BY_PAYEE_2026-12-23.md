@@ -1,7 +1,7 @@
 # Change notes — R241 expenses pending payment by payee, 23 December 2026
 
 ## Purpose
-Owner request of 23 December 2026: "in R241, i want to add a sub-page or filter button in Expenses page to only show expenses pending payment, group by payee." The R141 pending filter was reachable only from Cash Movement and a borrower, and left out referral rebates, which are all that is pending in PROD today (a read-only count found no pending manual expense). Batch state: in development; the owner authorized DEV ("push to dev and let me check in dev"); PROD is not authorized.
+Owner request of 23 December 2026: "in R241, i want to add a sub-page or filter button in Expenses page to only show expenses pending payment, group by payee." The R141 pending filter was reachable only from Cash Movement and a borrower, and left out referral rebates, which are all that is pending in PROD today (a read-only count found no pending manual expense). Batch state: on DEV since 23 December 2026 for the owner's check; the owner authorized DEV ("push to dev and let me check in dev"); PROD is not authorized.
 
 ## Changes
 - `services/business/expenses.mjs` (used by the command service): the expense list takes `payment=unpaid`: manual expenses pending payment plus referral rebates with an amount still pending. Its total adds the pending amounts. `payment=pending` is unchanged, because it must equal the Cash Position and borrower totals. The comment in `services/payment-command/handler.mjs` names the new value.
@@ -27,11 +27,18 @@ Owner request of 23 December 2026: "in R241, i want to add a sub-page or filter 
 - The fallback for a database before V137 is unit-tested only.
 
 ## Recovery
-DEV: the previous image of the command service and the previous Hosting version. No data is changed.
+DEV: the previous activation file and Hosting version (pins in the [Environment inventory](../project/Documents/Environment_Inventory.md)). No data is changed.
 
 ## Open questions
 None.
 
 ## Remaining work
-- DEV deployment and the owner's check in DEV.
+- The owner's check in DEV.
 - Pull request with `Development checks`, then PROD on the owner's instruction.
+
+## DEV deployment (main session, 23 December 2026 UTC)
+From the pushed branch commit `6db7049c`, before a pull request, because the owner asked to check it in DEV first. No SQL; notify and jobs unchanged.
+- Read, command and chat services: one image from a clean export (the release tooling derives these three from the changed files; only the command service answers the expense list). Terraform 0 add, 3 change, 0 destroy, images only, 14:21:35Z to 14:21:59Z. `/health` on the three reports R241 and `6db7049c`.
+- PWA Hosting at 14:22Z, after the services: dev-lm and web.app serve R241, `sw.js` is no-store.
+- Signed-in read with the DEV test account: `payment=unpaid` returns 10 rebates (8 pending, 2 part-paid) for 2 payees, and the row amounts add up to the returned total; `payment=pending` returns none; an unknown value is refused with 400. No ERROR log on the DEV services.
+- Not checked: the deployed screens in a signed-in browser, and a Terraform re-plan after the apply.
