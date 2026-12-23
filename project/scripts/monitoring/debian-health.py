@@ -1169,12 +1169,6 @@ def main():
             sql_uptime, sql_observed = sample
         return status
     check('database', database)
-    def codex():
-        env = dict(os.environ, HOME='/var/lib/mw-integration-agent', CODEX_HOME=config['codex_home'])
-        version = run([config['codex_executable'], '--version'], env=env)
-        login = run([config['codex_executable'], 'login', 'status'], env=env)
-        return 1 if version.returncode == login.returncode == 0 else 0
-    check('codex_ready', codex)
     for environment in ('dev', 'prod'):
         check('pwa_hosting_' + environment, lambda environment=environment: hosting_status(environment))
     from metabase_probes import collect

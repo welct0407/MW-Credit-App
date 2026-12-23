@@ -56,14 +56,14 @@ Preserve the installed package, service switches, cutoffs, review requirements, 
 
 ## 3. Select the alert path
 
-Group PWA 2m (12 rules, R089) is in section 4.7. The Performance 2m records reconcile to **9 rules** after the owner removed the OpenAI product status rule on 22 October 2026 (commit `11be21c`, plan-011 apply pending; it was 10: the original nine plus the documented 26 September scheduled-backup addition). Four rules have multiple component instances; together with webhook and SQL connection checks, they cover the 23 availability/data tiles. Four additional capacity rules cover CPU/RAM. The deleted grouped rule `dfz3jpfj9qebkc` is superseded and must not be restored as incident recovery.
+Group PWA 2m (12 rules, R089) is in section 4.7 and the four Muse rules of Performance 2m (R242) in 4.8. The Performance 2m records reconcile to **9 rules** after the owner removed the OpenAI product status rule on 22 October 2026 (commit `11be21c`, plan-011 apply pending; it was 10: the original nine plus the documented 26 September scheduled-backup addition). Four rules have multiple component instances; together with webhook and SQL connection checks, they cover the 23 availability/data tiles. Four additional capacity rules cover CPU/RAM. The deleted grouped rule `dfz3jpfj9qebkc` is superseded and must not be restored as incident recovery.
 
 All rules are documented in **MW Resource Monitoring Alerts / Performance 2m**, evaluating every two minutes over a rolling ten-minute window ending now. Pending periods below precede firing; they are not repair deadlines or guaranteed notification latency. Existing delivery is through **MW Performance IRM → MW Performance Monitoring → MW owner mobile push**. The saved additive bridge route and native connection are recorded in the [bridge reference](../Grafana_MCP_Events_Bridge.md); this document does not retest delivery.
 
 | Rule (display names may start with `MW \|`) | UID | Firing condition / pending | Procedure |
 | --- | --- | --- | --- |
 | Webhook external health impaired | `efz3jiz9qmhhce` | Fresh failure on the Singapore checker series; no fresh Singapore report within 12 min is Unknown and silent / 10 min | 4.1 |
-| Debian component unhealthy | `afz3o5cmmfabkb` | 12 separate components: fresh Down/Degraded; receipts/polling also missing, stale, invalid or Unknown; polling Degraded does not page / 4 min | 4.2–4.3, 6 |
+| Debian component unhealthy | `afz3o5cmmfabkb` | 9 separate components (R242 removed `codex_ready`): fresh Down/Degraded; receipts/polling also missing, stale, invalid or Unknown; polling Degraded does not page / 4 min | 4.2–4.3, 6 |
 | Metabase component unhealthy | `ffzb4act1o0zka` | Five components: four Live checks plus PITR, fresh Down/Degraded / 4 min | 4.4 |
 | Metabase scheduled backup unhealthy | `mw-metabase-backup-health` | Daily/Weekly schedule missing or backup overdue, respecting first-run grace / 4 min | 4.5 |
 | ~~OpenAI product status impaired~~ (removed 22 October 2026, commit `11be21c`) | `efz3obf98zksga` | Was: ChatGPT/Codex product component non-operational or matching active incident / 10 min | 4.6 (historical) |
@@ -102,7 +102,6 @@ Start with sample freshness. The collector `mw-resource-health.timer` runs every
 | `daily_jobs` / 64 | Inspect both `mw-cash-statement` and `mw-cash-statement-email-retry` services/timers. Bounds: 25 h idle / 1 h active for statements; 10 min idle/active for email retry. Identify the failed member; do not replay the daily batch or already-sent messages. |
 | `database` / 65 | Check `cloud-sql-auth-proxy.service` and the existing read-only `SELECT 1` paths to agent-state and business-reporting databases separately. Compare shared Cloud SQL metrics (5.1). Proxy health alone is insufficient; no shared instance restart or credential change under this runbook's worker permission. |
 | `audit_relay` / 66 | Inspect the latest completed job plus `mw-audit-relay.service`/timer and the numeric `audit_relay` snapshot. A running process cannot erase a completed failure. Missing completion/inspection or missing central intent older than 30 sec is DOWN; successful completion, running duration or backlog age older than 180 sec is DEGRADED. Inspect backlog, oldest age, missing_intents and inspection_failed; at most 20 oldest missing-intent candidates are checked. Preserve audit history and use only the existing duplicate-safe recovery path. |
-| `codex_ready` / 67 | Check the configured executable and login-status under the existing service identity/home. Do not issue a model prompt as a health test or replace sign-in stores. Local readiness proves neither inference nor quota. Keep the disabled GUI executor disabled; reauthentication/configuration needs the appropriate owner action. |
 
 An inactive one-shot **service** between runs can be healthy; an inactive required **timer**, failed result or excessive runtime needs investigation. These are monitoring tolerances, not instructions to reschedule jobs.
 
@@ -153,7 +152,7 @@ The [2 October correction](../Resource_Monitoring.md#receipt-processing-versus-o
 ### 4.6 OpenAI product status impaired (rule removed 22 October 2026; historical)
 
 1. Identify ChatGPT or Codex and inspect its matching active incident/component on the [official status page](https://status.openai.com), linked from the tile. Record incident stage, latest provider update and Grafana's Checked time separately.
-2. Check whether the incident matches the observed affected workflow. This alert describes published provider status; it does not test this user's login, subscription, quota or actual inference. Compare local `codex_ready` only when relevant.
+2. Check whether the incident matches the observed affected workflow. This alert describes published provider status; it does not test this user's login, subscription, quota or actual inference.
 3. If the product/status response is missing or incompatible, classify it as Unknown/source-query trouble. The old `/api/v2/summary.json` feed is documented as superseded; do not switch feeds or invent a local outage from missing data.
 4. Report provider impact and any independently observed local symptoms to the owner. A provider incident is not a reason to restart local workers or replay uncertain operations. Reuse existing retry safeguards; any change of provider/model/configuration needs the appropriate authorization.
 5. Verify provider resolution and any previously affected local workflow before closure; distinguish published recovery from unverified application recovery.
@@ -178,6 +177,19 @@ Group **PWA 2m**, folder MW Resource Monitoring Alerts, evaluated every two minu
 | Debian snapshot overdue | Newest READY snapshot older than 108 000 s / 10 min | 19 | Infrastructure 5 |
 
 First establish freshness (Now 3). For a job or push alert, the HTTP charts do not prove completion; read the job and delivery panels, and check the failed count on the push panel even though it does not page. For backups and snapshots, verify with the provider before acting; creating a backup or snapshot is not worker recovery authority. A Normal state caused by missing data under KeepLast is not recovery.
+
+### 4.8 Muse rules (R242)
+
+Exact limits: [operating reference](../Resource_Monitoring.md#muse-r242). Payments are not affected by any of these: Muse only writes to borrowers. Never send again before the outcome of the first message is known.
+
+| Rule (prefix `MW \|`) | First checks |
+| --- | --- |
+| Muse message failed or unconfirmed | Agent & Receipts 47, 50 and 51 (last send error). Failed: the message did not go out; the cause is in Muse's run. Unconfirmed: it may have arrived; read the Instagram chat first. Clears by itself 60 minutes after the last rise, which is not proof of recovery |
+| Muse acknowledgments stopped | 46: a red lane is a failing job, a lane that ends is a job that no longer runs or cannot report. 51: Instagram connection. 49: payments waiting. Then the job's schedule and last run in Muse |
+| Muse daily amounts incomplete | The alert names the step. Muse must send a final report every day, also when nothing was due, so a missing one is always a fault. Compare Sent, Held and Not reached in 50 with the run in Muse before a new run |
+| Muse job missed | The alert names the job; check its schedule and last run in Muse, and 46 |
+
+If every Muse lane stops at the same time, suspect reporting first: the command service (`POST /internal/muse/reports`), its metric permission, or Muse's credential. A Normal state because of missing reports is not recovery.
 
 ## 5. Capacity alerts
 

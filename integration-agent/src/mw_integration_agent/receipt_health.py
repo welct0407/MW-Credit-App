@@ -75,6 +75,8 @@ def assess(jobs,reviews,notices,now,hold_replies=()):
         job=jobs.get(reply['review_id'].split(':')[1])
         if not job or now-job['created_at']<=300:continue
         items=by_event.get(result_key(reply['message_id']),[])
+        # R242: an answer given in the app (hold_reply.decide_app) queues no result notice; none is missing.
+        if not items and reply['message_id'].startswith('app:'):continue
         counts['failed_notifications']+=1 if not items else sum(
             n['ig_status']!='ACCEPTED' and n['email_status']!='SENT' and not settled(n) for n in items)
     for event,items in by_event.items():

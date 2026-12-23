@@ -1988,6 +1988,324 @@
           "type": "yesoreyeram-infinity-datasource",
           "uid": "mw-gcp-monitoring"
         },
+        "description": "Muse's Instagram messages to borrowers, from its own counts-only reports. State: Down when no acknowledgment run succeeded for 30 minutes, no new payment check run for 15, or today's newest daily amounts run failed; Degraded when yesterday's last one failed and none has finished today, a run was partly done or failed once, or no daily amounts report came by 12:45; Unknown when one of the three jobs has not reported in 24 hours; Paused when all are skipped or not live. Today (Bangkok): payment acknowledgments sent, messages failed or unconfirmed (acknowledgments and daily amounts; orange above 0, the alert pages) and acknowledgments waiting for approval. No report: nothing from Muse today. Detail: Agent & Receipts, Muse row.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "transparent",
+              "mode": "fixed"
+            },
+            "decimals": 0,
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "color": "#6E7079",
+                    "index": 0,
+                    "text": "No report"
+                  }
+                },
+                "type": "special"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "State"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "dark-red",
+                          "index": 0,
+                          "text": "Down"
+                        },
+                        "1": {
+                          "color": "#2E7D32",
+                          "index": 1,
+                          "text": "OK"
+                        },
+                        "2": {
+                          "color": "#A65200",
+                          "index": 2,
+                          "text": "Degraded"
+                        },
+                        "3": {
+                          "color": "dark-blue",
+                          "index": 3,
+                          "text": "Paused"
+                        },
+                        "4": {
+                          "color": "#6E7079",
+                          "index": 4,
+                          "text": "Unknown"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 5,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                },
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#6E7079",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Acknowledged today"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Failed or unconfirmed"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "thresholds"
+                  }
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "#2E7D32",
+                        "value": null
+                      },
+                      {
+                        "color": "#A65200",
+                        "value": 1
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "#2E7D32",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Waiting for approval"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 29
+        },
+        "hideTimeOverride": true,
+        "id": 18,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "horizontal",
+          "percentChangeColorMode": "standard",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showPercentChange": false,
+          "text": {
+            "titleSize": 16,
+            "valueSize": 32
+          },
+          "textMode": "value_and_name",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "State",
+                "text": "State",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# R242: Muse's overall state (Now) from its three borrower-facing jobs over the last 24 hours, as a state code. Per job:\n# acknowledgments and new payment check (ack_detector) are Down when their last successful run is older than 30 and 15 minutes (the alert's\n# limits), Degraded when only the newest run failed; daily amounts are Down when the newest run failed on its own\n# Bangkok day and Degraded from midnight until today's first finished report; also Degraded when\n# nothing was reported today by 12:45 (Asia/Bangkok). Partly done is Degraded; a running job counts by its run before.\n# Overall the worst wins (Down, then Unknown when one of the three has no report in 24 hours, then Degraded); Paused\n# only when all three are skipped or not live. No report from any of them is null (No report), never OK.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now | ((($now + 25200) % 86400) / 60) as $minute |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {job: $l.job, field: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .t <= $now + 120)] as $points |\n  [({key: \"payment_ack\", limit: 1800}, {key: \"ack_detector\", limit: 900}, {key: \"daily_amount\"}) as $job |\n    [$points[] | select(.job == $job.key)] as $own |\n    ([$own[] | select(.field == \"state\")] | sort_by(.t)) as $states |\n    (([$own[] | select(.field == \"last_ok_at\") | .v] | max) // ([$own[].t] | min)) as $ok |\n    ([$states[] | select(.v != 4)] | last) as $run | $run.v as $v |\n    if ($states | length) == 0 then null\n    elif $job.limit then (if $now - $ok > $job.limit then 0 elif $v == 0 or $v == 2 then 2 elif $v == 3 then 3 else 1 end)\n    elif $v == 0 then (if ($run.t | day) == ($now | day) then 0 else 2 end)\n    elif $v == 2 or ($minute >= 765 and ($states | last | .t | day) < ($now | day)) then 2\n    elif $v == 3 then 3 else 1 end] as $codes |\n  {State: (if all($codes[]; . == null) then null\n           elif any($codes[]; . == 0) then 0\n           elif any($codes[]; . == null) then 4\n           elif any($codes[]; . == 2) then 2\n           elif all($codes[]; . == 3) then 3 else 1 end)}\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20one_of(%22payment_ack%22%2C%22ack_detector%22%2C%22daily_amount%22)%20AND%20metric.labels.field%20%3D%20one_of(%22state%22%2C%22last_ok_at%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "Acknowledged today",
+                "text": "Acknowledged today",
+                "type": "number"
+              },
+              {
+                "selector": "Failed or unconfirmed",
+                "text": "Failed or unconfirmed",
+                "type": "number"
+              },
+              {
+                "selector": "Waiting for approval",
+                "text": "Waiting for approval",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "B",
+            "root_selector": "# R242: figures of Muse's reports (POST /internal/muse/reports) as one row. [{\"label\":\"Acknowledged today\",\"jobs\":[\"payment_ack\"],\"keys\":[\"sent\"]},{\"label\":\"Failed or unconfirmed\",\"jobs\":[\"payment_ack\",\"daily_amount\"],\"keys\":[\"failed\",\"unconfirmed\"]},{\"label\":\"Waiting for approval\",\"jobs\":[\"payment_ack\"],\"keys\":[\"awaiting_approval\"]}] is a list of\n# {label, jobs, keys, newest?, fresh?, idle?}. Muse reports running totals of the Bangkok day (UTC+7, no DST), so a\n# figure counts only while its newest sample is of today: the sum of today's newest sample of each job and key. newest:\n# take the single newest sample instead of the sum (the same figure from several jobs). fresh: a current state, not a day\n# total, valid for that many seconds. idle: the job runs at fixed times, so before its first report of the day the\n# figure is -1 (None today) when an older one is in the window. Anything else is null (No report), never zero.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {job: $l.job, key: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120)] as $points |\n  [[{\"label\":\"Acknowledged today\",\"jobs\":[\"payment_ack\"],\"keys\":[\"sent\"]},{\"label\":\"Failed or unconfirmed\",\"jobs\":[\"payment_ack\",\"daily_amount\"],\"keys\":[\"failed\",\"unconfirmed\"]},{\"label\":\"Waiting for approval\",\"jobs\":[\"payment_ack\"],\"keys\":[\"awaiting_approval\"]}][] as $f |\n    ([$points[] | select((.job as $j | any($f.jobs[]; . == $j)) and (.key as $k | any($f.keys[]; . == $k)))] |\n      if $f.newest then [max_by(.t) // empty] else group_by([.job, .key]) | map(max_by(.t)) end) as $samples |\n    [$samples[] | select(if $f.fresh then $now - .t <= $f.fresh else (.t | day) == ($now | day) end) | .v] as $current |\n    {key: $f.label, value: (if ($current | length) > 0 then ($current | add) elif $f.idle and ($samples | length) > 0 then -1 else null end)}] |\n  from_entries\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20one_of(%22payment_ack%22%2C%22daily_amount%22)%20AND%20metric.labels.field%20%3D%20one_of(%22sent%22%2C%22failed%22%2C%22unconfirmed%22%2C%22awaiting_approval%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "24h",
+        "title": "Muse",
+        "type": "stat"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
         "description": "CPU, RAM, connections and disk of the shared instance mw-credit-pg-20261017 (Cloud Monitoring), newest 5-minute value; the bar end is the limit and the red cells start at the alert value (CPU 85 %, RAM 85 %, connections 160 of 200, disk 80 %).",
         "fieldConfig": {
           "defaults": {
@@ -2156,9 +2474,9 @@
           ]
         },
         "gridPos": {
-          "h": 6,
-          "w": 12,
-          "x": 0,
+          "h": 8,
+          "w": 8,
+          "x": 8,
           "y": 29
         },
         "id": 8,
@@ -2473,9 +2791,9 @@
           ]
         },
         "gridPos": {
-          "h": 6,
-          "w": 12,
-          "x": 12,
+          "h": 8,
+          "w": 8,
+          "x": 16,
           "y": 29
         },
         "id": 9,
@@ -2771,7 +3089,7 @@
           "h": 8,
           "w": 16,
           "x": 0,
-          "y": 35
+          "y": 37
         },
         "id": 16,
         "options": {
@@ -3289,7 +3607,7 @@
           "h": 9,
           "w": 8,
           "x": 16,
-          "y": 35
+          "y": 37
         },
         "id": 19,
         "options": {
@@ -3518,7 +3836,7 @@
     "schemaVersion": 42,
     "tags": [
       "mw-credit",
-      "release:R233"
+      "release:R242"
     ],
     "templating": {
       "list": [

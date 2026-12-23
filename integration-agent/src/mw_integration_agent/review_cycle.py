@@ -749,14 +749,17 @@ def notify(config,journal,notices,identity_reader,failures,resolver=resolve_reci
     result_master=masters(config)
     # R239: the results already reserved, read once. Every closed review of all time is walked here, twice per run; one lookup
     # each made an idle run take half a minute, which every new slip waited for. A review reserves only its own result below.
+    # R242: the walk reads ids and states only; a full row (its proposal is large) is read just for a review handled here.
     reserved={r['event_key'] for r in notices.db.execute("SELECT DISTINCT event_key FROM partner_notices WHERE event_key LIKE 'review-result:%'").fetchall()}
-    for review in db.execute("SELECT * FROM partner_reviews WHERE state IN ('POSTED','REJECTED','MANUAL_REQUIRED','STALE','EXPIRED','UNKNOWN')").fetchall():
+    for closed in db.execute("SELECT id,state FROM partner_reviews WHERE state IN ('POSTED','REJECTED','MANUAL_REQUIRED','STALE','EXPIRED','UNKNOWN')").fetchall():
         with isolated(failures,'result'):
             # No catch-up (owner, 22 October 2026): a result is reserved in the run that reaches it, or
             # later only while no Partner has it yet (crash recovery). A Partner opted in later does
             # not receive results decided while they were opted out.
-            event='review-result:'+review['id']+':'+review['state']
-            if review['id'] not in changed and event in reserved:continue
+            event='review-result:'+closed['id']+':'+closed['state']
+            if closed['id'] not in changed and event in reserved:continue
+            review=db.execute('SELECT * FROM partner_reviews WHERE id=? AND state=?',(closed['id'],closed['state'])).fetchone()
+            if not review:continue  # its state moved since the list was read; the next run handles the new one
             proposal=json.loads(review['proposal']);live=result_master
             for p in live['partners']:
                 with isolated(failures,'result-recipient'):

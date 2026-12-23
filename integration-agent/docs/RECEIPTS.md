@@ -150,7 +150,7 @@ Source, 18 October 2026 (catalogue revision 29); implemented, not enabled. The c
 
 Enabling requires the PostgreSQL audit backend. The service needs Vertex AI enabled with `roles/aiplatform.user` on the VM identity, direct VPC egress from the command services and a firewall rule to the VM's service account on the port (infrastructure stage).
 
-**Cycle audit.** Each receipt-cycle extraction is one `receipt_image_extraction` operation whose plan names the provider and model (`{"provider":"codex","model":"default"}` on route `codex`, or `{"provider":"gemini","model":"gemini-3.5-flash-lite"}` on route `internal`), so a check can tell the two apart directly.
+**Cycle audit.** Each receipt-cycle extraction is one `receipt_image_extraction` operation whose plan names the provider and model (`{"provider":"codex","model":"default"}` on route `codex`, or `{"provider":"gemini","model":"gemini-3.5-flash-lite"}` on route `internal`), so a check can tell the two apart directly. From R242 the plan also carries `jobId` (`receipt_jobs.id`) for the first reading, its Gemini fallback and the second reading; `monitoring.receipt_stage_times_v1()` matches readings to slips by it.
 
 **Contract.** `POST /v1/receipt-recognition` with `Authorization: Bearer <Google ID token>`, `Content-Type: image/png` or `image/jpeg`, `X-Content-SHA256: <64 lowercase hex of the body>` and the raw image (at most 5,242,880 bytes). The token must be RS256-signed by Google with issuer `https://accounts.google.com` (or `accounts.google.com`), the configured audience, verified email and the exact email and numeric subject of an allowed caller.
 

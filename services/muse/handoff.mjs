@@ -5,24 +5,32 @@
 //  POST   /internal/muse/ig-accounts            body exactly {observations:[{igsid, username, groupUrl, observedAt}]}
 //  PUT    /internal/muse/ig-accounts/{id}/photo raw JPEG or PNG (magic bytes), at most 512 KB, X-Content-SHA256
 //  DELETE /internal/muse/ig-accounts/{id}/photo Muse learned the account has no photo any more
-// Each call also runs one bounded photo cleanup pass (removing rows and photos not refreshed for 30 days). One log record
-// per call: the request id, route, status and outcome; never the bytes, a username or a group.
+//  POST   /internal/muse/reports               R242: one job report, at most 16 KB, written to Cloud Monitoring (report.mjs)
+// Each photo or observation call also runs one bounded photo cleanup pass (removing rows and photos not refreshed for 30
+// days); a report uses no database. One log record per call: the request id, route, status and outcome (a report: also its
+// job and result, and on a 503 a fixed reason: token, timeout, network or http_<status>); never the bytes, a username or a group.
 import {randomUUID} from 'node:crypto';
 import {OAuth2Client} from 'google-auth-library';
 import {validIgAccountId} from '../business/ig-accounts.mjs';
+import {MUSE_REPORT_MAX_BYTES,createMuseReportWriter,readMuseReport} from './report.mjs';
 import {IG_PHOTO_MAX_BYTES,IG_PHOTO_REFRESH_HOURS,photoType,sha256Hex,transaction} from '../business/ig-photos.mjs';
 
 const OBSERVATIONS_MAX_BYTES=1048576;
-const accountsRoute='/internal/muse/ig-accounts',photoRoute=/^\/internal\/muse\/ig-accounts\/([A-Za-z0-9-]{1,64})\/photo$/;
+const accountsRoute='/internal/muse/ig-accounts',reportsRoute='/internal/muse/reports',photoRoute=/^\/internal\/muse\/ig-accounts\/([A-Za-z0-9-]{1,64})\/photo$/;
 const TABLE='public.borrower_ig_accounts';
 const count=value=>Number.isSafeInteger(value)&&value>=0;
 
 function route(req){
  const url=req.url??'';
  if(url===accountsRoute)return req.method==='POST'?{kind:'observations'}:null;
+ if(url===reportsRoute)return req.method==='POST'?{kind:'report'}:null;
  const photo=photoRoute.exec(url);
  if(photo&&validIgAccountId(photo[1]))return req.method==='PUT'?{kind:'photo_put',id:photo[1]}:req.method==='DELETE'?{kind:'photo_delete',id:photo[1]}:null;
  return null;
+}
+async function readJson(req,limit){
+ if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??''))throw Error();
+ return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBody(req,limit)));
 }
 async function readBody(req,limit){
  const declared=req.headers['content-length'];
@@ -32,18 +40,19 @@ async function readBody(req,limit){
  return Buffer.concat(chunks);
 }
 
-/** @param {{next:Function,policy:null|{environment:string,audience:string,callerEmail:string,callerSubject:string},pool?:any,guardConnection?:Function,photos?:any,cleanup?:Function,verifyOidc?:Function,completionLogger?:Function,now?:()=>number}} options */
-export function createMuseHandoffHandler({next,policy,pool,guardConnection,photos,cleanup,verifyOidc,completionLogger=()=>{},now=Date.now}){
+/** @param {{next:Function,policy:null|{environment:string,audience:string,callerEmail:string,callerSubject:string},pool?:any,guardConnection?:Function,photos?:any,cleanup?:Function,verifyOidc?:Function,writeReport?:Function,completionLogger?:Function,now?:()=>number}} options */
+export function createMuseHandoffHandler({next,policy,pool,guardConnection,photos,cleanup,verifyOidc,writeReport,completionLogger=()=>{},now=Date.now}){
  if(policy&&(!pool||typeof guardConnection!=='function'||!photos))throw Error('Invalid Muse handoff configuration');
  const oidc=policy&&!verifyOidc?new OAuth2Client():null;
  const verify=verifyOidc??(async(token,audience)=>(await oidc.verifyIdToken({idToken:token,audience})).getPayload());
+ const report=writeReport??(policy?createMuseReportWriter({environment:policy.environment}):null);
  return async(req,res)=>{
   if(!req.url?.startsWith('/internal/muse/'))return next(req,res);
-  const requestId=randomUUID(),started=now(),target=policy?route(req):null;let outcome='refused';
+  const requestId=randomUUID(),started=now(),target=policy?route(req):null;let outcome='refused',reported={};
   res.setHeader?.('X-Request-ID',requestId);
   const send=(status,body)=>{
    res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body));
-   try{completionLogger({event:'muse_request',requestId,route:target?.kind??'unknown',method:['POST','PUT','DELETE','GET'].includes(req.method)?req.method:'OTHER',status,outcome,durationMs:Math.max(0,now()-started)});}catch{/* Telemetry never alters the answer. */}
+   try{completionLogger({event:'muse_request',requestId,route:target?.kind??'unknown',method:['POST','PUT','DELETE','GET'].includes(req.method)?req.method:'OTHER',status,outcome,...reported,durationMs:Math.max(0,now()-started)});}catch{/* Telemetry never alters the answer. */}
   };
   if(!target)return send(404,{error:'not_found'});
   try{
@@ -53,11 +62,18 @@ export function createMuseHandoffHandler({next,policy,pool,guardConnection,photo
     ||!Number.isFinite(claims.exp)||claims.exp*1000<=at||!Number.isFinite(claims.iat)||claims.iat*1000>at+60000)throw Error();
   }catch{outcome='unauthorized';return send(401,{error:'unauthorized'});}
   const sweep=async()=>{try{await cleanup?.({deadline:now()+2500});}catch{/* The next call retries. */}};
+  if(target.kind==='report'){
+   let value;
+   try{value=readMuseReport(await readJson(req,MUSE_REPORT_MAX_BYTES),now());}
+   catch(error){outcome='invalid';return send(error?.tooLarge?413:400,{error:error?.tooLarge?'body_too_large':'invalid_request'});}
+   reported={job:value.job,result:value.result};
+   try{outcome=await report(value);}catch(error){outcome='unavailable';reported={...reported,reason:error?.reason??'network'};return send(503,{error:'muse_unavailable'});}
+   return send(200,{status:outcome});
+  }
   if(target.kind==='observations'){
    let observations;
    try{
-    if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??''))throw Error();
-    const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBody(req,OBSERVATIONS_MAX_BYTES)));
+    const body=await readJson(req,OBSERVATIONS_MAX_BYTES);
     if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='observations'||!Array.isArray(body.observations)||body.observations.length>500)throw Error();
     observations=body.observations;
    }catch(error){outcome='invalid';return send(error?.tooLarge?413:400,{error:error?.tooLarge?'body_too_large':'invalid_request'});}

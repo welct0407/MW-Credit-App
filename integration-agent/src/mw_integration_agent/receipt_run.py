@@ -1,6 +1,7 @@
 """Receipt-only orchestration. No AppSheet or PostgreSQL mutation clients."""
 import json
 from decimal import Decimal,InvalidOperation
+from functools import partial
 from .state import connect as state_connect
 from pathlib import Path
 
@@ -271,8 +272,10 @@ def read_again(journal,config,job,value,receipt,master,context,held,provenance,s
     save(payer_candidates=held.candidates);return None
 
 
-def process(job,journal,config,master,fetch=download,extractor=extract,identity_reader=conversation_identity,second=second_read):
+def process(job,journal,config,master,fetch=download,extractor=None,identity_reader=conversation_identity,second=None):
     from .receipt_archive import Archive,required
+    # R242: both audited readings carry this slip's job id.
+    extractor=extractor or partial(extract,job_id=job['id']);second=second or partial(second_read,job_id=job['id'])
     if job.get('detail')==SENT_AS_FILE:
         # R234: a file by direct message is never read. Our own accounts' files are nothing; every other one is shown.
         try:own=username(identity_reader(config,job['sender_id']).get('username')) in service_names(config)

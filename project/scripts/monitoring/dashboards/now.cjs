@@ -140,6 +140,33 @@ function jobs() {
         mappings: [...jobMap, {type: 'range', options: {from: L.STALE_SECONDS + 0.001, to: 1e12, result: {text: 'stale', color: COLOR.unknown, index: 3}}}]})]});
 }
 
+/* R242: Muse (the owner's Instagram messaging tool) from its own counts-only reports, over 24 hours whatever the picker. The
+ * state comes from its three borrower-facing jobs (muse-state.jq), the figures are today's running totals (Bangkok). */
+const MUSE_JOBS = ['payment_ack', 'ack_detector', 'daily_amount'];
+const MUSE_SENDERS = ['payment_ack', 'daily_amount'];
+function museTotalsTarget(refId, fields) {
+  const unique = k => [...new Set(fields.flatMap(f => f[k]))];
+  const one = list => list.length > 1 ? list : list[0];
+  return target(refId, DS.gcp, monitoringUrl(L.museFilter({job: one(unique('jobs')), field: one(unique('keys'))})), jq('muse-totals.jq', {FIELDS: fields}),
+    fields.map(f => col(f.label, f.label)));
+}
+const zero = (text, color, idle) => [{type: 'value', options: {0: {text, color, index: 0}, ...(idle ? {'-1': {text: 'None today', color: COLOR.info, index: 1}} : {})}}, L.nullMap('No report')];
+function muse() {
+  return L.stat({id: 18, title: 'Muse', gridPos: pos(0, 29, 8, 8), timeFrom: '24h', hideTimeOverride: true,
+    description: 'Muse\'s Instagram messages to borrowers, from its own counts-only reports. State: Down when no acknowledgment run succeeded for 30 minutes, no new payment check run for 15, or today\'s newest daily amounts run failed; Degraded when yesterday\'s last one failed and none has finished today, a run was partly done or failed once, or no daily amounts report came by 12:45; Unknown when one of the three jobs has not reported in 24 hours; Paused when all are skipped or not live. Today (Bangkok): payment acknowledgments sent, messages failed or unconfirmed (acknowledgments and daily amounts; orange above 0, the alert pages) and acknowledgments waiting for approval. No report: nothing from Muse today. Detail: Agent & Receipts, Muse row.',
+    targets: [
+      target('A', DS.gcp, monitoringUrl(L.museFilter({job: MUSE_JOBS, field: ['state', 'last_ok_at']})), jq('muse-state.jq'), [col('State', 'State')]),
+      museTotalsTarget('B', [{label: 'Acknowledged today', jobs: ['payment_ack'], keys: ['sent']},
+        {label: 'Failed or unconfirmed', jobs: MUSE_SENDERS, keys: ['failed', 'unconfirmed']},
+        {label: 'Waiting for approval', jobs: ['payment_ack'], keys: ['awaiting_approval']}])
+    ],
+    defaults: {color: L.NEUTRAL, mappings: [L.nullMap('No report')]},
+    overrides: [byName('State', {mappings: L.stateMappings(L.STATE_TEXT, 'No report'), color: {mode: 'fixed', fixedColor: COLOR.unknown}}),
+      byName('Acknowledged today', {mappings: zero('None', COLOR.info)}),
+      byName('Failed or unconfirmed', {...L.problemColor('orange'), mappings: zero('None', COLOR.ok)}),
+      byName('Waiting for approval', {mappings: zero('None', COLOR.info)})]});
+}
+
 function gauge({id, title, description, gridPos, targets, overrides}) {
   return {id, type: 'bargauge', title, description, gridPos,
     datasource: targets.every(t => t.datasource.uid === targets[0].datasource.uid) ? targets[0].datasource : DS.mixed,
@@ -158,7 +185,7 @@ function scale(refId, name, unit, max, red, extra = {}) {
   return byRef(refId, {displayName: name, unit, max, thresholds: red == null ? steps([null, COLOR.ok]) : steps([null, COLOR.ok], [red, COLOR.down]), ...extra});
 }
 function capacitySql() {
-  return gauge({id: 8, title: 'Cloud SQL capacity', gridPos: pos(0, 29, 12, 6),
+  return gauge({id: 8, title: 'Cloud SQL capacity', gridPos: pos(8, 29, 8, 8),
     description: 'CPU, RAM, connections and disk of the shared instance mw-credit-pg-20261017 (Cloud Monitoring), newest 5-minute value; the bar end is the limit and the red cells start at the alert value (CPU 85 %, RAM 85 %, connections 160 of 200, disk 80 %).',
     targets: [lifted(L.PERF, 4, 'A'), lifted(L.PERF, 8, 'B'), lifted(L.PERF, 50, 'C'), lifted(L.PERF, 33, 'D')],
     overrides: [scale('A', 'CPU', 'percentunit', 1, 0.85), scale('B', 'RAM used', 'percent', 100, 85),
@@ -168,7 +195,7 @@ function capacityHosts() {
   const command = target('C', DS.gcp, monitoringUrl('metric.type = "run.googleapis.com/container/instance_count" AND resource.type = "cloud_run_revision" AND resource.labels.service_name = "mw-credit-app-command-prod"',
     {aligner: 'ALIGN_MAX', reducer: 'REDUCE_SUM', period: '300s'}), L.numericSelector(), [col('time', 'Time', 'timestamp'), col('value', 'Command instances')], {format: 'timeseries'});
   const reader = lifted(L.PWA_PLATFORM, 5, 'D');
-  return gauge({id: 9, title: 'Hosts and services', gridPos: pos(12, 29, 12, 6),
+  return gauge({id: 9, title: 'Hosts and services', gridPos: pos(16, 29, 8, 8),
     description: 'Debian VM RAM (Ops Agent, red 85 %), Metabase RAM against its live Railway limit (red 90 %), PROD command instances (max 2, no alert) and reader p95 over 5 minutes (request timeout 15 s, no alert; "idle" without requests).',
     targets: [lifted(L.PERF, 7, 'A'), lifted(L.PERF, 9, 'B'), command, reader],
     overrides: [scale('A', 'Debian RAM', 'percent', 100, 85), scale('B', 'Metabase RAM', 'percent', 100, 90),
@@ -176,7 +203,7 @@ function capacityHosts() {
 }
 
 function edge() {
-  return L.stateTimeline({id: 16, title: 'Edge', gridPos: pos(0, 35, 16, 8),
+  return L.stateTimeline({id: 16, title: 'Edge', gridPos: pos(0, 37, 16, 8),
     description: 'Public webhook check from the Singapore checker only (Cloud Monitoring uptime, empty after 12 minutes without a Singapore report) and the Debian collector\'s tunnel, Tailscale, local ingress, database path and audit relay health (empty after 6 minutes).',
     rows: [L.webhookRow('Webhook · Singapore'), L.healthRow('Cloudflare tunnel', 'tunnel'), L.healthRow('Tailscale', 'tailscale_node'),
       L.healthRow('Local ingress', 'webhook_local'), L.healthRow('Database path', 'database'), L.healthRow('Audit relay', 'audit_relay')]});
@@ -203,7 +230,7 @@ function backups() {
     return {...t, refId, root_selector: '(' + age + ') as $age | (' + t.root_selector + ') | {Source: "' + label + '", Age: $age, State: .status}',
       columns: [col('Source', 'Source', 'string'), col('Age', 'Age'), col('State', 'State')]};
   };
-  return L.table({id: 19, title: 'Backups and recovery points', gridPos: pos(16, 35, 8, 9),
+  return L.table({id: 19, title: 'Backups and recovery points', gridPos: pos(16, 37, 8, 9),
     description: 'Age of the newest recovery point and its state against the documented grace: Cloud SQL automated backup and Debian disk snapshot 30 h (the alert value); Metabase daily and weekly volume backups from the Railway schedules; Metabase PITR archive and the agent audit retention run from the collector. The Metabase rows\' age is that of the newest scheduled snapshot. Age shows — when there is no recovery point (the state then says why).',
     // FINAL4-4: a fixed list of the six sources comes first and the merge keys every row by Source (the only
     // field all frames share), so a source whose query fails (the Railway read) keeps its row with Age "—"
@@ -222,7 +249,7 @@ function backups() {
 function build() {
   return L.dashboard({uid: 'mw-now', description: 'Is MW Credit working right now? PROD only; the page the alert runbook opens first.',
     time: {from: 'now-3h', to: 'now'}, refresh: '1m',
-    panels: [services(), alerts(), freshness(), payments(), push(), chat(), jobs(), capacitySql(), capacityHosts(), edge(),
+    panels: [services(), alerts(), freshness(), payments(), push(), chat(), jobs(), muse(), capacitySql(), capacityHosts(), edge(),
       L.providerStatus({id: 17, gridPos: pos(16, 20, 8, 9)}), backups()]});
 }
-module.exports = {build, stagesStat, scanSelector};
+module.exports = {build, stagesStat, scanSelector, museTotalsTarget, museZero: zero};

@@ -1156,6 +1156,18 @@ class ClaudeTests(unittest.TestCase):
         self.assertEqual(vertex.call_args.kwargs['deadline'], claude.call_args.kwargs['deadline'])
         claude_plan, gemini_plan = {'provider': 'claude', 'model': 'claude-opus-5-5'}, {'provider': 'gemini', 'model': 'gemini-2.0-flash-001'}
         self.assertEqual(plans, [('internal', claude_plan), ('internal', claude_plan), ('internal', gemini_plan)])
+        # R242: with the slip's job, the first reading, its fallback and the second reading all name it in the plan.
+        plans.clear()
+        with patch('mw_integration_agent.audit.activity', Activity), \
+                patch('mw_integration_agent.receipt_provider_claude.extract', side_effect=RecognitionUnavailable(cause='claude_http_529')) as claude, \
+                patch('mw_integration_agent.receipt_provider_gemini.extract', return_value=dict(RESULT)) as vertex:
+            receipt_image.extract({**config, 'receipt_cycle_fallback': 'gemini'}, png(), job_id='job-1')
+            with self.assertRaises(RecognitionUnavailable):
+                receipt_image.second_read(config, png(), job_id='job-1')
+            receipt_image.extract({**config, 'receipt_extraction_provider': 'gemini'}, png(), job_id='job-2')
+        self.assertEqual(plans, [('internal', {**claude_plan, 'jobId': 'job-1'}), ('internal', {**gemini_plan, 'jobId': 'job-1'}),
+                                 ('internal', {**claude_plan, 'reading': 'second', 'jobId': 'job-1'}), ('internal', {**gemini_plan, 'jobId': 'job-2'})])
+        self.assertFalse(any('job_id' in call.kwargs for call in (*claude.call_args_list, *vertex.call_args_list)))  # audit only
 
     def test_route_claude_requires_federation_rule(self):
         with tempfile.TemporaryDirectory() as directory:

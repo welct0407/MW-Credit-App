@@ -18,7 +18,7 @@
         }
       ]
     },
-    "description": "Debian integration agent: receipt pipeline, receipt recognizer, group chat summary, Review app, units and connectivity.",
+    "description": "Debian integration agent: receipt pipeline, receipt recognizer, group chat summary, Review app, Muse, units and connectivity.",
     "editable": false,
     "fiscalYearStartMonth": 0,
     "graphTooltip": 1,
@@ -1139,12 +1139,480 @@
         "type": "bargauge"
       },
       {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "mw-agent-receipts"
+        },
+        "description": "Automatic group slips only: the average minutes of each stage today beside the previous 7 Bangkok days, each over the slips where the stage is known (a slip without any known stage is left out); the label ends in the total. In brackets: number of slips. 7 days excludes today. Noticed: sent to captured by the agent. Waiting its turn: captured to the first reading. Reading: first reading to the last one finished. Checking and posting: read to the payment recorded. Acknowledged in chat: recorded to our next message in the group within 30 minutes; a direct-message slip has none, only Muse knows that time. A stage that is not known is left out. Read live from monitoring.receipt_stage_times_v1() in the agent database through Grafana PDC; ignores the dashboard time range.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "#6E7079",
+              "mode": "fixed"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisColorMode": "text",
+              "axisLabel": "",
+              "axisPlacement": "auto",
+              "fillOpacity": 100,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "viz": false
+              },
+              "lineWidth": 0,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "thresholdsStyle": {
+                "mode": "off"
+              }
+            },
+            "mappings": [],
+            "min": 0,
+            "noValue": "No automatic group slip in the last 8 days",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "suffix:min"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Noticed"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#338ced",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Waiting its turn"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#e76624",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Reading"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#00a888",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Checking and posting"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#d28e05",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Acknowledged in chat"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#e24d8b",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 7,
+          "w": 24,
+          "x": 0,
+          "y": 25
+        },
+        "id": 42,
+        "options": {
+          "barRadius": 0,
+          "barWidth": 0.75,
+          "fullHighlight": false,
+          "groupWidth": 0.7,
+          "legend": {
+            "calcs": [],
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "orientation": "horizontal",
+          "showValue": "never",
+          "stacking": "normal",
+          "tooltip": {
+            "hideZeros": false,
+            "mode": "multi",
+            "sort": "none"
+          },
+          "xField": "Slip",
+          "xTickLabelRotation": 0,
+          "xTickLabelSpacing": 0
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "grafana-postgresql-datasource",
+              "uid": "mw-agent-receipts"
+            },
+            "editorMode": "code",
+            "format": "table",
+            "rawQuery": true,
+            "rawSql": "WITH a AS (SELECT day = (now() AT TIME ZONE 'Asia/Bangkok')::date AS today, count(*) AS slips, round(avg(noticed_seconds))::int AS noticed_seconds, round(avg(waiting_seconds))::int AS waiting_seconds, round(avg(reading_seconds))::int AS reading_seconds, round(avg(posting_seconds))::int AS posting_seconds, round(avg(acknowledged_seconds))::int AS acknowledged_seconds\n  FROM monitoring.receipt_stage_times_v1() WHERE source = 'group' AND automatic AND coalesce(noticed_seconds, waiting_seconds, reading_seconds, posting_seconds, acknowledged_seconds) IS NOT NULL GROUP BY 1),\nt AS (SELECT a.*, coalesce(noticed_seconds, 0) + coalesce(waiting_seconds, 0) + coalesce(reading_seconds, 0) + coalesce(posting_seconds, 0) + coalesce(acknowledged_seconds, 0) AS total FROM a),\nr AS (SELECT CASE WHEN today THEN 1 ELSE 2 END AS ord, CASE WHEN today THEN 'Today' ELSE '7 days' END || ' (' || slips || ') · ' || CASE WHEN total < 60 THEN total || 's' WHEN total < 3600 THEN total / 60 || 'm ' || lpad((total % 60)::text, 2, '0') || 's' ELSE total / 3600 || 'h ' || lpad((total % 3600 / 60)::text, 2, '0') || 'm' END AS label, noticed_seconds, waiting_seconds, reading_seconds, posting_seconds, acknowledged_seconds FROM t)\nSELECT label AS \"Slip\", round(noticed_seconds / 60.0, 2) AS \"Noticed\", round(waiting_seconds / 60.0, 2) AS \"Waiting its turn\", round(reading_seconds / 60.0, 2) AS \"Reading\", round(posting_seconds / 60.0, 2) AS \"Checking and posting\", round(acknowledged_seconds / 60.0, 2) AS \"Acknowledged in chat\" FROM r\nORDER BY ord",
+            "refId": "A"
+          }
+        ],
+        "title": "Receipts · average time by stage",
+        "type": "barchart"
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "mw-agent-receipts"
+        },
+        "description": "One bar per slip captured today (Bangkok) and recorded automatically, from the moment it was sent: time sent, group or direct message, and the total (— when a stage is not known). + = no acknowledgment seen yet. Noticed: sent to captured by the agent. Waiting its turn: captured to the first reading. Reading: first reading to the last one finished. Checking and posting: read to the payment recorded. Acknowledged in chat: recorded to our next message in the group within 30 minutes; a direct-message slip has none, only Muse knows that time. A stage that is not known is left out. Read live from monitoring.receipt_stage_times_v1(); ignores the dashboard time range.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "#6E7079",
+              "mode": "fixed"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisColorMode": "text",
+              "axisLabel": "",
+              "axisPlacement": "auto",
+              "fillOpacity": 100,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "viz": false
+              },
+              "lineWidth": 0,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "thresholdsStyle": {
+                "mode": "off"
+              }
+            },
+            "mappings": [],
+            "min": 0,
+            "noValue": "No automatic slip yet today",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "suffix:min"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Noticed"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#338ced",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Waiting its turn"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#e76624",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Reading"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#00a888",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Checking and posting"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#d28e05",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Acknowledged in chat"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#e24d8b",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 13,
+          "w": 24,
+          "x": 0,
+          "y": 32
+        },
+        "id": 43,
+        "options": {
+          "barRadius": 0,
+          "barWidth": 0.75,
+          "fullHighlight": false,
+          "groupWidth": 0.7,
+          "legend": {
+            "calcs": [],
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "orientation": "horizontal",
+          "showValue": "never",
+          "stacking": "normal",
+          "tooltip": {
+            "hideZeros": false,
+            "mode": "multi",
+            "sort": "none"
+          },
+          "xField": "Slip",
+          "xTickLabelRotation": 0,
+          "xTickLabelSpacing": 0
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "grafana-postgresql-datasource",
+              "uid": "mw-agent-receipts"
+            },
+            "editorMode": "code",
+            "format": "table",
+            "rawQuery": true,
+            "rawSql": "WITH t AS (SELECT s.*, noticed_seconds + waiting_seconds + reading_seconds + posting_seconds AS posted_seconds, noticed_seconds + waiting_seconds + reading_seconds + posting_seconds + coalesce(acknowledged_seconds, 0) AS total\n  FROM monitoring.receipt_stage_times_v1() s WHERE day = (now() AT TIME ZONE 'Asia/Bangkok')::date AND automatic),\nr AS (SELECT sent_at AS ord, coalesce(to_char(sent_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI'), 'time not known') || ' · ' || source || ' · ' ||\n  CASE WHEN total IS NULL THEN '—' ELSE CASE WHEN total < 60 THEN total || 's' WHEN total < 3600 THEN total / 60 || 'm ' || lpad((total % 60)::text, 2, '0') || 's' ELSE total / 3600 || 'h ' || lpad((total % 3600 / 60)::text, 2, '0') || 'm' END || CASE WHEN source = 'group' AND acknowledged_seconds IS NULL THEN '+' ELSE '' END END AS label, noticed_seconds, waiting_seconds, reading_seconds, posting_seconds, acknowledged_seconds FROM t)\nSELECT label AS \"Slip\", round(noticed_seconds / 60.0, 2) AS \"Noticed\", round(waiting_seconds / 60.0, 2) AS \"Waiting its turn\", round(reading_seconds / 60.0, 2) AS \"Reading\", round(posting_seconds / 60.0, 2) AS \"Checking and posting\", round(acknowledged_seconds / 60.0, 2) AS \"Acknowledged in chat\" FROM r\nORDER BY ord",
+            "refId": "A"
+          }
+        ],
+        "title": "Receipts · today, automatic slips",
+        "type": "barchart"
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "mw-agent-receipts"
+        },
+        "description": "Slips captured today (Bangkok) and recorded after a Reviewer decision or other human action, on their own scale because the wait for a person would hide the other stages: sent to posted in one grey bar, then acknowledged in chat (our next message in the group within 30 minutes). + = no acknowledgment seen yet. Read live from monitoring.receipt_stage_times_v1(); ignores the dashboard time range.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "#6E7079",
+              "mode": "fixed"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisColorMode": "text",
+              "axisLabel": "",
+              "axisPlacement": "auto",
+              "fillOpacity": 100,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "viz": false
+              },
+              "lineWidth": 0,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "thresholdsStyle": {
+                "mode": "off"
+              }
+            },
+            "mappings": [],
+            "min": 0,
+            "noValue": "No slip needed a person today",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "suffix:min"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Sent to posted, including the wait for a person"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#7b7e87",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Acknowledged in chat"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#e24d8b",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 7,
+          "w": 24,
+          "x": 0,
+          "y": 45
+        },
+        "id": 44,
+        "options": {
+          "barRadius": 0,
+          "barWidth": 0.75,
+          "fullHighlight": false,
+          "groupWidth": 0.7,
+          "legend": {
+            "calcs": [],
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "orientation": "horizontal",
+          "showValue": "never",
+          "stacking": "normal",
+          "tooltip": {
+            "hideZeros": false,
+            "mode": "multi",
+            "sort": "none"
+          },
+          "xField": "Slip",
+          "xTickLabelRotation": 0,
+          "xTickLabelSpacing": 0
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "grafana-postgresql-datasource",
+              "uid": "mw-agent-receipts"
+            },
+            "editorMode": "code",
+            "format": "table",
+            "rawQuery": true,
+            "rawSql": "WITH t AS (SELECT s.*, noticed_seconds + waiting_seconds + reading_seconds + posting_seconds AS posted_seconds, noticed_seconds + waiting_seconds + reading_seconds + posting_seconds + coalesce(acknowledged_seconds, 0) AS total\n  FROM monitoring.receipt_stage_times_v1() s WHERE day = (now() AT TIME ZONE 'Asia/Bangkok')::date AND NOT automatic),\nr AS (SELECT sent_at AS ord, coalesce(to_char(sent_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI'), 'time not known') || ' · ' || source || ' · ' ||\n  CASE WHEN total IS NULL THEN '—' ELSE CASE WHEN total < 60 THEN total || 's' WHEN total < 3600 THEN total / 60 || 'm ' || lpad((total % 60)::text, 2, '0') || 's' ELSE total / 3600 || 'h ' || lpad((total % 3600 / 60)::text, 2, '0') || 'm' END || CASE WHEN source = 'group' AND acknowledged_seconds IS NULL THEN '+' ELSE '' END END AS label, posted_seconds, acknowledged_seconds FROM t)\nSELECT label AS \"Slip\", round(posted_seconds / 60.0, 2) AS \"Sent to posted, including the wait for a person\", round(acknowledged_seconds / 60.0, 2) AS \"Acknowledged in chat\" FROM r\nORDER BY ord",
+            "refId": "A"
+          }
+        ],
+        "title": "Receipts · today, needed a person",
+        "type": "barchart"
+      },
+      {
         "collapsed": false,
         "gridPos": {
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 25
+          "y": 52
         },
         "id": 21,
         "panels": [],
@@ -1297,7 +1765,7 @@
           "h": 6,
           "w": 8,
           "x": 0,
-          "y": 26
+          "y": 53
         },
         "id": 6,
         "options": {
@@ -1422,7 +1890,7 @@
           "h": 5,
           "w": 8,
           "x": 0,
-          "y": 32
+          "y": 59
         },
         "id": 12,
         "options": {
@@ -1580,7 +2048,7 @@
           "h": 8,
           "w": 8,
           "x": 8,
-          "y": 26
+          "y": 53
         },
         "id": 7,
         "options": {
@@ -1712,7 +2180,7 @@
           "h": 11,
           "w": 8,
           "x": 16,
-          "y": 26
+          "y": 53
         },
         "id": 8,
         "options": {
@@ -1784,7 +2252,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 37
+          "y": 64
         },
         "id": 25,
         "panels": [],
@@ -2030,7 +2498,7 @@
           "h": 7,
           "w": 8,
           "x": 0,
-          "y": 38
+          "y": 65
         },
         "id": 26,
         "options": {
@@ -2120,7 +2588,7 @@
           "type": "yesoreyeram-infinity-datasource",
           "uid": "mw-gcp-monitoring"
         },
-        "description": "Debian collector worker_timing{group_chat_summary} from runtime.group_chat_summary_state: groups with new messages waiting for a summary, and how long the oldest has waited (orange from 10 minutes, the target; the backlog alert pages after 20). None (green): nothing waiting, also while Paused.",
+        "description": "Debian collector worker_timing{group_chat_summary} from runtime.group_chat_summary_state: groups with new messages waiting for a summary, and how long the oldest has waited (orange from 15 minutes; 10 is the designed longest wait; the backlog alert pages after 20). None (green): nothing waiting, also while Paused.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -2227,7 +2695,7 @@
                       },
                       {
                         "color": "#A65200",
-                        "value": 600
+                        "value": 900
                       }
                     ]
                   }
@@ -2266,7 +2734,7 @@
           "h": 7,
           "w": 8,
           "x": 8,
-          "y": 38
+          "y": 65
         },
         "id": 27,
         "options": {
@@ -2466,7 +2934,7 @@
           "h": 7,
           "w": 8,
           "x": 16,
-          "y": 38
+          "y": 65
         },
         "id": 28,
         "options": {
@@ -2807,7 +3275,7 @@
           "h": 10,
           "w": 8,
           "x": 0,
-          "y": 45
+          "y": 72
         },
         "id": 29,
         "options": {
@@ -2884,7 +3352,7 @@
           "type": "yesoreyeram-infinity-datasource",
           "uid": "mw-gcp-monitoring"
         },
-        "description": "How long groups waited from their first new message to the summary, over the runs of the last 24 hours (median and longest); orange from 10 minutes, the target. None · 24 h: no summary of a waiting group in 24 hours.",
+        "description": "How long groups waited from their first new message to the summary, over the runs of the last 24 hours (median and longest); orange from 15 minutes (10 is the designed longest wait). None · 24 h: no summary of a waiting group in 24 hours.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -2950,7 +3418,7 @@
                       },
                       {
                         "color": "#A65200",
-                        "value": 600
+                        "value": 900
                       }
                     ]
                   }
@@ -3014,7 +3482,7 @@
                       },
                       {
                         "color": "#A65200",
-                        "value": 600
+                        "value": 900
                       }
                     ]
                   }
@@ -3053,7 +3521,7 @@
           "h": 5,
           "w": 8,
           "x": 8,
-          "y": 45
+          "y": 72
         },
         "id": 30,
         "options": {
@@ -3155,7 +3623,7 @@
           "h": 5,
           "w": 8,
           "x": 8,
-          "y": 50
+          "y": 77
         },
         "id": 31,
         "options": {
@@ -3534,7 +4002,7 @@
           "h": 10,
           "w": 8,
           "x": 16,
-          "y": 45
+          "y": 72
         },
         "id": 32,
         "options": {
@@ -3671,7 +4139,7 @@
           "h": 6,
           "w": 24,
           "x": 0,
-          "y": 55
+          "y": 82
         },
         "id": 33,
         "options": {
@@ -3743,7 +4211,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 61
+          "y": 88
         },
         "id": 36,
         "panels": [],
@@ -3966,7 +4434,7 @@
           "h": 7,
           "w": 8,
           "x": 0,
-          "y": 62
+          "y": 89
         },
         "id": 37,
         "options": {
@@ -4206,7 +4674,7 @@
           "h": 7,
           "w": 8,
           "x": 8,
-          "y": 62
+          "y": 89
         },
         "id": 38,
         "options": {
@@ -4432,7 +4900,7 @@
           "h": 7,
           "w": 8,
           "x": 16,
-          "y": 62
+          "y": 89
         },
         "id": 39,
         "options": {
@@ -4668,7 +5136,7 @@
           "h": 5,
           "w": 12,
           "x": 0,
-          "y": 69
+          "y": 96
         },
         "id": 40,
         "options": {
@@ -4853,7 +5321,7 @@
           "h": 5,
           "w": 12,
           "x": 12,
-          "y": 69
+          "y": 96
         },
         "id": 41,
         "options": {
@@ -4916,7 +5384,1777 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 74
+          "y": 101
+        },
+        "id": 45,
+        "panels": [],
+        "title": "Muse · Instagram messages to borrowers",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "One lane per Muse job, the result of each reported run: OK, Partly done, Failed, Skipped (blue; also a draft or dry run), Running (a start report). A run holds until the next one is due (acknowledgments and group monitor 30 minutes, new payment check 15 minutes, amount check 3 hours, which runs 10:00 to 24:00, the fixed-time jobs 25 hours), then the lane is an empty gap. No report: nothing from the job in that time. The alerts Muse acknowledgments stopped, Muse daily amounts incomplete and Muse job missed page; window ping does not.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "#6E7079",
+              "mode": "fixed"
+            },
+            "custom": {
+              "axisWidth": 150,
+              "fillOpacity": 80,
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "viz": false
+              },
+              "insertNulls": false,
+              "lineWidth": 0,
+              "spanNulls": false
+            },
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "0": {
+                    "color": "dark-red",
+                    "index": 0,
+                    "text": "Failed"
+                  },
+                  "1": {
+                    "color": "#2E7D32",
+                    "index": 1,
+                    "text": "OK"
+                  },
+                  "2": {
+                    "color": "#A65200",
+                    "index": 2,
+                    "text": "Partly done"
+                  },
+                  "3": {
+                    "color": "dark-blue",
+                    "index": 3,
+                    "text": "Skipped"
+                  },
+                  "4": {
+                    "color": "#6E7079",
+                    "index": 4,
+                    "text": "Running"
+                  },
+                  "5": {
+                    "color": "#6E7079",
+                    "index": 5,
+                    "text": "No report"
+                  }
+                },
+                "type": "value"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#6E7079",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Acknowledgments"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "B"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "New payment check"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "C"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Daily amounts"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "D"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Amount check"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "E"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Group monitor"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "F"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Unverified list"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "G"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Evening close"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "H"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Profile sync"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "I"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Window ping"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 14,
+          "w": 16,
+          "x": 0,
+          "y": 102
+        },
+        "id": 46,
+        "options": {
+          "alignValue": "left",
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": false
+          },
+          "mergeValues": true,
+          "rowHeight": 0.8,
+          "showValue": "auto",
+          "tooltip": {
+            "hideZeros": false,
+            "mode": "single",
+            "sort": "none"
+          }
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "Acknowledgments",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 1800\n     then {time: ($r.t + 1800 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 1800\n   then [{time: ($runs | last | .t + 1800 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 1800)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22payment_ack%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_hour}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "New payment check",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "B",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 900\n     then {time: ($r.t + 900 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 900\n   then [{time: ($runs | last | .t + 900 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 900)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22ack_detector%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_from}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "Daily amounts",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "C",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 90000\n     then {time: ($r.t + 90000 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 90000\n   then [{time: ($runs | last | .t + 90000 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 90000)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22daily_amount%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_day}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "Amount check",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "D",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 10800\n     then {time: ($r.t + 10800 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 10800\n   then [{time: ($runs | last | .t + 10800 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 10800)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22pin_mismatch%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_day}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "Group monitor",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "E",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 1800\n     then {time: ($r.t + 1800 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 1800\n   then [{time: ($runs | last | .t + 1800 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 1800)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22group_monitor%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_hour}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "Unverified list",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "F",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 90000\n     then {time: ($r.t + 90000 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 90000\n   then [{time: ($runs | last | .t + 90000 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 90000)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22ack_unverified_list%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_day}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "Evening close",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "G",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 90000\n     then {time: ($r.t + 90000 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 90000\n   then [{time: ($runs | last | .t + 90000 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 90000)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22evening_close%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_day}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "Profile sync",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "H",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 90000\n     then {time: ($r.t + 90000 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 90000\n   then [{time: ($runs | last | .t + 90000 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 90000)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22ig_photo_sync%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_day}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          },
+          {
+            "columns": [
+              {
+                "selector": "time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "value",
+                "text": "Window ping",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "timeseries",
+            "parser": "jq-backend",
+            "refId": "I",
+            "root_selector": "[\n# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 90000\n     then {time: ($r.t + 90000 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 90000\n   then [{time: ($runs | last | .t + 90000 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 90000)] | .[] | {time: (.t | todateiso8601), value}\n\n] | if all(.[]; .value == null) then [.[0], .[-1]] | map(.value = 5) else . end | .[]",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22ig_window_ping%22%20AND%20metric.labels.field%20%3D%20%22state%22&interval.startTime=${lookback_day}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "title": "Muse · jobs",
+        "type": "state-timeline"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "Today (Bangkok): seconds from the recorded payment to Muse's acknowledgment message, median and longest, as Muse reports them (payment_ack). No colour: no owner-set limit. No report: Muse has not reported a time today.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "transparent",
+              "mode": "fixed"
+            },
+            "decimals": 0,
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "color": "#6E7079",
+                    "index": 0,
+                    "text": "No report"
+                  }
+                },
+                "type": "special"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Median"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "s"
+                },
+                {
+                  "id": "decimals",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Longest"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "s"
+                },
+                {
+                  "id": "decimals",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 5,
+          "w": 8,
+          "x": 16,
+          "y": 102
+        },
+        "hideTimeOverride": true,
+        "id": 48,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "horizontal",
+          "percentChangeColorMode": "standard",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showPercentChange": false,
+          "text": {
+            "titleSize": 16,
+            "valueSize": 32
+          },
+          "textMode": "value_and_name",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Median",
+                "text": "Median",
+                "type": "number"
+              },
+              {
+                "selector": "Longest",
+                "text": "Longest",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# R242: figures of Muse's reports (POST /internal/muse/reports) as one row. [{\"label\":\"Median\",\"jobs\":[\"payment_ack\"],\"keys\":[\"ack_median_seconds\"]},{\"label\":\"Longest\",\"jobs\":[\"payment_ack\"],\"keys\":[\"ack_max_seconds\"]}] is a list of\n# {label, jobs, keys, newest?, fresh?, idle?}. Muse reports running totals of the Bangkok day (UTC+7, no DST), so a\n# figure counts only while its newest sample is of today: the sum of today's newest sample of each job and key. newest:\n# take the single newest sample instead of the sum (the same figure from several jobs). fresh: a current state, not a day\n# total, valid for that many seconds. idle: the job runs at fixed times, so before its first report of the day the\n# figure is -1 (None today) when an older one is in the window. Anything else is null (No report), never zero.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {job: $l.job, key: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120)] as $points |\n  [[{\"label\":\"Median\",\"jobs\":[\"payment_ack\"],\"keys\":[\"ack_median_seconds\"]},{\"label\":\"Longest\",\"jobs\":[\"payment_ack\"],\"keys\":[\"ack_max_seconds\"]}][] as $f |\n    ([$points[] | select((.job as $j | any($f.jobs[]; . == $j)) and (.key as $k | any($f.keys[]; . == $k)))] |\n      if $f.newest then [max_by(.t) // empty] else group_by([.job, .key]) | map(max_by(.t)) end) as $samples |\n    [$samples[] | select(if $f.fresh then $now - .t <= $f.fresh else (.t | day) == ($now | day) end) | .v] as $current |\n    {key: $f.label, value: (if ($current | length) > 0 then ($current | add) elif $f.idle and ($samples | length) > 0 then -1 else null end)}] |\n  from_entries\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22payment_ack%22%20AND%20metric.labels.field%20%3D%20one_of(%22ack_median_seconds%22%2C%22ack_max_seconds%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "24h",
+        "title": "Muse · acknowledgment time",
+        "type": "stat"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "Connected: the Instagram account is in Muse's connector list, from the newest report of any job (No report when over an hour old). Last send error: the newest send error Muse reported in 24 hours, in words, and how long ago; None when it reported none.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "transparent",
+              "mode": "fixed"
+            },
+            "decimals": 0,
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "color": "#6E7079",
+                    "index": 0,
+                    "text": "No report"
+                  }
+                },
+                "type": "special"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Connected"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "dark-red",
+                          "index": 0,
+                          "text": "No"
+                        },
+                        "1": {
+                          "color": "#2E7D32",
+                          "index": 1,
+                          "text": "Yes"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 2,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                },
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "#6E7079",
+                    "mode": "fixed"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Last send error"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "None": {
+                          "color": "#2E7D32",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 16,
+          "y": 107
+        },
+        "hideTimeOverride": true,
+        "id": 51,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "horizontal",
+          "percentChangeColorMode": "standard",
+          "reduceOptions": {
+            "calcs": [
+              "last"
+            ],
+            "fields": "/^(Connected|Last send error)$/",
+            "values": false
+          },
+          "showPercentChange": false,
+          "text": {
+            "titleSize": 16,
+            "valueSize": 20
+          },
+          "textMode": "value_and_name",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Connected",
+                "text": "Connected",
+                "type": "number"
+              },
+              {
+                "selector": "Last send error",
+                "text": "Last send error",
+                "type": "string"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# R242: Muse's Instagram connection. Connected is the newest `connected` value of any job (1 or 0), null when it is over an\n# hour old. Last send error is the newest last_send_error:<CODE> sample in the window in words ({\"RATE_LIMITED_429\":\"Rate limited\",\"HTTP_400\":\"Bad request\",\"HTTP_401\":\"Signed out\",\"HTTP_403\":\"Not allowed\",\"HTTP_5XX\":\"IG error\",\"TOKEN_REFRESH_FAILED\":\"Token refresh\",\"SEND_UNVERIFIED\":\"Not verified\",\"SEND_UNRECORDED\":\"Not recorded\",\"MAY_HAVE_BEEN_SENT\":\"May be sent\",\"THREAD_UNREADABLE\":\"Chat unreadable\",\"THREAD_NOT_GROUP\":\"Not a group\",\"INVITE_UNRESOLVED\":\"Invite unclear\",\"DB_CONNECT\":\"DB offline\",\"DB_QUERY\":\"DB error\",\"FIGURES_INVALID\":\"Bad figures\",\"STATE_FATAL\":\"State error\",\"LOCK_LOST\":\"Lock lost\",\"RUNNER_FAILED\":\"Runner failed\",\"OTHER\":\"Other error\"}; an unknown\n# code reads \"Other error\") with its age, \"None\" when jobs reported and none carried an error, null (No report) without a\n# report. Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef human: if . < 60 then \"\\(.) s\" elif . < 3600 then \"\\(. / 60 | floor) min\" elif . < 86400 then \"\\(. / 3600 | floor) h\" else \"\\(. / 86400 | floor) d\" end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now | {\"RATE_LIMITED_429\":\"Rate limited\",\"HTTP_400\":\"Bad request\",\"HTTP_401\":\"Signed out\",\"HTTP_403\":\"Not allowed\",\"HTTP_5XX\":\"IG error\",\"TOKEN_REFRESH_FAILED\":\"Token refresh\",\"SEND_UNVERIFIED\":\"Not verified\",\"SEND_UNRECORDED\":\"Not recorded\",\"MAY_HAVE_BEEN_SENT\":\"May be sent\",\"THREAD_UNREADABLE\":\"Chat unreadable\",\"THREAD_NOT_GROUP\":\"Not a group\",\"INVITE_UNRESOLVED\":\"Invite unclear\",\"DB_CONNECT\":\"DB offline\",\"DB_QUERY\":\"DB error\",\"FIGURES_INVALID\":\"Bad figures\",\"STATE_FATAL\":\"State error\",\"LOCK_LOST\":\"Lock lost\",\"RUNNER_FAILED\":\"Runner failed\",\"OTHER\":\"Other error\"} as $words |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {field: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .t <= $now + 120)] as $points |\n  ([$points[] | select(.field == \"connected\")] | max_by(.t)) as $c |\n  ([$points[] | select(.field | startswith(\"last_send_error:\"))] | max_by(.t)) as $e |\n  {Connected: (if $c != null and $now - $c.t <= 3600 and ($c.v | IN(0, 1)) then $c.v else null end),\n   \"Last send error\": (if $e != null then ($words[$e.field[16:]] // \"Other error\") + \" · \" + ([$now - $e.t, 0] | max | floor | human)\n                       elif ($points | length) > 0 then \"None\" else null end)}\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.field%20%3D%20monitoring.regex.full_match(%22connected%7Creported_at%7Clast_send_error%3A.*%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "24h",
+        "title": "Muse · Instagram connection",
+        "type": "stat"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "Time since the last successful Instagram profile photo sync, from Muse's ig_photo_sync report over 7 days; orange from 26 hours (it runs daily before 07:00).",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "decimals": 1,
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "color": "#6E7079",
+                    "index": 0,
+                    "text": "No report"
+                  }
+                },
+                "type": "special"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                },
+                {
+                  "color": "#A65200",
+                  "value": 93600
+                }
+              ]
+            },
+            "unit": "s"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 3,
+          "w": 8,
+          "x": 16,
+          "y": 113
+        },
+        "hideTimeOverride": true,
+        "id": 52,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "horizontal",
+          "percentChangeColorMode": "standard",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showPercentChange": false,
+          "text": {
+            "titleSize": 16,
+            "valueSize": 32
+          },
+          "textMode": "value",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Last sync",
+                "text": "Last sync",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# R242: age in seconds of a Muse job's newest successful run (last_ok_at, epoch seconds) as Last sync; null without one\n# (No report). Provider errors and truncation fail visibly.\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  ([.timeSeries[]? | select(.metric.labels.field == \"last_ok_at\") | .points[]? | (try (.value.int64Value | tonumber) catch null) | select(. != null and . > 0 and . <= now + 120)] | max) as $ok |\n  {\"Last sync\": (if $ok == null then null else ([now - $ok, 0] | max | floor) end)}\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22ig_photo_sync%22%20AND%20metric.labels.field%20%3D%20%22last_ok_at%22&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "7d",
+        "title": "Muse · last profile sync",
+        "type": "stat"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "Payment acknowledgments today (Bangkok), Muse's running totals from its newest payment_ack report: sent, failed and unconfirmed (both orange above 0; the alert pages at once) and waiting for approval. No report: no acknowledgment report yet today.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "transparent",
+              "mode": "fixed"
+            },
+            "decimals": 0,
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "color": "#6E7079",
+                    "index": 0,
+                    "text": "No report"
+                  }
+                },
+                "type": "special"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Acknowledged"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Failed"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "thresholds"
+                  }
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "#2E7D32",
+                        "value": null
+                      },
+                      {
+                        "color": "#A65200",
+                        "value": 1
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "#2E7D32",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Unconfirmed"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "thresholds"
+                  }
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "#2E7D32",
+                        "value": null
+                      },
+                      {
+                        "color": "#A65200",
+                        "value": 1
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "#2E7D32",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Waiting for approval"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 116
+        },
+        "hideTimeOverride": true,
+        "id": 47,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "horizontal",
+          "percentChangeColorMode": "standard",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showPercentChange": false,
+          "text": {
+            "titleSize": 16,
+            "valueSize": 32
+          },
+          "textMode": "value_and_name",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Acknowledged",
+                "text": "Acknowledged",
+                "type": "number"
+              },
+              {
+                "selector": "Failed",
+                "text": "Failed",
+                "type": "number"
+              },
+              {
+                "selector": "Unconfirmed",
+                "text": "Unconfirmed",
+                "type": "number"
+              },
+              {
+                "selector": "Waiting for approval",
+                "text": "Waiting for approval",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# R242: figures of Muse's reports (POST /internal/muse/reports) as one row. [{\"label\":\"Acknowledged\",\"jobs\":[\"payment_ack\"],\"keys\":[\"sent\"]},{\"label\":\"Failed\",\"jobs\":[\"payment_ack\"],\"keys\":[\"failed\"]},{\"label\":\"Unconfirmed\",\"jobs\":[\"payment_ack\"],\"keys\":[\"unconfirmed\"]},{\"label\":\"Waiting for approval\",\"jobs\":[\"payment_ack\"],\"keys\":[\"awaiting_approval\"]}] is a list of\n# {label, jobs, keys, newest?, fresh?, idle?}. Muse reports running totals of the Bangkok day (UTC+7, no DST), so a\n# figure counts only while its newest sample is of today: the sum of today's newest sample of each job and key. newest:\n# take the single newest sample instead of the sum (the same figure from several jobs). fresh: a current state, not a day\n# total, valid for that many seconds. idle: the job runs at fixed times, so before its first report of the day the\n# figure is -1 (None today) when an older one is in the window. Anything else is null (No report), never zero.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {job: $l.job, key: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120)] as $points |\n  [[{\"label\":\"Acknowledged\",\"jobs\":[\"payment_ack\"],\"keys\":[\"sent\"]},{\"label\":\"Failed\",\"jobs\":[\"payment_ack\"],\"keys\":[\"failed\"]},{\"label\":\"Unconfirmed\",\"jobs\":[\"payment_ack\"],\"keys\":[\"unconfirmed\"]},{\"label\":\"Waiting for approval\",\"jobs\":[\"payment_ack\"],\"keys\":[\"awaiting_approval\"]}][] as $f |\n    ([$points[] | select((.job as $j | any($f.jobs[]; . == $j)) and (.key as $k | any($f.keys[]; . == $k)))] |\n      if $f.newest then [max_by(.t) // empty] else group_by([.job, .key]) | map(max_by(.t)) end) as $samples |\n    [$samples[] | select(if $f.fresh then $now - .t <= $f.fresh else (.t | day) == ($now | day) end) | .v] as $current |\n    {key: $f.label, value: (if ($current | length) > 0 then ($current | add) elif $f.idle and ($samples | length) > 0 then -1 else null end)}] |\n  from_entries\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22payment_ack%22%20AND%20metric.labels.field%20%3D%20one_of(%22sent%22%2C%22failed%22%2C%22unconfirmed%22%2C%22awaiting_approval%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "24h",
+        "title": "Muse · acknowledgments today",
+        "type": "stat"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "The quick route from a recorded payment to its acknowledgment. Payments waiting and the age of the oldest: the newest report, No report when over 30 minutes old. Today (Bangkok): acknowledgments answered at once, and those left to the 5-minute job. No colour: the 5-minute job still sends them; the alert Muse acknowledgments stopped covers both.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "transparent",
+              "mode": "fixed"
+            },
+            "decimals": 0,
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "color": "#6E7079",
+                    "index": 0,
+                    "text": "No report"
+                  }
+                },
+                "type": "special"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Payments waiting"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Oldest waiting"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "s"
+                },
+                {
+                  "id": "decimals",
+                  "value": 1
+                },
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Answered at once"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Left to 5-min job"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 116
+        },
+        "hideTimeOverride": true,
+        "id": 49,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "horizontal",
+          "percentChangeColorMode": "standard",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showPercentChange": false,
+          "text": {
+            "titleSize": 16,
+            "valueSize": 32
+          },
+          "textMode": "value_and_name",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Payments waiting",
+                "text": "Payments waiting",
+                "type": "number"
+              },
+              {
+                "selector": "Oldest waiting",
+                "text": "Oldest waiting",
+                "type": "number"
+              },
+              {
+                "selector": "Answered at once",
+                "text": "Answered at once",
+                "type": "number"
+              },
+              {
+                "selector": "Left to 5-min job",
+                "text": "Left to 5-min job",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# R242: figures of Muse's reports (POST /internal/muse/reports) as one row. [{\"label\":\"Payments waiting\",\"jobs\":[\"ack_detector\",\"payment_ack\"],\"keys\":[\"triggers_waiting\"],\"newest\":true,\"fresh\":1800},{\"label\":\"Oldest waiting\",\"jobs\":[\"ack_detector\",\"payment_ack\"],\"keys\":[\"oldest_trigger_seconds\"],\"newest\":true,\"fresh\":1800},{\"label\":\"Answered at once\",\"jobs\":[\"ack_detector\",\"payment_ack\"],\"keys\":[\"fast_path\"],\"newest\":true},{\"label\":\"Left to 5-min job\",\"jobs\":[\"ack_detector\",\"payment_ack\"],\"keys\":[\"fallbacks\"],\"newest\":true}] is a list of\n# {label, jobs, keys, newest?, fresh?, idle?}. Muse reports running totals of the Bangkok day (UTC+7, no DST), so a\n# figure counts only while its newest sample is of today: the sum of today's newest sample of each job and key. newest:\n# take the single newest sample instead of the sum (the same figure from several jobs). fresh: a current state, not a day\n# total, valid for that many seconds. idle: the job runs at fixed times, so before its first report of the day the\n# figure is -1 (None today) when an older one is in the window. Anything else is null (No report), never zero.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {job: $l.job, key: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120)] as $points |\n  [[{\"label\":\"Payments waiting\",\"jobs\":[\"ack_detector\",\"payment_ack\"],\"keys\":[\"triggers_waiting\"],\"newest\":true,\"fresh\":1800},{\"label\":\"Oldest waiting\",\"jobs\":[\"ack_detector\",\"payment_ack\"],\"keys\":[\"oldest_trigger_seconds\"],\"newest\":true,\"fresh\":1800},{\"label\":\"Answered at once\",\"jobs\":[\"ack_detector\",\"payment_ack\"],\"keys\":[\"fast_path\"],\"newest\":true},{\"label\":\"Left to 5-min job\",\"jobs\":[\"ack_detector\",\"payment_ack\"],\"keys\":[\"fallbacks\"],\"newest\":true}][] as $f |\n    ([$points[] | select((.job as $j | any($f.jobs[]; . == $j)) and (.key as $k | any($f.keys[]; . == $k)))] |\n      if $f.newest then [max_by(.t) // empty] else group_by([.job, .key]) | map(max_by(.t)) end) as $samples |\n    [$samples[] | select(if $f.fresh then $now - .t <= $f.fresh else (.t | day) == ($now | day) end) | .v] as $current |\n    {key: $f.label, value: (if ($current | length) > 0 then ($current | add) elif $f.idle and ($samples | length) > 0 then -1 else null end)}] |\n  from_entries\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20one_of(%22ack_detector%22%2C%22payment_ack%22)%20AND%20metric.labels.field%20%3D%20one_of(%22triggers_waiting%22%2C%22oldest_trigger_seconds%22%2C%22fast_path%22%2C%22fallbacks%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "24h",
+        "title": "Muse · quick replies",
+        "type": "stat"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "The daily amount messages today (Bangkok), Muse's running totals from its newest daily_amount report: sent, held (an open slip or a failed check), borrowers not reached and messages failed or unconfirmed (both orange above 0; the alerts page). None today: the day's first run (about 12:30) has not reported yet. No report: nothing in 24 hours.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "transparent",
+              "mode": "fixed"
+            },
+            "decimals": 0,
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "color": "#6E7079",
+                    "index": 0,
+                    "text": "No report"
+                  }
+                },
+                "type": "special"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Sent"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        },
+                        "-1": {
+                          "color": "transparent",
+                          "index": 1,
+                          "text": "None today"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Held"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        },
+                        "-1": {
+                          "color": "transparent",
+                          "index": 1,
+                          "text": "None today"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Not reached"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "thresholds"
+                  }
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "#2E7D32",
+                        "value": null
+                      },
+                      {
+                        "color": "#A65200",
+                        "value": 1
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "#2E7D32",
+                          "index": 0,
+                          "text": "None"
+                        },
+                        "-1": {
+                          "color": "transparent",
+                          "index": 1,
+                          "text": "None today"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Failed or unconfirmed"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "thresholds"
+                  }
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "#2E7D32",
+                        "value": null
+                      },
+                      {
+                        "color": "#A65200",
+                        "value": 1
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "#2E7D32",
+                          "index": 0,
+                          "text": "None"
+                        },
+                        "-1": {
+                          "color": "transparent",
+                          "index": 1,
+                          "text": "None today"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 116
+        },
+        "hideTimeOverride": true,
+        "id": 50,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "horizontal",
+          "percentChangeColorMode": "standard",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showPercentChange": false,
+          "text": {
+            "titleSize": 16,
+            "valueSize": 32
+          },
+          "textMode": "value_and_name",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Sent",
+                "text": "Sent",
+                "type": "number"
+              },
+              {
+                "selector": "Held",
+                "text": "Held",
+                "type": "number"
+              },
+              {
+                "selector": "Not reached",
+                "text": "Not reached",
+                "type": "number"
+              },
+              {
+                "selector": "Failed or unconfirmed",
+                "text": "Failed or unconfirmed",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# R242: figures of Muse's reports (POST /internal/muse/reports) as one row. [{\"label\":\"Sent\",\"jobs\":[\"daily_amount\"],\"keys\":[\"sent\"],\"idle\":true},{\"label\":\"Held\",\"jobs\":[\"daily_amount\"],\"keys\":[\"held\"],\"idle\":true},{\"label\":\"Not reached\",\"jobs\":[\"daily_amount\"],\"keys\":[\"unreached\"],\"idle\":true},{\"label\":\"Failed or unconfirmed\",\"jobs\":[\"daily_amount\"],\"keys\":[\"failed\",\"unconfirmed\"],\"idle\":true}] is a list of\n# {label, jobs, keys, newest?, fresh?, idle?}. Muse reports running totals of the Bangkok day (UTC+7, no DST), so a\n# figure counts only while its newest sample is of today: the sum of today's newest sample of each job and key. newest:\n# take the single newest sample instead of the sum (the same figure from several jobs). fresh: a current state, not a day\n# total, valid for that many seconds. idle: the job runs at fixed times, so before its first report of the day the\n# figure is -1 (None today) when an older one is in the window. Anything else is null (No report), never zero.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {job: $l.job, key: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120)] as $points |\n  [[{\"label\":\"Sent\",\"jobs\":[\"daily_amount\"],\"keys\":[\"sent\"],\"idle\":true},{\"label\":\"Held\",\"jobs\":[\"daily_amount\"],\"keys\":[\"held\"],\"idle\":true},{\"label\":\"Not reached\",\"jobs\":[\"daily_amount\"],\"keys\":[\"unreached\"],\"idle\":true},{\"label\":\"Failed or unconfirmed\",\"jobs\":[\"daily_amount\"],\"keys\":[\"failed\",\"unconfirmed\"],\"idle\":true}][] as $f |\n    ([$points[] | select((.job as $j | any($f.jobs[]; . == $j)) and (.key as $k | any($f.keys[]; . == $k)))] |\n      if $f.newest then [max_by(.t) // empty] else group_by([.job, .key]) | map(max_by(.t)) end) as $samples |\n    [$samples[] | select(if $f.fresh then $now - .t <= $f.fresh else (.t | day) == ($now | day) end) | .v] as $current |\n    {key: $f.label, value: (if ($current | length) > 0 then ($current | add) elif $f.idle and ($samples | length) > 0 then -1 else null end)}] |\n  from_entries\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22daily_amount%22%20AND%20metric.labels.field%20%3D%20one_of(%22sent%22%2C%22held%22%2C%22unreached%22%2C%22failed%22%2C%22unconfirmed%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "24h",
+        "title": "Muse · daily amounts today",
+        "type": "stat"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 124
         },
         "id": 23,
         "panels": [],
@@ -5082,7 +7320,7 @@
           "h": 10,
           "w": 24,
           "x": 0,
-          "y": 75
+          "y": 125
         },
         "id": 9,
         "options": {
@@ -5308,7 +7546,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 85
+          "y": 135
         },
         "id": 24,
         "panels": [],
@@ -5320,7 +7558,7 @@
           "type": "yesoreyeram-infinity-datasource",
           "uid": "mw-gcp-monitoring"
         },
-        "description": "Public webhook check from the Singapore checker (empty after 12 minutes without a report) and the Debian collector's tunnel, Tailscale, local ingress, database path and Codex readiness (empty after 6 minutes).",
+        "description": "Public webhook check from the Singapore checker (empty after 12 minutes without a report) and the Debian collector's tunnel, Tailscale, local ingress and database path (empty after 6 minutes).",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -5443,18 +7681,6 @@
                   "value": "Database path"
                 }
               ]
-            },
-            {
-              "matcher": {
-                "id": "byFrameRefID",
-                "options": "F"
-              },
-              "properties": [
-                {
-                  "id": "displayName",
-                  "value": "Codex ready"
-                }
-              ]
             }
           ]
         },
@@ -5462,7 +7688,7 @@
           "h": 15,
           "w": 16,
           "x": 0,
-          "y": 86
+          "y": 136
         },
         "id": 10,
         "options": {
@@ -5621,34 +7847,6 @@
             "url_options": {
               "method": "GET"
             }
-          },
-          {
-            "columns": [
-              {
-                "selector": "time",
-                "text": "Time",
-                "type": "timestamp"
-              },
-              {
-                "selector": "value",
-                "text": "Codex ready",
-                "type": "number"
-              }
-            ],
-            "datasource": {
-              "type": "yesoreyeram-infinity-datasource",
-              "uid": "mw-gcp-monitoring"
-            },
-            "format": "timeseries",
-            "parser": "jq-backend",
-            "refId": "F",
-            "root_selector": "# Left edge of a state-timeline row. The row query starts before the panel range (the hidden\n# lookback_from variable) and the row's own selector turns it into {time, value} events as usual.\n# Here every event before the range start (epoch s) is dropped except the last one at or before it,\n# which moves to exactly the range start: the state carried in from before the range. A carried\n# state older than the row's freshness bound at the range start becomes null (Unknown), never a stretched old\n# state; with nothing before the start the row also begins with null. No event lies before the\n# range start or after now, so every row starts exactly at the range start.\ndef clip($from; $stale):\n  . as $e |\n  ([$e[] | select(.t <= $from)] | last) as $c |\n  (if $c == null or ($c.value != null and $from - $c.t > $stale) then {t: $from, value: null}\n   else {t: $from, value: $c.value} end),\n  ($e[] | select(.t > $from) | .t |= ([., (now | floor)] | min));\n((${__from} / 1000 | ceil)) as $from |\n[\n# State timeline row: every sample in the range as a state code (0 Down, 1 OK,\n# 2 Degraded, 3 Paused, 4 Unknown). Booleans map true 1, false 0. Samples of one\n# collector run share a timestamp; the worst member wins (0, 4, 2, 3, then 1) and\n# a run missing any of the 1 members is Unknown. A gap longer than\n# the freshness bound ends in null at (sample + bound), so no state stretches across\n# missing telemetry; a newest sample older than the bound also ends in null at\n# (sample + bound), with a second null at now so Unknown reaches the right edge.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef code: if type == \"boolean\" then (if . then 1 else 0 end)\n  else (try tonumber catch null) | if . != null and IN(0, 1, 2, 3, 4) then . else 4 end end;\ndef worst: if any(.[]; . == 0) then 0 elif any(.[]; . == 4) then 4 elif any(.[]; . == 2) then 2\n  elif any(.[]; . == 3) then 3 else 1 end;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Monitoring response truncated; shorten the time range\")\nelse\n  [.timeSeries[]? | .points[]? |\n    {t: (try (.interval.endTime | stamp) catch null),\n     v: (.value | if has(\"boolValue\") then .boolValue else (.int64Value // .doubleValue) end)}] |\n  map(select(.t != null and .t <= now + 120)) |\n  group_by(.t) | map({t: .[0].t, n: length, v: ([.[].v | code] | worst)}) as $runs |\n  [range(0; $runs | length) as $i | $runs[$i] as $r |\n    {time: ($r.t | todateiso8601), value: (if $r.n == 1 then $r.v else 4 end)},\n    (if $i + 1 < ($runs | length) and $runs[$i + 1].t - $r.t > 360\n     then {time: ($r.t + 360 | todateiso8601), value: null} else empty end)] +\n  (if ($runs | length) == 0 then [{time: (now | floor | todateiso8601), value: null}]\n   elif now - ($runs | last | .t) > 360\n   then [{time: ($runs | last | .t + 360 | todateiso8601), value: null}, {time: (now | floor | todateiso8601), value: null}]\n   else [] end) |\n  .[]\nend\n\n] | map({t: (.time | fromdateiso8601), value}) | [clip($from; 360)] | .[] | {time: (.t | todateiso8601), value}\n",
-            "source": "url",
-            "type": "json",
-            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fhealth%22%20AND%20resource.labels.instance_id%20%3D%20%228223265527494214160%22%20AND%20metric.labels.component%20%3D%20%22codex_ready%22&interval.startTime=${lookback_from}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
-            "url_options": {
-              "method": "GET"
-            }
           }
         ],
         "title": "Connectivity · edge and data",
@@ -5766,7 +7964,7 @@
           "h": 12,
           "w": 8,
           "x": 16,
-          "y": 86
+          "y": 136
         },
         "id": 11,
         "options": {
@@ -5929,7 +8127,7 @@
           "h": 3,
           "w": 8,
           "x": 16,
-          "y": 98
+          "y": 148
         },
         "id": 13,
         "options": {
@@ -5992,7 +8190,7 @@
     "schemaVersion": 42,
     "tags": [
       "mw-credit",
-      "release:R233"
+      "release:R242"
     ],
     "templating": {
       "list": [
@@ -6023,6 +8221,92 @@
               "parser": "jq-backend",
               "refId": "variable",
               "root_selector": "{value: ((${__from} / 1000 | floor) - 1200 | todateiso8601)}",
+              "source": "inline",
+              "type": "json",
+              "url": "",
+              "url_options": {
+                "method": "GET"
+              }
+            },
+            "queryType": "infinity",
+            "refId": "variable"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": true,
+          "sort": 0,
+          "type": "query"
+        },
+        {
+          "current": {},
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "mw-gcp-monitoring"
+          },
+          "definition": "range start - 80 min",
+          "hide": 2,
+          "includeAll": false,
+          "label": "State query start",
+          "multi": false,
+          "name": "lookback_hour",
+          "options": [],
+          "query": {
+            "infinityQuery": {
+              "columns": [
+                {
+                  "selector": "value",
+                  "text": "value",
+                  "type": "string"
+                }
+              ],
+              "data": "{}",
+              "format": "table",
+              "parser": "jq-backend",
+              "refId": "variable",
+              "root_selector": "{value: ((${__from} / 1000 | floor) - 4800 | todateiso8601)}",
+              "source": "inline",
+              "type": "json",
+              "url": "",
+              "url_options": {
+                "method": "GET"
+              }
+            },
+            "queryType": "infinity",
+            "refId": "variable"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": true,
+          "sort": 0,
+          "type": "query"
+        },
+        {
+          "current": {},
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "mw-gcp-monitoring"
+          },
+          "definition": "range start - 1560 min",
+          "hide": 2,
+          "includeAll": false,
+          "label": "State query start",
+          "multi": false,
+          "name": "lookback_day",
+          "options": [],
+          "query": {
+            "infinityQuery": {
+              "columns": [
+                {
+                  "selector": "value",
+                  "text": "value",
+                  "type": "string"
+                }
+              ],
+              "data": "{}",
+              "format": "table",
+              "parser": "jq-backend",
+              "refId": "variable",
+              "root_selector": "{value: ((${__from} / 1000 | floor) - 93600 | todateiso8601)}",
               "source": "inline",
               "type": "json",
               "url": "",
