@@ -15,11 +15,13 @@ R181 (owner, 21 November 2026: "loan closure option should be given"): with `loa
 needs the pay-forward switch) the options request also offers numbered close choices (code 4): one or several of the
 borrower's loans closed by the slip, from the server plan's settle entries (one payment, agent command schemaVersion 11),
 each confirmed by its own plan read and the loan's Loan Close quote; never automatic. plan() is unchanged.
+R238 (owner, 23 December 2026: "Build the tie fix"): a slip that equals the payoff of several loans asks which one to close
+through the same choices, instead of the LOAN_CLOSE_AMBIGUOUS hold; the hold stays when a tied loan cannot be offered.
 
 R177 (owner, 20 November 2026: auto-post arrears, exact total and partial): with `receipt_arrears_auto_enabled` (default
 off, fail closed) a slip above the latest charge day's total but not above every unpaid charge dated on or before the slip
 date is 'Lump Sum' (the database allocates newest charge first) instead of 'Overpayment review', unless it is an exact loan
-payoff (Loan Close, LOAN_CLOSE_AMBIGUOUS and MULTIPLE_TODAY_CHARGES unchanged). Every plan() caller that may post passes
+payoff (Loan Close, a tie of payoffs and MULTIPLE_TODAY_CHARGES unchanged). Every plan() caller that may post passes
 `arrears=arrears_enabled(config)`; the proposal shape is unchanged."""
 import hashlib
 import json
@@ -320,6 +322,12 @@ def close_purpose(choice):
     return {'forward':bool(choice.get('forward')),'principal':[{'loanId':l['loanId'],'amount':l['payoffRemainder']} for l in choice['loans']],'loans':None}
 
 
+def closes_each(options,loan_ids):
+    """R238: every one of these loans has a choice that closes it alone with the whole remainder (nothing paid forward)."""
+    alone={str(c['loans'][0]['loanId']) for c in (options or {}).get('close') or [] if len(c['loans'])==1 and not c.get('forward')}
+    return {str(i) for i in loan_ids}<=alone
+
+
 def chosen_close(options,purpose):
     """R181: the offered close choice whose purpose this is, or None (any other purpose)."""
     if not isinstance(purpose,dict):return None
@@ -403,12 +411,15 @@ def plan(receipt,borrower,current,today=None,config=None,strict=False,arrears=Fa
     """strict (R128, execution and the pending-request check of a close): the quote's faults propagate and a quote that no
     longer equals the slip is ReceiptInvalid('LOAN_CLOSE_QUOTE_CHANGED[:<quote amount>]'); otherwise a close without a
     usable quote stays the manual Loan Close proposal. arrears (R177, arrears_enabled): an amount above the latest charge
-    day's total but not above every unpaid charge dated on or before the slip date is Lump Sum when it is no payoff."""
+    day's total but not above every unpaid charge dated on or before the slip date is Lump Sum when it is no payoff.
+    R238: a slip equal to the payoff of several loans becomes the options request when it offers to close each of them alone;
+    otherwise (switch off, no config, or a tied loan not offered) it is ReceiptInvalid('LOAN_CLOSE_AMBIGUOUS')."""
     today=today or datetime.now(BANGKOK).date().isoformat()
     amount=Decimal(receipt['amount'])
     if amount!=amount.to_integral_value():raise ReceiptInvalid('WHOLE_BAHT_REQUIRED')
     if any(Decimal(c['principal'])<0 or Decimal(c['interest'])<0 or Decimal(c.get('late') or 0)<0 for c in current['charges']):
         raise ReceiptInvalid('BALANCES_REQUIRE_RECONCILIATION')
+    tied=[]
     due=sum((owed(c) for c in current['charges'] if c['date']<=receipt['date']),Decimal(0))
     dated=[c for c in current['charges'] if c['date']<=receipt['date'] and owed(c)>0]
     latest_day=max((c['date'] for c in dated),default=None)
@@ -431,8 +442,10 @@ def plan(receipt,borrower,current,today=None,config=None,strict=False,arrears=Fa
             # R118: the Loan Close payoff includes every unpaid late charge of the loan.
             total=Decimal(loan['principal'])+sum((Decimal(c['interest'])+Decimal(c.get('late') or 0) for c in charges),Decimal(0))+missing_interest
             if total==amount and receipt['date']==today and Decimal(loan['principal'])>0:closures.append(loan['id'])
-        if len(closures)>1:raise ReceiptInvalid('LOAN_CLOSE_AMBIGUOUS')
-        if closures:action='Loan Close';loan_id=closures[0]
+        if len(closures)>1:
+            if not settle_enabled(config):raise ReceiptInvalid('LOAN_CLOSE_AMBIGUOUS')
+            tied=closures;action='Overpayment review';loan_id=None
+        elif closures:action='Loan Close';loan_id=closures[0]
         # R177: an exact payoff (above) wins; otherwise arrears up to the total due post as Lump Sum, newest charge first.
         elif arrears and amount<=due:action='Lump Sum';loan_id=None
         else:action='Overpayment review';loan_id=None
@@ -458,9 +471,10 @@ def plan(receipt,borrower,current,today=None,config=None,strict=False,arrears=Fa
     # R112: with the switch on, a slip of today above what is due asks which use of the remainder to post.
     if action=='Overpayment review' and options_enabled(config) and receipt['date']==today:
         choices=pay_forward_options(config,receipt,borrower['id'],current,today)
-        if choices:
+        if choices and (not tied or closes_each(choices,tied)):
             proposal.update(action=OPTIONS,options=choices)
             return proposal
+    if tied:raise ReceiptInvalid('LOAN_CLOSE_AMBIGUOUS')
     # R218: an approved Overpayment posts the full amount as Lump Sum only while it is not above every charge dated on or
     # before the slip date; above that the database refuses it ("Payment does not match the current eligible balance",
     # selection_unavailable), so the request asks the Reviewer to record it in the app instead of promising a Lump Sum.

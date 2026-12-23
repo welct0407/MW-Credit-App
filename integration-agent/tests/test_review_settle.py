@@ -7,10 +7,10 @@ import unittest
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
-from mw_integration_agent import receipt_api
+from mw_integration_agent import receipt_api, review_app
 from mw_integration_agent.config import ConfigurationError, load_json, validate_config
 from mw_integration_agent.partner_review import options_choice, request_text
-from mw_integration_agent.receipt_rules import BANGKOK
+from mw_integration_agent.receipt_rules import BANGKOK, ReceiptInvalid
 from mw_integration_agent.review_proposal import MAX_CLOSE_CHOICES, chosen_plan, chosen_purpose, plan
 from mw_integration_agent.review_cycle import automatic_payment
 from test_config import ROOT
@@ -220,6 +220,81 @@ class CloseChoicesTests(unittest.TestCase):
 # the remainder ฿12,000 exactly. Before, only the first five loans were read (no exact set) and three choices fitted.
 BELL2 = (('N1', '1000', HA, '2026-10-12'), ('N2', '1000', HB, '2026-10-14'), ('N3', '1000', HC, '2026-10-16'),
          ('N4', '7000', 'd' * 64, '2026-11-16'), ('N5', '1000', 'e' * 64, '2026-11-19'), ('N6', '1000', 'f' * 64, '2026-11-22'))
+
+
+def toon(due='0'):
+    """R238, Toon's case: two loans of ฿1,000 (2 and 23 Dec, ฿100/day), today's interest paid; the slip ฿1,000 closes either."""
+    return {'loans': [loan('T1', '1000', '100', '2026-12-02', 'ตูน - Toon-฿1,000-02/12-10%'), loan('T2', '1000', '100', '2026-12-23', 'ตูน - Toon-฿1,000-23/12-10%')],
+            'charges': [{'id': i + '-today', 'loan': i, 'date': DAY, 'principal': '0', 'interest': due} for i in ('T1', 'T2')]}
+
+
+def toon_server(**kw):
+    return Server(1000, {'T1': ('1000', HA), 'T2': ('1000', HB)}, due='0', **kw)
+
+
+class TiedPayoffTests(unittest.TestCase):
+    """R238 (owner, 23 December 2026): a slip equal to the payoff of several loans asks which loan to close."""
+
+    def held(self, *args, **kw):
+        with self.assertRaisesRegex(ReceiptInvalid, '^LOAN_CLOSE_AMBIGUOUS$'):propose(*args, **{'amount': 1000, 'facts': toon(), **kw})
+
+    def test_each_tied_loan_is_a_choice_of_its_own(self):
+        proposal = propose(toon_server(), amount=1000, facts=toon())
+        self.assertEqual((proposal['action'], proposal['loan_id']), ('Pay forward options', None))
+        self.assertNotIn('approved_allocation_method', proposal)
+        self.assertEqual([([l['loanId'] for l in c['loans']], c['forward'], c['rest']) for c in proposal['options']['close']],
+                         [(['T1'], False, '0'), (['T2'], False, '0')])
+        self.assertIsNone(chosen_purpose(proposal['options'], options_choice('4')), '4 alone does not pick a loan')
+        self.assertEqual(chosen_purpose(proposal['options'], options_choice('4 2')),
+                         {'forward': False, 'principal': [{'loanId': 'T2', 'amount': '1000'}], 'loans': None})
+        self.assertFalse(automatic_payment({'receipt_auto_payment_enabled': True}, {}, proposal), 'never automatic')
+
+    def test_the_request_names_both_loans(self):
+        proposal = propose(toon_server(), amount=1000, facts=toon())
+        english, thai = request_text(proposal, 'English')[1], request_text(proposal, 'ไทย')[1]
+        self.assertIn('\n4 1 = close loan ฿1,000 (2 Dec, 10%)\n4 2 = close loan ฿1,000 (23 Dec, 10%)\n', english)
+        self.assertIn('\n4 1 = ปิดสัญญา ฿1,000 (2 ธ.ค., 10%)\n4 2 = ปิดสัญญา ฿1,000 (23 ธ.ค., 10%)\n', thai)
+        self.assertNotIn('record in the app', english)
+
+    def test_the_review_page_gets_the_same_choices(self):
+        proposal = propose(toon_server(), amount=1000, facts=toon())
+        self.assertEqual(review_app.review_kind(proposal), 'options')
+        choices = review_app.request_words(proposal, False, False, None)[2]
+        self.assertEqual([c for c, _ in choices], ['1', '4 1', '4 2', '3', 'reject'])
+
+    def test_held_as_before_without_the_close_switch_or_config(self):
+        self.held(toon_server(), OPTIONS)
+        self.held(toon_server(), dict(SETTLE, pay_forward_options_enabled=False))
+        self.held(toon_server(), None)
+
+    def test_held_when_a_tied_loan_cannot_be_offered(self):
+        # Offering only the other loan would hide the tie: no quote basis, an unreadable or changed quote, an uncovered plan.
+        self.held(Server(1000, {'T1': ('1000', None), 'T2': ('1000', HB)}, due='0'))
+        self.held(toon_server(quotes={'T2': {'planHash': HB, 'rebate': None}}))
+        self.held(toon_server(quotes={'T1': {'planHash': HC, 'rebate': None}, 'T2': {'planHash': HB, 'rebate': None}}))
+        self.held(toon_server(uncovered={frozenset(['T1']): '1'}))
+
+    def test_held_when_interest_due_on_both_leaves_less_than_a_payoff(self):
+        # ฿1,100 = either payoff (฿1,000 + its ฿100), but the ฿200 due on both is paid first: ฿900 closes neither.
+        self.held(Server(900, {'T1': ('1000', HA), 'T2': ('1000', HB)}, due='200'), amount=1100, facts=toon('100'))
+        # Nothing left after the unpaid charges: no options at all.
+        self.held(Server(0, {'T1': ('1000', HA), 'T2': ('1000', HB)}, due='1100'), amount=1100, facts=toon('100'))
+
+    def test_a_slip_of_another_day_is_no_tie(self):
+        yesterday = (datetime.fromisoformat(DAY) - timedelta(days=1)).date().isoformat()
+        self.assertEqual(propose(toon_server(), amount=1000, facts=toon(), day=yesterday)['action'], 'Overpayment review')
+
+    def test_one_match_is_still_the_loan_close(self):
+        facts = toon();facts['loans'][1]['principal'] = '900'
+        self.assertEqual((lambda p: (p['action'], p['loan_id']))(propose(toon_server(), amount=1000, facts=facts)), ('Loan Close', 'T1'))
+
+    def test_chosen_plan_settles_only_the_chosen_loan(self):
+        server = toon_server();proposal = propose(server, amount=1000, facts=toon())
+        purpose = chosen_purpose(proposal['options'], options_choice('4 1'))
+        with patch('mw_integration_agent.review_proposal.read_query', side_effect=server.read):
+            self.assertEqual(chosen_plan(SETTLE, proposal, purpose)['settles'], ['T1'])
+        with patch('mw_integration_agent.review_proposal.read_query', side_effect=Server(1000, {'T1': ('1000', HC), 'T2': ('1000', HB)}).read), \
+                self.assertRaisesRegex(ReceiptInvalid, 'PAY_FORWARD_PLAN_CHANGED'):chosen_plan(SETTLE, proposal, purpose)
 
 
 def bell2_facts():
