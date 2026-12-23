@@ -53,7 +53,7 @@ function route(raw) {
     if(offsetPreview){if([...url.searchParams.keys()].some(key=>key!=='amount')||url.searchParams.getAll('amount').length>1)return {invalid:true,operation:'unknown'};return {operation:'referrer_offset_preview',borrowerId:decodeURIComponent(offsetPreview[1]),amount:url.searchParams.get('amount')};}
     if(url.pathname==='/api/referrers'){if([...url.searchParams.keys()].some(key=>key!=='owed')||url.searchParams.getAll('owed').length>1)return {invalid:true,operation:'unknown'};return {operation:'referrer_list',options:{owed:url.searchParams.get('owed')}};}
     if(url.pathname==='/api/borrower-options'){if([...url.searchParams.keys()].some(key=>key!=='q')||url.searchParams.getAll('q').length>1)return {invalid:true,operation:'unknown'};return {operation:'borrower_options',query:url.searchParams.get('q')??''};}
-    // R141: the expense list also takes payment=pending and payeeBorrowerId (validated by the read; a bad value is 400).
+    // R141, R241: the expense list also takes payment (pending or unpaid) and payeeBorrowerId (validated by the read; a bad value is 400).
     const pageKeys=url.pathname==='/api/expense-records'?['limit','cursor','payment','payeeBorrowerId']:['limit','cursor','scope'];
     if(url.search&&(!paged||[...url.searchParams.keys()].some(key=>!pageKeys.includes(key)||url.searchParams.getAll(key).length!==1)))return {invalid:true,operation:'unknown'};
     const pageOptions={limit:url.searchParams.has('limit')?Number(url.searchParams.get('limit')):25,cursor:url.searchParams.get('cursor'),scope:url.searchParams.get('scope')??'due'};
