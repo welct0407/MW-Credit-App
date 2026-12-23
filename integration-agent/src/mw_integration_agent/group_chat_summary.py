@@ -39,7 +39,8 @@ from pathlib import Path
 from . import chat_relay_api as relay
 from . import http
 from .config import ConfigurationError, aware_cutoff, cutoff_ts, load_controls
-from .receipt_rules import username
+from .receipt_people import service_names
+from .receipt_rules import username, usernames_of
 
 SERVICE = 'group_chat_summary'
 ROUTE = 'group-chat-summaries'
@@ -270,6 +271,11 @@ def resolve(config, master, participants, senders=None, remembered=None):
     'small' (fewer than three members) or 'ambiguous', and only 'ok' has subjects. tokens maps member id -> token;
     labels maps token -> {'role', 'borrowerId'?}.
 
+    R240: one person or business may write from several accounts. A borrower's linked accounts (`linked`, in the masters
+    while receipt_people_rules_enabled is on) are that borrower, and all of a borrower's accounts share one token. Our own
+    accounts (receipt_people.service_names: the group account and receipt_service_usernames) are `business` like the API
+    account, and never a borrower or a partner, whatever row carries their username.
+
     `digest` (the state table's subjects_sha256) is ALWAYS the digest of the participants-only resolution, whatever
     `senders` holds. The poll and the summariser see different messages (the poll its latest page and scan window, the
     summariser the three-day window), so a digest that depended on senders would differ between them and the poll's
@@ -296,19 +302,22 @@ def _resolve(config, master, participants, senders, remembered):
     small = {**empty, 'status': 'small', 'digest': subjects_digest([], [], [])}
     if not isinstance(participants, list) or len(participants) + len(senders) + len(recalled) < MIN_PARTICIPANTS:
         return small
+    ours = service_names(config)
+    partners = {username(p.get('username')) for p in master.get('partners', []) if username(p.get('username'))}
     by_name = {}
     for borrower in master.get('borrowers', []):
-        name = username(borrower.get('username'))
-        if name:
-            by_name.setdefault(name, []).append(borrower)
-    partners = {username(p.get('username')) for p in master.get('partners', []) if username(p.get('username'))}
+        primary = username(borrower.get('username'))
+        for name in usernames_of(borrower):
+            # A partner's account linked to a borrower by mistake must not make that borrower a member of every group.
+            if name == primary or name not in partners:
+                by_name.setdefault(name, []).append(borrower)
     # Participants first (sorted), then the senders who are not participants (sorted): a participant's token does not
     # depend on which departed senders happen to be in the window.
     members = sorted((str(p.get('id', '')), username(p.get('username'))) for p in people) \
         + sorted((str(s['id']), username(s.get('username'))) for s in senders)
     matched = {}
     for identifier, name in members:
-        if identifier == account or not name or name not in by_name:
+        if identifier == account or name in ours or name not in by_name:
             continue
         if len(by_name[name]) != 1:
             return {**empty, 'status': 'ambiguous', 'digest': subjects_digest([], [], [])}
@@ -324,7 +333,7 @@ def _resolve(config, master, participants, senders, remembered):
     referrers = {str(b.get('referrer')) for b in matched.values()
                  if b.get('referrer') and str(b.get('referrer')) in ids and str(b.get('referrer')) != str(b['id'])}
     subjects = sorted({str(b['id']) for b in matched.values() if b.get('enabled') is True and str(b['id']) not in referrers})
-    tokens, labels, counts = {}, {}, {}
+    tokens, labels, counts, people_tokens = {}, {}, {}, {}
 
     def token(role, borrower=None):
         counts[role] = counts.get(role, 0) + 1
@@ -332,18 +341,24 @@ def _resolve(config, master, participants, senders, remembered):
         labels[name] = {'role': role, **({'borrowerId': borrower} if borrower is not None else {})}
         return name
 
+    def person_token(role, borrower):
+        # One token per borrower, however many accounts they write from.
+        if borrower not in people_tokens:
+            people_tokens[borrower] = token(role, borrower)
+        return people_tokens[borrower]
+
     for identifier, name in members:
         if not identifier or identifier in tokens:
             continue
         borrower = matched.get(identifier)
-        if identifier == account:
+        if identifier == account or name in ours:
             tokens[identifier] = token('business')
         elif name and name in partners:
             tokens[identifier] = token('partner')
         elif borrower is not None and str(borrower['id']) in referrers:
-            tokens[identifier] = token('referrer', str(borrower['id']))
+            tokens[identifier] = person_token('referrer', str(borrower['id']))
         elif borrower is not None:
-            tokens[identifier] = token('borrower', str(borrower['id']))
+            tokens[identifier] = person_token('borrower', str(borrower['id']))
         else:
             tokens[identifier] = token('other')
     usernames = {}
@@ -444,15 +459,16 @@ def replace_mentions(text, resolution):
 def window(config, resolution, found):
     """The newest MAX_MESSAGES of a history_since result as rows, oldest first.
 
-    Each row: {'sender', 'ts', 'token', 'role', 'text', 'marks', 'kind', 'substantive'}.
+    Each row: {'sender', 'ts', 'token', 'role', 'borrower', 'text', 'marks', 'kind', 'substantive'}.
     """
     rows = []
     for message, ts in list(found)[:MAX_MESSAGES]:  # history_since returns newest first
         sender = str(message.get('from', {}).get('id', ''))
         name = sender_token(resolution, sender)
-        role = resolution['labels'][name]['role']
+        label = resolution['labels'][name]
+        role = label['role']
         text, marks = kinds(message)
-        rows.append({'sender': sender, 'ts': ts, 'token': name, 'role': role, 'text': text, 'marks': marks,
+        rows.append({'sender': sender, 'ts': ts, 'token': name, 'role': role, 'borrower': label.get('borrowerId'), 'text': text, 'marks': marks,
                      'kind': '+'.join((['text'] if text is not None else []) + [m.strip('[]') for m in marks]),
                      'substantive': substantive(config, text, role == 'partner')})
     rows.reverse()
@@ -489,9 +505,10 @@ def transcript(rows, resolution):
 
 
 def source_sha256(rows, subjects, model_id):
-    """Covers the ordered (sender id, created time, kind) tuples, the subject ids, the prompt version and the model.
+    """Covers the ordered (sender id, created time, kind, role, borrower id) tuples, the subject ids, the prompt version and
+    the model. R240: who each sender is counts, so a Refresh after an account is linked relabels the stored summary.
     Meta message ids are not stable across reads, so they are not part of it."""
-    value = {'messages': [[row['sender'], round(row['ts'], 3), row['kind']] for row in rows], 'subjects': list(subjects),
+    value = {'messages': [[row['sender'], round(row['ts'], 3), row['kind'], row['role'], row['borrower']] for row in rows], 'subjects': list(subjects),
              'prompt': PROMPT_VERSION, 'model': model_id}
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
