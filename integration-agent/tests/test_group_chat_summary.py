@@ -177,6 +177,67 @@ class SubjectRuleTests(Base):
         self.assertEqual(resolution['digest'], summary.resolve(self.config, master, list(reversed(members)))['digest'])
 
 
+class SeveralAccountsTests(Base):
+    """R240 (owner, 23 December 2026): a borrower's linked accounts are all that borrower; our second account is MW Credit."""
+    def setUp(self):
+        super().setUp()
+        self.config['receipt_service_usernames'] = ['@Service_Invented']
+        self.linked = dict(self.master, borrowers=[dict(b, linked=['anan_invented', 'anan_two_invented'] if b['id'] == 'B-A' else
+                                                        ['xena_invented', 'xena_two_invented'] if b['id'] == 'B-X' else [b['username']])
+                                                   for b in self.master['borrowers']])
+        self.group = self.members + [member('25', 'anan_two_invented'), member('50', 'service_invented')]
+
+    def test_every_account_of_a_borrower_and_both_of_ours_get_the_right_role(self):
+        found = summary.resolve(self.config, self.linked, self.group)
+        self.assertEqual((found['status'], found['subjects'], found['borrowers']), ('ok', ['B-A'], ['B-A']))
+        self.assertEqual(found['tokens'], {ACCOUNT: 'business', '50': 'business', '10': 'partner', '20': 'borrower_1', '25': 'borrower_1'})
+        self.assertEqual(found['labels'], {'business': {'role': 'business'}, 'partner': {'role': 'partner'}, 'borrower_1': {'role': 'borrower', 'borrowerId': 'B-A'}})
+        self.assertEqual(summary.replace_mentions('@anan_two_invented @service_invented', found), '@borrower_1 @business')
+        # The same holds for accounts Instagram no longer lists, known only as senders.
+        senders = [{'id': '25', 'username': 'anan_two_invented'}, {'id': '50', 'username': 'service_invented'}]
+        self.assertEqual(summary.resolve(self.config, self.linked, self.members, senders)['tokens'], found['tokens'])
+
+    def test_a_second_account_alone_makes_its_borrower_a_member(self):
+        found = summary.resolve(self.config, self.linked, [self.members[0], self.members[1], member('25', 'anan_two_invented')])
+        self.assertEqual((found['subjects'], found['tokens']['25']), (['B-A'], 'borrower_1'))
+
+    def test_a_referrers_accounts_are_one_referrer(self):
+        found = summary.resolve(self.config, self.linked, self.four + [member('35', 'xena_two_invented')])
+        self.assertEqual((found['subjects'], found['referrers']), (['B-A'], ['B-X']))
+        self.assertEqual((found['tokens']['30'], found['tokens']['35']), ('referrer_1', 'referrer_1'))
+
+    def test_our_account_or_a_partner_linked_by_mistake_makes_nobody_a_member(self):
+        for name, identifier, token in (('service_invented', '50', 'business'), ('partner_invented', '10', 'partner')):
+            with self.subTest(name=name):
+                wrong = dict(self.linked, borrowers=[dict(b, linked=b['linked'] + [name]) if b['id'] == 'B-C' else b for b in self.linked['borrowers']])
+                found = summary.resolve(self.config, wrong, self.group)
+                self.assertEqual((found['status'], found['subjects'], found['tokens'][identifier]), ('ok', ['B-A'], token))
+
+    def test_unknown_accounts_stay_other(self):
+        self.assertEqual(summary.resolve(self.config, self.linked, self.group + [member('60', 'stranger_invented')])['tokens']['60'], 'other_1')
+        self.assertEqual(summary.resolve(self.config, self.master, self.group)['tokens']['25'], 'other_1')  # not linked (or masters without `linked`)
+
+    def test_the_posted_summary_carries_the_roles_and_a_refresh_relabels_after_an_account_is_linked(self):
+        chat = conversation('g1', self.group, [message('m1', '50', 60, AGREED), message('m2', '25', 50, PROMISE)])
+        posted = []
+
+        def run(master, known=None):
+            model = Mock(side_effect=lambda config, text: self.texts.append(text) or {'relevant': True, 'headline': {'th': 'ผู้กู้ขอเลื่อน', 'en': 'Borrower asks to wait.'},
+                'points': [{'speaker': 'business', 'th': 'แจ้งค่าปรับ', 'en': 'Reminded about the late charge.'},
+                           {'speaker': 'borrower_1' if ' borrower_1: ' in text else 'other_1', 'th': 'ขอจ่ายวันศุกร์', 'en': 'Asked to pay on Friday.'}]})
+            return summary.summarise_group(self.config, self.api(chat), master, chat, self.now, model, lambda config, value: posted.append(value) or 'stored', known=known)
+        self.texts = []
+        kind, before, *_ = run(self.master)
+        self.assertEqual((kind, posted[-1]['summary']['lastSpeaker']), ('stored', {'role': 'other'}))
+        kind, after, *_ = run(self.linked, before)   # same messages; the account is linked now
+        self.assertEqual(kind, 'stored')
+        value = posted[-1]['summary']
+        self.assertEqual([p['speaker'] for p in value['points']], [{'role': 'business'}, {'role': 'borrower', 'borrowerId': 'B-A'}])
+        self.assertEqual(value['lastSpeaker'], {'role': 'borrower', 'borrowerId': 'B-A'})
+        self.assertNotIn('other_', self.texts[-1])
+        self.assertEqual((run(self.linked, after)[0], len(posted)), ('unchanged', 2))
+
+
 class RoutineTests(Base):
     def test_routine_and_substantive_messages(self):
         routine = [(None, False), ('', False), ('   ', False), (REMINDER, True), ('  📌 ยอด 800', True), ('✅', True), ('✅✅ 👍', False),
@@ -344,7 +405,7 @@ class DepartedSenderTests(Base):
         partner = summary.resolve(self.config, self.master, [self.left[0], self.left[2], member('20', 'anan_invented')], [{'id': '10', 'username': 'partner_invented'}])
         self.assertEqual(partner['tokens']['10'], 'partner')
         again = summary.resolve(self.config, self.master, self.left + [member('21', 'anan_invented')], sender)
-        self.assertEqual((again['subjects'], again['tokens']['21'], again['tokens']['20']), (['B-A'], 'borrower_1', 'borrower_2'))
+        self.assertEqual((again['subjects'], again['tokens']['21'], again['tokens']['20']), (['B-A'], 'borrower_1', 'borrower_1'))  # R240: one borrower, one token
 
     def test_the_cycle_summarises_for_the_departed_borrower_not_for_her_referrer(self):
         self.mark()
