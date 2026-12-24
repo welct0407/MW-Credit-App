@@ -975,7 +975,7 @@
     "referenced_relation": "Loans"
     "referenced_column": "Transfer Fee"
   "business_rules":
-  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). charge_dates skips `df10:` rows, so loss and recovery rows are no schedule dates."
+  - "R243 (source review of migration V175, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). charge_dates skips `df10:` rows, so loss and recovery rows are no schedule dates."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

@@ -1,7 +1,7 @@
 # Change notes — R243 default loss recovery and one set of measures (V174 to V176), 24 December 2026
 
 ## Purpose
-The owner approved a design on 24 December 2026 so that the app, Metabase and Muse read the same measures, and money received on a loan after its principal was written off is recorded as a recovery of that loss. This note records the build (batch state: built on branch `claude/clever-maxwell-yvvqd1`, commit `a589955d` and this records commit; not applied to DEV or PROD yet; not released).
+The owner approved a design on 24 December 2026 so that the app, Metabase and Muse read the same measures, and money received on a loan after its principal was written off is recorded as a recovery of that loss. Batch state: Released to DEV and PROD on 24 December 2026 (PR #514, tag `R243`); the two loans are corrected and Metabase is changed; Muse is not changed (the owner pastes the prompt).
 
 Outcome:
 - A payment that takes a written-off loan below zero now posts a recovery, so a loan never reads below zero, the write-off stays whole in history, and net profit, partner shares, outstanding principal and the available cash pool follow.
@@ -53,19 +53,19 @@ The separate correction step (go-ahead C, not run):
 - Dry run by default (read-only transaction); `--execute` needs `--private-dir` and `--approval-reference`, and `--backup-reference` in PROD. It posts through `default_recovery_sync`, in one transaction, and rolls back unless the drift was exactly the expected set and the changes are exactly: write-offs net down, recoveries and net profit up, outstanding principal up and cash pool remaining down by the total, with cash held, gross write-offs, payments, the cash ledger and every other row unchanged.
 - Tests: `scripts/database/test_post_default_recoveries.py` (arguments, built transaction and receipt states, no database) and `tests/integration/default-recovery-independent.test.mjs` (the transaction on disposable PostgreSQL).
 
-Metabase (go-ahead D; applied by the main conversation, results below are pending until then):
+Metabase (go-ahead D, applied 24 December 2026):
 - Saved definitions of every changed card and model are kept first, for restore.
 - Gross profit including late charges: models 71, 72, 73 and cards 56, 217, 220, 233, 235, 387, 391, 427, 430. Late charges added to received and collections: 237, 426, 430, 431 and model 77. "Today's dues" rule: 252, 381. Overdue from `olap_borrowers_analytics."Overdue Amount"`: 254, 293, 389. Renamed: 64 "Due to date · end of day", 49 and 207 "Available cash pool", 365 "Business cash held". Borrower period cards default to today and the 29 days before it (281 and the others). Partner cards 326, 333, 335 and 401 keep write-offs deducted and say "after write-offs". Cash forecast 366 and 364 start from free cash and show what is owed to the cash holder's account and to referrers; 249 is kept.
 - Cards 384, 416 and 430 name the net figure "Write-offs less recoveries" and keep its sign (they took an absolute value, which would have shown a net recovery as a loss). Cards 367 and 368 follow free cash like 364 and 366. The script is `project/scripts/metabase/AlignMeasures.mjs` (`--prepare`, `--trial`, `--apply`, `--verify`, `--rollback`); `build_design.py` and `layout.json` carry the same definitions.
 - Cards 306 and 310 list or sum the raw repayment rows and are not changed: a loss and a recovery show there as a principal and interest pair.
-- Applied: PENDING. Every dashboard card read afterwards: PENDING.
+- Applied about 13:25Z: 46 cards and models and dashboard 32; the collection stamp is R243. All 191 of 191 dashboard cards answer afterwards.
 
 Muse: not changed here. After A to D are live the main conversation gives the owner one prompt that uses the final filter; the owner applies it.
 
 Records updated in this batch: [database README](../database/README.md) (V174 to V176 and the correction runbook), [Development changes](../project/Documents/Development_Changes.md) (R243 row), [Release tracker](../project/Documents/Release_Tracker.md) (stale sentence only; state unchanged), [Solution design](../project/Documents/Solution_Design.md), [PWA data model](../project/Documents/PWA_Data_Model_Overview.md), [Read service](../docs/Development_Read_Service.md), and the Data Dictionary business rules of the affected relations and routines.
 
 ## Checks
-Local rows ran on commit `a589955d` unless stated; database checks used disposable PostgreSQL with synthetic data. Rows still marked PENDING are filled at the closure.
+Local rows ran on commit `a589955d` unless stated; database checks used disposable PostgreSQL with synthetic data. The pull request, deployment and correction rows are from the closure (24 December 2026 UTC).
 
 | Command | Result |
 | --- | --- |
@@ -78,19 +78,20 @@ Local rows ran on commit `a589955d` unless stated; database checks used disposab
 | `phase5-borrower-loan-independent.spec.ts -g R243` | pass on desktop Chromium (Byte) and on iPhone 17 Pro Max WebKit (Chase) |
 | Independent review by Chase | no money defect: random payment, write-off, edit, delete and undo sequences kept every invariant; forged loss and recovery rows refused for the app, chat and integration roles; concurrency without double posting; the correction script refused 8 wrong expectations; BCG quadrants unchanged |
 | Metabase edits, `AlignMeasures.mjs --trial` (read only, live data) | the edited queries answer and gross profit rises by exactly the late charges |
-| `Development checks` and `Database migrations` on the pull request head | PENDING |
-| DEV: migrations, app and services, figures read back | PENDING |
-| PROD: verified backup, migrations, app and services, read-back | PENDING |
-| Correction dry run, then `--execute`, on PROD (two loans) | PENDING |
-| Metabase `--apply` and `--verify` | PENDING |
-| App and Metabase read in the same minute and compared | PENDING |
+| `Development checks` run 51583722997 (attempt 2; attempt 1 failed in shard w1 on a stalled package download, no test ran) and `Database migrations` run 51583696634, on PR #514 | Pass; on `main` after the merge `b03612f2` (same tree as `164d852d`): runs 51591315666, 51591315862 and 51591315779 pass |
+| DEV: migrations, app and services, figures read back | Pass; see the DEV deployment record below |
+| PROD: verified backup, migrations, app and services, read-back | Pass; see the PROD promotion record below. Not done: a signed-in read of PROD screens |
+| Correction dry run, then `--execute`, on PROD (two loans) | Pass; posted, read back `already_posted`; see the correction record below |
+| Metabase `--apply` and `--verify` | Pass; 46 cards and models and dashboard 32, 191 of 191 dashboard cards answer |
+| The database, the Metabase cards and the Muse formulas read in the same minutes and compared | Pass; the same figures at 13:27Z to 13:29Z (the app screens in PROD were not read signed in) |
 
 ## Not run
+- A signed-in read of the PROD screens: no sanctioned session exists; the owner was asked to look.
 - The monthly "Loss recovered this month" rows were read in a browser in English on desktop Chromium only; the Thai text of those rows and the offline record row were checked in the source and unit tests, not rendered.
 - The random test did not cover rollover (refused for a loan with a loss) or business expenses.
 
 ## Recovery
-- Files: the Git baseline before `a589955d`.
+- Files: the Git baseline before `a589955d`, which is R242 `7e936e6a`.
 - Database: migrations are never edited or removed. A rollback is a later tested migration that restores the V173 bodies (V174), the V174 definitions (V175) and the V175 definitions (V176), keeping the appended columns; posted recovery rows stay valid `df10:` rows under the older code (every reader excludes them and the old undo refuses with "no longer matches"). A PROD change needs a verified restorable backup at V173 first.
 - Correction of the two loans: undoing it needs a reviewed script or a restore from the backup taken before it; re-running the script is a no-op (`already_posted`).
 - App and services: the previous Hosting release and the previous service activation file (pins in the [Environment inventory](../project/Documents/Environment_Inventory.md)). An older app on the new views works, because columns are appended only.
@@ -105,10 +106,41 @@ Known limits:
 - The guard's recovery branch needs the function privilege, the transaction setting and a row that equals the rule; a setting alone does not authorize a write.
 - `Post-DefaultRecoveries.py` records the backup reference but cannot check that the backup can be restored; the operator does that first.
 - `reporting_cash_daily` takes longer with many business expenses (95 to 400 ms at 4,000 synthetic expenses, JIT off). Metabase and the correction script read it; the app does not.
-- Time of the new views on live-size data is measured at DEV (see Checks).
+- The new views take their locks for about 10.2 s when the migration applies (measured in PROD); after that they answer as before.
 
 ## Open questions
 None blocks the release. The approved build plan settles that a recovery never raises a rebate and is shared at the partner shares of the payment date, and that the cash check counts unpaid rebates and expenses. For the owner to change later if wanted: "Return on Closed Loans" keeps counting a closed loan's principal loss against its interest.
 
 ## Remaining work
-The pending checks above; DEV then PROD deployment with the verified backup; the correction of the two loans; Metabase; the Muse prompt for the owner; after PROD promotion, a targeted dictionary capture and reconcile (item R243-RECONCILE in the dictionary's `unresolved.yaml`: this batch's dictionary text is `business_rules` from the migration source, and the five new `default_recovery_*` routines have no record yet); the closure pull request (freeze pin, promotion record, tag record, prune); owner acceptance.
+- The owner pastes the Muse prompt (Muse is changed only by the owner); the first Muse reports are then compared with the database.
+- The owner looks at the PROD screens signed in.
+- After PROD promotion, a targeted dictionary capture and reconcile (item R243-RECONCILE in the dictionary's `unresolved.yaml`). It needs a read of `loan_manager_prod` metadata through the existing read-only capture route (`scripts/dictionary/capture_postgresql.py production`, then `reconcile_captures.py --postgres-only`), which this closure session did not run. Until then the dictionary text is `business_rules` from the migration source and the five new `default_recovery_*` routines have no record.
+- Owner acceptance.
+
+## DEV deployment (main session, 24 December 2026 UTC)
+Authority: "build, test, and release to prod." Verified backup `dev-refresh-a564bf55a67e4cdc9448169abae56444` at V173 (restore verified). Six-owner window 12:48:04Z to 12:56:33Z, closed. V174 applied in 8.2 s (checksum 923153161), V175 in 6.2 s (-493250550), V176 in 4.1 s (921744083). The ledger of 12 tables was equal before and after; 0 role violations.
+- Services: one image for read, command and chat (build `4c5abeaa-9ca5-4860-bbab-4ef1f4580f99`); notify and jobs unchanged. Hosting applied after the services. Versions, digest and activation are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Verification: a GET comparison of all loans and borrowers and the main pages, before and after: every difference is explained by this note.
+
+## PROD promotion record (main session, 24 December 2026 UTC)
+Owner instruction: "build, test, and release to prod." Package sha256 `a733318c43e0baa56242f0ef2f5ec8a6279358144f39a73b1a5891d40cfce568`; Hosting receipt sha256 `4ea4718ab3bb95d554cde0f7c8a5cdf274e8ffa4fbf54163b33c9e5285bd5369`.
+- Freeze: `main` `b03612f20ad9c6305282b73e83d77a115ce2f6de` (PR #514 merged 13:07:05Z, tree identical to the tested head `164d852d`); baseline R242 `7e936e6a`; schema V173 before.
+- Backup: `prod-promotion-3947b0a966ad46ccbf25cca52c29d098` at V173, 13:08:50Z to 13:11:28Z, restore verified (46 tables).
+- SQL: V174 to V176 13:16:53Z to 13:18:22Z in one transaction, no owner window, checksums as in DEV; the view locks lasted about 10.2 s. The ledger was equal before and after.
+- Services: images 13:20:01Z to 13:20:38Z, saved plan 0 add, 3 change, 0 destroy; build `e9886907-2d59-4c68-8fbd-ca57a907f94c`; notify and jobs unchanged. A first image build `8eb88314` failed its self-test on private file modes in the clone and pushed nothing.
+- Hosting: 13:21:28Z to 13:22:20Z.
+- Verification: the read, command and chat services and both origins serve R243; the revisions, digests and versions, with the rollback values, are in the [Environment inventory](../project/Documents/Environment_Inventory.md).
+- Not verified: a signed-in read of PROD screens (no sanctioned session; the owner was asked to look).
+- Evidence (private): the operator bucket; no loan, borrower or balance figure is kept in the repository.
+
+## Correction record (main session, 24 December 2026 UTC)
+Owner scope: "correct the two loans too". Verified backup `prod-promotion-a254480008374b6e8d80074a1a51c69e` at V176, 13:24:19Z to 13:26:56Z, restore verified. `scripts/database/Post-DefaultRecoveries.py`: dry run, then posted 13:27:31Z for 2 loans, status posted, read back `already_posted`; every total moved exactly as the script requires and cash was unchanged. The database, the Metabase cards and the Muse formulas then gave the same figures (13:27Z to 13:29Z). The receipt is private; loan ids and amounts are not recorded in the repository.
+
+## Metabase record (main session, 24 December 2026 UTC)
+`AlignMeasures.mjs --apply` about 13:25Z: 46 cards and models and dashboard 32; the collection stamp is R243; `--verify` read 191 of 191 dashboard cards.
+
+## Tag record
+Tag `R243` on `b03612f20ad9c6305282b73e83d77a115ce2f6de`, created by the Release tag workflow ([run 51595008475](https://github.com/welct0407/MW-Credit-App/actions/runs/51595008475)).
+
+## Closure records
+R243 Released, R244 Open (next unused R245). Component versions rendered from the tag: PWA frontend, read, command and chat services, database schema (V176) and Metabase reports changed. Deleted, outside the retention window, with links repointed to `b03612f2`: `integration-agent/Change Logs/CHANGE_NOTES_R240_CHAT_SUMMARY_ROLES_2026-12-23.md`.

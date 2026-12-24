@@ -770,7 +770,7 @@
     "referenced_relation": "reporting_borrower_payment_health_v1"
     "referenced_column": "severity_obligation_count"
   "business_rules":
-  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). The income of the last 30 days leaves out `df10:r:` recoveries, so posting one moves no category input; no borrower changes category."
+  - "R243 (source review of migration V175, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). The income of the last 30 days leaves out `df10:r:` recoveries, so posting one moves no category input; no borrower changes category."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

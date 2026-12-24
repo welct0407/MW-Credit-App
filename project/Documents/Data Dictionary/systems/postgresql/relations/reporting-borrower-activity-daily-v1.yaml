@@ -311,7 +311,7 @@
     "referenced_relation": "reporting_borrower_loan_facts_v1"
     "referenced_column": "original_principal"
   "business_rules":
-  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Meaning changes: interest_received is gross profit (interest + late charges received, without loss pairs and recoveries) and principal_returned is principal received without loss pairs and recoveries. Appended last: principal_written_off (principal of loss pairs), principal_recovered (`df10:r:` rows) and net_profit = interest_received - principal_written_off + principal_recovered (NULL when interest_received is NULL)."
+  - "R243 (source review of migration V175, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). Meaning changes: interest_received is gross profit (interest + late charges received, without loss pairs and recoveries) and principal_returned is principal received without loss pairs and recoveries. Appended last: principal_written_off (principal of loss pairs), principal_recovered (`df10:r:` rows) and net_profit = interest_received - principal_written_off + principal_recovered (NULL when interest_received is NULL)."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

@@ -226,7 +226,7 @@
     "referenced_relation": "reporting_cash_daily"
     "referenced_column": "Date"
   "business_rules":
-  - "R243 (source review of migration V176, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Appended last: owed_to_cash_holders (\"Advance Due\"), pending_rebates, unpaid_expenses and free_cash for the reporting date; current_cash stays business cash held."
+  - "R243 (source review of migration V176, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). Appended last: owed_to_cash_holders (\"Advance Due\"), pending_rebates, unpaid_expenses and free_cash for the reporting date; current_cash stays business cash held."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

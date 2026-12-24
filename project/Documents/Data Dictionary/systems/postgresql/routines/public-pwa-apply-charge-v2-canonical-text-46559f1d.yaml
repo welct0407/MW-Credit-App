@@ -75,7 +75,7 @@
     "comment": null
     "extension": null
   "business_rules":
-  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Refuses any change to a charge whose id starts with `df10:` (loss or recovery) with P5B05."
+  - "R243 (source review of migration V174, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). Refuses any change to a charge whose id starts with `df10:` (loss or recovery) with P5B05."
 "evidence":
   "/content/definition/definition":
     "reference": "Change Logs/CHANGE_NOTES_W4_DATABASE_2026-10-16.md"

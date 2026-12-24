@@ -103,7 +103,7 @@
       \ open loan (R218 V166: no automatic offset). The applied terms are stored on the expense."
     "extension": null
   "business_rules":
-  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). The profit base leaves out `df10:r:` recoveries: a recovery never raises a rebate."
+  - "R243 (source review of migration V174, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). The profit base leaves out `df10:r:` recoveries: a recovery never raises a rebate."
 "evidence":
   "/content/business_rules":
     "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"

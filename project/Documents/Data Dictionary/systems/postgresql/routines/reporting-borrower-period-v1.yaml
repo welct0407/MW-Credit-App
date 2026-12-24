@@ -71,7 +71,7 @@
       \ Current positions do not reconstruct past balances. No AppSheet binding."
     "extension": null
   "business_rules":
-  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Dropped and created again with the same owner, ACL and comment. interest_received is gross profit and principal_returned is principal received without loss pairs and recoveries; principal_written_off, principal_recovered and net_profit are appended to the result (net_profit NULL unless every borrower row has one); shares and ranks that use interest_received follow it."
+  - "R243 (source review of migration V175, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). Dropped and created again with the same owner, ACL and comment. interest_received is gross profit and principal_returned is principal received without loss pairs and recoveries; principal_written_off, principal_recovered and net_profit are appended to the result (net_profit NULL unless every borrower row has one); shares and ranks that use interest_received follow it."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

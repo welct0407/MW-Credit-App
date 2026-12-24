@@ -691,7 +691,7 @@
     "referenced_relation": "Repayments"
     "referenced_column": "Ref Charges"
   "business_rules":
-  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). \"Ref Collection Borrower\" is NULL for every `df10:` row (loss and recovery), so a write-off row is never collected and never makes a borrower Overdue; an unpaid charge a write-off keeps is unchanged. No column added."
+  - "R243 (source review of migration V175, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). \"Ref Collection Borrower\" is NULL for every `df10:` row (loss and recovery), so a write-off row is never collected and never makes a borrower Overdue; an unpaid charge a write-off keeps is unchanged. No column added."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

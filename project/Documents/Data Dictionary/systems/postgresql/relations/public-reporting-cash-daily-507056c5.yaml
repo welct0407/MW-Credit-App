@@ -403,7 +403,7 @@
     "referenced_relation": "reporting_income_daily"
     "referenced_column": "Signed Expenses"
   "business_rules":
-  - "R243 (source review of migration V176, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). \"Cash Reconciliation Difference\" = held - advance - pool - retained - \"Pending Rebates\" - \"Unpaid Expenses\" for each date; it reads Reconciled when only these are owed and a real gap still warns. No cash record is corrected."
+  - "R243 (source review of migration V176, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). \"Cash Reconciliation Difference\" = held - advance - pool - retained - \"Pending Rebates\" - \"Unpaid Expenses\" for each date; it reads Reconciled when only these are owed and a real gap still warns. No cash record is corrected."
   - "Appended last: \"Pending Rebates\" (REFERRAL_REBATE_V3 amount less its offset payment, less settlement allocations from their settlement date, as of the date), \"Unpaid Expenses\" (manual expenses with no payer from the expense date, or paid on a later paid date until that day) and \"Free Cash\" = held - advance - rebates - unpaid."
 "evidence":
   "/content/definition/acl":
