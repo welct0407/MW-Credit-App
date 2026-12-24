@@ -402,9 +402,16 @@ class PostgreSQLStateTests(unittest.TestCase):
         self.assertIn(cid,summary.poll_context(dict(self.config,group_chat_summary_enabled=True,group_chat_summary_cutoff='2026-01-01T00:00:00+00:00'),{'partners':[]},receipt.db)['known'])
         self.assertIn((cid,0),[row[:2] for row in summary.due(receipt.db,now)])
         with receipt.db:
-            summary.fail(receipt.db,cid,0,'MODEL_HTTP_529',now)
+            summary.fail(receipt.db,cid,'MODEL_HTTP_529',now)
         self.assertNotIn(cid,[row[0] for row in summary.due(receipt.db,now+599)])
         self.assertIn((cid,1),[row[:2] for row in summary.due(receipt.db,now+600)])
+        # R246: a new message brings a long wait forward to one backoff after it and starts the doubling over.
+        wait=lambda:tuple(receipt.db.execute('SELECT attempts,next_attempt_at FROM group_chat_summary_state WHERE conversation_id=?',(cid,)).fetchone().values())  # noqa: E731
+        for expected in ((2,now+1200),(3,now+2400)):
+            with receipt.db:summary.fail(receipt.db,cid,'MODEL_HTTP_529',now)
+            self.assertEqual(wait(),expected)
+        with receipt.db:summary.mark_text(receipt.db,context,{'id':cid},resolution,now-690,now+60)
+        self.assertEqual(wait(),(0,now+660))
         with receipt.db:
             summary.finish(receipt.db,cid,'d'*64,'e'*64,now)
         row=receipt.db.execute('SELECT changed_at,summarised_source_sha256,summarised_at,subjects_sha256,attempts,next_attempt_at,last_error FROM group_chat_summary_state WHERE conversation_id=?',(cid,)).fetchone()
@@ -425,6 +432,10 @@ class PostgreSQLStateTests(unittest.TestCase):
             summary.mark_text(receipt.db,context,{'id':cid},resolution,now+30,now+31)
             summary.finish(receipt.db,cid,'d'*64,'e'*64,now)
         self.assertEqual(receipt.db.execute('SELECT changed_at FROM group_chat_summary_state WHERE conversation_id=?',(cid,)).fetchone()[0],now)
+        # R246: so does a message sent before the run that its read did not hold; a second run without it clears the marker.
+        for run_at,changed in ((now+40,now+40),(now+300,None)):
+            with receipt.db:summary.finish(receipt.db,cid,'d'*64,'e'*64,run_at,covered=now-500)
+            self.assertEqual(receipt.db.execute('SELECT changed_at FROM group_chat_summary_state WHERE conversation_id=?',(cid,)).fetchone()[0],changed)
         with psycopg.connect(**self.admin) as c:
             statements=[r[0] for r in c.execute("""SELECT plan->>'statement' FROM audit.operations WHERE service_name='journal'
                 AND plan->>'statement' LIKE '%group_chat_summary_state%' ORDER BY created_at DESC LIMIT 20""")]

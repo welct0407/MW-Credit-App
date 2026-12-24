@@ -108,12 +108,12 @@ test('R182 payment history row at 390px: two lines, the amount on the right, a l
  const flagged=rows(page).nth(4);expect(await flagged.locator('.ph-flag').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);await expect(flagged.locator('.ph-receipt')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
-test('R182 the active Collection tab is left alone while a payment is open from the payment history (phone width)',async({page})=>{
+test('R246 (R182) the active Collection tab returns from a payment to the payment history, then goes to the board (phone width)',async({page})=>{
  await page.setViewportSize({width:390,height:844});await setup(page);await toggle(page).click();await expect(rows(page)).toHaveCount(7);
  await rows(page).nth(1).click();await expect(rows(page)).toHaveCount(0);await expect(page.locator('.payment-record')).toBeVisible();
- const tab=page.getByRole('button',{name:'Collection',exact:true}).filter({visible:true});await tab.click();await page.waitForTimeout(300);
- await expect(page.locator('.payment-record')).toBeVisible();await expect(panel(page)).toHaveCount(1);await expect(toggle(page)).toHaveAttribute('aria-expanded','true');await expect(page.locator('.collection-compact-tile').first()).toBeHidden();
- // Back from the payment returns to the history list; with only the borrower open the tab goes back to the board.
- await page.locator('.topbar button').first().click();await expect(rows(page)).toHaveCount(7);await toggle(page).click();await expect(panel(page)).toHaveCount(0);
+ // One level a tap (R246, UX-R246-01): the payment closes to the list it was opened from; the borrower and its panel stay.
+ const tab=page.getByRole('button',{name:'Collection',exact:true}).filter({visible:true});await tab.click();
+ await expect(rows(page)).toHaveCount(7);await expect(page.locator('.payment-record')).toHaveCount(0);await expect(toggle(page)).toHaveAttribute('aria-expanded','true');await expect(page.locator('.collection-compact-tile').first()).toBeHidden();
+ // With only the borrower open (here with its history panel) the next tap goes back to the board.
  await tab.click();await expect(page.locator('.collection-compact-tile').first()).toBeVisible();await expect(page.locator('.collection-charge')).toHaveCount(0);
 });

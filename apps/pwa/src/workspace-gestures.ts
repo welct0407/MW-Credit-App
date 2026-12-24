@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type RefObject} from 'react';
+import {onBarControl} from './bar-taps';
 
 // R225 B3 (UX-APPLE-NAV-02): the drawer and its edge-open gesture are gone; pull-to-refresh is unchanged.
 type Options={refreshing?:boolean;scope:string;refreshIdentity?:unknown;refreshButtonRef:RefObject<HTMLButtonElement|null>};
@@ -32,7 +33,7 @@ export function useWorkspaceGestures(workspaceRef:RefObject<HTMLElement|null>,op
   const shell=workspaceRef.current?.closest<HTMLElement>('.live-shell')??workspaceRef.current;if(!shell)return;
   let gesture:Gesture|null=null,suppressUntil=0;
   const cancel=()=>{setPull(current=>current?.phase==='pulling'?{...current,distance:0,phase:'settling'}:current);gesture=null};
-  const start=(event:TouchEvent)=>{cancel();if(event.touches.length!==1||document.querySelector('dialog[open],[aria-modal="true"]'))return;const context=startContext(event.target,shell);if(!context)return;const touch=event.touches[0],current=latest.current;gesture={id:touch.identifier,x:touch.clientX,y:touch.clientY,time:performance.now(),scope:current.scope,direction:null,button:current.refreshButtonRef.current,top:context.top}};
+  const start=(event:TouchEvent)=>{cancel();if(event.touches.length!==1||onBarControl(event.target)||document.querySelector('dialog[open],[aria-modal="true"]'))return;const context=startContext(event.target,shell);if(!context)return;const touch=event.touches[0],current=latest.current;gesture={id:touch.identifier,x:touch.clientX,y:touch.clientY,time:performance.now(),scope:current.scope,direction:null,button:current.refreshButtonRef.current,top:context.top}};
   const move=(event:TouchEvent)=>{if(!gesture)return;if(event.touches.length!==1||latest.current.scope!==gesture.scope){cancel();return}const touch=Array.from(event.touches).find(t=>t.identifier===gesture!.id);if(!touch){cancel();return}const dx=touch.clientX-gesture.x,dy=touch.clientY-gesture.y;
    if(!gesture.direction){if(Math.max(Math.abs(dx),Math.abs(dy))<12)return;if(dy>0&&dy>Math.abs(dx)*1.5&&gesture.top&&usable(gesture.button))gesture.direction='refresh';else{cancel();return}}
    if(dy<0||Math.abs(dx)>Math.abs(dy)||gesture.button!==latest.current.refreshButtonRef.current||!usable(gesture.button)||document.querySelector('dialog[open],[aria-modal="true"]')){cancel();return}setPull({distance:Math.min(64,Math.max(0,dy/2)),armed:dy>=96,phase:'pulling'});
@@ -45,10 +46,12 @@ export function useWorkspaceGestures(workspaceRef:RefObject<HTMLElement|null>,op
    if(current.direction!=='refresh'||dy<96||Math.abs(dx)>dy)return;
    if(current.button===latest.current.refreshButtonRef.current&&usable(current.button)){if(event.cancelable)event.preventDefault();suppressUntil=0;setPull({distance:56,armed:true,phase:'refreshing'});try{navigator.vibrate?.(12)}catch{/* Haptics are optional; unsupported devices still refresh. */}current.button!.click();suppressUntil=performance.now()+400}
   };
+  // Only the pull's own leftover click is blocked: a new press ends the block, so a tap right after a pull counts (R246).
+  const press=()=>{suppressUntil=0};
   const click=(event:MouseEvent)=>{if(performance.now()<suppressUntil){event.preventDefault();event.stopImmediatePropagation()}};
   const additional=(event:TouchEvent)=>{if(event.touches.length>1)cancel()};
-  shell.addEventListener('touchstart',start,{passive:false});shell.addEventListener('touchmove',move,{passive:false});shell.addEventListener('touchend',end,{passive:false});shell.addEventListener('touchcancel',cancel);shell.addEventListener('click',click,true);document.addEventListener('touchstart',additional,{passive:true});document.addEventListener('visibilitychange',cancel);window.addEventListener('resize',cancel);
-  return()=>{cancel();shell.removeEventListener('touchstart',start);shell.removeEventListener('touchmove',move);shell.removeEventListener('touchend',end);shell.removeEventListener('touchcancel',cancel);shell.removeEventListener('click',click,true);document.removeEventListener('touchstart',additional);document.removeEventListener('visibilitychange',cancel);window.removeEventListener('resize',cancel)};
+  shell.addEventListener('touchstart',start,{passive:false});shell.addEventListener('touchmove',move,{passive:false});shell.addEventListener('touchend',end,{passive:false});shell.addEventListener('touchcancel',cancel);shell.addEventListener('pointerdown',press,true);shell.addEventListener('click',click,true);document.addEventListener('touchstart',additional,{passive:true});document.addEventListener('visibilitychange',cancel);window.addEventListener('resize',cancel);
+  return()=>{cancel();shell.removeEventListener('touchstart',start);shell.removeEventListener('touchmove',move);shell.removeEventListener('touchend',end);shell.removeEventListener('touchcancel',cancel);shell.removeEventListener('pointerdown',press,true);shell.removeEventListener('click',click,true);document.removeEventListener('touchstart',additional);document.removeEventListener('visibilitychange',cancel);window.removeEventListener('resize',cancel)};
  },[workspaceRef,options.scope,options.refreshIdentity]);
  return pull;
 }
