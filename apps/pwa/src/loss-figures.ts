@@ -1,15 +1,8 @@
-/** R243 default losses paid back (V174, V175): what the figures and the accounting entries show (pure; unit-tested). */
-const GROSS:Record<string,string>={principalWriteOffsMtd:'principalWriteOffsGrossMtd',principalWriteOffs:'principalWriteOffsGross'};
-/** Write-offs are shown gross with the losses paid back on their own line, so gross profit - expenses - write-offs + recovered =
- * net profit on screen. The server's principalWriteOffs(Mtd) is net of recoveries; a response from before V175 has no gross and
- * no recovery, and shows as before. */
-export function withGrossWriteOffs<T extends Record<string,any>>(source:T):T{
- const shown:Record<string,any>={...source};
- for(const [key,gross] of Object.entries(GROSS))if(source[gross]!==undefined)shown[key]=source[gross];
- return shown as T;
-}
-/** A "Loss recovered" line is shown only above 0. */
-export const recoveryHidden=(key:string,source:Record<string,any>)=>['principalRecoveriesMtd','principalRecoveries','defaultRecovered'].includes(key)&&!(Number(source[key])>0);
+// R243 default losses paid back (V174, V175): what the accounting entries and the loan record show (pure; unit-tested).
+// R245 (owner): the Dashboard, Cash and Analytics write-offs are the server's figure, net of the losses paid back, with no line
+// of their own for those, so gross profit - expenses - write-offs = net profit on screen.
+/** The loan record's "Loss recovered" line is shown only above 0. */
+export const recoveryHidden=(key:string,source:Record<string,any>)=>key==='defaultRecovered'&&!(Number(source[key])>0);
 /** Whether a default loss was posted, which the loan record says even when all of it was paid back; a read from before V174
  * carries only the amount. */
 export const hasDefaultLoss=(item:Record<string,any>|null|undefined)=>item?.hasDefaultLoss??Number(item?.defaultLoss??0)>0;

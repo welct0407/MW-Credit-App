@@ -1,18 +1,10 @@
 // R243: the app's figures and entries for default losses paid back (apps/pwa/src/loss-figures.ts), and the rows a saved loan keeps.
 import test from 'node:test';import assert from 'node:assert/strict';
-import {hasDefaultLoss,lossEntry,recoveryHidden,withGrossWriteOffs} from '../../apps/pwa/src/loss-figures.ts';
+import {hasDefaultLoss,lossEntry,recoveryHidden} from '../../apps/pwa/src/loss-figures.ts';
 import {projectViewedSnapshot} from '../../apps/pwa/src/viewed-snapshot.ts';
 
-test('write-offs read gross, so gross profit - expenses - write-offs + recovered = net profit on screen',()=>{
- const month={operatingIncomeMtd:'500',expensesMtd:'-100',principalWriteOffsMtd:'30',principalWriteOffsGrossMtd:'40',principalRecoveriesMtd:'10',netProfitMtd:'370'},shown=withGrossWriteOffs(month);
- assert.equal(Number(shown.operatingIncomeMtd)+Number(shown.expensesMtd)-Number(shown.principalWriteOffsMtd)+Number(shown.principalRecoveriesMtd),Number(shown.netProfitMtd));
- assert.equal(month.principalWriteOffsMtd,'30','the response is not changed');
- assert.equal(withGrossWriteOffs({principalWriteOffs:'60',principalWriteOffsGross:'75'}).principalWriteOffs,'75');
- assert.deepEqual(withGrossWriteOffs({principalWriteOffsMtd:'30'}),{principalWriteOffsMtd:'30'},'a response from before V175 shows as before');
- assert.equal('principalWriteOffsMtd' in withGrossWriteOffs({}),false);
-});
-test('a loss-recovered line shows only above 0; other lines are never hidden by it',()=>{
- for(const value of [undefined,null,'0','0.00'])for(const key of ['principalRecoveriesMtd','principalRecoveries','defaultRecovered'])assert.equal(recoveryHidden(key,{[key]:value}),true,key+' '+value);
+test('the loan record\'s loss-recovered line shows only above 0; other lines are never hidden by it',()=>{
+ for(const value of [undefined,null,'0','0.00'])assert.equal(recoveryHidden('defaultRecovered',{defaultRecovered:value}),true,String(value));
  assert.equal(recoveryHidden('defaultRecovered',{defaultRecovered:'630'}),false);assert.equal(recoveryHidden('principalWriteOffsMtd',{}),false);
 });
 test('a loan has a default loss as long as one was posted, paid back or not; an older read decides by the amount',()=>{
