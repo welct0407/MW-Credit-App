@@ -1,7 +1,7 @@
 # Change notes — R243 default loss recovery and one set of measures (V174 to V176), 24 December 2026
 
 ## Purpose
-The owner approved a design on 24 December 2026 so that the app, Metabase and Muse read the same measures, and money received on a loan after its principal was written off is recorded as a recovery of that loss. Batch state: Released to DEV and PROD on 24 December 2026 (PR #514, tag `R243`); the two loans are corrected and Metabase is changed; Muse is not changed (the owner pastes the prompt).
+The owner approved a design on 24 December 2026 so that the app, Metabase and Muse read the same measures, and money received on a loan after its principal was written off is recorded as a recovery of that loss. Batch state: Released to DEV and PROD on 24 December 2026 (PR #514, tag `R243`); the two loans are corrected and Metabase is changed; the owner changed Muse with the prompt the same day. Owner-accepted on 24 December 2026 ("i accept R243").
 
 Outcome:
 - A payment that takes a written-off loan below zero now posts a recovery, so a loan never reads below zero, the write-off stays whole in history, and net profit, partner shares, outstanding principal and the available cash pool follow.
@@ -60,7 +60,7 @@ Metabase (go-ahead D, applied 24 December 2026):
 - Cards 306 and 310 list or sum the raw repayment rows and are not changed: a loss and a recovery show there as a principal and interest pair.
 - Applied about 13:25Z: 46 cards and models and dashboard 32; the collection stamp is R243. All 191 of 191 dashboard cards answer afterwards.
 
-Muse: not changed here. After A to D are live the main conversation gives the owner one prompt that uses the final filter; the owner applies it.
+Muse: not changed here. After A to D are live the main conversation gives the owner one prompt that uses the final filter; the owner applied it on 24 December 2026. Muse published its dashboard v2 (v1 stays restorable) and reported its figures at 21:34 Bangkok; the database and the matching Metabase cards, read at 21:36, gave the same figures. Muse also renamed its per-borrower "Paid today" column to the lane column's label.
 
 Records updated in this batch: [database README](../database/README.md) (V174 to V176 and the correction runbook), [Development changes](../project/Documents/Development_Changes.md) (R243 row), [Release tracker](../project/Documents/Release_Tracker.md) (stale sentence only; state unchanged), [Solution design](../project/Documents/Solution_Design.md), [PWA data model](../project/Documents/PWA_Data_Model_Overview.md), [Read service](../docs/Development_Read_Service.md), and the Data Dictionary business rules of the affected relations and routines.
 
@@ -96,7 +96,7 @@ Local rows ran on commit `a589955d` unless stated; database checks used disposab
 - Correction of the two loans: undoing it needs a reviewed script or a restore from the backup taken before it; re-running the script is a no-op (`already_posted`).
 - App and services: the previous Hosting release and the previous service activation file (pins in the [Environment inventory](../project/Documents/Environment_Inventory.md)). An older app on the new views works, because columns are appended only.
 - Metabase: restore the saved definitions of the changed cards and models.
-- Muse: nothing changed by this batch.
+- Muse: restore dashboard v1 from its version history (the owner does this).
 
 Known limits:
 - Today's dues: an overdue borrower who pays everything moves to Fully Paid, so that money counts towards today's dues, not "Recovered from overdue".
@@ -112,10 +112,7 @@ Known limits:
 None blocks the release. The approved build plan settles that a recovery never raises a rebate and is shared at the partner shares of the payment date, and that the cash check counts unpaid rebates and expenses. For the owner to change later if wanted: "Return on Closed Loans" keeps counting a closed loan's principal loss against its interest.
 
 ## Remaining work
-- The owner pastes the Muse prompt (Muse is changed only by the owner); the first Muse reports are then compared with the database.
-- The owner looks at the PROD screens signed in.
 - After PROD promotion, a targeted dictionary capture and reconcile (item R243-RECONCILE in the dictionary's `unresolved.yaml`). It needs a read of `loan_manager_prod` metadata through the existing read-only capture route (`scripts/dictionary/capture_postgresql.py production`, then `reconcile_captures.py --postgres-only`), which this closure session did not run. Until then the dictionary text is `business_rules` from the migration source and the five new `default_recovery_*` routines have no record.
-- Owner acceptance.
 
 ## DEV deployment (main session, 24 December 2026 UTC)
 Authority: "build, test, and release to prod." Verified backup `dev-refresh-a564bf55a67e4cdc9448169abae56444` at V173 (restore verified). Six-owner window 12:48:04Z to 12:56:33Z, closed. V174 applied in 8.2 s (checksum 923153161), V175 in 6.2 s (-493250550), V176 in 4.1 s (921744083). The ledger of 12 tables was equal before and after; 0 role violations.
