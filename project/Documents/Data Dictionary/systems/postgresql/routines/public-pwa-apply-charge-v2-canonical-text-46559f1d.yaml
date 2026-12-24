@@ -74,10 +74,16 @@
     "acl": "{postgres=X/postgres,mw_app_prod_journal_owner=X/postgres,mw_app_prod=X/postgres}"
     "comment": null
     "extension": null
+  "business_rules":
+  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Refuses any change to a charge whose id starts with `df10:` (loss or recovery) with P5B05."
 "evidence":
   "/content/definition/definition":
     "reference": "Change Logs/CHANGE_NOTES_W4_DATABASE_2026-10-16.md"
     "reason": "DB-LOCK-03: V94 replaces the inline advisory key hashtextextended(kind||':'||target,0) with public.pwa_lock_key_v1(kind,target)\
       \ (bit-identical key; owner, security mode, search_path, ACL and comment unchanged). Applied in DEV on 17 October 2026\
       \ (loan_manager_dev, V94); applied in PROD on 17 October 2026 04:09Z (loan_manager_prod, migrate 93 to 95; post-migration readback confirmed)."
+    "state": "value"
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
     "state": "value"

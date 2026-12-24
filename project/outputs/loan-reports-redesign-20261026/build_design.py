@@ -60,7 +60,7 @@ DASHBOARD = {
 # New parameter id -> definition. `replaces` lists the dashboard-3 parameter ids whose card mappings the
 # installer copies (same template tag or model dimension) when it places a reused card.
 PARAMETERS = [
-    {'id': 'period', 'name': 'Period', 'slug': 'period', 'type': 'date/all-options', 'default': 'past30days',
+    {'id': 'period', 'name': 'Period', 'slug': 'period', 'type': 'date/all-options', 'default': 'past29days~',
      'replaces': ['overview-trend-period', 'review-position-trend', 'review-performance', 'bp-period', 'bd-period']},
     {'id': 'statement-period', 'name': 'Statement period', 'slug': 'statement_period', 'type': 'date/all-options',
      'default': 'thismonth', 'replaces': ['review-income', 'review-flow', 'pt-period']},
@@ -283,18 +283,18 @@ def vs_previous_sql(period_tag, totals, rows):
 
 # Performance (387): the measures of questions 217-219 and 234 on models 71 and 70, as before.
 PERF_VS_PREVIOUS_SQL = vs_previous_sql('performance_period', """ SELECT p.p,
- (SELECT coalesce(sum(s."Interest Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.s AND p.e) interest,
+ (SELECT coalesce(sum(s."Gross Profit"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.s AND p.e) interest,
  (SELECT coalesce(sum(s."Principal Amount"),0) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.s AND p.e) issued,
  (SELECT count(*) FROM {{#70}} s WHERE s."Loan Date" BETWEEN p.s AND p.e) loans,
  (SELECT coalesce(sum(s."Principal Paid"),0) FROM {{#71}} s WHERE s."Payment Date" BETWEEN p.s AND p.e) returned""",
-    [('Gross interest', 't.interest'), ('Principal issued', 't.issued'), ('Loans issued', 't.loans::numeric'),
+    [('Gross profit', 't.interest'), ('Principal issued', 't.issued'), ('Loans issued', 't.loans::numeric'),
      ('Principal returned', 't.returned'), ('Net principal deployed', 't.issued-t.returned')])
 # Income (384): model 186, costs negative (9 Nov 2026), Net profit = Income + Expenses + Write-offs, per day over the side's days.
 INCOME_VS_PREVIOUS_SQL = vs_previous_sql('statement_period', """ SELECT p.p,p.e-p.s+1 days,
  coalesce((SELECT sum(e."Income") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0) income,
  -abs(coalesce((SELECT sum(e."Expenses") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0)) expenses,
- -abs(coalesce((SELECT sum(e."Principal Write-offs") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0)) writeoffs""",
-    [('Income', 't.income'), ('Expenses', 't.expenses'), ('Write-offs', 't.writeoffs'),
+ -coalesce((SELECT sum(e."Principal Write-offs") FROM {{#186}} e WHERE e."Date" BETWEEN p.s AND p.e),0) writeoffs""",
+    [('Income', 't.income'), ('Expenses', 't.expenses'), ('Write-offs less recoveries', 't.writeoffs'),
      ('Net profit', 't.income+t.expenses+t.writeoffs'), ('Net profit per day', '(t.income+t.expenses+t.writeoffs)/nullif(t.days,0)')])
 # Same-days-last-month cases (owner, 16 Dec 2026), run by --refine --dry-run.
 VS_PREVIOUS_CASES = [
@@ -339,15 +339,15 @@ POSITION_BORROWERS = position_at('(SELECT count(DISTINCT b."Borrower ID")::numer
 # Rows in the owner's order (Archie, 16 Dec 2026): group, short name, good direction (1 up, -1 down, 0 none: Effect blank
 # unless the two sides are equal in whole baht), the expression over the per-side sources below. Costs are positive amounts.
 COMPARE_ROWS = [
-    ('Flows', 'Gross interest', 1, 'r71.interest'),
-    ('Flows', 'Late charges', 1, 'e186.late'),
+    ('Flows', 'Gross profit', 1, 'r71.interest'),
+    ('Flows', '· of which late charges', 1, 'e186.late'),
     ('Flows', 'Principal issued', 1, 'l70.issued'),
     ('Flows', 'Loans issued', 1, 'l70.loans'),
     ('Flows', 'Principal returned', 1, 'r71.returned'),
     ('Flows', 'Net principal deployed', 0, 'l70.issued-r71.returned'),
     ('Flows', 'Loans closed', 0, 'l70.closed'),
     ('Flows', 'Expenses', -1, 'e186.expenses'),
-    ('Flows', 'Write-offs', -1, 'e186.writeoffs'),
+    ('Flows', 'Write-offs less recoveries', -1, 'e186.writeoffs'),
     ('Flows', 'Net profit', 1, 'e186.income-e186.expenses-e186.writeoffs'),
     ('Cash', 'Cash in', 0, 'cash.cash_in'),
     ('Cash', 'Cash out', 0, 'cash.cash_out'),
@@ -360,13 +360,13 @@ COMPARE_ROWS = [
 
 # Per-side sources: one pass over each model per side (only sides whose range is valid).
 COMPARE_SOURCES = """ sides AS (SELECT p.* FROM periods p WHERE p.ok),
- r71 AS (SELECT p.p,coalesce(sum(x."Interest Paid"),0) interest,coalesce(sum(x."Principal Paid"),0) returned
+ r71 AS (SELECT p.p,coalesce(sum(x."Gross Profit"),0) interest,coalesce(sum(x."Principal Paid"),0) returned
  FROM sides p LEFT JOIN {{#71}} x ON x."Payment Date" BETWEEN p.s AND p.e GROUP BY p.p),
  l70 AS (SELECT p.p,(SELECT coalesce(sum(x."Principal Amount"),0) FROM {{#70}} x WHERE x."Loan Date" BETWEEN p.s AND p.e) issued,
  (SELECT count(*) FROM {{#70}} x WHERE x."Loan Date" BETWEEN p.s AND p.e)::numeric loans,
  (SELECT count(*) FROM {{#70}} x WHERE x."Close Date" BETWEEN p.s AND p.e)::numeric closed FROM sides p),
  e186 AS (SELECT p.p,coalesce(sum(x."Income"),0) income,abs(coalesce(sum(x."Expenses"),0)) expenses,
- abs(coalesce(sum(x."Principal Write-offs"),0)) writeoffs,coalesce(sum(x."Late Charges Received"),0) late
+ coalesce(sum(x."Principal Write-offs"),0) writeoffs,coalesce(sum(x."Late Charges Received"),0) late
  FROM sides p LEFT JOIN {{#186}} x ON x."Date" BETWEEN p.s AND p.e GROUP BY p.p),
  cash AS (SELECT p.p,CASE WHEN p.s>=c."Available From" THEN c."Money In" END cash_in,CASE WHEN p.s>=c."Available From" THEN c."Money Out" END cash_out
  FROM sides p LEFT JOIN LATERAL public.reporting_cash_period(p.s,p.e,'__ALL__') c ON true),
@@ -398,7 +398,7 @@ def compare_card_sql(expr):
             "SELECT r.e AS \"Date\",(SELECT amount FROM v WHERE p='this') AS \"This\",(SELECT amount FROM v WHERE p='compare') AS \"Compare\" FROM r")
 
 
-COLLECTED = ('(SELECT coalesce(sum(coalesce(x."Interest Paid",0)+coalesce(x."Principal Paid",0)),0) FROM {{#71}} x '
+COLLECTED = ('(SELECT coalesce(sum(coalesce(x."Gross Profit",0)+coalesce(x."Principal Paid",0)),0) FROM {{#71}} x '
              'WHERE x."Payment Date" BETWEEN p.s AND p.e)')
 COMPARE_RANGE_SQL = COMPARE_RANGES + """,
  snap AS (SELECT DISTINCT s."Snapshot Date" d FROM public.reporting_daily_snapshot s)
@@ -412,7 +412,7 @@ SELECT CASE WHEN r.continuous THEN to_char(r.s,'FMDD Mon YYYY')||' – '||to_cha
 FROM r"""
 COMPARE_PACE_SQL = COMPARE_RANGES + """,
  days AS (SELECT p.p,g.d::date d,(g.d::date-p.s+1) day_no FROM periods p CROSS JOIN LATERAL generate_series(p.s,p.e,INTERVAL '1 day') g(d) WHERE p.ok),
- paid AS (SELECT x."Payment Date" d,sum(coalesce(x."Interest Paid",0)+coalesce(x."Principal Paid",0)) amount FROM {{#71}} x
+ paid AS (SELECT x."Payment Date" d,sum(coalesce(x."Gross Profit",0)+coalesce(x."Principal Paid",0)) amount FROM {{#71}} x
  WHERE x."Payment Date" BETWEEN (SELECT min(d) FROM days) AND (SELECT max(d) FROM days) GROUP BY 1),
  cum AS (SELECT y.p,y.day_no,sum(coalesce(z.amount,0)) OVER (PARTITION BY y.p ORDER BY y.day_no) amount FROM days y LEFT JOIN paid z ON z.d=y.d)
 SELECT day_no AS "Day",max(amount) FILTER (WHERE p='this') AS "This",max(amount) FILTER (WHERE p='compare') AS "Compare"
@@ -464,12 +464,12 @@ COMPARE_QUESTIONS = {
         'Ranges follow COMPARE_RANGES; checked by the dry-run cases.', 'public.reporting_statement_calendar; public.reporting_daily_snapshot'),
     'compare.collections': trend_card(
         'Collections', COLLECTED, 'model 71 Repayment Ledger (posting basis)',
-        'Interest Paid + Principal Paid on model 71 by Payment Date for This and Compare; includes rebate offsets and net-offs.',
-        'This equals the Gross interest + Principal returned rows of compare.table.'),
+        'Gross Profit (interest + late charges) + Principal Paid on model 71 by Payment Date for This and Compare; includes rebate offsets and net-offs.',
+        'This equals the Gross profit + Principal returned rows of compare.table.'),
     'compare.interest': trend_card(
-        'Gross interest', '(SELECT coalesce(sum(x."Interest Paid"),0) FROM {{#71}} x WHERE x."Payment Date" BETWEEN p.s AND p.e)',
-        'model 71 Repayment Ledger (as question 217)', 'Interest Paid on model 71 by Payment Date for This and Compare.',
-        'Equals the Gross interest row of compare.table; This equals question 217 for the same Period.'),
+        'Gross interest', '(SELECT coalesce(sum(x."Gross Profit"),0) FROM {{#71}} x WHERE x."Payment Date" BETWEEN p.s AND p.e)',
+        'model 71 Repayment Ledger (as question 217)', 'Gross Profit (interest + late charges) on model 71 by Payment Date for This and Compare.',
+        'Equals the Gross profit row of compare.table; This equals question 217 for the same Period.'),
     'compare.disbursed': trend_card(
         'Principal issued', '(SELECT coalesce(sum(x."Principal Amount"),0) FROM {{#70}} x WHERE x."Loan Date" BETWEEN p.s AND p.e)',
         'model 70 Loan Book (as question 218)', 'Principal Amount on model 70 by Loan Date for This and Compare.',
@@ -480,21 +480,21 @@ COMPARE_QUESTIONS = {
         'Equals the Overdue row of compare.table; at today equals the overdue total of reporting_charge_payment_health_v1.', swap=True),
     'compare.table': compare_question(
         'Compare · this period and the comparison', 'table', compare_table_sql(),
-        'One row per measure in three groups (hidden Group column): Flows (Gross interest, Late charges, Principal issued, Loans issued, '
+        'One row per measure in three groups (hidden Group column): Flows (Gross profit, of which late charges, Principal issued, Loans issued, '
         'Principal returned, Net principal deployed, Loans closed, Expenses, Write-offs, Net profit), Cash (Cash in, Cash out, Net cash '
         'movement; gross, All accounts) and End of period (Outstanding principal, Active loans, Active borrowers, Overdue (as now recorded)). '
         'Columns Measure, Change % (Change ÷ |Compare|, blank when Compare is 0 or blank), This, Compare, Change, Effect (🟢 Better / '
         '🔴 Worse / ⚪ Same by the measure\'s good direction; blank for measures without one unless equal). Costs are positive amounts.',
         {'table.pivot': False, 'table.columns': [{'name': n, 'enabled': n != 'Group'} for n in ['Measure', 'Change %', 'This', 'Compare', 'Change', 'Effect', 'Group']],
          'table.column_widths': [190], 'column_settings': {**cols(['This', 'Compare', 'Change']), **cols(['Change %'], PCT)}},
-        'This: Gross interest, Principal issued and Loans issued equal questions 217-219 for the same Period; Income, Expenses and '
+        'This: Gross profit, Principal issued and Loans issued equal questions 217-219 for the same Period; Income, Expenses and '
         'Write-offs reconcile to question 384 rows on the same range; Cash in/out equal reporting_cash_period(__ALL__); positions at '
         'a past end equal reporting_daily_snapshot, at today models 73 and 70; Overdue at today equals the charge-health view.',
         'models 70 Loan Book, 71 Repayment Ledger, 186 Income Events; reporting_cash_period (snippet 3); reporting_daily_snapshot; '
         'charge-health rule'),
     'compare.pace': compare_question(
         'Compare · cumulative collections pace', 'line', COMPARE_PACE_SQL,
-        'Cumulative Interest Paid + Principal Paid (model 71) by day number of each range: This (to today) and Compare as two lines.',
+        'Cumulative Gross Profit + Principal Paid (model 71) by day number of each range: This (to today) and Compare as two lines.',
         {'graph.dimensions': ['Day'], 'graph.metrics': ['This', 'Compare'], 'graph.show_values': False, 'graph.x_axis.title_text': 'Day of period',
          'graph.y_axis.title_enabled': False, 'graph.colors': [BLUE, '#949AAB'],
          'series_settings': {'This': {'color': BLUE}, 'Compare': {'color': '#949AAB', 'line.style': 'dashed'}},
@@ -525,14 +525,15 @@ NEW_QUESTIONS = {
         'reconcile': 'Received equals question 51; Projection equals question 52; Received ÷ Projection equals model 73 Forecast Realization.',
     },
     'today.collection-rate': {
-        'name': "Today's charges · paid of due", 'display': 'progress', 'kind': 'native',
+        'name': "Today's dues · paid of due", 'display': 'progress', 'kind': 'native',
         'basis': 'model 73 Portfolio Overview', 'origin': 252, 'params': [],
-        'definition': 'Progress bar from model 73: Paid = Amount Collected Today (charges dated today that are paid, not receipts) '
-                      'against the goal Due = Amount Due Today; the amount sits on the bar and "Goal <due>" beneath it. Placed on Today only; '
+        'definition': 'Progress bar from model 77, the app\'s Today\'s dues rule (R227 B1): borrowers Not Paid, Partially Paid or Fully Paid; '
+                      'Paid = received today, Due = received today + left; the amount sits on the bar and "Goal <due>" beneath it. Placed on Today only; '
                       'Collection shows the same share as question 252.',
-        'sql': today_sql('Amount Collected Today', 'Amount Due Today', 'Paid', 'Due'),
+        'sql': 'SELECT coalesce(sum("Receipts Today"),0) AS "Paid",coalesce(sum("Receipts Today"+"Amount Remaining"),0) AS "Due" FROM {{#77}} '
+               'WHERE "Daily Collection Status" IN (\'Not Paid\',\'Partially Paid\',\'Fully Paid\')',
         'settings': today_bar('Paid', 'Due'),
-        'reconcile': 'Paid equals model 73 Amount Collected Today; Due equals Amount Due Today; Paid ÷ Due equals Amount Collection Rate Today.',
+        'reconcile': 'Paid ÷ Due equals question 252 and the app\'s Today\'s dues.',
     },
     'today.attention': {
         'name': 'Needs attention · strip', 'display': 'table', 'kind': 'native',
@@ -546,7 +547,7 @@ NEW_QUESTIONS = {
                       f'{SITE}/dashboard/<dashboard>?tab={{{{Tab}}}}. Replaces six chips with one card.',
         'sql': "WITH s AS (SELECT \"Collection Status\" status,\"Borrower Count\" people,\"Amount Remaining\" remaining FROM {{#162}})\n"
                "SELECT v.\"Item\",v.\"People\",v.\"Amount ฿\",v.\"Opens\",v.\"Tab\",v.\"Tint\" FROM (VALUES\n"
-               " (1,'🟣 Overdue',coalesce((SELECT people FROM s WHERE status='Overdue'),0)::bigint,(SELECT CASE WHEN bool_and(overdue_amount IS NOT NULL) THEN sum(overdue_amount) END FROM public.reporting_borrower_payment_health_v1)::numeric,'Collection','__TAB_COLLECTION__','overdue'),\n"
+               " (1,'🟣 Overdue',coalesce((SELECT sum(people) FROM s WHERE status IN ('Overdue','Long Overdue')),0)::bigint,(SELECT coalesce(sum(\"Overdue Amount\"::numeric),0) FROM public.olap_borrowers_analytics)::numeric,'Collection','__TAB_COLLECTION__','overdue'),\n"
                " (2,'🔴 Not paid',coalesce((SELECT people FROM s WHERE status='Not Paid'),0)::bigint,(SELECT remaining FROM s WHERE status='Not Paid')::numeric,'Collection','__TAB_COLLECTION__','not_paid'),\n"
                " (3,'🟠 Partially paid',coalesce((SELECT people FROM s WHERE status='Partially Paid'),0)::bigint,(SELECT remaining FROM s WHERE status='Partially Paid')::numeric,'Collection','__TAB_COLLECTION__','partial'),\n"
                " (4,'Modified plans',(SELECT count(*) FROM public.reporting_borrower_matrix_v3 WHERE arrangement_gate)::bigint,NULL::numeric,'Health','__TAB_HEALTH__','')\n"
@@ -660,8 +661,8 @@ NEW_QUESTIONS = {
         'basis': 'snippet 2 Income statement period', 'origin': 169, 'params': ['statement-period'],
         'definition': 'Question 169\'s template tags (statement_period, #186, snippet 2) and mapping, selecting the snippet\'s '
                       '"Principal Write-offs" (the df10: principal write-offs of the period, R116 V128) as a negative amount '
-                      '(-abs), so the band reads "Income + Expenses + Write-offs = Net profit".',
-        'sql': 'WITH statement AS ({{snippet: Income statement period}}) SELECT -abs("Principal Write-offs") AS "Write-offs" FROM statement',
+                      '(less recoveries), so the band reads "Income + Expenses + Write-offs = Net profit".',
+        'sql': 'WITH statement AS ({{snippet: Income statement period}}) SELECT "Principal Write-offs" AS "Write-offs" FROM statement',
         'settings': {'scalar.field': 'Write-offs', 'column_settings': cols(['Write-offs'])},
         'reconcile': 'Equals −|the dashboard 3 write-off question of Refine-WriteOffSegregation.mjs| for the same Statement period.',
     },
@@ -708,7 +709,7 @@ NEW_QUESTIONS = {
         'definition': 'Native: for the selected statement period (end clamped to today) and the same days last month (each end '
                       '− 1 month, clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, '
                       'the rule of the Compare tab), one row per measure (Income, Expenses, Write-offs, Net profit, Net profit per day; R116) with This period, Previous period, Change '
-                      'and Change %. Costs are negative (9 Nov 2026): Expenses and Write-offs are −|sum|, Net profit = Income + Expenses + '
+                      'and Change %. Costs are negative (9 Nov 2026): Expenses is −|sum|, Write-offs is −(losses less recoveries), Net profit = Income + Expenses + '
                       'Write-offs; Change = this − previous, Change % = Change ÷ |previous| (blank when previous is 0). A side that starts '
                       'before the reporting calendar (2026-08-01) or in the future is blank. Whole baht, one-decimal percent. Cells of the four amount columns: negative red, positive green.',
         'settings': {'table.column_formatting': [
@@ -782,7 +783,7 @@ NEW_QUESTIONS = {
         'dry_run_cases': vs_cases('period'),
         'definition': 'Native: for the selected Period (end clamped to today) and the same days last month (each end − 1 month, '
                       'clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, the rule of the '
-                      'Compare tab), one row per measure: Gross interest, Principal issued, Loans issued, Principal returned and Net '
+                      'Compare tab), one row per measure: Gross profit, Principal issued, Loans issued, Principal returned and Net '
                       'principal deployed (issued − returned), with This period, Previous period, Change and Change % (Change ÷ |previous|, '
                       'blank when previous is 0). A side before 2026-08-01 or in the future is blank.',
         'settings': {'table.column_formatting': 'Change and Change % columns: positive green, negative red'},
@@ -924,21 +925,21 @@ TABS = [
         'rows': [
             [T('**Today** · live on refresh · trends from completed-day snapshots.', 18),
              (257, 6, 2, {'title': 'As of · Bangkok'})],
-            [(49, 6, 3, {'title': 'Cash available'}),
+            [(49, 6, 3, {'title': 'Available cash pool'}),
              ('today.principal-smart', 6, 3, {'title': 'Principal at work'}),
              (51, 6, 3, {'title': 'Interest this month'}),
              (237, 6, 3, {'title': 'Collected today'})],
             [(50, 6, 3, {'title': 'Expected interest · per day'}), (56, 6, 3, {'title': 'Profit growth · 7 days'}),
-             ('today.realization', 6, 3, {'title': 'Interest · of projection ฿', 'description': 'Interest received this month (green) and the rest of the projected month (grey), whole baht.'}),
-             ('today.collection-rate', 6, 3, {'title': "Today's charges · paid ฿", 'description': 'Charges dated today: paid (green) and still due (grey), whole baht.'})],
+             ('today.realization', 6, 3, {'title': 'Gross profit · of projection ฿', 'description': 'Gross profit this month (green) and the rest of the projected month (grey), whole baht.'}),
+             ('today.collection-rate', 6, 3, {'title': "Today's dues · paid ฿", 'description': 'Borrowers not overdue: received today (green) and still due (grey), whole baht.'})],
             [('today.attention', 24, 6, {'title': 'Needs attention · rows open pages', 'description': 'Click a row to open Collection or Borrower Health.'})],
             [('today.principal-vs-pool', 12, 7, {'title': 'Principal at work · daily close',
                                                  'note': 'dynamic reference: total cash pool as a dashed line instead of the static 120,000 goal; value labels off'}),
              (222, 12, 7, {'title': 'Daily gross interest · 7-day average', 'vs': {'graph.show_goal': True, 'graph.goal_value': 10000, 'graph.goal_label': 'Daily interest goal 10,000', 'graph.show_values': False},
                            'note': 'goal line = daily interest goal 10,000; value labels off so they do not collide with the goal label'})],
             [('today.principal-top4', 12, 7, {'title': 'Principal by borrower · top 4 + others'}),
-             ('today.interest-top4', 12, 7, {'title': 'Interest 30d by borrower · top 4 + rest'})],
-            [T('Profit = gross interest before expenses · definitions in card descriptions.', 24)],
+             ('today.interest-top4', 12, 7, {'title': 'Gross profit 30d by borrower · top 4 + rest'})],
+            [T('Gross profit = interest + late charges, before expenses and write-offs.', 24)],
         ],
         'dropped': [47, 52, 54, 55, 57, 58, 59, 62, 63, 64, 68, 60, 61, 240, 254, 242, 244, 270, 251],
         'phone': 'Thirteen cards instead of eighteen: header, As of, four numbers, expected interest and 7-day growth, two progress bars, the attention strip (one card), '
@@ -955,7 +956,7 @@ TABS = [
             [T('**Cash position** · Date = today is live, a past date is the snapshot.', 24)],
             [('cash.pool-selected', 6, 3, {'title': 'Total cash pool'}),
              ('cash.principal-selected', 6, 3, {'title': 'Principal outstanding'}),
-             (207, 6, 3, {'title': 'Remaining lending capital'}),
+             (207, 6, 3, {'title': 'Available cash pool'}),
              (208, 6, 3, {'title': 'Net cash balance'})],
             [(68, 8, 6, {'title': 'Capital deployed · live'}),
              ('cash.holders-signed', 16, 6, {'title': 'Net cash by holder · selected date', 'vs': UNREVERSED,
@@ -973,9 +974,9 @@ TABS = [
                    'the previous months, with expense categories and detail.',
         'replaces': '3 · Income Statement (tab 16)',
         'rows': [
-            [T('Net profit = Income + Expenses + Write-offs (costs negative).', 24)],
+            [T('Net profit = Income + Expenses + Write-offs less recoveries.', 24)],
             [(168, 6, 3, {'title': 'Income'}), ('income.expenses', 6, 3, {'title': '+ Expenses', 'vs': COST_RED}),
-             ('income.writeoffs', 6, 3, {'title': '+ Write-offs', 'vs': COST_RED}), (170, 6, 3, {'title': '= Net profit'})],
+             ('income.writeoffs', 6, 3, {'title': '+ Write-offs less recoveries', 'vs': COST_RED}), (170, 6, 3, {'title': '= Net profit'})],
             [('income.vs-previous', 16, 6, {'title': 'This period and the previous period', 'note': 'height fits the five measure rows'}),
              stack(8, (171, 3, {'title': 'Net profit per day · calendar days'}),
                    ('income.latecharges', 3, {'title': 'Late charges · inside income'}))],
@@ -1014,13 +1015,13 @@ TABS = [
         'replaces': '5 · Performance (tab 18)',
         'rows': [
             [T('**Performance** · totals live · trends from snapshots · Period sets dates.', 24)],
-            [(217, 6, 3, {'title': 'Gross interest'}), (218, 6, 3, {'title': 'Principal issued'}),
+            [(217, 6, 3, {'title': 'Gross profit'}), (218, 6, 3, {'title': 'Principal issued'}),
              (219, 6, 3, {'title': 'Loans issued'}), (235, 6, 3, {'title': 'Loan-cohort return'})],
             [('perf.vs-previous', 24, 7, {'title': 'This period and the previous period', 'note': 'five measure rows incl. Net principal deployed (formerly card 234)'})],
             [(223, 12, 7, {'title': 'Principal issued and returned · daily'}),
              (222, 12, 7, {'title': 'Daily gross interest · 7-day average', 'vs': {'graph.show_goal': True, 'graph.goal_value': 10000, 'graph.goal_label': 'Daily interest goal 10,000', 'graph.show_values': False}})],
             [H('Lending volume')],
-            [(220, 8, 6, {'title': 'Gross interest by loan type'}), (224, 8, 6, {'title': 'Loans issued per day'}),
+            [(220, 8, 6, {'title': 'Gross profit by loan type'}), (224, 8, 6, {'title': 'Loans issued per day'}),
              (225, 8, 6, {'title': 'Average loan size · per week'})],
             [H('Returns')],
             [(232, 12, 6, {'title': 'Daily capital yield'}), (233, 12, 6, {'title': 'Weekly loan-cohort return'})],
@@ -1040,7 +1041,7 @@ TABS = [
         'replaces': 'new tab (pending item #3)',
         'rows': [
             [('compare.range', 24, 3, {'title': 'Ranges compared', 'description': 'Both ranges actually used, their days and why a side is blank.'})],
-            [('compare.collections', 6, 3, {'title': 'Collections'}), ('compare.interest', 6, 3, {'title': 'Gross interest'}),
+            [('compare.collections', 6, 3, {'title': 'Collections'}), ('compare.interest', 6, 3, {'title': 'Gross profit'}),
              ('compare.disbursed', 6, 3, {'title': 'Disbursed'}),
              ('compare.overdue', 6, 3, {'title': 'Overdue · period end', 'description': 'Overdue as now recorded at each end date; a rise shows red.'})],
             [('compare.table', 24, 11, {'title': 'This period and the comparison',
@@ -1062,9 +1063,9 @@ TABS = [
         'rows': [
             [T('**Borrowers** · live · positions ignore Period, activity uses it.', 24)],
             [(278, 6, 3, {'title': 'Active borrowers'}), (279, 6, 3, {'title': 'Active loans'}),
-             (280, 6, 3, {'title': 'Principal outstanding'}), (281, 6, 3, {'title': 'Interest received · period'})],
+             (280, 6, 3, {'title': 'Principal outstanding'}), (281, 6, 3, {'title': 'Gross profit · period'})],
             [('borrowers.principal-top5', 8, 8, {'title': 'Principal outstanding · top 5 + others', 'params': ['population']}),
-             ('borrowers.interest-top5', 8, 8, {'title': 'Interest · period · top 5 + others'}),
+             ('borrowers.interest-top5', 8, 8, {'title': 'Gross profit · period · top 5 + others'}),
              (314, 8, 8, {'title': 'Lifetime return · top 8'})],
             [H('Concentration & ageing')],
             [stack(6, (110, 3, {'title': 'Top three concentration'}), (111, 3, {'title': 'Past-due amount'})),
@@ -1073,9 +1074,9 @@ TABS = [
             [(289, 24, 11, {'title': 'Borrower comparison · names open Detail', 'columns': COLUMNS_289, 'vs': {'table.column_widths': [104, 150], 'column_settings': {json.dumps(['name', 'BCG Matrix category']): {'column_title': 'Category'}}},
                             'note': 'category and health columns first; Principal share hidden so the eight leading columns fit at 1440 px; sorted by principal (saved order)'})],
             [H('Activity over time')],
-            [(287, 12, 7, {'title': 'Interest over time · top 5 + others'}),
+            [(287, 12, 7, {'title': 'Gross profit over time · top 5 + others'}),
              (288, 12, 7, {'title': 'First and repeat loans · weekly', 'vs': {'series_settings': {'First loans': {'title': 'First'}, 'Repeat loans': {'title': 'Repeat'}, 'Unavailable classification': {'title': 'Unclassified'}}}, 'note': 'short legend labels so the phone legend is not clipped; keys are the series names (COLUMN_n if the placement is visualizer-format)'})],
-            [T('Gross interest before expenses · categories from Borrower Health.', 24)],
+            [T('Gross profit = interest + late charges, before expenses and write-offs.', 24)],
         ],
         'dropped': [282, 283, 284, 311, 312, 313, 315, 48, 81, 112, 113, 118, 285, 286],
         'phone': 'Four numbers, three ranked bars, concentration numbers and charts, comparison table (scrolls), activity charts.',
@@ -1125,9 +1126,9 @@ TABS = [
              (377, 8, 3, {'title': 'Return on closed loans'})],
             [(369, 24, 5, {'title': 'Last seven charge dates', 'description': 'Red = overdue, orange = paid late, green = on time.'})],
             [H('Activity · selected period')],
-            [(296, 6, 3, {'title': 'Interest received ฿'}), (297, 6, 3, {'title': 'Principal issued ฿'}),
+            [(296, 6, 3, {'title': 'Gross profit ฿'}), (297, 6, 3, {'title': 'Principal issued ฿'}),
              (298, 6, 3, {'title': 'Principal returned ฿'}), (299, 6, 3, {'title': 'Loans issued'})],
-            [(301, 12, 7, {'title': 'Principal issued and returned'}), (302, 12, 7, {'title': 'Interest received over time'})],
+            [(301, 12, 7, {'title': 'Principal issued and returned'}), (302, 12, 7, {'title': 'Gross profit over time'})],
             [(303, 24, 8, {'title': 'Active loans and recorded next plan'})],
             [(308, 24, 7, {'title': 'All current overdue obligations'})],
             [(305, 24, 8, {'title': 'Loan history · lifetime'})],
@@ -1152,7 +1153,7 @@ TABS = [
             [T('**Collection · today** · live · filters apply to the detail table only.', 18),
              (257, 6, 2, {'title': 'As of · Bangkok'})],
             [(237, 6, 3, {'title': 'Collected today'}), (238, 6, 3, {'title': 'Left to collect'}),
-             ('collection.people', 6, 3, {'title': 'People paid today'}), (252, 6, 3, {'title': "Today's charges · paid %"})],
+             ('collection.people', 6, 3, {'title': 'People paid today'}), (252, 6, 3, {'title': "Today's dues · paid %"})],
             [('collection.board', 24, 6, {'title': 'Board · people and baht per lane'})],
             [('collection.lane-not-paid', 5, 9, {'title': '🔴 Not paid', 'note': 'Due ฿ · Left ฿, sorted by amount left'}),
              ('collection.lane-partial', 5, 9, {'title': '🟠 Partially paid', 'note': 'Received ฿ · Left ฿, sorted by amount left'}),
@@ -1161,7 +1162,7 @@ TABS = [
              ('collection.lane-paid', 4, 9, {'title': '🟢 Fully paid', 'note': 'Received ฿ · Due ฿, sorted by received'})],
             [(248, 24, 10, {'title': 'Collection detail · filters apply here', 'columns': COLUMNS_248})],
             [(249, 24, 3, {'title': 'Charges dated today · not board balances', 'description': 'Charges dated today are a separate drill-down, not board balances.'})],
-            [(64, 24, 6, {'title': 'Overdue charges · completed days', 'params': []})],
+            [(64, 24, 6, {'title': 'Due to date · end of day', 'params': []})],
             [T('Received = receipts today · Left includes older dues · refresh moves lanes.', 24)],
         ],
         'dropped': [250, 239, 242, 244, 240, 246, 251, 243, 245, 241, 247],
@@ -1176,14 +1177,14 @@ TABS = [
         'replaces': '11 · Partners (tab 249)',
         'rows': [
             [T('**Partners** · balances stay current · net available is not cash on hand.', 24)],
-            [(325, 6, 3, {'title': 'Net capital ฿'}), (326, 6, 3, {'title': 'Net earned to date ฿'}),
+            [(325, 6, 3, {'title': 'Net capital ฿'}), (326, 6, 3, {'title': 'Net earned to date ฿ · after write-offs'}),
              (327, 6, 3, {'title': 'Completed payouts ฿'}), (329, 6, 3, {'title': 'Net available ฿'})],
-            [('partners.statement', 16, 7, {'title': 'Partner positions · statement', 'note': 'pending settlements per partner sit here and in the table below'}),
+            [('partners.statement', 16, 7, {'title': 'Partner positions · after write-offs', 'note': 'pending settlements per partner sit here and in the table below'}),
              ('partners.capital-share-row', 8, 7, {'title': 'Capital share · full pool'})],
             [(340, 24, 6, {'title': 'Pending settlements · all dates', 'hide_empty': True})],
             [H('Activity · statement period')],
-            [(333, 6, 3, {'title': 'Allocated interest ฿'}), (334, 6, 3, {'title': 'Allocated expenses ฿'}),
-             (335, 6, 3, {'title': 'Net earned ฿'}), (336, 6, 3, {'title': 'Payouts in period ฿'})],
+            [(333, 6, 3, {'title': 'Allocated interest ฿ · after write-offs'}), (334, 6, 3, {'title': 'Allocated expenses ฿'}),
+             (335, 6, 3, {'title': 'Net earned ฿ · after write-offs'}), (336, 6, 3, {'title': 'Payouts in period ฿'})],
             [(337, 12, 8, {'title': 'Monthly net earned versus paid'}), (338, 12, 8, {'title': 'Capital contributions and withdrawals'})],
             [(339, 24, 8, {'title': 'Net contributed capital over time'})],
             [H('Ledgers · statement period')],
@@ -1203,18 +1204,18 @@ TABS = [
             [T('**Forecast & Plan · this month** · scenarios are assumptions, not promises.', 24)],
             [(353, 24, 3, {'title': 'Scenario and assumptions in force', 'columns': {'order': [], 'hide': ['Calculated at']}})],
             [H('Interest outlook')],
-            [(348, 6, 3, {'title': 'Interest · month to date'}), (349, 6, 3, {'title': 'Remaining · scenario'}),
+            [(348, 6, 3, {'title': 'Gross profit · month to date'}), (349, 6, 3, {'title': 'Remaining · scenario'}),
              (350, 6, 3, {'title': 'Month-end outlook'}), (351, 6, 3, {'title': 'Target gap'})],
-            [(356, 16, 9, {'title': 'Cumulative interest · actual + projected'}),
+            [(356, 16, 9, {'title': 'Cumulative gross profit · actual + projected'}),
              (355, 8, 9, {'title': 'Month-end by scenario'})],
             [(360, 24, 8, {'title': 'Watchlist · dues at risk'})],
-            [(357, 12, 8, {'title': 'Upcoming dues · remaining weeks'}), (354, 12, 8, {'title': 'Interest outlook bridge'})],
-            [(358, 12, 7, {'title': 'Borrower forecast contribution'}), (359, 12, 7, {'title': 'Interest by loan type'})],
+            [(357, 12, 8, {'title': 'Upcoming dues · remaining weeks'}), (354, 12, 8, {'title': 'Gross profit outlook bridge'})],
+            [(358, 12, 7, {'title': 'Borrower forecast contribution'}), (359, 12, 7, {'title': 'Gross profit by loan type'})],
             [H('Cash plan · whole portfolio')],
-            [(365, 6, 3, {'title': 'Business cash now ฿'}), (352, 6, 3, {'title': 'Principal receipts', 'description': 'Principal receipts remaining this month under the selected scenario.'}),
-             (366, 6, 3, {'title': 'Month-end cash ฿'}), (367, 6, 3, {'title': 'Reserve shortfall ฿'})],
+            [(365, 6, 3, {'title': 'Business cash held ฿'}), (352, 6, 3, {'title': 'Principal receipts', 'description': 'Principal receipts remaining this month under the selected scenario.'}),
+             (366, 6, 3, {'title': 'Month-end cash ฿ · from free cash'}), (367, 6, 3, {'title': 'Reserve shortfall ฿'})],
             [(364, 24, 4, {'title': 'Plan inputs and status', 'note': 'Plan not ready until all five inputs are set; blank results until then'})],
-            [(368, 24, 8, {'title': 'Month-end cash bridge'})],
+            [(368, 24, 8, {'title': 'Month-end cash bridge · from free cash'})],
             [T('Recorded before simulated · planned lending adds no income · not a minimum.', 24)],
         ],
         'dropped': [361, 362, 363],

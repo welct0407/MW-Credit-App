@@ -47,3 +47,8 @@ test('blockers: amount, partial on another type, missing rate, same day, unpaid 
  assert.deepEqual([unknown.blockers,unknown.outcome,defaultLossSummary(unknown,false,money)],[['unpaid-unavailable'],null,''],'UX-V03: a cached pre-R109 loan read states nothing');
  for(const over of [{originalRate:null},{defaultLoss:'2000.00',defaultLossDate:'2026-11-01',outstandingPrincipal:'8000.00'}])assert.equal(plan(over,{amountText:'1000'}).outcome,null,'UX-P01');
 });
+test('R243: a loan whose loss was paid back in full, with a charge unpaid, still writes off and closes at 0',()=>{
+ const result=plan({outstandingPrincipal:'0',defaultLoss:null,hasDefaultLoss:true});
+ assert.deepEqual([result.fullyLost,result.amount,result.outcome,result.blockers],[true,'0','write-off',[]]);
+ assert.equal(plan({outstandingPrincipal:'0',defaultLoss:null,hasDefaultLoss:false}).fullyLost,false);
+});

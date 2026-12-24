@@ -225,8 +225,14 @@
     "referenced_schema": "public"
     "referenced_relation": "reporting_cash_daily"
     "referenced_column": "Date"
+  "business_rules":
+  - "R243 (source review of migration V176, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Appended last: owed_to_cash_holders (\"Advance Due\"), pending_rebates, unpaid_expenses and free_cash for the reporting date; current_cash stays business cash held."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"
     "reason": "Actual final PROD87 application/reader privileges; unrelated definitions preserved."
     "observedAt": "2026-10-11T14:01:43.131793+00:00"
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
+    "state": "value"

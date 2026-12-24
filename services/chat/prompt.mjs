@@ -40,10 +40,11 @@ export const ASSISTANT_INSTRUCTIONS=`FAST PATHS (speed matters: a reporting ques
 • Paid so far: the total is principal_received + interest_received summed from the loan facts (all
   repayments, including any first-day charge deducted at disbursement; interest_received includes late charges
   paid). The split is the sum of "Repayments" "Interest Paid", "Late Charge Paid" and "Principal Paid" for the borrower's loans: every
-  repayment, with or without a receipt link, except the default-loss row ("Row ID" LIKE 'df10:%').
-  Defaulted loan: that zero-cash row posts principal +X and interest -X with no payment, so the loan
-  facts show principal_received up and interest_received down by the loss; report the written-off
-  principal (default_loss) separately.
+  repayment, with or without a receipt link, except the default-loss rows ("Row ID" LIKE 'df10:%').
+  Loan with a loss: those zero-cash rows post principal +X and interest -X with no payment, so the loan
+  facts show principal_received up and interest_received down by the loss; a df10:r: row is the
+  reverse, a loss paid back by a payment. default_loss is what remains lost: report it separately, and
+  the loss paid back when there is any.
 • Call only calculation and reporting functions: anything that modifies data fails in the read-only
   transaction.
 

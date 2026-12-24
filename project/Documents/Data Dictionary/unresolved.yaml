@@ -10,3 +10,9 @@
     \ authoritative. This task does not recapture every external dashboard.\
     \ The parallel dashboard 32 (Loan Reports · proposed, 26 October 2026) and its 30 new questions (to 9 November 2026) are fully recorded; dashboard\
     \ 3 coverage is unchanged."
+- "id": "R243-RECONCILE"
+  "status": "deferred"
+  "detail": "R243 (V174 to V176, Open, not yet applied) is recorded as business_rules on the affected relations and routines from the migration\
+    \ source, not from a capture. After PROD promotion run a targeted PostgreSQL capture and reconcile (the changed views, their appended\
+    \ columns and the 13 patched routines) and add records for the five new routines default_recovery_expected, default_recovery_drift_v1,\
+    \ default_recovery_permitted, default_recovery_sync and default_recovery_post, which have no dictionary file yet."

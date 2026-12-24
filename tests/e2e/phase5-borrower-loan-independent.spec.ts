@@ -64,6 +64,30 @@ test('R109 an open loan with a loss: badge, Loss Date row, Undo Default with the
  await chooseLoanAction(page,'Undo Default Loan');await expect(page.getByText('Reverses the principal loss of ฿40 recorded on 08-Oct. Earlier losses stay; run Undo again to reverse them.',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect.poll(()=>s.writes.length).toBe(1);expect(s.writes[0].body).toMatchObject({operation:'loan.undo-default',targetId:loanFullC.id,inputs:{}});
 });
+// R243: a loss partly paid back. The record shows what is left of the loss and what came back, the related charges name the
+// two accounting entries, an entry's page offers no change, and an undo the server refuses says what to do.
+test('R243 a loss partly paid back: remaining loss and Loss recovered, named entries without Edit or Delete, refused undo',async({page})=>{const s=await setup(page);
+ s.preferenceItem={id:'C-partner',version:'b'.repeat(64),language:null,statementAccountId:null,statementDate:null};
+ s.loanItem={...loanFullC,principal:'10000',outstandingPrincipal:'0.00',defaultLoss:'5000.00',hasDefaultLoss:true,defaultRecovered:'1000.00',defaultLossDate:'2026-10-07',lastDefaultLoss:'6000.00'};
+ const loss='df10:6:C-loan:2026-10-07',recovery='df10:r:5:C-pay:C-loan',base={loanId:'C-loan',borrowerName:'Synthetic loan borrower',status:'',lateCharge:'0'};
+ const entries=[{...base,id:recovery,date:'2026-10-08',principal:'-1000',interest:'1000',entryKind:'recovery'},{...base,id:loss,date:'2026-10-07',principal:'6000',interest:'-6000',entryKind:'loss'},{...base,id:'C-charge',date:'2026-10-07',principal:'1000',interest:'100',entryKind:null}];
+ await page.route('**/api/loan-records/C-loan/charges**',r=>r.fulfill({json:{ok:true,items:entries,nextCursor:null}}));
+ await page.route('**/api/charge-records/**',r=>{const id=decodeURIComponent(new URL(r.request().url()).pathname.split('/').at(-1)!),row=entries.find(x=>x.id===id)!;return r.fulfill({json:{ok:true,item:{id,version:'d'.repeat(64),loanId:'C-loan',borrowerId:record.id,borrowerName:base.borrowerName,chargeDate:row.date,principalDue:row.principal,interestDue:row.interest,lateChargeDue:'0',lateChargePaid:'0',lateChargeRemaining:'0',totalDue:'0',totalPaid:'0',amountRemaining:'0',notes:null,entryKind:row.entryKind,repayments:row.entryKind?[{id,date:row.date,principal:row.principal,interest:row.interest,lateCharge:'0',paymentId:null,entryKind:row.entryKind}]:[],allocations:[]}}})});
+ await page.route('**/api/operations',r=>{s.writes.push({method:'POST',body:r.request().postDataJSON()});return r.fulfill({status:409,json:{ok:false,kind:'recorded',originalOutcome:{status:'rejected',code:'dependency_conflict',result:null}}})});
+ await fullLoan(page,s);await expect(page.locator('.loan-loss-badge')).toHaveText('Principal loss ฿5,000 · 07-Oct');
+ const row=(label:string)=>page.locator('dt',{hasText:new RegExp('^'+label+'$')}).locator('xpath=following-sibling::dd[1]');
+ await expect(row('Default Loss Amount')).toHaveText('฿5,000');await expect(row('Loss recovered')).toHaveText('฿1,000');
+ const related=(id:string)=>page.locator(`.loan-related-row[data-record-id="${id}"]`);
+ await expect(related(recovery).locator('.loan-related-amounts')).toHaveText('Loss recovered฿1,000');await expect(related(loss).locator('.loan-related-amounts')).toHaveText('Principal loss฿6,000');await expect(related('C-charge').locator('.loan-related-amounts')).toHaveText('Principal Due฿1,000Interest Due฿100');
+ const change=page.getByRole('button',{name:/^(Edit Charge|Edit|Delete Charge|Late charge.*|Add late charge.*)$/});
+ for(const [id,label] of [[recovery,'Loss recovered ฿1,000'],[loss,'Principal loss ฿6,000']] as const){await related(id).click();await expect(page.locator('.borrower-record')).toContainText(label);await expect(change).toHaveCount(0);await page.getByRole('button',{name:'Back to Loan Details',exact:true}).click()}
+ await related('C-charge').click();await expect(change.first()).toBeVisible();await page.getByRole('button',{name:'Back to Loan Details',exact:true}).click();
+ await chooseLoanAction(page,'Undo Default Loan');await expect(page.getByText('Reverses the principal loss of ฿6,000 recorded on 07-Oct. Earlier losses stay; run Undo again to reverse them.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByRole('alert')).toContainText("Can't undo: part of this loss was paid back. Delete that payment first.");expect(s.writes).toHaveLength(1);
+ // The refusal is said in the language of the moment: again in Thai.
+ await page.getByRole('button',{name:'Back to Details',exact:true}).click();await chooseLanguagePreservingForm(page,'ไทย');await expect(page.locator('dt',{hasText:/^หนี้สูญได้รับคืน$/})).toBeVisible();
+ await chooseLoanAction(page,'ยกเลิกการผิดนัด');await page.getByRole('button',{name:'ยืนยัน',exact:true}).click();await expect(page.getByRole('alert')).toContainText('ยกเลิกไม่ได้: มีการชำระคืนหนี้สูญบางส่วนแล้ว ให้ลบรายการรับชำระนั้นก่อน');
+});
 
 for(const [name,change,shown] of [['instalment',{type:'ผ่อนชำระรายวัน',dueDate:'2026-11-06',dailyPayment:'10',currentDailyInterest:null},true],['auto charges off',{autoChargeEnabled:false},true],
  ['defaulted',{defaulted:true},false],['a loss posted',{defaultLoss:'40.00',defaultLossDate:'2026-10-08',outstandingPrincipal:'60.00'},false],['no principal left',{outstandingPrincipal:'0'},false],['closed',{status:'ปิดยอดแล้ว',closeDate:'2026-10-08'},false]] as const)

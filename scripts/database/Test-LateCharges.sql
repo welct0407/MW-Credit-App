@@ -31,7 +31,7 @@ CREATE FUNCTION pg_temp.lc_aclnorm(acl text,owner text) RETURNS text LANGUAGE sq
 -- (The agent's EXECUTE reaches routines through PROD's default privilege, which the runner's last step removes after the V131 snapshot; Test-ProdDefaultPrivileges owns that.)
 -- 0. The V131 state against V132 (needs the committed fixture of Test-LateCharges-Before.sql; before any row of this file is inserted).
 DO $$
-DECLARE r text;before_cols text[];now_cols text[];extra text;snap date;bad text;n integer;
+DECLARE r text;before_cols text[];now_cols text[];extra text;later text[];snap date;bad text;n integer;
 BEGIN
  IF to_regnamespace('lc_before') IS NULL THEN
   RAISE NOTICE 'NOT RUN: section 0 (V131 before/after) needs the pre-target route (Test-LateCharges-Before.sql at V131); the full-chain run proves sections 1 to 6 only.';
@@ -41,11 +41,14 @@ BEGIN
  IF snap IS DISTINCT FROM (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date THEN
   RAISE NOTICE 'NOT RUN: section 0 relation figures (snapshot day % is not today); rerun the pre-target route', snap;
  ELSE
-  FOR r,extra IN SELECT * FROM (VALUES ('"Cash Dashboard"',NULL),('olap_portfolio_summary',NULL),('reporting_income_statement','Late Charges Received MTD'),
-    ('reporting_income_monthly','Late Charges Received'),('reporting_income_daily','Late Charges Received'),('reporting_income_events','Late Charges Received')) v(r,extra) LOOP
+  -- later: the columns V175 (R243) appended after the late one.
+  FOR r,extra,later IN SELECT * FROM (VALUES ('"Cash Dashboard"',NULL,ARRAY['Principal Write-offs Gross MTD','Principal Recoveries MTD']),
+    ('olap_portfolio_summary',NULL,ARRAY['Principal Write-offs Gross MTD','Principal Write-offs Gross','Principal Recoveries MTD','Principal Recoveries']),('reporting_income_statement','Late Charges Received MTD',ARRAY[]::text[]),
+    ('reporting_income_monthly','Late Charges Received',ARRAY['Principal Write-offs Gross','Principal Recoveries']),('reporting_income_daily','Late Charges Received',ARRAY['Principal Write-offs Gross','Principal Recoveries']),
+    ('reporting_income_events','Late Charges Received',ARRAY['Principal Write-offs Gross','Principal Recoveries'])) v(r,extra,later) LOOP
    SELECT columns INTO before_cols FROM lc_before.relation_columns WHERE rel=r;
    SELECT array_agg(attname::text ORDER BY attnum) INTO now_cols FROM pg_attribute WHERE attrelid=('public.'||r)::regclass AND attnum>0 AND NOT attisdropped;
-   IF now_cols IS DISTINCT FROM (before_cols||coalesce(string_to_array(extra,E'\x01'),ARRAY[]::text[])) THEN
+   IF now_cols IS DISTINCT FROM (before_cols||coalesce(string_to_array(extra,E'\x01'),ARRAY[]::text[])||later) THEN
     RAISE EXCEPTION 'FAILED: % columns: before %, now %',r,before_cols,now_cols; END IF;
    IF extra IS NOT NULL THEN
     EXECUTE format('SELECT count(*) FROM public.%s v WHERE (to_jsonb(v)->>%L)::numeric IS DISTINCT FROM 0',r,extra) INTO n;
@@ -54,9 +57,9 @@ BEGIN
      RAISE EXCEPTION 'FAILED: % %: numeric expected',r,extra; END IF;
    END IF;
    -- Row for row: the old keys equal the V131 rows (both directions), the new key removed.
-   EXECUTE format('SELECT count(*) FROM (SELECT (to_jsonb(v)-%L) x FROM public.%s v EXCEPT SELECT row_value FROM lc_before.relation_rows WHERE rel=%L) q',coalesce(extra,'-'),r,r) INTO n;
+   EXECUTE format('SELECT count(*) FROM (SELECT (to_jsonb(v)-%L::text[]) x FROM public.%s v EXCEPT SELECT row_value FROM lc_before.relation_rows WHERE rel=%L) q',coalesce(extra,'-')||later,r,r) INTO n;
    IF n<>0 THEN RAISE EXCEPTION 'FAILED: % has % rows that differ from V131',r,n; END IF;
-   EXECUTE format('SELECT count(*) FROM (SELECT row_value FROM lc_before.relation_rows WHERE rel=%L EXCEPT SELECT (to_jsonb(v)-%L) FROM public.%s v) q',r,coalesce(extra,'-'),r) INTO n;
+   EXECUTE format('SELECT count(*) FROM (SELECT row_value FROM lc_before.relation_rows WHERE rel=%L EXCEPT SELECT (to_jsonb(v)-%L::text[]) FROM public.%s v) q',r,coalesce(extra,'-')||later,r) INTO n;
    IF n<>0 THEN RAISE EXCEPTION 'FAILED: % lost % V131 rows',r,n; END IF;
    EXECUTE format('SELECT count(*) FROM public.%s',r) INTO n;
    IF n<>(SELECT count(*) FROM lc_before.relation_rows WHERE rel=r) THEN RAISE EXCEPTION 'FAILED: % row count moved',r; END IF;
@@ -671,17 +674,17 @@ SELECT pg_temp.lc_assert((SELECT sum("Partner A Profit"+"Partner B Profit"-("Int
  'the partner allocation residual is 0 (interest + late)');
 SELECT pg_temp.lc_assert((SELECT coalesce(sum(allocated_interest),0) FROM public.reporting_partner_earnings_v1 WHERE event_type='Interest' AND role='A' AND event_id IN (SELECT "Row ID" FROM public."Repayments" WHERE "Ref Loans"='LC-I1'))
   =(SELECT coalesce(sum("Partner A Profit"),0) FROM public.olap_repayments_analytics WHERE "Ref Loans"='LC-I1'),'partner earnings follow the repayment partner profit');
--- Column positions: the existing columns in place, the late memo column appended last as numeric (the other relations keep their shape).
+-- Column positions: the existing columns in place, the late memo column appended as numeric (the other relations keep their shape), then the R243 (V175) pair.
 SELECT pg_temp.lc_assert((SELECT array_agg(attname::text ORDER BY attnum DESC) FROM (SELECT attname,attnum FROM pg_attribute
    WHERE attrelid=r.rel::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum DESC LIMIT 2) a)=ARRAY[r.appended,r.previous]
   AND (SELECT count(*) FROM pg_attribute WHERE attrelid=r.rel::regclass AND attnum>0 AND NOT attisdropped)=r.width
   AND (SELECT format_type(atttypid,atttypmod) FROM pg_attribute WHERE attrelid=r.rel::regclass AND attname=r.appended)=r.kind,r.rel||' column positions')
-FROM (VALUES ('public."Cash Dashboard"','Principal Write-offs MTD','Business Cash Held',10,'numeric'),
- ('public.olap_portfolio_summary','Principal Write-offs','Principal Write-offs MTD',46,'numeric'),
+FROM (VALUES ('public."Cash Dashboard"','Principal Recoveries MTD','Principal Write-offs Gross MTD',12,'numeric'),
+ ('public.olap_portfolio_summary','Principal Recoveries','Principal Recoveries MTD',50,'numeric'),
  ('public.reporting_income_statement','Late Charges Received MTD','Principal Write-offs MTD',20,'numeric'),
- ('public.reporting_income_monthly','Late Charges Received','Principal Write-offs',11,'numeric'),
- ('public.reporting_income_daily','Late Charges Received','Principal Write-offs',15,'numeric'),
- ('public.reporting_income_events','Late Charges Received','Principal Write-offs',6,'numeric')) r(rel,appended,previous,width,kind);
+ ('public.reporting_income_monthly','Principal Recoveries','Principal Write-offs Gross',13,'numeric'),
+ ('public.reporting_income_daily','Principal Recoveries','Principal Write-offs Gross',17,'numeric'),
+ ('public.reporting_income_events','Principal Recoveries','Principal Write-offs Gross',8,'numeric')) r(rel,appended,previous,width,kind);
 
 -- Referral rebate (owner decision: interest + late charge received): rebate = min(round(10% x (interest + late)), 1000).
 -- A twin close where A pays late 50 books a rebate 5 higher than B's; the Loan Close projection equals the booked rebate (the late charge is

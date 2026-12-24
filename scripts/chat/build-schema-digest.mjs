@@ -108,6 +108,7 @@ export const EXCLUDED_NAMES=Object.freeze({
  "close_payment_loans":"closes loans after a payment",
  "create_first_day_charge":"inserts the first-day charge",
  "create_referral_rebate":"inserts the referral rebate expense",
+ "default_recovery_*":"R243 (V174): posts the part of a default loss a payment gives back, with its rule and guard; the chat reads the df10:r: rows",
  "first_day_receipt":"posts the first-day net-off receipt",
  "generate_due_charges":"inserts due charges",
  "generate_loan_charge":"inserts a loan charge",

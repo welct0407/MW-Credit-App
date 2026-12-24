@@ -18,7 +18,8 @@ export async function readAnalyticsOverview(client){
  // without the column omits the metric (the PWA hides the row) instead of failing the overview; a present column carries its
  // value, null as null (shown Unavailable; both columns are coalesced, so never null from V128), and a present non-null value
  // must be numeric.
- const optional={principalWriteOffsMtd:'Principal Write-offs MTD',principalWriteOffs:'Principal Write-offs'};
+ // R243 (V175): those two are net of losses paid back; the gross write-offs and the recoveries are read the same way.
+ const optional={principalWriteOffsMtd:'Principal Write-offs MTD',principalWriteOffs:'Principal Write-offs',principalWriteOffsGrossMtd:'Principal Write-offs Gross MTD',principalWriteOffsGross:'Principal Write-offs Gross',principalRecoveriesMtd:'Principal Recoveries MTD',principalRecoveries:'Principal Recoveries'};
  const rows=(await client.query(`SELECT DISTINCT ${projection},${Object.entries(optional).map(([key,column])=>`to_jsonb(s)->>'${column}' AS "${key}",to_jsonb(s) ? '${column}' AS "${key}Present"`).join(',')} FROM public.olap_portfolio_summary s LIMIT 2`)).rows;if(rows.length!==1)throw Error('Analytics provider unavailable');
  for(const key of Object.keys(optional)){const present=rows[0][key+'Present']===true,value=rows[0][key];delete rows[0][key+'Present'];
   if(!present)delete rows[0][key];else if(value!==null&&(typeof value!=='string'||!/^-?[0-9]+(?:\.[0-9]+)?$/.test(value)))throw Error('Analytics provider unavailable');}

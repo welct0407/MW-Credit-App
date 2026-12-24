@@ -310,8 +310,14 @@
     "referenced_schema": "public"
     "referenced_relation": "reporting_borrower_loan_facts_v1"
     "referenced_column": "original_principal"
+  "business_rules":
+  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Meaning changes: interest_received is gross profit (interest + late charges received, without loss pairs and recoveries) and principal_returned is principal received without loss pairs and recoveries. Appended last: principal_written_off (principal of loss pairs), principal_recovered (`df10:r:` rows) and net_profit = interest_received - principal_written_off + principal_recovered (NULL when interest_received is NULL)."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"
     "reason": "Actual final PROD87 application/reader privileges; unrelated definitions preserved."
     "observedAt": "2026-10-11T14:01:43.131793+00:00"
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
+    "state": "value"
