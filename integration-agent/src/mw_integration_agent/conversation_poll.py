@@ -409,10 +409,11 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
     # names an enabled borrower as its sender.
     if not allowed and not named_sender(config,conversation,enabled) and not unread_group(config,conversation,participants):
         # R146: a group whose last subject was disabled is no longer scanned; a group with a state row still gets the
-        # marker when its subjects changed, so its summary rows are pruned.
+        # marker when its subjects changed, so its summary rows are pruned. R246: and when it holds a newer message for a
+        # borrower remembered as its subject. No poll row, job or cursor is written for it.
         if summary is not None and conversation.get('id') in summary['known']:
-            from .group_chat_summary import subject_change
-            with db:subject_change(config,master,db,summary,conversation,participants,now)
+            from .group_chat_summary import mark_unscanned
+            with db:mark_unscanned(config,master,db,summary,conversation,participants,now)
         return 0,0,False
     cid=conversation['id']
     # R095: the C4' group evidence (group_context; R119 shares it with recheck_ignored); R151 classify.
@@ -429,12 +430,13 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
         resolution=newest_text=None
         if summary is not None:
             # R146: subjects, referrers and speaker roles of this group; a changed subject set marks a known group.
-            from .group_chat_summary import mark_text,poll_substantive,subject_change
+            from .group_chat_summary import mark_text,poll_counted,reminder_times,subject_change
             # R152: the senders of the first page and of this scan's messages are members too (a borrower Instagram no
             # longer lists among the participants); the digest compared stays participants-only (group_chat_summary.resolve).
             first=conversation.get('messages')
             seen=(first.get('data') if isinstance(first,dict) and isinstance(first.get('data'),list) else [])+[m for m,_ in found]
             resolution=subject_change(config,master,db,summary,conversation,participants,now,seen)
+            reminders=reminder_times(config,resolution,seen)  # R246: a picture beside the partner's reminder is not new
         ordered=list(reversed(found))
         read=read_rows(ordered)
         for position,(message,ts) in enumerate(ordered):
@@ -447,8 +449,8 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
                (message['id'],cid,ts,now,outcome)).rowcount
             if not inserted:continue
             added+=1
-            # R146: a newly recorded substantive text (never a routine message) sets the summary marker below.
-            if resolution is not None and poll_substantive(config,summary,resolution,message,ts):
+            # R146: a newly recorded message (R246: any but an empty one or the daily reminder and its picture) sets the summary marker below.
+            if resolution is not None and poll_counted(config,summary,resolution,message,ts,reminders):
                 newest_text=ts if newest_text is None else max(newest_text,ts)
             if outcome not in JOB_OUTCOMES:continue
             for index,item in enumerate(items):

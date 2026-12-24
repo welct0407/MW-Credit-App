@@ -228,6 +228,10 @@
   }
   .live-shell .live-bottom-nav > button:not(#_):not(#_):not(#_) { position: relative; z-index: 1; min-height: 44px; border-radius: calc(var(--tab-bar-capsule) / 2 - var(--tab-pad)); color: var(--label); }
   .live-shell .live-bottom-nav > button[aria-current="page"]:not(#_):not(#_):not(#_) { color: var(--tint); }
+  /* R246 (UX-R246-02): a tab shows its press at once, with no fade-in, and only while lifting the finger would open it
+     (data-pressed, bar-taps.ts); :active is for a mouse. Never on hover. */
+  .live-shell .live-bottom-nav > button[data-pressed]:not(#_):not(#_):not(#_) { background-color: var(--glass-fill-pressed); transition: none; }
+  @media (hover: hover) { .live-shell .live-bottom-nav > button:active:not(#_):not(#_):not(#_) { background-color: var(--glass-fill-pressed); transition: none; } }
   /* The selected pill slides under the current tab (--glass-panel with the edge); the count and the index come from the
      buttons, so it needs no markup. Hidden while no tab is current. */
   .live-bottom-nav { --n: 1; --i: 0; --tab-pad: 4px; }

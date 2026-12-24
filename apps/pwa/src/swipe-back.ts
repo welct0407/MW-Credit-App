@@ -1,4 +1,5 @@
 import {useLayoutEffect,useRef,type RefObject} from 'react';
+import {onBarControl} from './bar-taps';
 
 type Action={token:symbol;navigationKey:string;disabled:boolean};
 type Frame={key:string;node:HTMLElement;scrolls:[number,number][];top:number;left:number;width:number;background:string};
@@ -54,9 +55,9 @@ export function useSwipeBack(workspaceRef:RefObject<HTMLElement|null>,buttonRef:
   const workspace=workspaceRef.current,root=workspace?.closest<HTMLElement>('.live-shell')??workspace;
   if(!root)return;const shell=root;
   let frames:Frame[]=[],candidate:Frame|null=null,pendingBack=false,replaceParent:string|null=null,currentScope=latest.current.scope;
-  let gesture:Gesture|null=null,layers:Layers|null=null,settling=false,committing=false,suppressUntil=0,raf=0,settleTimer=0;
+  let gesture:Gesture|null=null,layers:Layers|null=null,settling=false,committing=false,suppressUntil=0,raf=0,settleTimer=0,settleFrame=0;
   const key=()=>latest.current.action?.navigationKey??'root';
-  const disposeLayers=()=>{if(settleTimer)window.clearTimeout(settleTimer);settleTimer=0;layers?.host.remove();layers=null;settling=false};
+  const disposeLayers=()=>{if(settleTimer)window.clearTimeout(settleTimer);settleTimer=0;if(settleFrame)cancelAnimationFrame(settleFrame);settleFrame=0;layers?.host.remove();layers=null;settling=false};
   const reset=()=>{gesture=null;disposeLayers()};
   function update(){
    raf=0;
@@ -109,7 +110,7 @@ export function useSwipeBack(workspaceRef:RefObject<HTMLElement|null>,buttonRef:
    candidate=capture(shell,key());if(frames.length)frames[frames.length-1]=candidate;schedule();
   };
   const start=(event:TouchEvent)=>{
-   if(settling||gesture?.locked)return;
+   if(settling||gesture?.locked||onBarControl(event.target))return;
    // R131 LRP-BOR-4: a page that has just opened is captured now, not on the next frame, so a swipe begun at once counts.
    if(raf){cancelAnimationFrame(raf);update()}
    gesture=null;const touch=event.touches[0],active=latest.current.action,button=latest.current.buttonRef.current;
@@ -147,14 +148,17 @@ export function useSwipeBack(workspaceRef:RefObject<HTMLElement|null>,buttonRef:
    swipeCommit=true;try{button.click()}finally{committing=false;swipeCommit=false}
    // The page changes on the next frame, or a few frames later when the device is busy; a Back that asks first (a dialog) or
    // does not move springs back.
-   const settle=()=>{update();if(key()!==oldKey||modalOpen()||performance.now()-began>300)finish(key()!==oldKey);else requestAnimationFrame(settle)};
-   requestAnimationFrame(settle);
+   const settle=()=>{settleFrame=0;update();if(!settling)return;if(key()!==oldKey||modalOpen()||performance.now()-began>300)finish(key()!==oldKey);else settleFrame=requestAnimationFrame(settle)};
+   settleFrame=requestAnimationFrame(settle);
   };
   const cancel=()=>finish(false);
-  const additional=(event:TouchEvent)=>{if(event.touches.length>1)cancel()};
+  // R246 (owner, lost taps): a new touch, click or swipe on a page that is still settling counts. The settle ends at once: the
+  // layers go, its pending steps stop, and the page now shown is captured before the touch is judged.
+  const endSettle=()=>{if(!settling)return;if(raf)cancelAnimationFrame(raf);disposeLayers();update()};
+  const additional=(event:TouchEvent)=>{if(event.touches.length>1){cancel();endSettle()}};
   const clear=()=>{reset();candidate=null;schedule()};
   const replace=(event:Event)=>{replaceParent=(event as CustomEvent<string>).detail};
-  const freshPointer=()=>{suppressUntil=0};
+  const freshPointer=()=>{suppressUntil=0;endSettle()};
   const observer=new MutationObserver(schedule);observer.observe(shell,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','hidden','value','disabled','aria-busy']});
   shell.addEventListener('click',activation,true);shell.addEventListener('touchstart',start,{passive:false});shell.addEventListener('touchmove',move,{passive:false});shell.addEventListener('touchend',end,{passive:false});shell.addEventListener('touchcancel',cancel,{passive:true});
   shell.addEventListener('pointerdown',freshPointer,true);

@@ -1,5 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {ActionSheet} from './ActionSheet';
+import {useAppUpdateBlock} from './app-update-safety';
 import {Sheet} from './Sheet';
 import {Icon} from './Icon';
 import {igDmUrl} from './ig-group-url';
@@ -28,6 +29,7 @@ export function BorrowerIgAccounts({access,borrowerId,thai,accounts,version,disa
  const [unsettled,setUnsettled]=useState<ReturnType<typeof igCommand>|null>(null),inflight=useRef(false);
  const linked=accounts.filter(row=>row.state==='linked'),pending=accounts.filter(row=>row.state==='pending');
  const blocked=disabled||busy||!!unsettled||!!access.offlineOnly;
+ useAppUpdateBlock(adding||busy||!!unsettled);// a typed account, or a change not settled yet, is not dropped by an app update or the active tab (R246)
  const addButton=useRef<HTMLButtonElement>(null),field=useRef<HTMLInputElement>(null),pendingHeading=useRef<HTMLHeadingElement>(null),sheetError=useRef<HTMLParagraphElement>(null),pageError=useRef<HTMLParagraphElement>(null);
  const returnFocus=useRef(false),pendingFocused=useRef(false);
  // UX-06: the field has the focus as Add Account opens (also the inline sheet from 1051 px, which takes no focus itself).

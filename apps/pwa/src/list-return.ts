@@ -46,7 +46,7 @@ const windowTo=(top:number)=>window.scrollTo(0,top);
 // scroll vertically. A sideways touch (a swipe-back) does not: it is never counted against the restore, and these listeners
 // are passive, so the gesture itself is untouched.
 const TAP=10;
-const MOVES=['pointerdown','touchstart','wheel','keydown'] as const;
+export const MOVES=['pointerdown','touchstart','wheel','keydown'] as const;
 
 export function createListReturn():ListReturn{
  let saved:Snapshot|null=null,frame=0,stopRun:(()=>void)|null=null;

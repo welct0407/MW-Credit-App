@@ -754,8 +754,9 @@ main[data-workspace=management] pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .sync-toast.late-charge-toast { bottom: calc(16px + env(safe-area-inset-bottom)); }
 .sync-toast.late-charge-toast.refused { background: var(--negative-soft); color: var(--negative); }
 .sync-toast.data-check-toast { bottom: 64px; background: var(--negative-soft); color: var(--negative); }
-.sync-toast { position: fixed; z-index: 46; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--positive-soft); color: var(--positive); font-size: var(--type-subhead); box-shadow: 0 2px 8px rgb(0 0 0 / 25%); transition: opacity 150ms; }
-.sync-toast.idle { opacity: 0; pointer-events: none; }
+/* R246: the notices only inform (none holds a control), so a tap on one reaches the row or button under it. */
+.sync-toast { position: fixed; pointer-events: none; z-index: 46; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--positive-soft); color: var(--positive); font-size: var(--type-subhead); box-shadow: 0 2px 8px rgb(0 0 0 / 25%); transition: opacity 150ms; }
+.sync-toast.idle { opacity: 0; }
 .live-shell:has(.live-bottom-nav) .sync-toast { bottom: calc(var(--tab-bar-clearance) + 12px); }
 /* UX-CHK-01: above the bottom navigation the data-check toast still stacks above SyncedToast (one toast line + gap). */
 .live-shell:has(.live-bottom-nav) .sync-toast.data-check-toast { bottom: calc(var(--tab-bar-clearance) + 60px); }

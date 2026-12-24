@@ -10,11 +10,11 @@ import {pushRecord} from './nav-motion';
 /** commandAccess (R104), when the session has one, lets a next projected charge be recorded from the date detail. */
 export function BorrowerUpcoming({access,id,thai,commandAccess}:{access:Pick<CommandAccess,'token'|'authFailure'|'offlineOnly'|'offline'>;id:string;thai:boolean;commandAccess?:CommandAccess}){
  const [summary,setSummary]=useState<UpcomingSummary|null>(null),[detail,setDetail]=useState<UpcomingDetail|null>(null),[selectedDate,setSelectedDate]=useState<string|null>(null),[page,setPage]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState<ReadFailure|null>(null);
- const generation=useRef(0),cursors=useRef<(string|undefined)[]>([undefined]),pending=useRef<AbortController|null>(null),receivedAt=useRef(0);
+ const generation=useRef(0),cursors=useRef<(string|undefined)[]>([undefined]),pending=useRef<AbortController|null>(null),receivedAt=useRef(0),summaryUnread=useRef(false);// R246: a summary read that opening a date cut short: Back reads it again
  const today=()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(type=>parts.find(part=>part.type===type)!.value).join('-')};
  async function load(date:string|null=null,cursor?:string,index=0){
   const current=++generation.current;pending.current?.abort();const controller=new AbortController();pending.current=controller;
-  setBusy(true);setError(null);setSelectedDate(date);if(date!==selectedDate)setDetail(null);
+  if(!date)summaryUnread.current=true;setBusy(true);setError(null);setSelectedDate(date);if(date!==selectedDate)setDetail(null);
   const done=beginRequest();
   try{
    const day=date?summary?.businessDate??today():today(),params=new URLSearchParams({businessDate:day});if(date){params.set('limit','25');if(cursor)params.set('cursor',cursor)}
@@ -25,7 +25,7 @@ export function BorrowerUpcoming({access,id,thai,commandAccess}:{access:Pick<Com
    if(!response.ok||!data.ok){setError({code:data.code??'unavailable',reference:responseReference(response)});return}
    if(data.businessDate!==day){setError({code:'business_date_changed'});return}
    if(date){if(index===0)cursors.current=[undefined];cursors.current[index]=cursor;setPage(index);setDetail(data)}else{setSummary(data);receivedAt.current=performance.now();setPage(0);cursors.current=[undefined]}
-  }catch{if(current===generation.current)setError({code:'unavailable'})}finally{done();if(current===generation.current)setBusy(false)}
+  }catch{if(current===generation.current)setError({code:'unavailable'})}finally{done();if(current===generation.current){if(!date)summaryUnread.current=false;setBusy(false)}}
  }
  // biome-ignore lint/correctness/useExhaustiveDependencies: loads once per borrower id (id is the reset trigger); load is recreated every render and listing it would refetch on every render
  useEffect(()=>{void load();return()=>{generation.current++;pending.current?.abort()}},[id]);
@@ -34,7 +34,7 @@ export function BorrowerUpcoming({access,id,thai,commandAccess}:{access:Pick<Com
  useEffect(()=>{if(busy)return;const readAccess={...access,origin:import.meta.env.VITE_API_ORIGIN},base='/api/borrowers/'+encodeURIComponent(id)+'/upcoming';const stops=[subscribeOfflineDataset<UpcomingSummary>(readAccess,base,value=>{setSummary(value);receivedAt.current=performance.now()})];if(selectedDate){const params=new URLSearchParams({limit:'25',businessDate:summary?.businessDate??today()}),cursor=cursors.current[page];if(cursor)params.set('cursor',cursor);stops.push(subscribeOfflineDataset<UpcomingDetail>(readAccess,base+'/'+encodeURIComponent(selectedDate)+'?'+params,setDetail,undefined,{hold:true}))}return()=>stops.forEach(stop=>{stop()});},[access.offline,id,selectedDate,page,busy,summary?.businessDate]);
  function openDate(date:string){const preview=summary?.businessDate===today()&&performance.now()-receivedAt.current<60000?summary.previews?.find(item=>item.dueDate===date):undefined;if(!preview){void load(date);return}generation.current++;pending.current?.abort();setBusy(false);setError(null);setSelectedDate(date);setDetail(preview);setPage(0);cursors.current=[undefined]}
  function retry(){void load(error?.code==='business_date_changed'||error?.code==='not_found'?null:selectedDate)}
- function back(){generation.current++;pending.current?.abort();setBusy(false);setError(null);setSelectedDate(null);setDetail(null);setPage(0)}
+ function back(){generation.current++;pending.current?.abort();setBusy(false);setError(null);setSelectedDate(null);setDetail(null);setPage(0);if(summaryUnread.current)void load()}
  return <>{busy&&<p role="status">{thai?'กำลังโหลดยอดเรียกเก็บล่วงหน้า…':'Loading upcoming charges…'}</p>}
  {selectedDate&&!detail&&<HeaderBack navigationKey="upcoming-date" type="button" className="secondary-button" aria-label={thai?'กลับไปที่สรุปผู้กู้':'Back to Borrower Summary'} onClick={back}>{thai?'กลับไปที่สรุปผู้กู้':'Back to Borrower Summary'}</HeaderBack>}
  <UpcomingCharges thai={thai} access={commandAccess} borrowerId={id} summary={selectedDate?null:summary} detail={detail} page={page+1} busy={busy} error={error} onDate={openDate} onBack={back} onRefresh={retry} onDetailRefresh={retry} onNext={()=>{if(detail?.nextCursor)void load(selectedDate,detail.nextCursor,page+1)}} onPrevious={page>0?()=>void load(selectedDate,cursors.current[page-1],page-1):undefined}/></>;
