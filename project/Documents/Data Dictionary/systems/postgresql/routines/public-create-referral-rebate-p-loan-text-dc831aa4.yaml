@@ -102,3 +102,10 @@
       \ settlement (REFERRAL_REBATE_V3), except the part a Loan Close with an explicit offset choice offsets to the referrer's\
       \ open loan (R218 V166: no automatic offset). The applied terms are stored on the expense."
     "extension": null
+  "business_rules":
+  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). The profit base leaves out `df10:r:` recoveries: a recovery never raises a rebate."
+"evidence":
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
+    "state": "value"

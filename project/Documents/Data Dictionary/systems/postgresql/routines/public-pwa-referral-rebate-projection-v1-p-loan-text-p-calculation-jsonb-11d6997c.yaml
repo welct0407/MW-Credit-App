@@ -73,3 +73,10 @@
       \ has an open loan, the profit base, the terms (rate, cap, custom) and owedBefore (the referrer's pending rebates now);\
       \ null when none. Read only."
     "extension": null
+  "business_rules":
+  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). The profit base leaves out `df10:r:` recoveries, as create_referral_rebate."
+"evidence":
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
+    "state": "value"

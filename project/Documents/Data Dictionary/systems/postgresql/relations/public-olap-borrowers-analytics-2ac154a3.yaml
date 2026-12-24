@@ -2282,3 +2282,12 @@
     "referenced_schema": "public"
     "referenced_relation": "olap_repayments_analytics"
     "referenced_column": "Ref Loans"
+  "business_rules":
+  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Appended last: \"Interest Received Gross\" = gross profit (interest + late charges received, without loss pairs `df10:` and recoveries `df10:r:`); \"Principal Written Off\" = principal of the loss pairs; \"Principal Recovered\" = principal paid back on losses (`df10:r:` rows); \"Net Profit\" = \"Interest Received Gross\" - \"Principal Written Off\" + \"Principal Recovered\" (equals \"Total Interest Earned\", which stays signed and net)."
+  - "Meaning changes: \"Lifetime On Time Rate\" and \"Recent 30D On Time Rate\" divide as numerics (they returned only 0 or 1; matrix scores are unchanged); \"Projected Monthly Profit Contribution\" is before write-offs (borrowers add up to olap_portfolio_summary \"Projected Monthly Profit\"); \"Closed Loan Principle\" is the original principal of closed loans only and \"Return on Closed Loans\" is the interest of closed loans over it; the 30-day, 10-day and month profit leave out loss pairs and recoveries; \"Overdue Count\" leaves `df10:` rows out."
+  - "A `df10:` row has no collection reference in olap_charges_analytics, so a borrower who paid everything on a partly written-off loan is no longer Overdue; a charge a write-off keeps, and its unpaid amount, still counts. A recovery row is no charge, due date, accrued interest or on-time count."
+"evidence":
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
+    "state": "value"

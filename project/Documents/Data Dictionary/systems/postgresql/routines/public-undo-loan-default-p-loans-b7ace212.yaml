@@ -107,3 +107,10 @@
     "acl": "{=X/postgres,postgres=X/postgres,mw_app_prod=X/postgres}"
     "comment": null
     "extension": null
+  "business_rules":
+  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Never picks a `df10:r:` row as the loss to undo; refuses to undo a posted loss while the loan holds any recovery ('Default loss has a recovery; delete the payment first', mapped to P5B05 dependency_conflict by pwa_apply_loan_source_v2)."
+"evidence":
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
+    "state": "value"

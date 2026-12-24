@@ -12775,6 +12775,16 @@
       "lookup": []
     },
     {
+      "file": "systems/postgresql/routines/public-pwa-notify-badge-v1-delivery-uuid-generation-bigint-9a863a3b.yaml",
+      "system": "postgresql",
+      "component": "loan_manager_prod",
+      "kind": "routine",
+      "name": "public.pwa_notify_badge_v1(delivery uuid, generation bigint)",
+      "scope": "production",
+      "status": "documented",
+      "lookup": []
+    },
+    {
       "file": "systems/postgresql/routines/public-pwa-notify-candidates-v1-batch-limit-integer-93222a95.yaml",
       "system": "postgresql",
       "component": "loan_manager_prod",

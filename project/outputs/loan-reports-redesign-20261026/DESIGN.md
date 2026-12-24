@@ -43,7 +43,7 @@ Metabase renders one column below about 760 px: every card full width, in grid o
 
 | Id | Name | Type | Default | Replaces on dashboard 3 | Values |
 | --- | --- | --- | --- | --- | --- |
-| `period` | Period | date/all-options | past30days | overview-trend-period, review-position-trend, review-performance, bp-period, bd-period |  |
+| `period` | Period | date/all-options | past29days~ | overview-trend-period, review-position-trend, review-performance, bp-period, bd-period |  |
 | `statement-period` | Statement period | date/all-options | thismonth | review-income, review-flow, pt-period |  |
 | `position-date` | Date | date/all-options | today | review-position |  |
 | `account` | Account | string/= | ['__ALL__'] | review-account | card 199 |
@@ -74,7 +74,7 @@ Metabase renders one column below about 760 px: every card full width, in grid o
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `today.principal-smart` | Principal at work · change over the period | smartscalar | q62 | model 74 Daily Performance | period | MBQL on model 74: Outstanding Principal (max) by Date, filtered by Period on Date. Smart scalar shows the latest completed-day value and the change against the first date in the period (29 periods ago on the default 30-day Period). Whole baht. | Latest value equals question 62's last completed day; first value equals its first day (built, verified). |
 | `today.realization` | Interest this month · received of projection | progress | q52 | model 73 Portfolio Overview | none | Progress bar from model 73: Received = Realized Profit MTD against the goal Projection = Projected Monthly Profit (goal read from the column); the amount sits on the bar and "Goal <projection>" beneath it. Whole baht. | Received equals question 51; Projection equals question 52; Received ÷ Projection equals model 73 Forecast Realization. |
-| `today.collection-rate` | Today's charges · paid of due | progress | q252 | model 73 Portfolio Overview | none | Progress bar from model 73: Paid = Amount Collected Today (charges dated today that are paid, not receipts) against the goal Due = Amount Due Today; the amount sits on the bar and "Goal <due>" beneath it. Placed on Today only; Collection shows the same share as question 252. | Paid equals model 73 Amount Collected Today; Due equals Amount Due Today; Paid ÷ Due equals Amount Collection Rate Today. |
+| `today.collection-rate` | Today's dues · paid of due | progress | q252 | model 73 Portfolio Overview | none | Progress bar from model 77, the app's Today's dues rule (R227 B1): borrowers Not Paid, Partially Paid or Fully Paid; Paid = received today, Due = received today + left; the amount sits on the bar and "Goal <due>" beneath it. Placed on Today only; Collection shows the same share as question 252. | Paid ÷ Due equals question 252 and the app's Today's dues. |
 | `today.attention` | Needs attention · strip | table | q240 | models 162 Collection Status Summary and 77 Collection Worklist; views of questions 254 and 270 | none | One row per attention item with people and baht: 🟣 Overdue (count from model 162 as question 240, amount as question 254), 🔴 Not paid (model 162 count as 242, amount left), 🟠 Partially paid (model 162 as 244, amount left), Modified plans (question 270). Columns Item, People, Amount ฿, Opens (kept in the SQL, hidden: the Item link and the title already say rows open pages), Tab and Tint (hidden; Tint drives an even row tint). The installer substitutes __TAB_COLLECTION__ and __TAB_HEALTH__ with the proposed tab ids and sets the Item column click behaviour to the link template https://reports.mw-credit.com/dashboard/<dashboard>?tab={{Tab}}. Replaces six chips with one card. | People: rows 1–3 equal questions 240, 242, 244; row 4 equals 270. Amount: row 1 equals 254; rows 2–3 equal model 162 Amount Remaining for the status (also the sum of the lane's Left column). |
 | `today.principal-top4` | Principal by borrower · top four + others | row | q60 | model 72 Borrower Performance | none | Native on model 72: borrowers with Principal Rank ≤ 4 named, the rest summed as "Others (n)" (n counts borrowers with principal above zero). Same total as question 60, four bars instead of ten. | Sum of the five bars equals the sum of question 60's bars; the four named bars equal question 60's first four. |
 | `today.interest-top4` | Interest · past 30 days by borrower · top four + others | row | q61 | model 72 Borrower Performance | none | Native on model 72 with question 61's filter (Payments 30D > 0): Profit Rank ≤ 4 named, the rest summed as "Others (n)". Same total as question 61. | Sum of the five bars equals the sum of question 61's bars; the four named bars equal question 61's first four. |
@@ -83,16 +83,16 @@ Metabase renders one column below about 760 px: every card full width, in grid o
 | `cash.principal-selected` | Principal outstanding · selected date | scalar | q207 | snippet 4 Cash position source routing (models 205, 73) | position-date | Native, same routing as question 207, selecting Outstanding Principal. | Today equals question 48; a past date equals model 205 (built, verified). |
 | `cash.holders-signed` | Net cash by holder · positive and negative | bar | q210 | snippet 4 Cash position source routing (same query as question 210) | position-date | Question 210's query wrapped: Net Cash Balance split into Positive (zero or more) and Negative (below zero) columns, stacked so each holder shows one bar, blue above zero and red below; no legend, values shown. Template tags copied; maps `position-date` as 210 maps review-position. | Per holder, Positive or Negative equals question 210's Net Cash Balance for the same Date (the other blank). |
 | `income.expenses` | Expenses · statement period (negative) | scalar | q169 | snippet 2 Income statement period | statement-period | Question 169's query as a negative amount (-abs("Operating Expenses")), so the band reads "Income + Expenses + Write-offs = Net profit" with costs negative. Copies 169's template tags (statement_period, #186, snippet 2) and mapping. | Equals −\|question 169\| for the same Statement period; 168 + this + income.writeoffs equals 170. |
-| `income.writeoffs` | Principal write-offs · statement period (negative) | scalar | q169 | snippet 2 Income statement period | statement-period | Question 169's template tags (statement_period, #186, snippet 2) and mapping, selecting the snippet's "Principal Write-offs" (the df10: principal write-offs of the period, R116 V128) as a negative amount (-abs), so the band reads "Income + Expenses + Write-offs = Net profit". | Equals −\|the dashboard 3 write-off question of Refine-WriteOffSegregation.mjs\| for the same Statement period. |
+| `income.writeoffs` | Principal write-offs · statement period (negative) | scalar | q169 | snippet 2 Income statement period | statement-period | Question 169's template tags (statement_period, #186, snippet 2) and mapping, selecting the snippet's "Principal Write-offs" (the df10: principal write-offs of the period, R116 V128) as a negative amount (less recoveries), so the band reads "Income + Expenses + Write-offs = Net profit". | Equals −\|the dashboard 3 write-off question of Refine-WriteOffSegregation.mjs\| for the same Statement period. |
 | `income.latecharges` | Late charges received · statement period | scalar | q168 | snippet 2 Income statement period | statement-period | Question 168's template tags (statement_period, #186, snippet 2) and mapping, selecting the snippet's "Late Charges Received" (R118 V132): the late part of the period's income, a memo that is not added again. | Equals the dashboard 3 late-charge question of Refine-LateCharges.mjs for the same Statement period. |
 | `income.expense-detail-desc` | Expense detail · newest first | table | q212 | snippet 2 Income statement period (same query as question 212) | statement-period | Question 212's query wrapped: Expenses as −\|amount\| (costs negative on the Income tab, 9 Nov 2026), ordered by Expense Date DESC, Expense ID DESC. Template tags, column formats and the column set (Expense ID hidden) copied; maps `statement-period` as 212 maps review-income. | Same rows as question 212 for the same Statement period (Expenses negated), in exactly the reverse order. |
 | `income.expense-categories-signed` | Expenses by category · statement period (negative) | row | q178 | snippet 2 Income statement period (same query as question 178) | statement-period | Question 178's query wrapped: Expense Category and −\|Expenses\|, largest cost first; red bars to the left of zero. Template tags copied; maps `statement-period` as 178 maps review-income. | Same categories as question 178 for the same Statement period, each amount −\|178's\|. |
-| `income.vs-previous` | This period and the previous period | table | q168 | snippet 2 Income statement period (model 186 Income Events) | statement-period | Native: for the selected statement period (end clamped to today) and the same days last month (each end − 1 month, clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, the rule of the Compare tab), one row per measure (Income, Expenses, Write-offs, Net profit, Net profit per day; R116) with This period, Previous period, Change and Change %. Costs are negative (9 Nov 2026): Expenses and Write-offs are −\|sum\|, Net profit = Income + Expenses + Write-offs; Change = this − previous, Change % = Change ÷ \|previous\| (blank when previous is 0). A side that starts before the reporting calendar (2026-08-01) or in the future is blank. Whole baht, one-decimal percent. Cells of the four amount columns: negative red, positive green. | This period equals 168, −\|169\|, −\|write-offs\|, 170, 171; Income + Expenses + Write-offs = Net profit in both periods; previous equals them for the same days last month; Expenses, Write-offs and Net profit equal compare.table (signed) for the same range. |
+| `income.vs-previous` | This period and the previous period | table | q168 | snippet 2 Income statement period (model 186 Income Events) | statement-period | Native: for the selected statement period (end clamped to today) and the same days last month (each end − 1 month, clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, the rule of the Compare tab), one row per measure (Income, Expenses, Write-offs, Net profit, Net profit per day; R116) with This period, Previous period, Change and Change %. Costs are negative (9 Nov 2026): Expenses is −\|sum\|, Write-offs is −(losses less recoveries), Net profit = Income + Expenses + Write-offs; Change = this − previous, Change % = Change ÷ \|previous\| (blank when previous is 0). A side that starts before the reporting calendar (2026-08-01) or in the future is blank. Whole baht, one-decimal percent. Cells of the four amount columns: negative red, positive green. | This period equals 168, −\|169\|, −\|write-offs\|, 170, 171; Income + Expenses + Write-offs = Net profit in both periods; previous equals them for the same days last month; Expenses, Write-offs and Net profit equal compare.table (signed) for the same range. |
 | `income.monthly` | Monthly income, expenses, write-offs and net profit | combo | q213 | model 186 Income Events | none | MBQL on model 186 by Date month (R116), the previous five complete months plus the current month (partial): sum Income, −sum Expenses, −sum Principal Write-offs (costs negative, 9 Nov 2026) as side-by-side bars, each labelled (costs below zero), and Net profit = sum (Income − Expenses − Principal Write-offs) as an unlabelled line with markers (UX-IN-04: stacked cost segments were too thin to label and reversed the legend). One shared y-axis. | Each month equals the model 186 month sums with Expenses and Write-offs negated (built, verified). |
 | `income.daily-signed` | Daily income and expenses · snapshots (costs negative) | bar | q213 | model 205 Daily Cash Snapshots (same query as question 213) | statement-period | Question 213's query wrapped: Date, Income and −\|Expenses\| per completed day, stacked so income rises in green and expenses fall in red. Template tags copied; maps `statement-period` as 213 maps review-income. | Same dates as question 213 for the same Statement period; Income equal, Expenses equal to −\|213 Expenses\|. |
 | `cashflow.by-type-row` | Cash movement by transaction type · waterfall | waterfall | q203 | snippet 3 Cashflow statement period (same query as question 203) | statement-period, account | Question 203's query wrapped: Transaction Type and Net Movement, TOTAL row and zero-net rows removed, increases first then decreases, each by size (ORDER BY Net Movement < 0, abs(Net Movement) DESC). Waterfall: increases green, decreases red, the total bar (the period's net movement) blue. | Rows equal question 203's Net Movement without TOTAL and zero rows, for three period/account cases; the sum equals 203's TOTAL. |
 | `cashflow.transactions-desc` | Transactions · newest first | table | q196 | snippet 3 Cashflow statement period (same query as question 196) | statement-period, account | Question 196's query with every ORDER BY key descending (Date, Posted At, Ledger ID, Entry ID), so the newest transaction is first; Balance After is unchanged per row. Template tags, column formats and Money In / Money Out tints copied; maps `statement-period` and `account` as 196 maps review-flow and review-account. | Same rows as question 196 for the same filters, in exactly the reverse order. |
-| `perf.vs-previous` | This period and the previous period | table | q217 | models 71 Repayment Ledger and 70 Loan Book (pattern of questions 217–219) | period | Native: for the selected Period (end clamped to today) and the same days last month (each end − 1 month, clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, the rule of the Compare tab), one row per measure: Gross interest, Principal issued, Loans issued, Principal returned and Net principal deployed (issued − returned), with This period, Previous period, Change and Change % (Change ÷ \|previous\|, blank when previous is 0). A side before 2026-08-01 or in the future is blank. | Rows 1–3 equal 217–219 (built, verified); row 5 equals question 234 for the same Period; both columns equal compare.table This and Compare for the same Period. |
+| `perf.vs-previous` | This period and the previous period | table | q217 | models 71 Repayment Ledger and 70 Loan Book (pattern of questions 217–219) | period | Native: for the selected Period (end clamped to today) and the same days last month (each end − 1 month, clamped to the month end; a whole calendar month against the whole previous month; 16 Dec 2026, the rule of the Compare tab), one row per measure: Gross profit, Principal issued, Loans issued, Principal returned and Net principal deployed (issued − returned), with This period, Previous period, Change and Change % (Change ÷ \|previous\|, blank when previous is 0). A side before 2026-08-01 or in the future is blank. | Rows 1–3 equal 217–219 (built, verified); row 5 equals question 234 for the same Period; both columns equal compare.table This and Compare for the same Period. |
 | `borrowers.principal-top5` | Principal outstanding by borrower · top five + others | row | q285 | view reporting_borrower_directory_v1 (same query as question 285) | population | Question 285's query with rank<=10 changed to rank<=5 (both occurrences) and the label 'Others' replaced by 'Others ('\|\|(SELECT count(*) FROM ranked WHERE rank>5 AND coalesce(outstanding_principal,0)<>0)\|\|')' (n counts only borrowers with a non-zero amount). Template tag population copied verbatim; maps `population` as 285 maps bp-population. | Sum of bars equals the sum of question 285's bars; the five named bars equal 285's first five, for two Population values. |
 | `borrowers.interest-top5` | Interest received · period by borrower · top five + others | row | q286 | function reporting_borrower_period_v1 (same query as question 286) | period, population | Question 286's query with the same two edits as borrowers.principal-top5, the count being (SELECT count(*) FROM ranked WHERE rank>5 AND coalesce(interest_received,0)<>0). Template tags period and population copied verbatim; maps `period` and `population` as 286 maps bp-period and bp-population. | Sum of bars equals the sum of question 286's bars; named bars equal 286's first five, for two Periods. |
 | `collection.people` | People paid today · x of n | scalar | q239 | model 162 Collection Status Summary | none | Text scalar "<fully paid> of <people with a status today> paid" from model 162 Borrower Count. Replaces the percent card 239 with the prototype's wording. | First number equals question 246; first ÷ second equals question 239. |
@@ -105,12 +105,12 @@ Metabase renders one column below about 760 px: every card full width, in grid o
 | `partners.statement` | Partner positions · statement | table | q330 | model 318 Partners · position source (same query as question 330) | partner | Question 330's query as a CTE, unpivoted to (Measure, Partner, Amount ฿) for the five statement measures Net capital, Net earned to date, Completed payouts, Pending settlements, Net available; shown pivoted (measures as rows, partners as columns) with table.pivot. Template tags partner and #318 copied; maps `partner` as 330 maps pt-partner. If table.pivot does not render for a native result on this version, the fallback is question 330 reused with columns limited to Partner and the five measures. | Every (Measure, Partner) cell equals the matching column of question 330 for the same Partner filter. |
 | `partners.capital-share-row` | Capital share · full pool | row | q331 | model 318 Partners · position source (same query as question 331) | partner | Question 331's query with Capital share % (each row's share of the rows) as the plotted value. | Rows equal question 331 (built, verified). |
 | `compare.range` | Compare · ranges | table | q217 | public.reporting_statement_calendar; public.reporting_daily_snapshot | period, compare-to, compare-range | One row: the This and Compare ranges actually used (always printed), the day count of each, the Compare to mode and a Status: "Period still open" when This ends today, and why a side is blank (non-continuous, future, before the reporting calendar, missing Custom range, missing end-of-day snapshot). | Ranges follow COMPARE_RANGES; checked by the dry-run cases. |
-| `compare.collections` | Collections · this and compare | smartscalar | q217 | model 71 Repayment Ledger (posting basis) | period, compare-to, compare-range | Interest Paid + Principal Paid on model 71 by Payment Date for This and Compare; includes rebate offsets and net-offs. | This equals the Gross interest + Principal returned rows of compare.table. |
-| `compare.interest` | Gross interest · this and compare | smartscalar | q217 | model 71 Repayment Ledger (as question 217) | period, compare-to, compare-range | Interest Paid on model 71 by Payment Date for This and Compare. | Equals the Gross interest row of compare.table; This equals question 217 for the same Period. |
+| `compare.collections` | Collections · this and compare | smartscalar | q217 | model 71 Repayment Ledger (posting basis) | period, compare-to, compare-range | Gross Profit (interest + late charges) + Principal Paid on model 71 by Payment Date for This and Compare; includes rebate offsets and net-offs. | This equals the Gross profit + Principal returned rows of compare.table. |
+| `compare.interest` | Gross interest · this and compare | smartscalar | q217 | model 71 Repayment Ledger (as question 217) | period, compare-to, compare-range | Gross Profit (interest + late charges) on model 71 by Payment Date for This and Compare. | Equals the Gross profit row of compare.table; This equals question 217 for the same Period. |
 | `compare.disbursed` | Principal issued · this and compare | smartscalar | q217 | model 70 Loan Book (as question 218) | period, compare-to, compare-range | Principal Amount on model 70 by Loan Date for This and Compare. | Equals the Principal issued row of compare.table; This equals question 218 for the same Period. |
 | `compare.overdue` | Overdue (as now recorded) · this and compare | smartscalar | q217 | olap_charges_analytics and olap_repayments_analytics (rule of reporting_charge_payment_health_v1) | period, compare-to, compare-range | Overdue at the end of This and of Compare, rebuilt with the charge-health rule; colours switched (a rise is red). | Equals the Overdue row of compare.table; at today equals the overdue total of reporting_charge_payment_health_v1. |
-| `compare.table` | Compare · this period and the comparison | table | q217 | models 70 Loan Book, 71 Repayment Ledger, 186 Income Events; reporting_cash_period (snippet 3); reporting_daily_snapshot; charge-health rule | period, compare-to, compare-range | One row per measure in three groups (hidden Group column): Flows (Gross interest, Late charges, Principal issued, Loans issued, Principal returned, Net principal deployed, Loans closed, Expenses, Write-offs, Net profit), Cash (Cash in, Cash out, Net cash movement; gross, All accounts) and End of period (Outstanding principal, Active loans, Active borrowers, Overdue (as now recorded)). Columns Measure, Change % (Change ÷ \|Compare\|, blank when Compare is 0 or blank), This, Compare, Change, Effect (🟢 Better / 🔴 Worse / ⚪ Same by the measure's good direction; blank for measures without one unless equal). Costs are positive amounts. | This: Gross interest, Principal issued and Loans issued equal questions 217-219 for the same Period; Income, Expenses and Write-offs reconcile to question 384 rows on the same range; Cash in/out equal reporting_cash_period(__ALL__); positions at a past end equal reporting_daily_snapshot, at today models 73 and 70; Overdue at today equals the charge-health view. |
-| `compare.pace` | Compare · cumulative collections pace | line | q217 | model 71 Repayment Ledger | period, compare-to, compare-range | Cumulative Interest Paid + Principal Paid (model 71) by day number of each range: This (to today) and Compare as two lines. | Last This point equals compare.collections This; last Compare point equals its Compare. |
+| `compare.table` | Compare · this period and the comparison | table | q217 | models 70 Loan Book, 71 Repayment Ledger, 186 Income Events; reporting_cash_period (snippet 3); reporting_daily_snapshot; charge-health rule | period, compare-to, compare-range | One row per measure in three groups (hidden Group column): Flows (Gross profit, of which late charges, Principal issued, Loans issued, Principal returned, Net principal deployed, Loans closed, Expenses, Write-offs, Net profit), Cash (Cash in, Cash out, Net cash movement; gross, All accounts) and End of period (Outstanding principal, Active loans, Active borrowers, Overdue (as now recorded)). Columns Measure, Change % (Change ÷ \|Compare\|, blank when Compare is 0 or blank), This, Compare, Change, Effect (🟢 Better / 🔴 Worse / ⚪ Same by the measure's good direction; blank for measures without one unless equal). Costs are positive amounts. | This: Gross profit, Principal issued and Loans issued equal questions 217-219 for the same Period; Income, Expenses and Write-offs reconcile to question 384 rows on the same range; Cash in/out equal reporting_cash_period(__ALL__); positions at a past end equal reporting_daily_snapshot, at today models 73 and 70; Overdue at today equals the charge-health view. |
+| `compare.pace` | Compare · cumulative collections pace | line | q217 | model 71 Repayment Ledger | period, compare-to, compare-range | Cumulative Gross Profit + Principal Paid (model 71) by day number of each range: This (to today) and Compare as two lines. | Last This point equals compare.collections This; last Compare point equals its Compare. |
 
 ### 1 · Today (`today`)
 
@@ -122,20 +122,20 @@ The first page every day: cash available, principal at work, interest this month
 | --- | --- | --- | --- | --- | --- |
 | 0/0 | 18×2 | text card | **Today** · live on refresh · trends from completed-day snapshots. | vs text.align_vertical=top |  |
 | 0/18 | 6×2 | reuse q257 | As of · Bangkok |  |  |
-| 2/0 | 6×3 | reuse q49 | Cash available |  |  |
+| 2/0 | 6×3 | reuse q49 | Available cash pool |  |  |
 | 2/6 | 6×3 | new `today.principal-smart` | Principal at work |  |  |
 | 2/12 | 6×3 | reuse q51 | Interest this month |  |  |
 | 2/18 | 6×3 | reuse q237 | Collected today |  |  |
 | 5/0 | 6×3 | reuse q50 | Expected interest · per day |  |  |
 | 5/6 | 6×3 | reuse q56 | Profit growth · 7 days |  |  |
-| 5/12 | 6×3 | new `today.realization` | Interest · of projection ฿ |  |  |
-| 5/18 | 6×3 | new `today.collection-rate` | Today's charges · paid ฿ |  |  |
+| 5/12 | 6×3 | new `today.realization` | Gross profit · of projection ฿ |  |  |
+| 5/18 | 6×3 | new `today.collection-rate` | Today's dues · paid ฿ |  |  |
 | 8/0 | 24×6 | new `today.attention` | Needs attention · rows open pages |  |  |
 | 14/0 | 12×7 | new `today.principal-vs-pool` | Principal at work · daily close |  | dynamic reference: total cash pool as a dashed line instead of the static 120,000 goal; value labels off |
 | 14/12 | 12×7 | reuse q222 | Daily gross interest · 7-day average | vs graph.show_goal=True, graph.goal_value=10000, graph.goal_label=Daily interest goal 10,000, graph.show_values=False | goal line = daily interest goal 10,000; value labels off so they do not collide with the goal label |
 | 21/0 | 12×7 | new `today.principal-top4` | Principal by borrower · top 4 + others |  |  |
-| 21/12 | 12×7 | new `today.interest-top4` | Interest 30d by borrower · top 4 + rest |  |  |
-| 28/0 | 24×2 | text card | Profit = gross interest before expenses · definitions in card descriptions. | vs text.align_vertical=top |  |
+| 21/12 | 12×7 | new `today.interest-top4` | Gross profit 30d by borrower · top 4 + rest |  |  |
+| 28/0 | 24×2 | text card | Gross profit = interest + late charges, before expenses and write-offs. | vs text.align_vertical=top |  |
 
 Dropped from dashboard 3 (or replaced by a new question): q47, q52, q54, q55, q57, q58, q59, q62, q63, q64, q68, q60, q61, q240, q254, q242, q244, q270, q251 (the saved questions are kept; nothing is deleted).
 
@@ -153,7 +153,7 @@ Where the money is on a chosen date: pool, principal, lending capital and net ca
 | 0/0 | 24×2 | text card | **Cash position** · Date = today is live, a past date is the snapshot. | vs text.align_vertical=top |  |
 | 2/0 | 6×3 | new `cash.pool-selected` | Total cash pool |  |  |
 | 2/6 | 6×3 | new `cash.principal-selected` | Principal outstanding |  |  |
-| 2/12 | 6×3 | reuse q207 | Remaining lending capital |  |  |
+| 2/12 | 6×3 | reuse q207 | Available cash pool |  |  |
 | 2/18 | 6×3 | reuse q208 | Net cash balance |  |  |
 | 5/0 | 8×6 | reuse q68 | Capital deployed · live |  |  |
 | 5/8 | 16×6 | new `cash.holders-signed` | Net cash by holder · selected date | vs legend.is_reversed=False | UX-CP-01: v0.63 has no legend toggle, so the legend stays; it reads Positive, Negative |
@@ -174,10 +174,10 @@ Income − expenses = net profit for the statement period, compared with the pre
 
 | Row/col | Size | Source | Title on the page | Placement settings | Notes |
 | --- | --- | --- | --- | --- | --- |
-| 0/0 | 24×2 | text card | Net profit = Income + Expenses + Write-offs (costs negative). | vs text.align_vertical=top |  |
+| 0/0 | 24×2 | text card | Net profit = Income + Expenses + Write-offs less recoveries. | vs text.align_vertical=top |  |
 | 2/0 | 6×3 | reuse q168 | Income |  |  |
 | 2/6 | 6×3 | new `income.expenses` | + Expenses | vs scalar.segments=[{'min': -1000000000000, 'max': 0, 'color': '#D1495B', 'label': ''}] |  |
-| 2/12 | 6×3 | new `income.writeoffs` | + Write-offs | vs scalar.segments=[{'min': -1000000000000, 'max': 0, 'color': '#D1495B', 'label': ''}] |  |
+| 2/12 | 6×3 | new `income.writeoffs` | + Write-offs less recoveries | vs scalar.segments=[{'min': -1000000000000, 'max': 0, 'color': '#D1495B', 'label': ''}] |  |
 | 2/18 | 6×3 | reuse q170 | = Net profit |  |  |
 | 5/0 | 16×6 | new `income.vs-previous` | This period and the previous period |  | height fits the five measure rows |
 | 5/16 | 8×3 | reuse q171 | Net profit per day · calendar days |  |  |
@@ -227,7 +227,7 @@ Lending results for the period: interest, principal issued and returned, loans i
 | Row/col | Size | Source | Title on the page | Placement settings | Notes |
 | --- | --- | --- | --- | --- | --- |
 | 0/0 | 24×2 | text card | **Performance** · totals live · trends from snapshots · Period sets dates. | vs text.align_vertical=top |  |
-| 2/0 | 6×3 | reuse q217 | Gross interest |  |  |
+| 2/0 | 6×3 | reuse q217 | Gross profit |  |  |
 | 2/6 | 6×3 | reuse q218 | Principal issued |  |  |
 | 2/12 | 6×3 | reuse q219 | Loans issued |  |  |
 | 2/18 | 6×3 | reuse q235 | Loan-cohort return |  |  |
@@ -235,7 +235,7 @@ Lending results for the period: interest, principal issued and returned, loans i
 | 12/0 | 12×7 | reuse q223 | Principal issued and returned · daily |  |  |
 | 12/12 | 12×7 | reuse q222 | Daily gross interest · 7-day average | vs graph.show_goal=True, graph.goal_value=10000, graph.goal_label=Daily interest goal 10,000, graph.show_values=False |  |
 | 19/0 | 24×1 | heading card | Lending volume |  |  |
-| 20/0 | 8×6 | reuse q220 | Gross interest by loan type |  |  |
+| 20/0 | 8×6 | reuse q220 | Gross profit by loan type |  |  |
 | 20/8 | 8×6 | reuse q224 | Loans issued per day |  |  |
 | 20/16 | 8×6 | reuse q225 | Average loan size · per week |  |  |
 | 26/0 | 24×1 | heading card | Returns |  |  |
@@ -261,7 +261,7 @@ The selected Period against the same days last month (or the previous period of 
 | --- | --- | --- | --- | --- | --- |
 | 0/0 | 24×3 | new `compare.range` | Ranges compared |  |  |
 | 3/0 | 6×3 | new `compare.collections` | Collections |  |  |
-| 3/6 | 6×3 | new `compare.interest` | Gross interest |  |  |
+| 3/6 | 6×3 | new `compare.interest` | Gross profit |  |  |
 | 3/12 | 6×3 | new `compare.disbursed` | Disbursed |  |  |
 | 3/18 | 6×3 | new `compare.overdue` | Overdue · period end |  |  |
 | 6/0 | 24×11 | new `compare.table` | This period and the comparison |  | seventeen rows in three groups; height fits them without scrolling at 1440 px |
@@ -287,9 +287,9 @@ Who holds the principal and who pays the interest, lifetime returns, concentrati
 | 2/0 | 6×3 | reuse q278 | Active borrowers |  |  |
 | 2/6 | 6×3 | reuse q279 | Active loans |  |  |
 | 2/12 | 6×3 | reuse q280 | Principal outstanding |  |  |
-| 2/18 | 6×3 | reuse q281 | Interest received · period |  |  |
+| 2/18 | 6×3 | reuse q281 | Gross profit · period |  |  |
 | 5/0 | 8×8 | new `borrowers.principal-top5` | Principal outstanding · top 5 + others | filters population |  |
-| 5/8 | 8×8 | new `borrowers.interest-top5` | Interest · period · top 5 + others |  |  |
+| 5/8 | 8×8 | new `borrowers.interest-top5` | Gross profit · period · top 5 + others |  |  |
 | 5/16 | 8×8 | reuse q314 | Lifetime return · top 8 |  |  |
 | 13/0 | 24×1 | heading card | Concentration & ageing |  |  |
 | 14/0 | 6×3 | reuse q110 | Top three concentration |  |  |
@@ -300,9 +300,9 @@ Who holds the principal and who pays the interest, lifetime returns, concentrati
 | 20/12 | 12×6 | reuse q116 | Borrower risk · excl. largest exposure |  |  |
 | 26/0 | 24×11 | reuse q289 | Borrower comparison · names open Detail | vs table.column_widths=[104, 150], column_settings={'["name", "BCG Matrix category"]': {'column_title': 'Category'}}; columns Borrower › BCG Matrix category › Current health › Active loans › Principal ฿ › Interest ฿ › Lifetime interest return › Last payment; hide Borrower ID, Period start, Period end, Principal share | category and health columns first; Principal share hidden so the eight leading columns fit at 1440 px; sorted by principal (saved order) |
 | 37/0 | 24×1 | heading card | Activity over time |  |  |
-| 38/0 | 12×7 | reuse q287 | Interest over time · top 5 + others |  |  |
+| 38/0 | 12×7 | reuse q287 | Gross profit over time · top 5 + others |  |  |
 | 38/12 | 12×7 | reuse q288 | First and repeat loans · weekly | vs  | short legend labels so the phone legend is not clipped; keys are the series names (COLUMN_n if the placement is visualizer-format) |
-| 45/0 | 24×2 | text card | Gross interest before expenses · categories from Borrower Health. | vs text.align_vertical=top |  |
+| 45/0 | 24×2 | text card | Gross profit = interest + late charges, before expenses and write-offs. | vs text.align_vertical=top |  |
 
 Dropped from dashboard 3 (or replaced by a new question): q282, q283, q284, q311, q312, q313, q315, q48, q81, q112, q113, q118, q285, q286 (the saved questions are kept; nothing is deleted).
 
@@ -370,12 +370,12 @@ One borrower: profile, current and lifetime position, charge lights, activity in
 | 17/16 | 8×3 | reuse q377 | Return on closed loans |  |  |
 | 20/0 | 24×5 | reuse q369 | Last seven charge dates |  |  |
 | 25/0 | 24×1 | heading card | Activity · selected period |  |  |
-| 26/0 | 6×3 | reuse q296 | Interest received ฿ |  |  |
+| 26/0 | 6×3 | reuse q296 | Gross profit ฿ |  |  |
 | 26/6 | 6×3 | reuse q297 | Principal issued ฿ |  |  |
 | 26/12 | 6×3 | reuse q298 | Principal returned ฿ |  |  |
 | 26/18 | 6×3 | reuse q299 | Loans issued |  |  |
 | 29/0 | 12×7 | reuse q301 | Principal issued and returned |  |  |
-| 29/12 | 12×7 | reuse q302 | Interest received over time |  |  |
+| 29/12 | 12×7 | reuse q302 | Gross profit over time |  |  |
 | 36/0 | 24×8 | reuse q303 | Active loans and recorded next plan |  |  |
 | 44/0 | 24×7 | reuse q308 | All current overdue obligations |  |  |
 | 51/0 | 24×8 | reuse q305 | Loan history · lifetime |  |  |
@@ -407,7 +407,7 @@ Today's collection board: progress, the four status lanes, the detail table and 
 | 2/0 | 6×3 | reuse q237 | Collected today |  |  |
 | 2/6 | 6×3 | reuse q238 | Left to collect |  |  |
 | 2/12 | 6×3 | new `collection.people` | People paid today |  |  |
-| 2/18 | 6×3 | reuse q252 | Today's charges · paid % |  |  |
+| 2/18 | 6×3 | reuse q252 | Today's dues · paid % |  |  |
 | 5/0 | 24×6 | new `collection.board` | Board · people and baht per lane |  |  |
 | 11/0 | 5×9 | new `collection.lane-not-paid` | 🔴 Not paid |  | Due ฿ · Left ฿, sorted by amount left |
 | 11/5 | 5×9 | new `collection.lane-partial` | 🟠 Partially paid |  | Received ฿ · Left ฿, sorted by amount left |
@@ -416,7 +416,7 @@ Today's collection board: progress, the four status lanes, the detail table and 
 | 11/20 | 4×9 | new `collection.lane-paid` | 🟢 Fully paid |  | Received ฿ · Due ฿, sorted by received |
 | 20/0 | 24×10 | reuse q248 | Collection detail · filters apply here | columns Borrower › Daily Collection Status › Amount Remaining › Amount Due › Amount Collected › Receipts Today › Overdue Amount; hide Borrower ID |  |
 | 30/0 | 24×3 | reuse q249 | Charges dated today · not board balances |  |  |
-| 33/0 | 24×6 | reuse q64 | Overdue charges · completed days | filters none |  |
+| 33/0 | 24×6 | reuse q64 | Due to date · end of day | filters none |  |
 | 39/0 | 24×2 | text card | Received = receipts today · Left includes older dues · refresh moves lanes. | vs text.align_vertical=top |  |
 
 Dropped from dashboard 3 (or replaced by a new question): q250, q239, q242, q244, q240, q246, q251, q243, q245, q241, q247 (the saved questions are kept; nothing is deleted).
@@ -434,16 +434,16 @@ Each partner's capital, earnings, payouts, pending settlements and net available
 | --- | --- | --- | --- | --- | --- |
 | 0/0 | 24×2 | text card | **Partners** · balances stay current · net available is not cash on hand. | vs text.align_vertical=top |  |
 | 2/0 | 6×3 | reuse q325 | Net capital ฿ |  |  |
-| 2/6 | 6×3 | reuse q326 | Net earned to date ฿ |  |  |
+| 2/6 | 6×3 | reuse q326 | Net earned to date ฿ · after write-offs |  |  |
 | 2/12 | 6×3 | reuse q327 | Completed payouts ฿ |  |  |
 | 2/18 | 6×3 | reuse q329 | Net available ฿ |  |  |
-| 5/0 | 16×7 | new `partners.statement` | Partner positions · statement |  | pending settlements per partner sit here and in the table below |
+| 5/0 | 16×7 | new `partners.statement` | Partner positions · after write-offs |  | pending settlements per partner sit here and in the table below |
 | 5/16 | 8×7 | new `partners.capital-share-row` | Capital share · full pool |  |  |
 | 12/0 | 24×6 | reuse q340 | Pending settlements · all dates | hide when empty |  |
 | 18/0 | 24×1 | heading card | Activity · statement period |  |  |
-| 19/0 | 6×3 | reuse q333 | Allocated interest ฿ |  |  |
+| 19/0 | 6×3 | reuse q333 | Allocated interest ฿ · after write-offs |  |  |
 | 19/6 | 6×3 | reuse q334 | Allocated expenses ฿ |  |  |
-| 19/12 | 6×3 | reuse q335 | Net earned ฿ |  |  |
+| 19/12 | 6×3 | reuse q335 | Net earned ฿ · after write-offs |  |  |
 | 19/18 | 6×3 | reuse q336 | Payouts in period ฿ |  |  |
 | 22/0 | 12×8 | reuse q337 | Monthly net earned versus paid |  |  |
 | 22/12 | 12×8 | reuse q338 | Capital contributions and withdrawals |  |  |
@@ -469,24 +469,24 @@ Interest outlook for the current month under one scenario, the drivers and the w
 | 0/0 | 24×2 | text card | **Forecast & Plan · this month** · scenarios are assumptions, not promises. | vs text.align_vertical=top |  |
 | 2/0 | 24×3 | reuse q353 | Scenario and assumptions in force | columns ; hide Calculated at |  |
 | 5/0 | 24×1 | heading card | Interest outlook |  |  |
-| 6/0 | 6×3 | reuse q348 | Interest · month to date |  |  |
+| 6/0 | 6×3 | reuse q348 | Gross profit · month to date |  |  |
 | 6/6 | 6×3 | reuse q349 | Remaining · scenario |  |  |
 | 6/12 | 6×3 | reuse q350 | Month-end outlook |  |  |
 | 6/18 | 6×3 | reuse q351 | Target gap |  |  |
-| 9/0 | 16×9 | reuse q356 | Cumulative interest · actual + projected |  |  |
+| 9/0 | 16×9 | reuse q356 | Cumulative gross profit · actual + projected |  |  |
 | 9/16 | 8×9 | reuse q355 | Month-end by scenario |  |  |
 | 18/0 | 24×8 | reuse q360 | Watchlist · dues at risk |  |  |
 | 26/0 | 12×8 | reuse q357 | Upcoming dues · remaining weeks |  |  |
-| 26/12 | 12×8 | reuse q354 | Interest outlook bridge |  |  |
+| 26/12 | 12×8 | reuse q354 | Gross profit outlook bridge |  |  |
 | 34/0 | 12×7 | reuse q358 | Borrower forecast contribution |  |  |
-| 34/12 | 12×7 | reuse q359 | Interest by loan type |  |  |
+| 34/12 | 12×7 | reuse q359 | Gross profit by loan type |  |  |
 | 41/0 | 24×1 | heading card | Cash plan · whole portfolio |  |  |
-| 42/0 | 6×3 | reuse q365 | Business cash now ฿ |  |  |
+| 42/0 | 6×3 | reuse q365 | Business cash held ฿ |  |  |
 | 42/6 | 6×3 | reuse q352 | Principal receipts |  |  |
-| 42/12 | 6×3 | reuse q366 | Month-end cash ฿ |  |  |
+| 42/12 | 6×3 | reuse q366 | Month-end cash ฿ · from free cash |  |  |
 | 42/18 | 6×3 | reuse q367 | Reserve shortfall ฿ |  |  |
 | 45/0 | 24×4 | reuse q364 | Plan inputs and status |  | Plan not ready until all five inputs are set; blank results until then |
-| 49/0 | 24×8 | reuse q368 | Month-end cash bridge |  |  |
+| 49/0 | 24×8 | reuse q368 | Month-end cash bridge · from free cash |  |  |
 | 57/0 | 24×2 | text card | Recorded before simulated · planned lending adds no income · not a minimum. | vs text.align_vertical=top |  |
 
 Dropped from dashboard 3 (or replaced by a new question): q361, q362, q363 (the saved questions are kept; nothing is deleted).

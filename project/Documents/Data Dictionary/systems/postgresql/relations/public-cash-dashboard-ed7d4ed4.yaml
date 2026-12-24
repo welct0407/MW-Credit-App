@@ -498,3 +498,10 @@
     "referenced_schema": "public"
     "referenced_relation": "olap_repayments_analytics"
     "referenced_column": "Row ID"
+  "business_rules":
+  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Appended last: \"Principal Write-offs Gross MTD\" and \"Principal Recoveries MTD\". \"Principal Write-offs MTD\" stays net of recoveries; the PWA shows the gross figure with the recovery on its own line."
+"evidence":
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
+    "state": "value"

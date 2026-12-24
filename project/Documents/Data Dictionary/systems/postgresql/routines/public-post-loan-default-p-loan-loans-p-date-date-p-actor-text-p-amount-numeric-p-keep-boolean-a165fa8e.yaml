@@ -124,3 +124,10 @@
     "acl": "{postgres=X/postgres,=X/postgres,mw_app_prod=X/postgres}"
     "comment": null
     "extension": null
+  "business_rules":
+  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). A loan whose outstanding principal is 0 may be written off and closed at 0 when a `df10:` loss was posted, even if it was all recovered (the test is the loss posting, not the remaining loss). After a recovery the write-off at 0 has its own undo key with a `:close` suffix."
+"evidence":
+  "/content/business_rules":
+    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
+    "state": "value"
