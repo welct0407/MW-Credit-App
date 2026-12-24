@@ -11,7 +11,7 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {CommandAccess} from './SelectedCharges';
 import {SelectedCharges} from './SelectedCharges';
 import {LoanRecord} from './LoanRecord';import {PaymentRecord} from './PaymentRecord';import {LoanForm} from './LoanForm';
-import {loanDisplayKey} from './LoanRecords';import {CompactPager} from './CompactPager';import {beginRequest} from './request-activity';import {useContextRefresh} from './context-refresh';
+import {loanDisplayKey} from './LoanRecords';import {CompactPager} from './CompactPager';import {beginRequest} from './request-activity';import {useContextRefresh} from './context-refresh';import {MOVES} from './list-return';
 export function StandaloneRecords({access,kind,query,thai}:{access:CommandAccess;kind:'loans'|'payments';query:string;thai:boolean}){
  const wide=useWideLayout();
  const t=(en:string,th:string)=>thai?th:en,[items,setItems]=useState<any[]>([]),[next,setNext]=useState<string|null>(null),[page,setPage]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(false),[answered,setAnswered]=useState(false),[reading,setReading]=useState(false),[selected,setSelected]=useState<string|null>(null),[adding,setAdding]=useState(false),[borrower,setBorrower]=useState<any>(null),[options,setOptions]=useState<any[]>([]),[lookup,setLookup]=useState(''),[tree,setTree]=useState<PaymentTree>({}),[epoch,setEpoch]=useState(0),generation=useRef(0),cursors=useRef<(string|undefined)[]>([undefined]),panel=useRef<HTMLElement|null>(null),scroll=useRef({window:0,panel:0});
@@ -21,9 +21,11 @@ export function StandaloneRecords({access,kind,query,thai}:{access:CommandAccess
  // biome-ignore lint/correctness/useExhaustiveDependencies: epoch is bumped in the same commit as the rows, so it is the trigger; the position is read from a ref
  useLayoutEffect(()=>{const target=pendingScroll.current;if(!target)return;pendingScroll.current=null;if(target.generation!==generation.current)return;window.scrollTo(0,target.window);if(panel.current)panel.current.scrollTop=target.panel},[epoch]);
  // R246: the rows live while they refresh, so an answer never moves the list under the finger: a refresh of the page on screen
- // (its query and index) keeps the position, and the read after Back applies it only while the user has not scrolled since.
- const shownPage=useRef(''),returned=useRef({window:0,panel:0}),position=()=>({window:window.scrollY,panel:panel.current?.scrollTop??0});
- const placeAgain=()=>{const now=position();return Math.abs(now.window-returned.current.window)<=1&&Math.abs(now.panel-returned.current.panel)<=1?scroll.current:null};
+ // (its query and index) keeps the position, and the read after Back applies it unless the user took over since.
+ // Real input tells that, never the distance: the page also moves by itself (a header that changes height, a clamp, Safari
+ // without scroll anchoring), and that move is the one to put right.
+ const shownPage=useRef(''),userMoved=useRef(false),placeAgain=()=>userMoved.current?null:scroll.current;
+ useEffect(()=>{const mark=()=>{userMoved.current=true};for(const type of MOVES)window.addEventListener(type,mark,{capture:true,passive:true});return()=>{for(const type of MOVES)window.removeEventListener(type,mark,{capture:true})}},[]);
  function leaveList(){generation.current++;listRequest.current?.abort();listRequest.current=null;setBusy(false)}
  const endpoint=kind==='loans'?'loan-records':'payment-records';
  async function load(cursor?:string,index=0,restore=false){const current=++generation.current,done=beginRequest(),controller=new AbortController();listRequest.current?.abort();listRequest.current=controller;let painted=false;const paint=()=>{if(painted)return;painted=true;const shown=query+'|'+index,target=restore?placeAgain():shownPage.current===shown?null:{window:0,panel:0};shownPage.current=shown;pendingScroll.current=target&&{generation:current,...target};setEpoch(value=>value+1)};setBusy(true);setReading(true);setError(false);try{const {response,data}=await readCachedJson<any>(access,'/api/'+endpoint+'?limit=25&q='+encodeURIComponent(query)+(cursor?'&cursor='+encodeURIComponent(cursor):''),{signal:controller.signal,onCached:(data)=>{if(current===generation.current){if(index===0)cursors.current=[undefined];cursors.current[index]=cursor;setPage(index);setAnswered(true);setItems(data.items);setNext(data.nextCursor);paint();setBusy(false)}}});if(response.status===401||response.status===403)access.authFailure(response.status);if(!response.ok)throw Error();if(current!==generation.current)return;if(!data.items.length&&index>0){void load(cursors.current[index-1],index-1,restore);return;}if(index===0)cursors.current=[undefined];cursors.current[index]=cursor;setPage(index);setAnswered(true);setItems(data.items);setNext(data.nextCursor);paint()}catch{if(current===generation.current){setItems([]);setNext(null);setError(true)}}finally{done();if(current===generation.current){setBusy(false);setReading(false)}}}
@@ -37,9 +39,9 @@ export function StandaloneRecords({access,kind,query,thai}:{access:CommandAccess
  // LRP-PAY-1: Back renders the kept rows at once, so their position is applied in that same commit, before paint; the refresh
  // that follows applies it again when its rows arrive (placeAgain).
  const returning=useRef(false);
- const back=()=>{returning.current=true;setSelected(null);setAdding(false);setBorrower(null);void load(cursors.current[page],page,true)};
+ const back=()=>{returning.current=true;userMoved.current=false;setSelected(null);setAdding(false);setBorrower(null);void load(cursors.current[page],page,true)};
  // biome-ignore lint/correctness/useExhaustiveDependencies: closing the record (selected, adding, borrower) is the trigger; the position is read from refs
- useLayoutEffect(()=>{if(!returning.current||selected||adding)return;returning.current=false;window.scrollTo(0,scroll.current.window);if(panel.current)panel.current.scrollTop=scroll.current.panel;returned.current=position()},[selected,adding,borrower]);
+ useLayoutEffect(()=>{if(!returning.current||selected||adding)return;returning.current=false;window.scrollTo(0,scroll.current.window);if(panel.current)panel.current.scrollTop=scroll.current.panel},[selected,adding,borrower]);
  if(selected)return kind==='loans'?<LoanRecord access={access} id={selected} thai={thai} onBack={back}/>:<PaymentRecord access={access} id={selected} thai={thai} onBack={back}/>;
  if(adding&&borrower)return kind==='loans'?<LoanForm access={access} borrowerId={borrower.id} borrowerLabel={borrower.label} thai={thai} onBack={()=>setBorrower(null)} onSaved={id=>{replaceBackTransition("root");setAdding(false);setBorrower(null);setSelected(id)}}/>:<SelectedCharges access={access} borrowerId={borrower.id} thai={thai} onBack={back}/>;
  const money=(value:string|null)=>value===null?'—':new Intl.NumberFormat(thai?'th-TH':'en-US',{style:'currency',currency:'THB',currencyDisplay:'narrowSymbol',maximumFractionDigits:0}).format(Number(value));

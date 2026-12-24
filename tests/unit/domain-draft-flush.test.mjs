@@ -136,3 +136,41 @@ test('R228 B4 left out, the gate is open (every other form saves as before)',asy
  form.render({id:'R-loan',value:{principal:'11000'}});form.offline();await wait(20);
  assert.deepEqual(repo.saves.map(([,value])=>value.draft.principal),['11000']);
 });
+
+// R246 (CI, iPad WebKit): Edit opens, the form clears an old draft, and one burst of typing arrived while that removal still ran.
+// The removal took the typed text as the state without a draft, so it was never saved. restart() takes it when it starts.
+/** A repository whose removals wait for release(). */
+function slowRemoval(){const repo=repository();let release;const gate=new Promise(done=>{release=done});repo.log=[];
+ const save=repo.saveDraft;repo.saveDraft=async(key,value)=>{repo.log.push(value.draft.principal);await save(key,value)};
+ repo.remove=async(_store,key)=>{await gate;repo.removed.push(key);repo.log.push('removed')};return {repo,release}}
+test('R246 text typed while restart() removes the old draft is saved after the removal, when the form stays and when it closes',async()=>{
+ for(const closes of [false,true]){const {repo,release}=slowRemoval(),form=await ready(repo);
+  form.hook().restart();await settle();form.render({id:'R-loan',value:{principal:'11000'}});
+  if(closes)form.unmount();else await wait(450);assert.deepEqual(repo.log,[],'nothing before the removal');
+  release();await settle();assert.deepEqual(repo.log,['removed','11000'],closes?'closed':'open')}
+});
+test('R246 restart() with nothing typed after it leaves no draft, and an autosave started before it cannot bring one back',async()=>{
+ const {repo,release}=slowRemoval(),form=await ready(repo);let saved;const gate=new Promise(done=>{saved=done}),save=repo.saveDraft;repo.saveDraft=async(...args)=>{await gate;await save(...args)};
+ form.render({id:'R-loan',value:{principal:'11000'}});await wait(450);// The save is under way.
+ form.render({id:'R-loan',value:{principal:'10000'}});form.hook().restart();saved();release();await settle();assert.deepEqual(repo.log,['11000','removed']);
+ // The same text typed again is a new change, not the one that was removed.
+ form.render({id:'R-loan',value:{principal:'11000'}});await wait(450);assert.deepEqual(repo.log,['11000','removed','11000']);
+ form.render({id:'R-loan',value:{principal:'10000'}});form.hook().restart();await settle();form.unmount();await settle();assert.deepEqual(repo.log.at(-1),'removed');
+});
+test('R246 discard() and a submitted form stay final: text rendered meanwhile, closing, and a removal that ends later bring nothing back',async()=>{
+ const {repo,release}=slowRemoval(),form=await ready(repo);form.render({id:'R-loan',value:{principal:'11000'}});const gone=form.hook().discard();
+ form.render({id:'R-loan',value:{principal:'12000'}});await wait(450);form.unmount();release();await gone;await settle();assert.deepEqual(repo.log,['removed']);
+ const other=slowRemoval(),sent=await ready(other.repo);sent.hook().restart();sent.render({id:'R-loan',value:{principal:'11000'}});const frozen=sent.hook().freeze();
+ other.release();await frozen;await wait(450);sent.unmount();await settle();assert.deepEqual(other.repo.log,['removed']);
+});
+test('R246 a value set after discard() and before resume() is a new change only when it differs from the discarded form',async()=>{
+ // Pay the rest: the recorded form is discarded, reset with the draft off, then resumed; the reset itself is no draft.
+ const {repo,release}=slowRemoval(),form=await ready(repo);form.render({id:'R-loan',value:{principal:'11000'}});const gone=form.hook().discard();
+ form.render({id:'R-loan',enabled:false,value:{principal:''}});form.hook().resume();await wait(450);release();await gone;await settle();assert.deepEqual(repo.log,['removed']);
+ form.render({id:'R-loan',enabled:true,value:{principal:'500'}});await wait(450);assert.deepEqual(repo.log,['removed','500']);
+});
+test('R246 a removal that fails is reported by discard() and never stops the drafts of a restarted form',async()=>{
+ const repo=repository(),form=await ready(repo);repo.remove=async()=>{throw Error('blocked')};
+ form.hook().restart();form.render({id:'R-loan',value:{principal:'11000'}});await wait(450);assert.deepEqual(repo.saves.map(([,value])=>value.draft.principal),['11000']);
+ await assert.rejects(form.hook().discard(),/blocked/);
+});

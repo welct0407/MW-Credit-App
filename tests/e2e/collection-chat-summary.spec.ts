@@ -546,13 +546,14 @@ test.describe('owner testing shell',()=>{
   await expect(page.locator('.collection-tile-chat')).toHaveCount(heightLinked.length);await expect(page.locator('.collection-compact-tile button.icon-action')).toHaveCount(heightRows.length);
   await expectEqualHeights(page,'command');
  });
- // Chase Should 1: while a read is busy the tile button and Receive are disabled; the chat link stays usable.
- test('R160 busy: tile button and Receive disabled, the chat link stays enabled',async({page},info)=>{
+ // Chase Should 1: while a read is busy Receive is disabled and the chat link stays usable. R246: the tile stays live too,
+ // so a quick second tap on another borrower is not lost.
+ test('R160 busy: Receive disabled, the tile (R246) and the chat link stay enabled',async({page},info)=>{
   let release=()=>{};const hold=new Promise<void>(resolve=>{release=resolve});
   await ownerOpen(page,info.project.name.startsWith('desktop'),board,['chat-c','chat-f'],hold);
   const article=page.locator('.collection-compact-tile').filter({has:tile(page,'chat-c')});
   await tile(page,'chat-a').click();
-  await expect(article.locator('.collection-tile-main')).toBeDisabled();await expect(article.locator('button.icon-action')).toBeDisabled();
+  await expect(article.locator('button.icon-action')).toBeDisabled();await expect(article.locator('.collection-tile-main')).toBeEnabled();
   await expect(tileChat(page,'chat-c')).toBeEnabled();expect(await tileChat(page,'chat-c').evaluate(node=>[node.hasAttribute('disabled'),node.getAttribute('aria-disabled'),getComputedStyle(node).pointerEvents])).toEqual([false,null,'auto']);
   release();await expect(page.locator('.collection-charge')).toHaveCount(1);
   if(info.project.name.startsWith('desktop'))await expect(article.locator('button.icon-action')).toBeEnabled();

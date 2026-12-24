@@ -106,6 +106,25 @@ for(const [list,path,row,backTo] of [['Collection','/api/collection','.collectio
  await expect(back(backTo)).toBeVisible();await cut;await pause(1500);await expect(back(backTo)).toBeVisible();
  await back(backTo).click();await expect(page.locator('.has-back')).toHaveCount(list==='Expenses'?1:0);await expect(opened).toContainText('777');await rest();expect(Math.abs(await top()-before)).toBeLessThanOrEqual(1);await expect(opened).toContainText('777');
 });
+// CI of R246: opening Edit clears an old draft first; text typed while that removal still runs is a draft like any other.
+const draftNotes=()=>page.evaluate(async identity=>{const path='/apps/pwa/src/owner-offline.ts',{ownerOfflineRepository}=await import(path);return (await ownerOfflineRepository(identity).list('draft')).map((row:any)=>row.value.draft.fields?.note)},{issuer:'https://securetoken.google.com/clever-oasis-508610-n7',uid:'active-tab-owner'});
+const release=()=>page.evaluate(()=>{(window as any).__holdDraft=false});
+/** A removal of a draft waits inside its own IndexedDB transaction until released. */
+const holdRemoval=()=>page.evaluate(()=>{const w=window as any,remove=IDBObjectStore.prototype.delete;w.__holdDraft=true;w.__heldDrafts=0;
+ IDBObjectStore.prototype.delete=function(this:IDBObjectStore,key:any){if(!w.__holdDraft||!String(key).startsWith('draft:'))return remove.call(this,key);w.__heldDrafts++;const wait=()=>{const turn=this.get('draft:none');turn.onsuccess=()=>{if(w.__holdDraft)wait();else remove.call(this,key)};return turn};return wait() as any}});
+const removals=()=>page.evaluate(()=>(window as any).__heldDrafts);
+for(const leaves of [false,true])test(`text typed at once after Edit is kept as a draft${leaves?' when the form is left at once':''}`,async()=>{
+ await openBorrower();await holdRemoval();await page.getByRole('button',{name:'Edit Borrower',exact:true}).click();await expect.poll(removals).toBe(1);
+ const note=page.getByRole('textbox',{name:/^Borrower Note(?: \*)?$/});await note.fill('Synthetic quick note');
+ if(leaves){await back('Back to Borrowers').click();await expect(page.locator('.has-back')).toHaveCount(0)}else await pause(600);
+ await release();await expect.poll(draftNotes).toEqual(['Synthetic quick note']);await pause(600);expect(await draftNotes()).toEqual(['Synthetic quick note']);expect(writes).toEqual([]);
+});
+test('Cancel while the removal runs brings no draft back, and the next edit is a draft again',async()=>{
+ await openBorrower();const edit=page.getByRole('button',{name:'Edit Borrower',exact:true}),note=page.getByRole('textbox',{name:/^Borrower Note(?: \*)?$/});
+ await edit.click();await note.fill('Synthetic thrown away');await expect.poll(draftNotes).toEqual(['Synthetic thrown away']);
+ await holdRemoval();await page.getByRole('button',{name:'Cancel',exact:true}).click();await expect.poll(removals).toBe(1);await pause(600);await release();await expect.poll(draftNotes).toEqual([]);await pause(600);expect(await draftNotes()).toEqual([]);
+ await edit.click();await note.fill('Synthetic thrown away');await expect.poll(draftNotes).toEqual(['Synthetic thrown away']);
+});
 for(const theme of ['light','dark'] as const)test(`a tab is filled at once while the finger is on it and not after it lifts or slides off (${theme})`,async()=>{
  await page.evaluate(value=>{document.documentElement.dataset.theme=value},theme);
  const fill=()=>tab('Collection').evaluate(node=>{const probe=document.createElement('i');probe.style.background='var(--glass-fill-pressed)';node.closest('.live-shell')!.append(probe);const token=getComputedStyle(probe).backgroundColor;probe.remove();const style=getComputedStyle(node);return {pressed:style.backgroundColor===token,clear:/^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor),fade:node.getAnimations().length}});
