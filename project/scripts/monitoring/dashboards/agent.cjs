@@ -388,16 +388,15 @@ function muse() {
     targets: [totals('A', [{label: 'Sent', jobs: daily, keys: ['sent'], idle: true}, {label: 'Held', jobs: daily, keys: ['held'], idle: true},
       {label: 'Not reached', jobs: daily, keys: ['unreached'], idle: true}, {label: 'Failed or unconfirmed', jobs: daily, keys: ['failed', 'unconfirmed'], idle: true}])],
     overrides: [work('Sent', true), work('Held', true), problem('Not reached', true), problem('Failed or unconfirmed', true)]});
-  // Instagram's own limit: 30 send calls per account in any 24 hours. One bar per sending account, from the job that sends from it.
-  const sends = (id, name, x, job, fresh, note) => ({...require('./now.cjs').gauge({id, title: 'Muse · 24 h sends · ' + name, gridPos: pos(x, y + 23, 12, 4),
-    description: 'Messages this Instagram account sent through Muse in the last 24 hours (rolling, not the calendar day), against Instagram\'s limit of 30 per account: orange from 24, red from 30, when Instagram refuses further messages. ' + note +
-      ' A text and its picture count once; a message that may have been sent counts; one acknowledgment for two payments counts as two. Messages sent outside this job are not in it.',
-    targets: [target('A', DS.gcp, monitoringUrl(L.museFilter({job, field: ['sent', 'unconfirmed', 'state', 'duration_seconds']})), jq('muse-rolling-sends.jq', {FRESH: String(fresh)}), [col('Sends', 'Sends')])],
+  // R244: Instagram's own limit, 30 send calls per account in any 24 hours. One bar per sending account; Muse counts every
+  // call of its one send command (jobs, manual queue, tests, ad hoc) and every job's report carries both counts.
+  const calls = (id, name, x, account) => ({...require('./now.cjs').gauge({id, title: 'Muse · 24 h sends · ' + name + ' account', gridPos: pos(x, y + 23, 12, 4),
+    description: 'Instagram send calls Muse made from this account in the last 24 hours (rolling, not the calendar day), of the 30 Instagram allows: orange from 24, red from 30, when Instagram refuses further messages. Muse counts every call, whichever job or chat started it; a text with its picture is one call. Not counted: messages typed in the Instagram app. No report: no count from Muse for 30 minutes.',
+    targets: [totals('A', [{label: 'Sends', jobs: MUSE_LANES.map(lane => lane[1]), keys: ['send_calls_24h:' + account], newest: true, fresh: 1800}])],
     overrides: [byRef('A', {displayName: 'Last 24 h', noValue: 'No report', unit: 'suffix: of ' + L.LIMITS.museSends, max: L.LIMITS.museSends,
-      thresholds: steps([null, COLOR.ok], [L.LIMITS.museSends * 0.8, COLOR.degraded], [L.LIMITS.museSends, COLOR.down])})]}), timeFrom: '48h', hideTimeOverride: true});
+      thresholds: steps([null, COLOR.ok], [L.LIMITS.museSends * 0.8, COLOR.degraded], [L.LIMITS.museSends, COLOR.down])})]}), timeFrom: '24h', hideTimeOverride: true});
   return [L.row({id: 45, title: 'Muse · Instagram messages to borrowers', gridPos: pos(0, y, 24, 1)}), jobs, time, connection, sync, acks, fast, amounts,
-    sends(53, 'ack account', 0, 'payment_ack', 1800, 'Account: the one that sends payment acknowledgments. No report: none for 30 minutes.'),
-    sends(54, 'daily account', 12, 'daily_amount', 90000, 'Account: the one that sends the daily amounts. New messages count when their run ends. No report: none for 25 hours.')];
+    calls(53, 'ack', 0, 'ack'), calls(54, 'daily', 12, 'daily')];
 }
 
 function workers() {

@@ -22,6 +22,14 @@ test('R242 report fields: state, times, running totals by code; absent keys are 
  assert.deepEqual(fields({...REPORT,today:{failed:{}},connected:null,lastSendError:null}),{state:1,duration_seconds:30,reported_at:END,last_ok_at:END,failed:0});
  assert.equal(fields({...REPORT,connected:true}).connected,1);
 });
+test('R244 report send calls: the rolling 24-hour count per account; unknown (null or absent) is not written, never zero',()=>{
+ const base=fields(REPORT);
+ assert.deepEqual(fields({...REPORT,sendCalls24h:{ack:8,daily:0}}),{...base,'send_calls_24h:ack':8,'send_calls_24h:daily':0});
+ assert.deepEqual(fields({...REPORT,sendCalls24h:{daily:31}}),{...base,'send_calls_24h:daily':31});
+ for(const sendCalls24h of [undefined,null,{},{ack:null,daily:null}])assert.deepEqual(fields({...REPORT,sendCalls24h}),base);
+ assert.equal(fields({...daily('main'),sendCalls24h:{ack:3}})['send_calls_24h:ack'],3);
+ for(const sendCalls24h of [8,'8',[],[8],{owner:1},{ack:-1},{ack:1.5},{ack:'8'},{ack:true},{ack:2**53}])assert.throws(()=>readMuseReport({...REPORT,sendCalls24h},NOW),/invalid_muse_report/,JSON.stringify(sendCalls24h));
+});
 test('R242 report state: failed and running are no success; a mode that is not live replaces only ok',()=>{
  for(const [result,mode,state,ok] of [['ok','live',1,true],['partial','live',2,true],['failed','live',0,false],['skipped','live',3,true],['running','live',4,false],
   ['ok','draft',3,true],['ok','dry_run',3,true],['partial','dry_run',2,true],['failed','draft',0,false],['running','draft',4,false]]){

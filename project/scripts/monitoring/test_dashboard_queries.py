@@ -1331,27 +1331,15 @@ class MuseTiles(unittest.TestCase):
     def test_profile_sync_age(self):
         self.assertEqual(self.tile('mw-agent', 52, bkk('10:00'), report('ig_photo_sync', bkk('06:00')), report('ig_photo_sync', bkk('09:00'), ok=False)), {'Last sync': 14400})
 
-    def test_sends_in_the_last_24_hours(self):
-        sends = lambda pid, now, *r: self.tile('mw-agent', pid, now, *r)['Sends']
-        ack = lambda clock, days, sent, unconfirmed=0, took=20, **f: report('payment_ack', bkk(clock, days), sent=sent, unconfirmed=unconfirmed, duration_seconds=took, **f)
-        yesterday = [ack('00:05', 0, 0), ack('09:00', 0, 4), ack('15:00', 0, 7), ack('23:55', 0, 9)]
-        self.assertEqual(sends(53, bkk('00:02', 1), *yesterday), 9, 'just after midnight nothing has left the window')
-        today = [ack('00:05', 1, 0), ack('11:55', 1, 3)]
-        self.assertEqual(sends(53, bkk('12:00', 1), *yesterday, *today), 8, '3 today and the 5 after 12:00 yesterday')
-        self.assertEqual(sends(53, bkk('12:00', 1), *yesterday, *today, ack('11:58', 1, 3, 1)), 9, 'a message that may have been sent counts')
-        self.assertEqual(sends(53, bkk('12:00', 1), *yesterday, *today, ack('11:58', 1, 3, failed=2)), 8, 'a refused one does not')
-        self.assertEqual(sends(53, bkk('12:26', 1), *yesterday, *today), None, 'no report for 30 minutes')
-        # Daily amounts: 12 messages sent 12:00 to 12:40 and reported once at the end; the same run a day later.
-        daily = lambda clock, days, took=0, **f: report('daily_amount', bkk(clock, days), duration_seconds=took, **f)
-        first = [daily('12:00', 0, state=4), daily('12:40', 0, 2400, sent=12, unconfirmed=0), daily('19:30', 0, 30, sent=12, unconfirmed=0)]
-        self.assertEqual(sends(54, bkk('12:20'), daily('12:00', 0, state=4)), 0, 'the first run is under way')
-        self.assertEqual(sends(54, bkk('11:59', 1), *first), 12)
-        self.assertEqual(sends(54, bkk('12:20', 1), *first, daily('12:00', 1, state=4)), 12, 'held while the run is under way')
-        done = daily('12:36', 1, 2160, sent=13, unconfirmed=0)
-        self.assertEqual(sends(54, bkk('12:36', 1), *first, daily('12:00', 1, state=4), done), 15, 'not both runs in full (25)')
-        self.assertEqual(sends(54, bkk('12:41', 1), *first, daily('12:00', 1, state=4), done), 13)
-        self.assertEqual(sends(54, bkk('20:00', 1), *first), 0, 'no run today: all left the window')
-        self.assertEqual(sends(54, bkk('20:31', 1), *first), None, 'no report for 25 hours')
+    def test_send_calls_in_the_last_24_hours(self):
+        """R244: Muse's own rolling count per account, the newest of any job, valid for 30 minutes."""
+        now = bkk('00:20', 1)
+        older = report('payment_ack', now - 900, send_calls_24h__ack=9, send_calls_24h__daily=12)
+        newer = report('group_monitor', now - 300, send_calls_24h__ack=8, send_calls_24h__daily=0)
+        both = lambda at, *r: [self.tile('mw-agent', pid, at, *r)['Sends'] for pid in (53, 54)]
+        self.assertEqual(both(now, older, newer), [8, 0], 'the newest report, never the sum; zero is a real zero')
+        self.assertEqual(both(now, older, report('payment_ack', now - 60)), [9, 12], 'a report without the count keeps the last one')
+        self.assertEqual(both(now + 1501, older, newer), [None, None], 'older than 30 minutes')
 
     def test_overall_state(self):
         now = bkk('14:00')

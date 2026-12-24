@@ -481,7 +481,7 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
 // maximum (35), every earlier id kept.
 {
   const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
-  assert.equal(L.DASHBOARD_RELEASE, 'R242');
+  assert.equal(L.DASHBOARD_RELEASE, 'R244');
   assert.deepEqual([36, 37, 38, 39, 40, 41].map(rowOf), Array(6).fill('Review app'));
   for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
   assert.equal(new Set(ids).size, ids.length, 'mw-agent panel ids are unique');
@@ -646,10 +646,10 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   for (const p of [now18, ...[46, 47, 48, 49, 50, 51, 52, 53, 54].map(panel)]) for (const t of p.targets) {
     assert.ok(decodeURIComponent(t.url).includes('mw_resource_monitoring/muse" AND resource.type = "global" AND metric.labels.environment = "prod"'), p.title + ' ' + t.refId);
   }
-  // Sends in the last 24 hours, one bar per Instagram account, against Instagram's limit of 30.
+  // R244: send calls in the last 24 hours, one bar per Instagram account, against Instagram's limit of 30.
   for (const [id, x] of [[53, 0], [54, 12]]) {
     const p = panel(id), props = Object.fromEntries(p.fieldConfig.overrides[0].properties.map(o => [o.id, o.value]));
-    assert.deepEqual([p.type, p.timeFrom, p.hideTimeOverride, p.gridPos], ['bargauge', '48h', true, {x, y: 124, w: 12, h: 4}], p.title);
+    assert.deepEqual([p.type, p.timeFrom, p.hideTimeOverride, p.gridPos], ['bargauge', '24h', true, {x, y: 124, w: 12, h: 4}], p.title);
     assert.deepEqual([props.max, props.noValue, props.unit, props.thresholds.steps.map(s => s.value)], [30, 'No report', 'suffix: of 30', [null, 24, 30]], p.title);
   }
   assert.deepEqual(now18.gridPos, {x: 0, y: 29, w: 8, h: 8});
