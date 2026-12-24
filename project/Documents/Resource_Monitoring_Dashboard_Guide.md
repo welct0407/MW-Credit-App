@@ -160,8 +160,10 @@ Rows by component (R204 adds): Review app (36: panels 37 to 41). Agent & Receipt
 | 47 | Muse · acknowledgments today (0, 116, 8, 8) | Acknowledged, Failed, Unconfirmed, Waiting for approval | Failed and Unconfirmed orange above 0 |
 | 49 | Muse · quick replies (8, 116, 8, 8) | Payments waiting, Oldest waiting, Answered at once, Left to 5-min job | The two waits need a fresh report |
 | 50 | Muse · daily amounts today (16, 116, 8, 8) | Sent, Held, Not reached, Failed or unconfirmed | "None today" before the day's first run |
+| 53 | Muse · 24 h sends · ack account (0, 124, 12, 4) | Messages the acknowledgment account sent through Muse in the last 24 hours, of Instagram's 30 | Rolling, not the calendar day; orange from 24, red from 30; No report after 30 minutes without one |
+| 54 | Muse · 24 h sends · daily account (12, 124, 12, 4) | The same for the account that sends the daily amounts | New messages count when their run ends; No report after 25 hours |
 
-R242 moves the rows below the receipt pipeline: recognizer 52, group chat 64, Review app 88, Muse 101, workers 124, connectivity 135. `DASHBOARD_RELEASE` is `R242`.
+R242 moves the rows below the receipt pipeline: recognizer 52, group chat 64, Review app 88, Muse 101, workers 128, connectivity 139 (the last two moved down by 4 on 25 December 2026 for panels 53 and 54). `DASHBOARD_RELEASE` is `R242`.
 
 The bridge tiles of the previous row 5 (121 to 127) are not carried over; the Grafana-to-Dots bridge is being decommissioned and has no panel.
 

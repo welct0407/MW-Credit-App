@@ -7149,12 +7149,280 @@
         "type": "stat"
       },
       {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "Messages this Instagram account sent through Muse in the last 24 hours (rolling, not the calendar day), against Instagram's limit of 30 per account: orange from 24, red from 30, when Instagram refuses further messages. Account: the one that sends payment acknowledgments. No report: none for 30 minutes. A text and its picture count once; a message that may have been sent counts; one acknowledgment for two payments counts as two. Messages sent outside this job are not in it.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "decimals": 0,
+            "min": 0,
+            "noValue": "No data",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Last 24 h"
+                },
+                {
+                  "id": "noValue",
+                  "value": "No report"
+                },
+                {
+                  "id": "unit",
+                  "value": "suffix: of 30"
+                },
+                {
+                  "id": "max",
+                  "value": 30
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "#2E7D32",
+                        "value": null
+                      },
+                      {
+                        "color": "#A65200",
+                        "value": 24
+                      },
+                      {
+                        "color": "dark-red",
+                        "value": 30
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 4,
+          "w": 12,
+          "x": 0,
+          "y": 124
+        },
+        "hideTimeOverride": true,
+        "id": 53,
+        "options": {
+          "displayMode": "lcd",
+          "legend": {
+            "showLegend": false
+          },
+          "maxVizHeight": 300,
+          "minVizHeight": 16,
+          "minVizWidth": 8,
+          "namePlacement": "left",
+          "orientation": "horizontal",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showUnfilled": true,
+          "sizing": "auto",
+          "text": {
+            "titleSize": 16,
+            "valueSize": 22
+          },
+          "valueMode": "text"
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Sends",
+                "text": "Sends",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# Messages one Instagram account sent through Muse in the last 24 hours (rolling, not the Bangkok day), as {Sends: n}, for\n# Instagram's limit of 30 send calls per account. One job sends from each account, so the count comes from that job's\n# running totals of the Bangkok day (UTC+7, no DST): today's newest total plus what yesterday's total grew by inside the\n# window. A message that may have been sent (unconfirmed) counts. A growth is spread evenly over its run\n# (duration_seconds): the daily amounts run sends for about 40 minutes and reports once, at its end. While a run is in\n# progress (a start report, state 4, up to 2 hours old) the count is that of its start. null (No report) without a report in\n# 1800 seconds, never zero. Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {key: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120)] as $points |\n  ([$points[] | select(.key == \"state\")] | max_by(.t)) as $newest |\n  if $newest == null or $now - $newest.t > 1800 then {Sends: null}\n  else\n    (if $newest.v == 4 and $now - $newest.t <= 7200 then $newest.t else $now end) as $at |\n    ($at - 86400) as $from |\n    ([$points[] | select(.key == \"duration_seconds\") | {key: (.t | tostring), value: .v}] | from_entries) as $duration |\n    [(\"sent\", \"unconfirmed\") as $key |\n      ([$points[] | select(.key == $key and .t <= $at)] | sort_by(.t)) as $p |\n      ([$p[] | select((.t | day) == ($at | day)) | .v] | last // 0),\n      (foreach ($p[] | select((.t | day) == ($from | day))) as $s ({v: 0};\n        {v: $s.v, grown: ($s.v - .v), share: (($duration[$s.t | tostring] // 0) as $d |\n          if $s.t <= $from then 0 elif $s.t - $d >= $from then 1 else ($s.t - $from) / $d end)};\n        .grown * .share))] |\n    {Sends: ([add // 0, 0] | max | . - 0.001 | ceil)}\n  end\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22payment_ack%22%20AND%20metric.labels.field%20%3D%20one_of(%22sent%22%2C%22unconfirmed%22%2C%22state%22%2C%22duration_seconds%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "48h",
+        "title": "Muse · 24 h sends · ack account",
+        "type": "bargauge"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "Messages this Instagram account sent through Muse in the last 24 hours (rolling, not the calendar day), against Instagram's limit of 30 per account: orange from 24, red from 30, when Instagram refuses further messages. Account: the one that sends the daily amounts. New messages count when their run ends. No report: none for 25 hours. A text and its picture count once; a message that may have been sent counts; one acknowledgment for two payments counts as two. Messages sent outside this job are not in it.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "decimals": 0,
+            "min": 0,
+            "noValue": "No data",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Last 24 h"
+                },
+                {
+                  "id": "noValue",
+                  "value": "No report"
+                },
+                {
+                  "id": "unit",
+                  "value": "suffix: of 30"
+                },
+                {
+                  "id": "max",
+                  "value": 30
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "#2E7D32",
+                        "value": null
+                      },
+                      {
+                        "color": "#A65200",
+                        "value": 24
+                      },
+                      {
+                        "color": "dark-red",
+                        "value": 30
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 4,
+          "w": 12,
+          "x": 12,
+          "y": 124
+        },
+        "hideTimeOverride": true,
+        "id": 54,
+        "options": {
+          "displayMode": "lcd",
+          "legend": {
+            "showLegend": false
+          },
+          "maxVizHeight": 300,
+          "minVizHeight": 16,
+          "minVizWidth": 8,
+          "namePlacement": "left",
+          "orientation": "horizontal",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showUnfilled": true,
+          "sizing": "auto",
+          "text": {
+            "titleSize": 16,
+            "valueSize": 22
+          },
+          "valueMode": "text"
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Sends",
+                "text": "Sends",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# Messages one Instagram account sent through Muse in the last 24 hours (rolling, not the Bangkok day), as {Sends: n}, for\n# Instagram's limit of 30 send calls per account. One job sends from each account, so the count comes from that job's\n# running totals of the Bangkok day (UTC+7, no DST): today's newest total plus what yesterday's total grew by inside the\n# window. A message that may have been sent (unconfirmed) counts. A growth is spread evenly over its run\n# (duration_seconds): the daily amounts run sends for about 40 minutes and reports once, at its end. While a run is in\n# progress (a start report, state 4, up to 2 hours old) the count is that of its start. null (No report) without a report in\n# 90000 seconds, never zero. Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {key: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120)] as $points |\n  ([$points[] | select(.key == \"state\")] | max_by(.t)) as $newest |\n  if $newest == null or $now - $newest.t > 90000 then {Sends: null}\n  else\n    (if $newest.v == 4 and $now - $newest.t <= 7200 then $newest.t else $now end) as $at |\n    ($at - 86400) as $from |\n    ([$points[] | select(.key == \"duration_seconds\") | {key: (.t | tostring), value: .v}] | from_entries) as $duration |\n    [(\"sent\", \"unconfirmed\") as $key |\n      ([$points[] | select(.key == $key and .t <= $at)] | sort_by(.t)) as $p |\n      ([$p[] | select((.t | day) == ($at | day)) | .v] | last // 0),\n      (foreach ($p[] | select((.t | day) == ($from | day))) as $s ({v: 0};\n        {v: $s.v, grown: ($s.v - .v), share: (($duration[$s.t | tostring] // 0) as $d |\n          if $s.t <= $from then 0 elif $s.t - $d >= $from then 1 else ($s.t - $from) / $d end)};\n        .grown * .share))] |\n    {Sends: ([add // 0, 0] | max | . - 0.001 | ceil)}\n  end\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20%22daily_amount%22%20AND%20metric.labels.field%20%3D%20one_of(%22sent%22%2C%22unconfirmed%22%2C%22state%22%2C%22duration_seconds%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "48h",
+        "title": "Muse · 24 h sends · daily account",
+        "type": "bargauge"
+      },
+      {
         "collapsed": false,
         "gridPos": {
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 124
+          "y": 128
         },
         "id": 23,
         "panels": [],
@@ -7320,7 +7588,7 @@
           "h": 10,
           "w": 24,
           "x": 0,
-          "y": 125
+          "y": 129
         },
         "id": 9,
         "options": {
@@ -7546,7 +7814,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 135
+          "y": 139
         },
         "id": 24,
         "panels": [],
@@ -7688,7 +7956,7 @@
           "h": 15,
           "w": 16,
           "x": 0,
-          "y": 136
+          "y": 140
         },
         "id": 10,
         "options": {
@@ -7964,7 +8232,7 @@
           "h": 12,
           "w": 8,
           "x": 16,
-          "y": 136
+          "y": 140
         },
         "id": 11,
         "options": {
@@ -8127,7 +8395,7 @@
           "h": 3,
           "w": 8,
           "x": 16,
-          "y": 148
+          "y": 152
         },
         "id": 13,
         "options": {

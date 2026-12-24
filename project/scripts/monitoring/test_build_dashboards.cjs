@@ -436,10 +436,10 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
   const gp = id => agent.find(p => p.id === id).gridPos;
   // R177: every row below the receipt pipeline moved down by 9 for the first-time-right chart and tile (34, 35);
-  // R242: by 27 for the receipt stage panels (42-44), and the last two rows by 23 more for the Muse row (45).
+  // R242: by 27 for the receipt stage panels (42-44), and the last two rows by 27 more for the Muse row (45).
   assert.deepEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 23, 9, 24].map(gp), [{x: 0, y: 64, w: 24, h: 1}, {x: 0, y: 65, w: 8, h: 7}, {x: 8, y: 65, w: 8, h: 7},
     {x: 16, y: 65, w: 8, h: 7}, {x: 0, y: 72, w: 8, h: 10}, {x: 8, y: 72, w: 8, h: 5}, {x: 8, y: 77, w: 8, h: 5}, {x: 16, y: 72, w: 8, h: 10},
-    {x: 0, y: 82, w: 24, h: 6}, {x: 0, y: 124, w: 24, h: 1}, {x: 0, y: 125, w: 24, h: 10}, {x: 0, y: 135, w: 24, h: 1}]);  // R204: the last three moved down by 13
+    {x: 0, y: 82, w: 24, h: 6}, {x: 0, y: 128, w: 24, h: 1}, {x: 0, y: 129, w: 24, h: 10}, {x: 0, y: 139, w: 24, h: 1}]);  // R204: the last three moved down by 13
   for (const id of [26, 27, 28, 29, 30, 31, 32, 33]) assert.ok(agent.find(p => p.id === id).title.length <= 31, 'mw-agent ' + id + ' title at most 31 characters');
   const fieldsOf = id => agent.find(p => p.id === id).targets.flatMap(t => t.columns.map(c => c.text)).filter(n => n !== 'Time');
   assert.deepEqual([26, 27, 28, 29, 30, 32].map(fieldsOf), [['State', 'Last run', 'Run took'], ['Waiting', 'Oldest wait'], ['In back-off', 'Last error'],
@@ -624,12 +624,12 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   assert.ok(tile.description.includes('may add to 99–101 %') && tile.description.includes('÷ genuine incoming slips'));
 }
 // R242: receipt stage times (42-44) below the first-time-right panels, in the owner-confirmed mock-up's order and colours, and
-// the Muse row (45, tiles 46-52) and Now tile (18). Selectors and queries: test_dashboard_queries.py.
+// the Muse row (45, tiles 46-54) and Now tile (18). Selectors and queries: test_dashboard_queries.py.
 {
   const ids = agent.map(p => p.id), panel = id => agent.find(p => p.id === id);
-  assert.equal(Math.max(...ids), 52);
+  assert.equal(Math.max(...ids), 54);
   assert.deepEqual([42, 43, 44].map(rowOf), Array(3).fill('Receipt pipeline'));
-  assert.deepEqual([45, 46, 47, 48, 49, 50, 51, 52].map(rowOf), Array(8).fill('Muse'));
+  assert.deepEqual([45, 46, 47, 48, 49, 50, 51, 52, 53, 54].map(rowOf), Array(10).fill('Muse'));
   assert.deepEqual([42, 43, 44].map(id => panel(id).gridPos), [{x: 0, y: 25, w: 24, h: 7}, {x: 0, y: 32, w: 24, h: 13}, {x: 0, y: 45, w: 24, h: 7}]);
   assert.deepEqual([45, 46, 47, 48, 49, 50, 51, 52].map(id => panel(id).gridPos), [{x: 0, y: 101, w: 24, h: 1}, {x: 0, y: 102, w: 16, h: 14}, {x: 0, y: 116, w: 8, h: 8},
     {x: 16, y: 102, w: 8, h: 5}, {x: 8, y: 116, w: 8, h: 8}, {x: 16, y: 116, w: 8, h: 8}, {x: 16, y: 107, w: 8, h: 6}, {x: 16, y: 113, w: 8, h: 3}]);
@@ -643,8 +643,14 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
     assert.deepEqual([p.type, p.timeFrom, p.hideTimeOverride], ['stat', p.id === 52 ? '7d' : '24h', true], p.title);
     assert.ok(JSON.stringify(p.fieldConfig).includes('No report'), p.title + ' reads No report');
   }
-  for (const p of [now18, ...[46, 47, 48, 49, 50, 51, 52].map(panel)]) for (const t of p.targets) {
+  for (const p of [now18, ...[46, 47, 48, 49, 50, 51, 52, 53, 54].map(panel)]) for (const t of p.targets) {
     assert.ok(decodeURIComponent(t.url).includes('mw_resource_monitoring/muse" AND resource.type = "global" AND metric.labels.environment = "prod"'), p.title + ' ' + t.refId);
+  }
+  // Sends in the last 24 hours, one bar per Instagram account, against Instagram's limit of 30.
+  for (const [id, x] of [[53, 0], [54, 12]]) {
+    const p = panel(id), props = Object.fromEntries(p.fieldConfig.overrides[0].properties.map(o => [o.id, o.value]));
+    assert.deepEqual([p.type, p.timeFrom, p.hideTimeOverride, p.gridPos], ['bargauge', '48h', true, {x, y: 124, w: 12, h: 4}], p.title);
+    assert.deepEqual([props.max, props.noValue, props.unit, props.thresholds.steps.map(s => s.value)], [30, 'No report', 'suffix: of 30', [null, 24, 30]], p.title);
   }
   assert.deepEqual(now18.gridPos, {x: 0, y: 29, w: 8, h: 8});
   assert.ok(!/codex/i.test(JSON.stringify(panel(10))), 'no Codex lane');

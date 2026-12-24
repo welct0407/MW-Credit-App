@@ -106,6 +106,8 @@ Muse, which writes to borrowers on Instagram, posts a counts-only report after e
 
 Jobs: `payment_ack`, `ack_detector` (new payment check), `daily_amount`, `pin_mismatch` (amount check), `group_monitor`, `ack_unverified_list`, `evening_close`, `ig_photo_sync` (profile sync), `ig_window_ping`. A partly done or skipped run counts as successful for the alerts. Counts are running totals of the Bangkok day, so tiles use them only when the newest point is of today.
 
+**Sends in the last 24 hours (Agent & Receipts 53, 54).** Instagram accepts 30 send calls per account in any 24 hours through Muse's connector; reading chats does not count, and a text with its picture is one call. Each account has one sending job, so `muse-rolling-sends.jq` works the rolling count out from that job's day totals (`sent` plus `unconfirmed`): today's total plus yesterday's growth inside the window, spread over the run that sent it (`duration_seconds`). It can read high (one acknowledgment for two payments counts as two) and leaves out messages sent outside the two jobs. No alert uses it.
+
 Four rules in group Performance 2m, contact point MW Performance IRM, label `severity=page`, runbook `https://monitor.mw-credit.com/d/mw-agent`, no data OK, query error KeepLast. All times are Asia/Bangkok.
 
 | Rule (uid) | Fires when | Pending |

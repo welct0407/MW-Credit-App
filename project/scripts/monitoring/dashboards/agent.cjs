@@ -18,7 +18,7 @@ const stateField = () => ({mappings: L.stateMappings(L.STATE_TEXT, 'No report'),
 // R204: the Review app row (36, tiles 37-41) after the group chat row; the workers timeline gains the Review watch lane.
 // R242: the three receipt stage panels (42-44) below the first-time-right panels (+27) and the Muse row (45, tiles 46-52)
 // after the Review app row (+23).
-const ROW = {pipeline: 0, recognizer: 52, groupChat: 64, reviewApp: 88, muse: 101, workers: 124, connectivity: 135};
+const ROW = {pipeline: 0, recognizer: 52, groupChat: 64, reviewApp: 88, muse: 101, workers: 128, connectivity: 139};
 
 // LIVE-12: one six-value stat built like Now 4 (same queries: group-scanning.jq and receipt-pipeline.jq per
 // stage field), stage names per AGENT-2 shortened for the larger text; today's panel 108 beside it as panel 2.
@@ -388,7 +388,16 @@ function muse() {
     targets: [totals('A', [{label: 'Sent', jobs: daily, keys: ['sent'], idle: true}, {label: 'Held', jobs: daily, keys: ['held'], idle: true},
       {label: 'Not reached', jobs: daily, keys: ['unreached'], idle: true}, {label: 'Failed or unconfirmed', jobs: daily, keys: ['failed', 'unconfirmed'], idle: true}])],
     overrides: [work('Sent', true), work('Held', true), problem('Not reached', true), problem('Failed or unconfirmed', true)]});
-  return [L.row({id: 45, title: 'Muse · Instagram messages to borrowers', gridPos: pos(0, y, 24, 1)}), jobs, time, connection, sync, acks, fast, amounts];
+  // Instagram's own limit: 30 send calls per account in any 24 hours. One bar per sending account, from the job that sends from it.
+  const sends = (id, name, x, job, fresh, note) => ({...require('./now.cjs').gauge({id, title: 'Muse · 24 h sends · ' + name, gridPos: pos(x, y + 23, 12, 4),
+    description: 'Messages this Instagram account sent through Muse in the last 24 hours (rolling, not the calendar day), against Instagram\'s limit of 30 per account: orange from 24, red from 30, when Instagram refuses further messages. ' + note +
+      ' A text and its picture count once; a message that may have been sent counts; one acknowledgment for two payments counts as two. Messages sent outside this job are not in it.',
+    targets: [target('A', DS.gcp, monitoringUrl(L.museFilter({job, field: ['sent', 'unconfirmed', 'state', 'duration_seconds']})), jq('muse-rolling-sends.jq', {FRESH: String(fresh)}), [col('Sends', 'Sends')])],
+    overrides: [byRef('A', {displayName: 'Last 24 h', noValue: 'No report', unit: 'suffix: of ' + L.LIMITS.museSends, max: L.LIMITS.museSends,
+      thresholds: steps([null, COLOR.ok], [L.LIMITS.museSends * 0.8, COLOR.degraded], [L.LIMITS.museSends, COLOR.down])})]}), timeFrom: '48h', hideTimeOverride: true});
+  return [L.row({id: 45, title: 'Muse · Instagram messages to borrowers', gridPos: pos(0, y, 24, 1)}), jobs, time, connection, sync, acks, fast, amounts,
+    sends(53, 'ack account', 0, 'payment_ack', 1800, 'Account: the one that sends payment acknowledgments. No report: none for 30 minutes.'),
+    sends(54, 'daily account', 12, 'daily_amount', 90000, 'Account: the one that sends the daily amounts. New messages count when their run ends. No report: none for 25 hours.')];
 }
 
 function workers() {

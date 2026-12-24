@@ -252,4 +252,4 @@ function build() {
     panels: [services(), alerts(), freshness(), payments(), push(), chat(), jobs(), muse(), capacitySql(), capacityHosts(), edge(),
       L.providerStatus({id: 17, gridPos: pos(16, 20, 8, 9)}), backups()]});
 }
-module.exports = {build, stagesStat, scanSelector, museTotalsTarget, museZero: zero};
+module.exports = {build, stagesStat, scanSelector, museTotalsTarget, museZero: zero, gauge};
