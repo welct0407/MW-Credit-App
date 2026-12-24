@@ -1459,7 +1459,7 @@
     "referenced_relation": "olap_charges_analytics"
     "referenced_column": "Ref Loans"
   "business_rules":
-  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Appended last: \"Default Loss Recovered\" = principal paid back on the loan's loss (minus the sum of \"Principal Due\" of its `df10:r:` charges); \"Default Loss Written Off\" = \"Default Loss Amount\" + \"Default Loss Recovered\". \"Default Loss Amount\" is the remaining loss (V174). A recovery row counts in no charge, accrued-interest or date column."
+  - "R243 (source review of migration V175, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). Appended last: \"Default Loss Recovered\" = principal paid back on the loan's loss (minus the sum of \"Principal Due\" of its `df10:r:` charges); \"Default Loss Written Off\" = \"Default Loss Amount\" + \"Default Loss Recovered\". \"Default Loss Amount\" is the remaining loss (V174). A recovery row counts in no charge, accrued-interest or date column."
 "evidence":
   "/content/definition":
     "reference": "outputs/r048-loan-interest-production/postgresql-affected-definitions.json"

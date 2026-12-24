@@ -107,7 +107,7 @@
     "comment": null
     "extension": null
   "business_rules":
-  - "R243 (source review of migration V176, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Reads loan key loss (0 when missing): kept principal charges are compared with the outstanding principal plus the remaining loss, so a fully written-off loan with kept principal charges reconciles; a loan without a loss is forecast exactly as before."
+  - "R243 (source review of migration V176, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). Reads loan key loss (0 when missing): kept principal charges are compared with the outstanding principal plus the remaining loss, so a fully written-off loan with kept principal charges reconciles; a loan without a loss is forecast exactly as before."
 "evidence":
   "/content/business_rules":
     "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"

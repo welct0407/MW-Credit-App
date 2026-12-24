@@ -774,7 +774,7 @@
   "policies": {}
   "dependencies": []
   "business_rules":
-  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). A recovery of a default loss is a Repayments row with the same \"Row ID\" as its charge `df10:r:...`: \"Principal Paid\" -X, \"Interest Paid\" +X, \"Ref Payment\" null (the payment is named by the key), no cash row. It is written or removed only by default_recovery_sync."
+  - "R243 (source review of migration V174, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). A recovery of a default loss is a Repayments row with the same \"Row ID\" as its charge `df10:r:...`: \"Principal Paid\" -X, \"Interest Paid\" +X, \"Ref Payment\" null (the payment is named by the key), no cash row. It is written or removed only by default_recovery_sync."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

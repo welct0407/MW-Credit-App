@@ -1549,7 +1549,7 @@
   "policies": {}
   "dependencies": []
   "business_rules":
-  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). \"Default Loss Amount\" is the ledger sum of the loan's `df10:` loss pairs and `df10:r:` recovery pairs, that is the remaining loss; it falls when a payment recovers part of it. The principal of a loan with a recovery cannot change until its payment is deleted."
+  - "R243 (source review of migration V174, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). \"Default Loss Amount\" is the ledger sum of the loan's `df10:` loss pairs and `df10:r:` recovery pairs, that is the remaining loss; it falls when a payment recovers part of it. The principal of a loan with a recovery cannot change until its payment is deleted."
 "evidence":
   "/content/business_rules":
     "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"

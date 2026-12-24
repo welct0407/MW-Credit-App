@@ -788,7 +788,7 @@
   "policies": {}
   "dependencies": []
   "business_rules":
-  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). A recovery of a default loss is a Charges row `df10:r:<length of payment id>:<payment id>:<loan id>` dated the payment date with \"Principal Due\" -X and \"Interest Due\" +X. It is written or removed only by default_recovery_sync (posting a payment, correcting or deleting it, or the one-time correction) and as default_recovery_expected gives it; editing or deleting it, or a late charge on it, is refused (P5B05)."
+  - "R243 (source review of migration V174, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). A recovery of a default loss is a Charges row `df10:r:<length of payment id>:<payment id>:<loan id>` dated the payment date with \"Principal Due\" -X and \"Interest Due\" +X. It is written or removed only by default_recovery_sync (posting a payment, correcting or deleting it, or the one-time correction) and as default_recovery_expected gives it; editing or deleting it, or a late charge on it, is refused (P5B05)."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

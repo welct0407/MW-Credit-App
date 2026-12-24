@@ -305,7 +305,7 @@
     "referenced_relation": "Repayments"
     "referenced_column": "Row ID"
   "business_rules":
-  - "R243 (source review of migration V176, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Interest is gross profit (interest + late charges received); default loss pairs and loss recoveries are not receipts and are left out (is_principal_writeoff)."
+  - "R243 (source review of migration V176, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). Interest is gross profit (interest + late charges received); default loss pairs and loss recoveries are not receipts and are left out (is_principal_writeoff)."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

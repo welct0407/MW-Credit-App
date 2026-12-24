@@ -731,7 +731,7 @@
     "referenced_relation": "Repayments"
     "referenced_column": "Ref Loans"
   "business_rules":
-  - "R243 (source review of migration V175, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). The negative-due test skips `df10:` rows: a write-off that keeps its charges is loss accounting, not an invalid source."
+  - "R243 (source review of migration V175, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). The negative-due test skips `df10:` rows: a write-off that keeps its charges is loss accounting, not an invalid source."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"

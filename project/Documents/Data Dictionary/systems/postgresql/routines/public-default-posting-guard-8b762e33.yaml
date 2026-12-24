@@ -95,7 +95,7 @@
     "comment": null
     "extension": null
   "business_rules":
-  - "R243 (source review of migration V174, not a PROD capture; Open, not yet applied to DEV or PROD; the definition and columns above stay the last PROD capture until it is reconciled after promotion). Allows insert, update and delete of `df10:r:` rows only inside default_recovery_sync and as default_recovery_permitted allows; `df10:` loss rows stay immutable."
+  - "R243 (source review of migration V174, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). Allows insert, update and delete of `df10:r:` rows only inside default_recovery_sync and as default_recovery_permitted allows; `df10:` loss rows stay immutable."
 "evidence":
   "/content/definition/acl":
     "reference": "outputs/r052/dictionary-production-closure.json"
