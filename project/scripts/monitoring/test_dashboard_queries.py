@@ -1282,7 +1282,7 @@ class MuseAlerts(unittest.TestCase):
 
 
 class MuseTiles(unittest.TestCase):
-    """R242: the Muse tile on Now (18) and the Muse row on Agent (46-52), exactly as the builder wrote them."""
+    """R242: the Muse tile on Now (18) and the Muse row on Agent (46-54), exactly as the builder wrote them."""
     def tile(self, uid, pid, now, *reports, target=0):
         panel = GeneratedSelectors.panel(self, uid, pid)
         rows = run_at(panel['targets'][target]['root_selector'], now, muse(*[p for r in reports for p in r]))
@@ -1291,7 +1291,7 @@ class MuseTiles(unittest.TestCase):
         return rows[0]
 
     def test_before_the_first_report_everything_is_no_report(self):
-        for uid, pid, targets in (('mw-now', 18, 2), ('mw-agent', 47, 1), ('mw-agent', 48, 1), ('mw-agent', 49, 1), ('mw-agent', 50, 1), ('mw-agent', 51, 1), ('mw-agent', 52, 1)):
+        for uid, pid, targets in (('mw-now', 18, 2), ('mw-agent', 47, 1), ('mw-agent', 48, 1), ('mw-agent', 49, 1), ('mw-agent', 50, 1), ('mw-agent', 51, 1), ('mw-agent', 52, 1), ('mw-agent', 53, 1), ('mw-agent', 54, 1)):
             for t in range(targets):
                 self.assertEqual(set(self.tile(uid, pid, bkk('10:00'), target=t).values()), {None}, (uid, pid, t))
             for data in FAILURES:
@@ -1330,6 +1330,16 @@ class MuseTiles(unittest.TestCase):
 
     def test_profile_sync_age(self):
         self.assertEqual(self.tile('mw-agent', 52, bkk('10:00'), report('ig_photo_sync', bkk('06:00')), report('ig_photo_sync', bkk('09:00'), ok=False)), {'Last sync': 14400})
+
+    def test_send_calls_in_the_last_24_hours(self):
+        """R244: Muse's own rolling count per account, the newest of any job, valid for 30 minutes."""
+        now = bkk('00:20', 1)
+        older = report('payment_ack', now - 900, send_calls_24h__ack=9, send_calls_24h__daily=12)
+        newer = report('group_monitor', now - 300, send_calls_24h__ack=8, send_calls_24h__daily=0)
+        both = lambda at, *r: [self.tile('mw-agent', pid, at, *r)['Sends'] for pid in (53, 54)]
+        self.assertEqual(both(now, older, newer), [8, 0], 'the newest report, never the sum; zero is a real zero')
+        self.assertEqual(both(now, older, report('payment_ack', now - 60)), [9, 12], 'a report without the count keeps the last one')
+        self.assertEqual(both(now + 1501, older, newer), [None, None], 'older than 30 minutes')
 
     def test_overall_state(self):
         now = bkk('14:00')

@@ -34,7 +34,7 @@ const LOG_METRIC = 'logging.googleapis.com/user/';
 const STALE_SECONDS = 360;
 const ALIGNED_STALE_SECONDS = 720;
 // R144: the release that last changed the dashboard definitions; bump it whenever a release changes any of them.
-const DASHBOARD_RELEASE = 'R242';
+const DASHBOARD_RELEASE = 'R244';
 const DASHBOARD_UIDS = ['mw-now', 'mw-pwa', 'mw-agent', 'mw-infra', 'mw-cost'];
 const DASHBOARD_TITLES = {
   'mw-now': 'Now', 'mw-pwa': 'PWA & APIs', 'mw-agent': 'Agent & Receipts',
@@ -171,7 +171,7 @@ const POLICY = {
  * R093 owner decision (24 October 2026): the in-app chat's medians are coloured. R092 aims at about 2 rounds and
  * 15-20 s a turn, so a median from 4 rounds or from 30 s is orange; a median turn from 120 s (one model request's
  * timeout, requestTimeoutSeconds) is red. Two people chat irregularly, so the last turn carries no colour. */
-const LIMITS = {lastNotification: 172800, sessionInvalid: 10, pushPending: 5, chatRounds: 4, chatTurnSeconds: 30};
+const LIMITS = {lastNotification: 172800, sessionInvalid: 10, pushPending: 5, chatRounds: 4, chatTurnSeconds: 30, museSends: 30};
 const CHAT_TURN_RED_SECONDS = 120;
 // R093: the in-app chat's log-based metrics (infrastructure/<env>/log-metrics.tf, from the chat_turn log event).
 const CHAT_METRICS = {turns: 'mw_chat_turns_', latency: 'mw_chat_turn_latency_', rounds: 'mw_chat_turn_rounds_'};

@@ -13,6 +13,8 @@ Muse now runs its evening close at 23:30 Bangkok. The alert "MW | Muse job misse
 | --- | --- |
 | `python3 project/scripts/monitoring/test_dashboard_queries.py` | Pass, 109 tests |
 | `npm run check:docs` | Pass, 0 failures |
+| PR #516, `Development checks` | Pass; merged as `2096ea17` |
+| Live Grafana apply, 24 December 2026 16:46:07Z to 16:46:25Z | Saved plan 0 add, 1 change, 0 destroy (sha256 `090532be…`); re-plan clean; the live selector equals the file; all rows Normal |
 
 ## Not run
 - The alert was not made to fire on the live Grafana.
@@ -24,4 +26,4 @@ Revert the commit and apply the reviewed plan again; the limit returns to 22:30.
 None.
 
 ## Remaining work
-After the merge: apply the reviewed plan to the live Grafana (expected 0 add, 1 change, 0 destroy) and record it in the Environment Inventory.
+None.
