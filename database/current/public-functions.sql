@@ -516,7 +516,8 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public."Business Expenses" WHERE "Source Key"='REFERRAL_REBATE:'||p_loan) THEN RETURN; END IF;
  IF NOT EXISTS(SELECT 1 FROM public."Payments" WHERE "Row ID"=l."Ref Closing Payment" AND "Status"='Posted' AND "Amount Received"::numeric>0) THEN RETURN; END IF;
  -- R118: profit is interest plus late charge received (owner decision of 3 November 2026).
- SELECT sum("Principal Paid"::numeric),sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) INTO principal,profit
+ -- R243: a loss recovery never raises the rebate; the loss it reduces stays deducted.
+ SELECT sum("Principal Paid"::numeric),sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) FILTER(WHERE NOT starts_with("Row ID",'df10:r:')) INTO principal,profit
  FROM public."Repayments" WHERE "Ref Loans"=p_loan;
  IF coalesce(principal,0)<l."Principal Amount"::numeric OR coalesce(profit,0)<=0 THEN RETURN; END IF;
  SELECT "Ref Referrer" INTO referrer FROM public."Borrowers" WHERE "Row ID"=l."Ref Borrowers";
@@ -715,6 +716,13 @@ DECLARE derived text[]:=ARRAY['Principal Paid','Interest Paid','Total Paid','Pri
  parent record; parent_ids text[];
 BEGIN
  IF starts_with(OLD."Row ID",'df10:') THEN
+  -- R243: a loss recovery goes only inside default_recovery_sync, and only when it no longer equals the rule.
+  IF TG_OP='DELETE' AND starts_with(OLD."Row ID",'df10:r:') THEN
+   IF TG_TABLE_NAME='Charges' THEN
+    IF public.default_recovery_permitted(TG_OP,OLD."Row ID",OLD."Ref Loans",OLD."Charge Date",OLD."Principal Due"::numeric,OLD."Interest Due"::numeric,OLD."Late Charge Due"::numeric) THEN RETURN OLD; END IF;
+   ELSIF public.default_recovery_permitted(TG_OP,OLD."Row ID",OLD."Ref Loans",OLD."Payment Date",OLD."Principal Paid"::numeric,OLD."Interest Paid"::numeric,OLD."Late Charge Paid"::numeric) THEN RETURN OLD; END IF;
+   RAISE EXCEPTION 'Default posting is immutable';
+  END IF;
   IF TG_OP='DELETE' AND pg_trigger_depth()>=2 AND OLD."Ref Loans"=nullif(current_setting('business_crud.default',true),'') THEN RETURN OLD; END IF;
   IF TG_OP='UPDATE' AND TG_TABLE_NAME='Charges' THEN
    IF (to_jsonb(NEW)-derived) IS NOT DISTINCT FROM (to_jsonb(OLD)-derived) THEN RETURN NEW; END IF;
@@ -768,6 +776,194 @@ BEGIN
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
 END $$;
+
+
+--
+-- Name: default_recovery_drift_v1(text, text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.default_recovery_drift_v1(p_loan text DEFAULT NULL::text, p_exclude text DEFAULT NULL::text) RETURNS TABLE(loan_id text, payment_id text, recovery_date date, expected numeric, posted numeric)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+ WITH loans AS MATERIALIZED (
+  SELECT DISTINCT c."Ref Loans" AS loan FROM public."Charges" c
+  WHERE starts_with(c."Row ID",'df10:') AND c."Ref Loans" IS NOT NULL AND (p_loan IS NULL OR c."Ref Loans"=p_loan)
+ ), expected AS (
+  SELECT l.loan,e.payment_id,e.recovery_date,e.amount FROM loans l CROSS JOIN LATERAL public.default_recovery_expected(l.loan,p_exclude) e
+ ), posted AS (
+  -- The payment named by the key df10:r:<length>:<payment>:<loan>.
+  SELECT l.loan,substr(c."Row ID",9+length(split_part(c."Row ID",':',3)),split_part(c."Row ID",':',3)::integer) AS payment_id,
+   c."Charge Date" AS recovery_date,-c."Principal Due"::numeric AS amount,
+   coalesce(r."Principal Paid"=c."Principal Due" AND r."Interest Paid"=c."Interest Due" AND r."Interest Paid"::numeric=-r."Principal Paid"::numeric
+    AND r."Late Charge Paid"::numeric=0 AND r."Payment Date"=c."Charge Date" AND r."Ref Loans"=l.loan AND r."Ref Charges"=c."Row ID" AND r."Ref Payment" IS NULL,false) AS paired
+  FROM loans l JOIN public."Charges" c ON c."Ref Loans"=l.loan AND starts_with(c."Row ID",'df10:r:') LEFT JOIN public."Repayments" r ON r."Row ID"=c."Row ID"
+ )
+ SELECT coalesce(e.loan,p.loan),coalesce(e.payment_id,p.payment_id),coalesce(e.recovery_date,p.recovery_date),coalesce(e.amount,0),coalesce(p.amount,0)
+ FROM expected e FULL JOIN (SELECT * FROM posted WHERE p_exclude IS NULL OR payment_id<>p_exclude) p ON p.loan=e.loan AND p.payment_id=e.payment_id
+ WHERE e.amount IS DISTINCT FROM p.amount OR e.recovery_date IS DISTINCT FROM p.recovery_date OR p.paired IS NOT TRUE
+ ORDER BY 1,3,2;
+$$;
+
+
+--
+-- Name: FUNCTION default_recovery_drift_v1(p_loan text, p_exclude text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.default_recovery_drift_v1(p_loan text, p_exclude text) IS 'R243: payments whose posted default loss recovery (df10:r: pair) differs from default_recovery_expected, for one loan or every loan with a df10: loss; no row means every recovery is posted. Read only.';
+
+
+--
+-- Name: default_recovery_expected(text, text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.default_recovery_expected(p_loan text, p_exclude text DEFAULT NULL::text) RETURNS TABLE(payment_id text, recovery_date date, amount numeric)
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE principal numeric; e record; k integer; part numeric; need numeric; paid numeric:=0; lost numeric:=0; recovered numeric:=0;
+ ids text[]:='{}'; days date[]:='{}'; caps numeric[]:='{}'; amounts numeric[]:='{}'; unnamed numeric:=0; unnamed_day date;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public."Repayments" r WHERE r."Ref Loans"=p_loan AND starts_with(r."Row ID",'df10:') AND NOT starts_with(r."Row ID",'df10:r:')) THEN RETURN; END IF;
+ SELECT l."Principal Amount"::numeric INTO principal FROM public."Loans" l WHERE l."Row ID"=p_loan;
+ IF principal IS NULL THEN RETURN; END IF;
+ -- A loss comes before the payments of its day; payments of one day in the order they were recorded (transfer time, else
+ -- processing time), the one being posted now last.
+ FOR e IN SELECT x.* FROM (
+  SELECT r."Payment Date" AS day,0 AS kind,NULL::timestamp AS made,NULL::text AS id,sum(r."Principal Paid"::numeric) AS value
+   FROM public."Repayments" r WHERE r."Ref Loans"=p_loan AND starts_with(r."Row ID",'df10:') AND NOT starts_with(r."Row ID",'df10:r:') GROUP BY 1
+  UNION ALL
+  SELECT r."Payment Date",1,coalesce(p."Created At",p."Processed At")::timestamp,r."Ref Payment",sum(r."Principal Paid"::numeric)
+   FROM public."Repayments" r LEFT JOIN public."Payments" p ON p."Row ID"=r."Ref Payment"
+   WHERE r."Ref Loans"=p_loan AND NOT starts_with(r."Row ID",'df10:') AND (p_exclude IS NULL OR r."Ref Payment" IS DISTINCT FROM p_exclude)
+   GROUP BY 1,3,4) x
+  ORDER BY x.day NULLS FIRST,x.kind,x.id IS NOT NULL,x.made NULLS LAST,x.id COLLATE "C"
+ LOOP
+  IF e.kind=0 THEN lost:=lost+coalesce(e.value,0); ELSE paid:=paid+coalesce(e.value,0); END IF;
+  need:=least(lost,greatest(0,paid+lost-principal))-recovered;
+  recovered:=recovered+need;
+  IF e.kind=1 AND e.id IS NOT NULL THEN
+   part:=greatest(need,0); need:=need-part;
+   ids:=ids||e.id; days:=days||e.day; caps:=caps||greatest(coalesce(e.value,0),0); amounts:=amounts||part;
+  END IF;
+  -- A loss may cover principal that an earlier payment, recorded or corrected later, had already repaid: the recovery
+  -- then belongs to the latest earlier payments, on the loss date. A fall is taken from the latest payments first.
+  FOR k IN REVERSE cardinality(ids)..1 LOOP
+   EXIT WHEN need=0;
+   part:=CASE WHEN need>0 THEN least(need,caps[k]-amounts[k]) ELSE greatest(need,-amounts[k]) END;
+   IF part<>0 THEN
+    amounts[k]:=amounts[k]+part; need:=need-part;
+    IF part>0 THEN days[k]:=greatest(days[k],e.day); END IF;
+   END IF;
+  END LOOP;
+  IF need<>0 THEN unnamed:=unnamed+need; unnamed_day:=e.day; END IF;
+ END LOOP;
+ FOR k IN 1..cardinality(ids) LOOP
+  IF amounts[k]>0 THEN payment_id:=ids[k]; recovery_date:=days[k]; amount:=amounts[k]; RETURN NEXT; END IF;
+ END LOOP;
+ -- Principal without a payment record cannot name a recovery: reported, never posted.
+ IF unnamed>0 THEN payment_id:=NULL; recovery_date:=unnamed_day; amount:=unnamed; RETURN NEXT; END IF;
+END $$;
+
+
+--
+-- Name: FUNCTION default_recovery_expected(p_loan text, p_exclude text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.default_recovery_expected(p_loan text, p_exclude text) IS 'R243: the default loss recovery each payment of a loan should carry, from its repayments and df10: losses (live principal first, never more than the loss); p_exclude leaves one payment out. A null payment is principal with no payment record. Read only.';
+
+
+--
+-- Name: default_recovery_permitted(text, text, text, date, numeric, numeric, numeric); Type: FUNCTION
+--
+
+CREATE FUNCTION public.default_recovery_permitted(p_op text, p_id text, p_loan text, p_date date, p_principal numeric, p_interest numeric, p_late numeric) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE matches boolean;
+BEGIN
+ IF p_loan IS NULL OR current_setting('business_crud.default_recovery',true) IS DISTINCT FROM p_loan THEN RETURN false; END IF;
+ -- The setting alone is not authority: the writer may run the sync, and the row must be what the rule gives.
+ IF NOT has_function_privilege(current_user,'public.default_recovery_sync(text,text[],text,text)','EXECUTE') THEN RETURN false; END IF;
+ matches:=EXISTS(SELECT 1 FROM public.default_recovery_expected(p_loan) e
+  WHERE e.payment_id IS NOT NULL AND p_id='df10:r:'||length(e.payment_id)||':'||e.payment_id||':'||p_loan
+   AND p_date=e.recovery_date AND p_principal=-e.amount AND p_interest=e.amount AND p_late=0);
+ RETURN CASE p_op WHEN 'INSERT' THEN matches WHEN 'DELETE' THEN NOT matches ELSE false END;
+END $$;
+
+
+--
+-- Name: FUNCTION default_recovery_permitted(p_op text, p_id text, p_loan text, p_date date, p_principal numeric, p_interest numeric, p_late numeric); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.default_recovery_permitted(p_op text, p_id text, p_loan text, p_date date, p_principal numeric, p_interest numeric, p_late numeric) IS 'R243: whether the current writer may insert this df10:r: row (inside default_recovery_sync and equal to default_recovery_expected) or delete it (inside the sync and no longer equal). Read only; called by the Charges and Repayments guards.';
+
+
+--
+-- Name: default_recovery_post(text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.default_recovery_post(p_payment text) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE loan text;
+BEGIN
+ FOR loan IN SELECT DISTINCT r."Ref Loans" COLLATE "C" FROM public."Repayments" r WHERE r."Ref Payment"=p_payment
+   AND EXISTS(SELECT 1 FROM public."Charges" c WHERE c."Ref Loans"=r."Ref Loans" AND starts_with(c."Row ID",'df10:')) ORDER BY 1 LOOP
+  -- Held: payments that already differed from the rule before this one.
+  PERFORM public.default_recovery_sync(loan,ARRAY(SELECT d.payment_id FROM public.default_recovery_drift_v1(loan,p_payment) d WHERE d.payment_id IS NOT NULL));
+ END LOOP;
+END $$;
+
+
+--
+-- Name: FUNCTION default_recovery_post(p_payment text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.default_recovery_post(p_payment text) IS 'R243: the recovery of a payment being posted, on each of its loans with a df10: loss; payments that differed before it are left alone. Called by post_payment_explicit_v6 and post_payment_legacy_v59 before the loan may close.';
+
+
+--
+-- Name: default_recovery_sync(text, text[], text, text); Type: FUNCTION
+--
+
+CREATE FUNCTION public.default_recovery_sync(p_loan text, p_held text[] DEFAULT ARRAY[]::text[], p_actor text DEFAULT NULL::text, p_note text DEFAULT NULL::text) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE d record; recovery_id text; changed integer:=0; prior text:=current_setting('business_crud.default_recovery',true); ledger money;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"=p_loan AND starts_with("Row ID",'df10:')) THEN RETURN 0; END IF;
+ PERFORM 1 FROM public."Loans" WHERE "Row ID"=p_loan FOR UPDATE;
+ PERFORM set_config('business_crud.default_recovery',p_loan,true);
+ FOR d IN SELECT x.* FROM public.default_recovery_drift_v1(p_loan) x
+  WHERE x.payment_id IS NOT NULL AND NOT x.payment_id=ANY(coalesce(p_held,ARRAY[]::text[])) LOOP
+  recovery_id:='df10:r:'||length(d.payment_id)||':'||d.payment_id||':'||p_loan;
+  DELETE FROM public."Repayments" WHERE "Row ID"=recovery_id;
+  DELETE FROM public."Charges" WHERE "Row ID"=recovery_id;
+  IF d.expected>0 THEN
+   INSERT INTO public."Charges"("Row ID","Ref Loans","Charge Date","Principal Due","Interest Due","Notes")
+    VALUES(recovery_id,p_loan,d.recovery_date,(-d.expected)::money,d.expected::money,concat_ws(E'\n','Loss recovered - part of a written-off principal was paid back; zero cash',nullif(btrim(p_note),'')));
+   INSERT INTO public."Repayments"("Row ID","Payment Date","Principal Paid","Interest Paid","Notes","Ref Loans","Ref Charges","Created By")
+    VALUES(recovery_id,d.recovery_date,(-d.expected)::money,d.expected::money,concat_ws(E'\n','หนี้สูญได้รับคืน / Loss recovered',nullif(btrim(p_note),'')),p_loan,recovery_id,
+     coalesce(p_actor,(SELECT p."Created By" FROM public."Payments" p WHERE p."Row ID"=d.payment_id)));
+  END IF;
+  changed:=changed+1;
+ END LOOP;
+ PERFORM set_config('business_crud.default_recovery',coalesce(prior,''),true);
+ SELECT nullif(coalesce(sum(c."Principal Due"::numeric),0),0)::money INTO ledger FROM public."Charges" c WHERE c."Ref Loans"=p_loan AND starts_with(c."Row ID",'df10:');
+ UPDATE public."Loans" SET "Default Loss Amount"=ledger WHERE "Row ID"=p_loan AND "Default Loss Amount" IS DISTINCT FROM ledger;
+ RETURN changed;
+END $$;
+
+
+--
+-- Name: FUNCTION default_recovery_sync(p_loan text, p_held text[], p_actor text, p_note text); Type: COMMENT
+--
+
+COMMENT ON FUNCTION public.default_recovery_sync(p_loan text, p_held text[], p_actor text, p_note text) IS 'R243: posts, corrects or removes the df10:r: recovery pairs of one loan so they equal default_recovery_expected, except the payments in p_held, and sets "Default Loss Amount" to the ledger. Returns the number of payments changed; 0 when nothing differs.';
 
 
 --
@@ -961,6 +1157,7 @@ CREATE FUNCTION public.forecast_schedule_v1(l jsonb, charges jsonb, t date, e da
     AS $$
 DECLARE c jsonb; d date; latest date; anchor date; n integer; elapsed integer; term integer;
  p numeric; i numeric; balance numeric; daily_rate numeric; basis numeric[]; active boolean;
+ loss numeric; -- R243: principal written off and not recovered; kept charges still ask for it
  blocked boolean:=false; scheduled_principal numeric:=0; found_today boolean:=false; today_principal numeric:=0; simulated_principal numeric:=0;
 BEGIN
  IF t IS NULL OR e<t OR e>t+93 THEN RAISE EXCEPTION 'Forecast window invalid'; END IF;
@@ -968,7 +1165,7 @@ BEGIN
  charges:=(SELECT coalesce(jsonb_agg(value),'[]'::jsonb) FROM jsonb_array_elements(coalesce(charges,'[]'::jsonb)) WHERE NOT starts_with(coalesce(value->>'id',''),'df10:'));
  active:=coalesce(l->>'status'='ยังไม่ปิดยอด' AND NOT (l->>'defaulted')::boolean AND (l->>'start')::date<=t
   AND ((l->>'close') IS NULL OR (l->>'close')::date>t),false);
- balance:=(l->>'balance')::numeric;daily_rate:=(l->>'daily')::numeric;
+ balance:=(l->>'balance')::numeric;loss:=greatest(0,coalesce((l->>'loss')::numeric,0));daily_rate:=(l->>'daily')::numeric;
  FOR c IN SELECT value FROM jsonb_array_elements(coalesce(charges,'[]'::jsonb)) ORDER BY (value->>'date')::date,value->>'id' LOOP
   d:=(c->>'date')::date;
   IF d=t THEN found_today:=true; END IF;
@@ -995,7 +1192,7 @@ BEGIN
   due_date:=t;origin:='Exception';bucket:='Source review';principal:=0;interest:=0;eligible:=false;issue:='Invalid loan, borrower or repayment';RETURN NEXT;RETURN;
  END IF;
  IF NOT active THEN RETURN; END IF;
- IF balance IS NULL OR balance<0 OR scheduled_principal>balance+0.005 THEN
+ IF balance IS NULL OR balance<0 OR scheduled_principal>balance+loss+0.005 THEN
   due_date:=t;origin:='Exception';bucket:='Source review';principal:=0;interest:=0;eligible:=false;issue:='Principal obligations do not reconcile';RETURN NEXT;RETURN;
  END IF;
  IF NOT coalesce((l->>'auto')::boolean,false) THEN
@@ -1050,14 +1247,14 @@ BEGIN
    i:=daily_rate*greatest(0,d-coalesce(latest,(l->>'start')::date));
   ELSIF l->>'type'='กำหนดวันชำระ' THEN
    IF d<>(l->>'due')::date THEN CONTINUE; END IF;
-   p:=balance;i:=(l->>'fixed')::numeric;
+   p:=CASE WHEN loss>0 THEN greatest(0,balance) ELSE balance END;i:=(l->>'fixed')::numeric;
   ELSE
    IF d<=(l->>'start')::date OR d>(l->>'due')::date OR (mod(d-(l->>'start')::date,n)<>0 AND d<>(l->>'due')::date) THEN CONTINUE; END IF;
    elapsed:=d-latest;IF elapsed<=0 THEN CONTINUE;END IF;
    p:=floor((l->>'original')::numeric/term)*elapsed+greatest(0,least(d-(l->>'start')::date+1,mod((l->>'original')::numeric,term))-(latest-(l->>'start')::date+1));
    i:=(l->>'payment')::numeric*elapsed-p;
   END IF;
-  IF p IS NULL OR i IS NULL OR p<0 OR i<0 OR p>balance+0.005 OR scheduled_principal+simulated_principal+p>(l->>'balance')::numeric+0.005 THEN
+  IF p IS NULL OR i IS NULL OR p<0 OR i<0 OR p>balance+loss+0.005 OR scheduled_principal+simulated_principal+p>(l->>'balance')::numeric+loss+0.005 THEN
    due_date:=d;origin:='Exception';bucket:='Source review';principal:=0;interest:=0;eligible:=false;issue:='Simulated components do not reconcile';RETURN NEXT;RETURN;
   END IF;
   due_date:=d;origin:='Simulated';bucket:='Future';principal:=p;interest:=i;eligible:=true;issue:=NULL;RETURN NEXT;
@@ -1379,6 +1576,9 @@ BEGIN
  IF NEW."Late Charge Due"::numeric<0 OR NEW."Late Charge Due"::numeric<>trunc(NEW."Late Charge Due"::numeric) THEN
   RAISE EXCEPTION 'Late charge must be a whole-baht amount of 0 or more'; END IF;
  -- Signed loss entries belong to the Default transition, not ordinary charges.
+ -- R243: a loss recovery is written only by default_recovery_sync, exactly as the rule gives it.
+ IF starts_with(NEW."Row ID",'df10:r:') AND TG_OP='INSERT' AND NOT public.default_recovery_permitted(TG_OP,NEW."Row ID",NEW."Ref Loans",NEW."Charge Date",NEW."Principal Due"::numeric,NEW."Interest Due"::numeric,NEW."Late Charge Due"::numeric) THEN
+  RAISE EXCEPTION 'Default posting is immutable'; END IF;
  IF starts_with(NEW."Row ID",'df10:') THEN RETURN NEW; END IF;
  SELECT coalesce(sum("Principal Paid"::numeric),0),coalesce(sum("Interest Paid"::numeric),0),coalesce(sum("Late Charge Paid"::numeric),0) INTO paid_p,paid_i,paid_l
   FROM public."Repayments" WHERE "Ref Charges"=NEW."Row ID";
@@ -1491,6 +1691,9 @@ BEGIN
  IF NEW."Ref Borrowers" IS DISTINCT FROM OLD."Ref Borrowers" AND EXISTS(SELECT 1 FROM public."Business Expenses"
   WHERE "Ref Related Loan"=OLD."Row ID" AND "Ref Related Borrower" IS NOT NULL AND "Ref Related Borrower" IS DISTINCT FROM NEW."Ref Borrowers") THEN
   RAISE EXCEPTION 'Related expense borrower must be corrected before moving this loan'; END IF;
+ -- R243: a posted loss recovery depends on the loan principal.
+ IF NEW."Principal Amount" IS DISTINCT FROM OLD."Principal Amount" AND EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"=OLD."Row ID" AND starts_with("Row ID",'df10:r:')) THEN
+  RAISE EXCEPTION 'Loan principal cannot change while a loss recovery is posted; delete its payment first'; END IF;
  IF NEW."Principal Amount" IS DISTINCT FROM OLD."Principal Amount" AND
   (NEW."Principal Amount"::numeric<=0 OR NEW."Principal Amount" IS NULL OR NEW."Principal Amount"::numeric<
    (SELECT coalesce(sum("Principal Paid"::numeric),0) FROM public."Repayments" WHERE "Ref Loans"=OLD."Row ID") OR NEW."Principal Amount"::numeric<
@@ -2113,6 +2316,13 @@ CREATE FUNCTION public.lump_sum_child_guard() RETURNS trigger
     AS $$
 DECLARE payment_id text; borrower_id text; moving jsonb;
 BEGIN
+ -- R243: a loss recovery is written only by default_recovery_sync, exactly as the rule gives it.
+ IF TG_TABLE_NAME='Repayments' AND TG_OP<>'DELETE' THEN
+  IF starts_with(NEW."Row ID",'df10:r:') AND (TG_OP='INSERT' OR NEW."Row ID" IS DISTINCT FROM OLD."Row ID")
+   AND (TG_OP<>'INSERT' OR NEW."Ref Payment" IS NOT NULL OR NEW."Ref Charges" IS DISTINCT FROM NEW."Row ID"
+    OR NOT public.default_recovery_permitted(TG_OP,NEW."Row ID",NEW."Ref Loans",NEW."Payment Date",NEW."Principal Paid"::numeric,NEW."Interest Paid"::numeric,NEW."Late Charge Paid"::numeric)) THEN
+   RAISE EXCEPTION 'Default posting is immutable'; END IF;
+ END IF;
  IF TG_OP='UPDATE' AND public.payment_reallocation_permitted(TG_TABLE_NAME,to_jsonb(OLD),to_jsonb(NEW)) THEN RETURN NEW; END IF;
  IF TG_OP='DELETE' AND (pg_trigger_depth()>=2 OR public.pwa_native_inverse_permitted_v2(OLD."Ref Payment")) AND OLD."Ref Payment"=nullif(current_setting('payment_crud.id',true),'') THEN RETURN OLD; END IF;
  IF TG_TABLE_NAME='Payment Allocations' THEN
@@ -2494,7 +2704,7 @@ CREATE FUNCTION public.payment_crud_prepare_core_v83(p_old public."Payments", p_
     SET search_path TO 'pg_catalog', 'public'
     AS $$
 #variable_conflict use_column
-DECLARE offset_ids text[]; offset_id text; b text; l public."Loans"%ROWTYPE; context_before text; owned jsonb; parents_before text:=current_setting('payment_crud.parents',true); cleanup_before text:=current_setting('payment_crud.id',true); actual public."Payments"%ROWTYPE;
+DECLARE recovery_held jsonb:='{}'; recovery_loan text; /* R243 */ offset_ids text[]; offset_id text; b text; l public."Loans"%ROWTYPE; context_before text; owned jsonb; parents_before text:=current_setting('payment_crud.parents',true); cleanup_before text:=current_setting('payment_crud.id',true); actual public."Payments"%ROWTYPE;
 BEGIN
  IF pg_trigger_depth()=0 AND NOT public.pwa_native_inverse_permitted_v2(p_old."Row ID") THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Protected correction context required';END IF;
  -- R111: an offset payment changes or goes only with its closing payment.
@@ -2554,7 +2764,15 @@ BEGIN
     WHERE "Row ID"=l."Row ID";
   END IF;
  END LOOP;
+ -- R243: the receipt's loss recovery goes with it and later recoveries of its loans follow; a payment that already
+ -- differed from the rule before this change is left alone.
+ FOR recovery_loan IN SELECT j->>'Row ID' FROM jsonb_array_elements(owned) j WHERE EXISTS(SELECT 1 FROM public."Charges" c WHERE c."Ref Loans"=j->>'Row ID' AND starts_with(c."Row ID",'df10:')) ORDER BY (j->>'Row ID') COLLATE "C" LOOP
+  recovery_held:=recovery_held||jsonb_build_object(recovery_loan,(SELECT coalesce(jsonb_agg(d.payment_id),'[]') FROM public.default_recovery_drift_v1(recovery_loan) d WHERE d.payment_id<>p_old."Row ID"));
+ END LOOP;
  DELETE FROM public."Repayments" WHERE "Ref Payment"=p_old."Row ID";
+ FOR recovery_loan IN SELECT k FROM jsonb_object_keys(recovery_held) k ORDER BY k COLLATE "C" LOOP
+  PERFORM public.default_recovery_sync(recovery_loan,ARRAY(SELECT jsonb_array_elements_text(recovery_held->recovery_loan)));
+ END LOOP;
  DELETE FROM public."Payment Allocations" WHERE "Ref Payment"=p_old."Row ID";
  IF operation='DELETE' THEN
   DELETE FROM public."Cash Ledger" WHERE "Entry Origin"='System' AND "Source Type"='Payment' AND "Ref Payment"=p_old."Row ID";
@@ -2702,7 +2920,8 @@ BEGIN
   SELECT p_loan."Principal Amount"::numeric-coalesce(sum("Principal Paid"::numeric),0)
     INTO outstanding FROM public."Repayments" WHERE "Ref Loans"=p_loan."Row ID";
   -- A fully lost loan (outstanding 0 after an earlier posting) may still be written off and closed, with no new pair.
-  IF outstanding<=0 AND (p_keep OR coalesce(p_loan."Default Loss Amount"::numeric,0)<=0 OR outstanding<0) THEN
+  -- R243: the earlier posting itself, not the remaining loss, which is 0 once the loss is recovered.
+  IF outstanding<=0 AND (p_keep OR outstanding<0 OR NOT EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"=p_loan."Row ID" AND starts_with("Row ID",'df10:'))) THEN
     RAISE EXCEPTION 'Default requires outstanding principal'; END IF;
   amount:=coalesce(p_amount,outstanding);
   IF p_amount IS NOT NULL AND (amount<>trunc(amount) OR amount<0 OR amount>outstanding OR (amount=0 AND (p_keep OR outstanding>0))) THEN
@@ -2715,6 +2934,9 @@ BEGIN
      >(SELECT coalesce(sum(coalesce(r."Principal Paid"::numeric,0)+coalesce(r."Interest Paid"::numeric,0)+r."Late Charge Paid"::numeric),0) FROM public."Repayments" r WHERE r."Ref Charges"=ch."Row ID")) THEN
     RAISE EXCEPTION 'A full default loss with no unpaid charge must write off and close'; END IF;
   posting:='df10:'||length(p_loan."Row ID")||':'||p_loan."Row ID"||':'||p_date::text;
+  -- R243: a write-off at 0 after a recovery on the day of the loss has its own event key, so its undo leaves the loss alone.
+  IF amount=0 AND EXISTS(SELECT 1 FROM public."Charges" WHERE "Row ID"=posting)
+   AND EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"=p_loan."Row ID" AND starts_with("Row ID",'df10:r:')) THEN posting:=posting||':close'; END IF;
   IF amount>0 AND (EXISTS(SELECT 1 FROM public."Charges" WHERE "Row ID"=posting) OR EXISTS(SELECT 1 FROM public."Repayments" WHERE "Row ID"=posting)) THEN
     RAISE EXCEPTION 'One default loss posting per loan per day'; END IF;
   PERFORM set_config('business_crud.default',p_loan."Row ID",true);
@@ -2848,6 +3070,8 @@ BEGIN
     OR amount IS DISTINCT FROM (SELECT sum("Principal Paid"::numeric+"Interest Paid"::numeric+"Late Charge Paid"::numeric) FROM public."Repayments" WHERE "Ref Payment"=p_id) THEN
     RAISE EXCEPTION 'Payment ledger reconciliation failed';
   END IF;
+  -- R243: money for a written-off principal is posted as its recovery before the loan may close.
+  PERFORM public.default_recovery_post(p_id);
   PERFORM public.close_payment_loans(p_id);
   UPDATE public."Payments" SET "Status"='Posted',"Processed At"=clock_timestamp() AT TIME ZONE 'Asia/Bangkok'
     WHERE "Row ID"=p_id;
@@ -2956,6 +3180,8 @@ BEGIN
     OR amount IS DISTINCT FROM (SELECT sum("Principal Paid"::numeric+"Interest Paid"::numeric+"Late Charge Paid"::numeric) FROM public."Repayments" WHERE "Ref Payment"=p_id) THEN
     RAISE EXCEPTION 'Payment ledger reconciliation failed';
   END IF;
+  -- R243: money for a written-off principal is posted as its recovery before the loan may close.
+  PERFORM public.default_recovery_post(p_id);
   PERFORM public.close_payment_loans(p_id);
   UPDATE public."Payments" SET "Status"='Posted',"Processed At"=clock_timestamp() AT TIME ZONE 'Asia/Bangkok'
     WHERE "Row ID"=p_id;
@@ -3181,6 +3407,8 @@ BEGIN
  PERFORM 1 FROM public."Charges" WHERE "Row ID"=target FOR UPDATE;
  IF op='charge.create' AND FOUND THEN RAISE EXCEPTION USING ERRCODE='P5B01';END IF;
  IF op<>'charge.create' AND public.pwa_charge_version_v2(target) IS DISTINCT FROM e#>>'{command,expectedVersion}' THEN RAISE EXCEPTION USING ERRCODE='P5B01';END IF;
+ -- R243: a default loss or its recovery changes only through Default Loan, Undo Default or its payment.
+ IF starts_with(target,'df10:') THEN RAISE EXCEPTION USING ERRCODE='P5B05';END IF;
  IF op<>'charge.delete' THEN
   p:=(i->>'principalDue')::numeric;interest:=(i->>'interestDue')::numeric;
   late:=CASE WHEN i ? 'lateChargeDue' THEN (i->>'lateChargeDue')::numeric WHEN op='charge.update' THEN (SELECT "Late Charge Due"::numeric FROM public."Charges" WHERE "Row ID"=target) ELSE 0 END;
@@ -3656,7 +3884,9 @@ BEGIN
  WHEN foreign_key_violation THEN RAISE EXCEPTION USING ERRCODE='P5B05';
  WHEN SQLSTATE 'P0001' THEN
   GET STACKED DIAGNOSTICS message=MESSAGE_TEXT;
-  IF message=ANY(ARRAY['Undo Default before deleting this loan','Loan has receipts; delete or reassign those receipts first','Loan has receipts for its original borrower; reassign them first','Related expense borrower must be corrected before moving this loan']) THEN RAISE EXCEPTION USING ERRCODE='P5B05';END IF;
+  IF message=ANY(ARRAY['Undo Default before deleting this loan','Loan has receipts; delete or reassign those receipts first','Loan has receipts for its original borrower; reassign them first','Related expense borrower must be corrected before moving this loan',
+   -- R243: a recovered loss is undone, and the principal corrected, after its payment is deleted.
+   'Default loss has a recovery; delete the payment first','Loan principal cannot change while a loss recovery is posted; delete its payment first']) THEN RAISE EXCEPTION USING ERRCODE='P5B05';END IF;
   IF message=ANY(ARRAY[
    'Loan principal must cover its posted principal and recorded principal charges','Undo default before changing loan inputs','Original daily interest rate unavailable; review original loan terms before principal repayment','Original daily interest rate unavailable; review original loan terms before daily conversion','Automatic daily conversion requires a loan date and positive interest payment interval',
    'Default requires an open auto-enabled nondefaulted loan','Resolve processing or error payments before default','Default requires outstanding principal','Charge components require reconciliation before default','A paid charge today prevents Default Loan',
@@ -7769,7 +7999,8 @@ BEGIN
  IF NOT FOUND THEN RETURN NULL; END IF;
  -- create_referral_rebate's rule on the state after the close posts: principal fully repaid, the referrer's rate of the profit, at most the referrer's cap.
  -- R118: profit is interest plus late charge (posted and in the close's lines).
- SELECT coalesce(sum("Principal Paid"::numeric),0),coalesce(sum("Interest Paid"::numeric+"Late Charge Paid"::numeric),0) INTO principal,profit FROM public."Repayments" WHERE "Ref Loans"=p_loan;
+ -- R243: without loss recoveries, as create_referral_rebate.
+ SELECT coalesce(sum("Principal Paid"::numeric),0),coalesce(sum("Interest Paid"::numeric+"Late Charge Paid"::numeric) FILTER(WHERE NOT starts_with("Row ID",'df10:r:')),0) INTO principal,profit FROM public."Repayments" WHERE "Ref Loans"=p_loan;
  SELECT principal+coalesce(sum((x->>'principal')::numeric),0),profit+coalesce(sum((x->>'interest')::numeric+coalesce(x->>'lateCharge','0')::numeric),0) INTO principal,profit FROM jsonb_array_elements(p_calculation->'allocations') x;
  IF principal<l."Principal Amount"::numeric OR profit<=0 THEN RETURN NULL; END IF;
  -- R120: the referrer's terms, shared with create_referral_rebate.
@@ -9739,7 +9970,7 @@ END $$;
 -- Name: reporting_borrower_period_v1(date, date, text); Type: FUNCTION
 --
 
-CREATE FUNCTION public.reporting_borrower_period_v1(p_start date, p_end date, p_population text DEFAULT 'All with loan history'::text) RETURNS TABLE(borrower_id text, borrower_label text, hidden_flag boolean, has_active_loan boolean, active_loans bigint, loan_count bigint, first_loan_date date, last_payment_date date, outstanding_principal numeric, lifetime_interest numeric, principal_issued numeric, principal_returned numeric, interest_received numeric, loans_issued bigint, first_loans bigint, repeat_loans bigint, unclassified_loans bigint, principal_share numeric, interest_share numeric, principal_rank bigint, interest_rank bigint, invalid_fact_count bigint, reporting_date date, calculated_at timestamp with time zone)
+CREATE FUNCTION public.reporting_borrower_period_v1(p_start date, p_end date, p_population text DEFAULT 'All with loan history'::text) RETURNS TABLE(borrower_id text, borrower_label text, hidden_flag boolean, has_active_loan boolean, active_loans bigint, loan_count bigint, first_loan_date date, last_payment_date date, outstanding_principal numeric, lifetime_interest numeric, principal_issued numeric, principal_returned numeric, interest_received numeric, loans_issued bigint, first_loans bigint, repeat_loans bigint, unclassified_loans bigint, principal_share numeric, interest_share numeric, principal_rank bigint, interest_rank bigint, invalid_fact_count bigint, reporting_date date, calculated_at timestamp with time zone, principal_written_off numeric, principal_recovered numeric, net_profit numeric)
     LANGUAGE sql STABLE
     AS $$
  WITH cohort AS (
@@ -9752,6 +9983,8 @@ CREATE FUNCTION public.reporting_borrower_period_v1(p_start date, p_end date, p_
  CASE WHEN bool_and(a.principal_issued IS NOT NULL) THEN sum(a.principal_issued) END principal_issued,
  CASE WHEN bool_and(a.principal_returned IS NOT NULL) THEN sum(a.principal_returned) END principal_returned,
  CASE WHEN bool_and(a.interest_received IS NOT NULL) THEN sum(a.interest_received) END interest_received,
+ sum(a.principal_written_off) principal_written_off,sum(a.principal_recovered) principal_recovered,
+ CASE WHEN bool_and(a.net_profit IS NOT NULL) THEN sum(a.net_profit) END net_profit,
  sum(a.loans_issued)::bigint loans_issued,sum(a.first_loans)::bigint first_loans,sum(a.repeat_loans)::bigint repeat_loans,
  sum(a.unclassified_loans)::bigint unclassified_loans
  FROM public.reporting_borrower_activity_daily_v1 a WHERE a.activity_date BETWEEN p_start AND p_end GROUP BY a.borrower_id
@@ -9759,6 +9992,8 @@ CREATE FUNCTION public.reporting_borrower_period_v1(p_start date, p_end date, p_
  SELECT d.*,CASE WHEN a.borrower_id IS NULL THEN 0 ELSE a.principal_issued END principal_issued,
  CASE WHEN a.borrower_id IS NULL THEN 0 ELSE a.principal_returned END principal_returned,
  CASE WHEN a.borrower_id IS NULL THEN 0 ELSE a.interest_received END interest_received,
+ coalesce(a.principal_written_off,0) principal_written_off,coalesce(a.principal_recovered,0) principal_recovered,
+ CASE WHEN a.borrower_id IS NULL THEN 0 ELSE a.net_profit END net_profit,
  coalesce(a.loans_issued,0) loans_issued,coalesce(a.first_loans,0) first_loans,coalesce(a.repeat_loans,0) repeat_loans,
  coalesce(a.unclassified_loans,0) unclassified_loans FROM cohort d LEFT JOIN activity a USING(borrower_id)
  ), totals AS (
@@ -9770,7 +10005,8 @@ CREATE FUNCTION public.reporting_borrower_period_v1(p_start date, p_end date, p_
  t.unclassified_loans,CASE WHEN t.total_principal>0 THEN t.outstanding_principal/t.total_principal END,
  CASE WHEN t.total_interest>0 THEN t.interest_received/t.total_interest END,
  row_number() OVER(ORDER BY t.outstanding_principal DESC NULLS LAST,t.borrower_id),
- row_number() OVER(ORDER BY t.interest_received DESC NULLS LAST,t.borrower_id),t.invalid_fact_count,t.reporting_date,t.calculated_at FROM totals t
+ row_number() OVER(ORDER BY t.interest_received DESC NULLS LAST,t.borrower_id),t.invalid_fact_count,t.reporting_date,t.calculated_at,
+ t.principal_written_off,t.principal_recovered,t.net_profit FROM totals t
 $$;
 
 
@@ -9988,7 +10224,7 @@ BEGIN
  END IF;
  IF posting IS NULL THEN
   SELECT c."Row ID" INTO posting FROM public."Charges" c JOIN public."Repayments" r ON r."Row ID"=c."Row ID"
-   WHERE c."Ref Loans"=p."Row ID" AND starts_with(c."Row ID",'df10:')
+   WHERE c."Ref Loans"=p."Row ID" AND starts_with(c."Row ID",'df10:') AND NOT starts_with(c."Row ID",'df10:r:') -- R243
    ORDER BY c."Charge Date" DESC,c."Row ID" COLLATE "C" DESC LIMIT 1;
   IF posting IS NULL THEN
    IF coalesce(p."Defaulted",false) THEN RAISE EXCEPTION 'Default loss posting no longer matches; reconcile its components before undo'; END IF;
@@ -9997,6 +10233,9 @@ BEGIN
  END IF;
  -- Verify the event's pair on its own. Only a write-off of a fully lost loan (amount 0) has no pair of its own.
  SELECT count(*) INTO pair_count FROM public."Charges" WHERE "Row ID"=posting;
+ -- R243: a recovered loss stays until its payment is deleted. Only a write-off at 0 (no pair) may be undone meanwhile.
+ IF pair_count>0 AND EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"=p."Row ID" AND starts_with("Row ID",'df10:r:')) THEN
+  RAISE EXCEPTION 'Default loss has a recovery; delete the payment first'; END IF;
  IF pair_count>0 OR NOT coalesce(p."Defaulted",false) OR NOT EXISTS(SELECT 1 FROM public."Charges" WHERE "Ref Loans"=p."Row ID" AND starts_with("Row ID",'df10:')) THEN
   IF NOT EXISTS(SELECT 1 FROM public."Repayments" r JOIN public."Charges" c ON c."Row ID"=r."Ref Charges"
     WHERE r."Row ID"=posting AND c."Row ID"=posting AND r."Ref Loans"=p."Row ID" AND c."Ref Loans"=p."Row ID"

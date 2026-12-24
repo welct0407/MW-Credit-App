@@ -1,10 +1,10 @@
 /** R109 Default Loan with a loss amount and kept charges: what the sheet's choices mean (pure; unit-tested). */
-export type DefaultLossItem={type?:string|null;outstandingPrincipal?:string|null;defaultLoss?:string|null;defaultLossDate?:string|null;currentDailyInterest?:string|null;originalRate?:number|string|null;unpaidChargeCount?:number|null;unpaidChargeAmount?:string|null};
+export type DefaultLossItem={type?:string|null;outstandingPrincipal?:string|null;defaultLoss?:string|null;defaultLossDate?:string|null;hasDefaultLoss?:boolean;currentDailyInterest?:string|null;originalRate?:number|string|null;unpaidChargeCount?:number|null;unpaidChargeAmount?:string|null};
 export type DefaultLossOutcome='write-off'|'full-keep'|'partial';
 /** Why Review stays disabled; the sheet shows one message per code. */
 export type DefaultLossBlocker='amount'|'partial-type'|'rate-missing'|'same-day'|'unpaid-unavailable';
 export type DefaultLossPlan={
- /** Outstanding 0 after an earlier loss: only write off and close remains (amount 0, no new posting). */
+ /** Outstanding 0 after an earlier loss (R243: also one paid back in full): only write off and close remains (amount 0, no new posting). */
  fullyLost:boolean;outstanding:number;maxAmount:number;amount:string|null;partial:boolean;
  /** 'on' or 'off' when the choice is forced (and the switch disabled); null when the Partner chooses. */
  keepForced:'on'|'off'|null;
@@ -23,7 +23,7 @@ export const defaultLossPrefill=(item:DefaultLossItem)=>{const value=numberOf(it
 export const defaultKeepCharges=(item:DefaultLossItem)=>(numberOf(item.unpaidChargeAmount)??0)>0;
 export function planDefaultLoss(item:DefaultLossItem,{amountText,keepChoice,businessDate}:{amountText:string;keepChoice:boolean;businessDate:string|null}):DefaultLossPlan{
  const outstanding=numberOf(item.outstandingPrincipal)??0,loss=numberOf(item.defaultLoss)??0,daily=item.type===DAILY;
- const fullyLost=outstanding<=0&&loss>0,maxAmount=Math.max(0,Math.floor(outstanding));
+ const fullyLost=outstanding<=0&&(loss>0||item.hasDefaultLoss===true),maxAmount=Math.max(0,Math.floor(outstanding));
  const text=fullyLost?'0':amountText.replace(/[,\s]/g,'');
  const valid=fullyLost||(/^(0|[1-9][0-9]*)$/.test(text)&&Number(text)>=1&&Number(text)<=maxAmount);
  const amount=valid?text:null,value=amount===null?null:Number(amount);

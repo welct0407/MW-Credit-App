@@ -51,6 +51,8 @@ if (-not $IsWindows -and (Test-Selected 'migrations')) {
     if ($LASTEXITCODE) { throw 'V170 and V171 Instagram accounts checks failed' }
     & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 172 --pre-sql scripts/database/Test-AgentIgAccounts-Before.sql --sql scripts/database/Test-AgentIgAccounts.sql --sql-only
     if ($LASTEXITCODE) { throw 'V173 agent Instagram accounts checks failed' }
+    & python3 "$PSScriptRoot/Test-MigrationsCloud.py" --pre-target 173 --pre-sql scripts/database/Test-MeasureAlignment-Before.sql --sql scripts/database/Test-MeasureAlignment.sql --sql-only
+    if ($LASTEXITCODE) { throw 'V174 to V176 recovery and measure alignment checks failed' }
 }
 
 if ($IsWindows -and (Test-Selected 'migrations')) {
@@ -92,6 +94,8 @@ if ($IsWindows -and (Test-Selected 'migrations')) {
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 168 -PreMigrationSqlFile scripts/database/Test-ThemeColour-Before.sql -TestSqlFile scripts/database/Test-ThemeColour.sql
 
 & "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 169 -PreMigrationSqlFile scripts/database/Test-BorrowerIgAccounts-Before.sql -TestSqlFile scripts/database/Test-BorrowerIgAccounts.sql
+
+& "$PSScriptRoot/Test-Migrations.ps1" -PreMigrationTarget 173 -PreMigrationSqlFile scripts/database/Test-MeasureAlignment-Before.sql -TestSqlFile scripts/database/Test-MeasureAlignment.sql
 }
 
 if (Test-Selected 'receiving') {

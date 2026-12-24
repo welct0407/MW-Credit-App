@@ -11,7 +11,8 @@ import { borrowerDisplayName, validLoanId } from './loan-read-contract.mjs';
  * the payment limit alone assumed daily payments, so a weekly loan turned Long overdue on its first late day. A payment is
  * any posted repayment of any amount (principal + interest + late charge above 0) on or before the business date, per
  * borrower across all loans; a 'Referral Rebate Offset' or 'Net-off at Disbursement' receipt is no cash from the borrower
- * and does not count. The first charge date ignores df10: (default-loss) rows. */
+ * and does not count. R243: default accounting rows (df10: losses and df10:r: recoveries) are no charge anywhere on the board:
+ * a loss posts below zero of interest and stays unpaid, so it made a borrower who had paid everything Overdue. */
 export const collectionStatuses = ['not_paid', 'partially_paid', 'overdue', 'long_overdue', 'fully_paid'];
 export const LONG_OVERDUE_SINCE_PAYMENT_DAYS = 8;
 export const LONG_OVERDUE_CHARGE_DAYS = 7;
@@ -71,7 +72,7 @@ export const collectionCteFor = (late, paymentSource = true) => `WITH today_repa
   FROM public."Charges" c JOIN public."Loans" l ON c."Ref Loans" = l."Row ID"
   JOIN public."Borrowers" b ON l."Ref Borrowers" = b."Row ID"
   LEFT JOIN today_repayments tr ON tr.charge_id = c."Row ID"
-  WHERE ($2::text IS NULL OR b."Row ID" = $2) AND (
+  WHERE ($2::text IS NULL OR b."Row ID" = $2) AND NOT starts_with(c."Row ID", 'df10:') AND (
     (c."Payment Status" <> 'ชำระแล้ว' AND c."Charge Date" <= $1::date)
     OR (c."Payment Status" = 'ชำระแล้ว' AND c."Payment Date" = $1::date)
     OR tr.charge_id IS NOT NULL

@@ -95,9 +95,9 @@ test('R102/R183/R190: pre-deploy v3 (rank 3 meant fully paid), DEV-only v4, pre-
 });
 // R183 (owner, 23 November 2026, "align with long overdue"): inside the overdue group the fewest days since the last payment
 // come first (a payment today on top), then name, then id; a never paid borrower sorts by the days since the first charge;
-// a row without a usable count (only df10: charges, or a first charge after the business date) sorts last. Business date
+// a row without a usable count sorts last (since R243 no df10: row is on the board, so none has one here). Business date
 // 2026-10-07: d-3 = 10-04, d-5 = 10-02, d-7 = 09-30, d-10 = 09-27, d-20 = 09-17.
-test('R183 owner order: the overdue group lists the fewest days since the last payment first, name then id on ties, rows without a count last; pages resume inside the group',async()=>{
+test('R183 owner order: the overdue group lists the fewest days since the last payment first, name then id on ties; pages resume inside the group',async()=>{
  const named=async(id,name)=>{await q('INSERT INTO "Borrowers" VALUES ($1,$2,$3,$4,$5,true,0,1000,NULL)',[id,name,'Synthetic '+id,false,'2026-01-01']);await q('INSERT INTO "Loans" VALUES ($1,$2,12000,$3,2)',['loan-'+id,id,'2026-10-01'])};
  const paidOn=async(id,date)=>{await charge('c20-'+id,id,pending,'2026-09-17');await charge('cp-'+id,id,paid,date,'0',date,'100');await receipt('r-'+id,'cp-'+id,date)};
  for(const id of ['np','p0','n5','p7','dfonly','dfneg','l10'])await borrower(id);
@@ -110,7 +110,8 @@ test('R183 owner order: the overdue group lists the fewest days since the last p
  await charge('df10:neg','dfneg',pending,'2026-08-01');await charge('c-dfneg','dfneg',pending,'2026-10-09');
  const result=await board();assert.equal(result.ok,true,JSON.stringify(result));
  const expected=[['np','not_paid',null,null],['p0','overdue',0,false],['p3-2','overdue',3,false],['t3-a','overdue',3,false],['t3-b','overdue',3,false],['p3-1','overdue',3,false],
-  ['n5','overdue',5,true],['p7','overdue',7,false],['dfneg','overdue',null,null],['dfonly','overdue',null,null],['l10','long_overdue',10,false]];
+  ['n5','overdue',5,true],['p7','overdue',7,false],['l10','long_overdue',10,false]];
+ // R243: dfonly and dfneg owe nothing but default accounting (dfneg's only charge is not due yet): neither is on the board.
  assert.deepEqual(result.items.map(x=>[x.id,x.status,x.sinceLastPaymentDays,x.neverPaid]),expected);
  // The group totals are still whole-group values on every row of the group.
  assert.equal(new Set(result.items.filter(x=>x.status==='overdue').map(x=>x.groupRemaining)).size,1);
@@ -119,7 +120,7 @@ test('R183 owner order: the overdue group lists the fewest days since the last p
   let cursor=null;const ids=[],keys=[];
   do{const r=await store.listCollection(owner,{cursor,limit});assert.equal(r.ok,true,JSON.stringify(r));ids.push(...r.items.map(x=>x.id));cursor=r.nextCursor;if(cursor){const c=JSON.parse(Buffer.from(cursor,'base64url').toString());keys.push([c.v,c.rank,c.days])}}while(cursor);
   assert.deepEqual(ids,expected.map(row=>row[0]),'limit '+limit);
-  if(limit===2)assert.deepEqual(keys,[[7,2,0],[7,2,3],[7,2,3],[7,2,7],[7,2,2147483647]]);
+  if(limit===2)assert.deepEqual(keys,[[7,2,0],[7,2,3],[7,2,3],[7,2,7]]);
  }
  // The same cursor as v5 or v6 (what a device held before the release) gets 400, not a page in the old order.
  const page=await store.listCollection(owner,{limit:2}),held=JSON.parse(Buffer.from(page.nextCursor,'base64url').toString());
@@ -147,8 +148,8 @@ test('R102 owner order: the long overdue group lists fewest days first (10, 19, 
 test('R137 long_overdue counts from the last payment: Archie\'s cases, rebate offset and net-off ignored, partition',async()=>{
  const cases=['pay3','pay10','clear','never9','never7','token','twoloans','rebate','netoff','df10','pay7','df10only','df10future'];for(const b of cases)await borrower(b);
  for(const b of ['pay3','pay10','token','twoloans','rebate','netoff','pay7'])await charge('c20-'+b,b,pending,'2026-09-17');
- // R182: an overdue row carries the same text source. Paid 7 days ago: 7; only df10: charges: no first charge, null;
- // a df10: charge overdue with the first ordinary charge after the business date (a negative count): null.
+ // R182: an overdue row carries the same text source. Paid 7 days ago: 7. R243: only df10: rows, or a df10: row and an
+ // ordinary charge not due yet: nothing to collect, not on the board.
  await charge('c7-pay7','pay7',paid,'2026-09-30','0','2026-09-30','100');await receipt('p-pay7','c7-pay7','2026-09-30');
  await charge('df10:only','df10only',pending,'2026-08-01');
  await charge('df10:future','df10future',pending,'2026-08-01');await charge('c-df10future','df10future',pending,'2026-10-09');
@@ -167,8 +168,9 @@ test('R137 long_overdue counts from the last payment: Archie\'s cases, rebate of
  assert.deepEqual(Object.fromEntries(cases.map(id=>[id,row(id)?[row(id).status,row(id).sinceLastPaymentDays,row(id).neverPaid]:null])),{
   pay3:['overdue',3,false],pay10:['long_overdue',10,false],clear:null,never9:['long_overdue',9,true],never7:['overdue',7,true],
   token:['overdue',1,false],twoloans:['overdue',2,false],rebate:['long_overdue',20,true],netoff:['long_overdue',20,true],df10:['overdue',5,true],
-  pay7:['overdue',7,false],df10only:['overdue',null,null],df10future:['overdue',null,null]});
- assert.equal(row('df10').overdueDays,67,'a df10: row is not the first charge (5 days since 10-02) but still counts as unpaid for overdueDays');
+  pay7:['overdue',7,false],df10only:null,df10future:null});
+ assert.equal(row('df10').overdueDays,5,'a kept charge unpaid since 10-02 is overdue 5 days; the older df10: row is no charge');
+ assert.deepEqual((await detail('df10')).items.map(x=>x.id),['c5-df10'],'the detail lists no df10: row');
  assert.equal(row('pay10').overdueDays,20,'overdueDays still counts from the oldest unpaid charge');
  // Partition: every borrower once, in one status; the long overdue group lists the fewest days since a payment first.
  assert.equal(new Set(result.items.map(x=>x.id)).size,result.items.length);
@@ -178,7 +180,6 @@ test('R137 long_overdue counts from the last payment: Archie\'s cases, rebate of
   assert.deepEqual(ids,result.items.map(x=>x.id),'paging across rank 3, limit '+limit);assert.ok(days.every(d=>d>=8))}
  const one=await detail('pay10');assert.deepEqual([one.borrower.status,one.borrower.sinceLastPaymentDays,one.borrower.neverPaid],['long_overdue',10,false]);
  const three=await detail('pay3');assert.deepEqual([three.borrower.status,three.borrower.sinceLastPaymentDays,three.borrower.neverPaid],['overdue',3,false]);
- assert.deepEqual([(await detail('df10only')).borrower.sinceLastPaymentDays,(await detail('df10only')).borrower.neverPaid],[null,null]);
 });
 // R190 (owner, 28 November 2026): Long Overdue = the oldest unpaid past-due charge 7 or more days past its date AND 8 or more
 // days since the last cash payment (never paid: since the first charge); every other unpaid past-due borrower is Overdue,
@@ -214,27 +215,26 @@ test('R190 long_overdue needs a charge 7 or more days late as well: daily, weekl
  await paidBy('p-c6b','c6b',[14],14,'Net-off at Disbursement');await unpaid('c6b',[7]);
  // 7 paid ahead: one payment d-8 covering d-8 to d-5, unpaid from d-4.
  await paidBy('p-c7','c7',[8,7,6,5],8);await unpaid('c7',[4,3,2,1]);
- // 8 only df10: (default-loss) charges: no first charge, so no count.
+ // 8 only a df10: (default-loss) row: no charge to collect, not on the board (R243).
  await charge('df10:c8','c8',pending,day(20));
  const result=await board();assert.equal(result.ok,true,JSON.stringify(result));
  const row=id=>result.items.find(x=>x.id===id);
- assert.deepEqual(Object.fromEntries(ids.map(id=>[id,[row(id).status,row(id).overdueDays,row(id).sinceLastPaymentDays,row(id).neverPaid]])),{
+ assert.deepEqual(Object.fromEntries(ids.map(id=>[id,row(id)?[row(id).status,row(id).overdueDays,row(id).sinceLastPaymentDays,row(id).neverPaid]:null])),{
   c1:['long_overdue',7,8,false],c1b:['overdue',6,7,false],c2:['overdue',20,1,false],c3:['overdue',1,12,false],
   c4:['long_overdue',7,14,false],c4b:['overdue',6,13,false],c5:['overdue',6,9,false],c5b:['long_overdue',7,10,false],
   c5c:['overdue',5,10,false],c5d:['long_overdue',7,12,false],c6:['overdue',1,8,true],c6b:['long_overdue',7,14,true],
-  c7:['overdue',4,8,false],c8:['overdue',20,null,null]});
- // Partition: every borrower once, each in one status; the overdue group by since (the null last), the long group by since.
- assert.equal(new Set(result.items.map(x=>x.id)).size,result.items.length);assert.equal(result.items.length,ids.length);
- assert.deepEqual(result.items.filter(x=>x.status==='overdue').map(x=>x.id),['c2','c1b','c6','c7','c5','c5c','c3','c4b','c8']);
+  c7:['overdue',4,8,false],c8:null});
+ // Partition: every borrower once, each in one status; the overdue group by since, the long group by since.
+ assert.equal(new Set(result.items.map(x=>x.id)).size,result.items.length);assert.equal(result.items.length,ids.length-1);
+ assert.deepEqual(result.items.filter(x=>x.status==='overdue').map(x=>x.id),['c2','c1b','c6','c7','c5','c5c','c3','c4b']);
  assert.deepEqual(result.items.filter(x=>x.status==='long_overdue').map(x=>x.id),['c1','c5b','c5d','c4','c6b']);
  // Every long overdue row is 7 or more days late and 8 or more days since a payment; the detail agrees with the board.
  assert.ok(result.items.filter(x=>x.status==='long_overdue').every(x=>x.overdueDays>=7&&x.sinceLastPaymentDays>=8));
  const three=(await detail('c3')).borrower;assert.deepEqual([three.status,three.overdueDays,three.sinceLastPaymentDays,three.neverPaid],['overdue',1,12,false]);
- const eight=(await detail('c8')).borrower;assert.deepEqual([eight.status,eight.sinceLastPaymentDays,eight.neverPaid],['overdue',null,null]);
 });
-// R190: the overdue group keeps the R183 order without the cap of 7: 0, 3, 7, 8, 12, then the row without a count; pages
-// break inside the group at any key (the sentinel too) and resume without a repeat or a gap.
-test('R190 overdue order 0, 3, 7, 8, 12, no count, then long overdue; pages resume at 8 or more and at the sentinel',async()=>{
+// R190: the overdue group keeps the R183 order without the cap of 7: 0, 3, 7, 8, 12; pages break inside the
+// group at any key and resume without a repeat or a gap. onull owes a df10: row only and is not on the board (R243).
+test('R190 overdue order 0, 3, 7, 8, 12, then long overdue; pages resume at 8 or more',async()=>{
  for(const b of ['o0','o3','o7','o8','o12','onull','long'])await borrower(b);
  await unpaid('o0',[3]);await paidBy('p-o0','o0',[0]);
  await unpaid('o3',[5]);await paidBy('p-o3','o3',[3]);
@@ -244,9 +244,9 @@ test('R190 overdue order 0, 3, 7, 8, 12, no count, then long overdue; pages resu
  await charge('df10:onull','onull',pending,day(30));
  await paidBy('p-long','long',[10]);await unpaid('long',[9]);
  const result=await board();assert.equal(result.ok,true,JSON.stringify(result));
- const expected=[['o0','overdue',0],['o3','overdue',3],['o7','overdue',7],['o8','overdue',8],['o12','overdue',12],['onull','overdue',null],['long','long_overdue',10]];
+ const expected=[['o0','overdue',0],['o3','overdue',3],['o7','overdue',7],['o8','overdue',8],['o12','overdue',12],['long','long_overdue',10]];
  assert.deepEqual(result.items.map(x=>[x.id,x.status,x.sinceLastPaymentDays]),expected);
- const keysAt={2:[[7,2,3],[7,2,8],[7,2,2147483647]],4:[[7,2,8]],5:[[7,2,12]]};
+ const keysAt={2:[[7,2,3],[7,2,8]],4:[[7,2,8]],5:[[7,2,12]]};
  for(const limit of [1,2,3,4,5,6]){
   let cursor=null;const ids=[],keys=[];
   do{const r=await store.listCollection(owner,{cursor,limit});assert.equal(r.ok,true,JSON.stringify(r));ids.push(...r.items.map(x=>x.id));cursor=r.nextCursor;if(cursor){const c=JSON.parse(Buffer.from(cursor,'base64url').toString());keys.push([c.v,c.rank,c.days])}}while(cursor);

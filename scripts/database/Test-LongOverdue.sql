@@ -44,11 +44,11 @@ SELECT pg_temp.check_long((SELECT s."Borrowers Not Paid Today"+s."Borrowers Part
  +s."Borrowers with Long Overdue Payment"+s."Borrowers Fully Paid Today"
  =(SELECT count(*) FROM public.olap_borrowers_analytics WHERE "Daily Collection Status" IS NOT NULL) FROM public.olap_portfolio_summary s),
  'the five status counts partition the Collection borrowers');
--- Column contract: the borrower view keeps 71 columns in place; V114 appended the long overdue count at the end of the
+-- Column contract: the borrower view keeps its 71 columns in place, then the four V175 (R243) loss columns; V114 appended the long overdue count at the end of the
 -- summary (position 43), V120 (R109) appended "Total Principal Loss" after it (44) and V128 (R116) "Principal Write-offs MTD"
 -- after that (Test-WriteOffSegregation.sql checks the last column).
-SELECT pg_temp.check_long((SELECT count(*)=71 AND max(attnum)=71 FROM pg_attribute WHERE attrelid='public.olap_borrowers_analytics'::regclass AND attnum>0 AND NOT attisdropped),
- 'olap_borrowers_analytics column count unchanged');
+SELECT pg_temp.check_long((SELECT count(*)=75 AND max(attnum)=75 AND max(attname) FILTER(WHERE attnum=71)='Payment Request Token' AND string_agg(attname,',' ORDER BY attnum) FILTER(WHERE attnum>71)='Interest Received Gross,Principal Written Off,Principal Recovered,Net Profit' FROM pg_attribute WHERE attrelid='public.olap_borrowers_analytics'::regclass AND attnum>0 AND NOT attisdropped),
+ 'olap_borrowers_analytics columns');
 SELECT pg_temp.check_long((SELECT attname='Borrowers with Long Overdue Payment' AND format_type(atttypid,atttypmod)='bigint'
  FROM pg_attribute WHERE attrelid='public.olap_portfolio_summary'::regclass AND attnum=43),
  'olap_portfolio_summary keeps the long overdue count after the V114 columns');
@@ -124,7 +124,7 @@ SELECT pg_temp.check_long((SELECT s."Borrowers Not Paid Today"+s."Borrowers Part
 --  6  LD-6:    never paid, loan d-8 netted on day one, weekly d-1 unpaid -> Overdue (1, 8 from the first charge, never paid)
 --  6b LD-6B:   never paid, loan d-14 netted, weekly d-7 unpaid -> Long (7, 14, never paid)
 --  7  LD-7:    paid ahead d-8, unpaid from d-4 -> Overdue (4, 8; was Long under V140)
---  8  LD-DF10: only a df10: charge d-30 unpaid -> Overdue, no first charge to count from (the API's two fields are null)
+--  8  LD-DF10: only a df10: row d-30 unpaid -> no status: since V175 (R243) default accounting is no charge to collect
 CREATE TEMP TABLE ld_before AS SELECT "Borrowers with Overdue Payment" o,"Borrowers with Long Overdue Payment" l,"Borrowers Not Paid Today" n,
  "Borrowers Partially Paid Today" p,"Borrowers Fully Paid Today" f FROM public.olap_portfolio_summary LIMIT 1;
 INSERT INTO public."Borrowers"("Row ID","Borrower Name")
@@ -166,14 +166,14 @@ UPDATE public."Loans" SET "Loan Status"='ปิดยอดแล้ว' WHERE "
 SELECT pg_temp.check_long((SELECT count(*)=13 FROM public."Repayments" WHERE "Ref Payment" LIKE 'LD-P%'),'each R190 fixture receipt posted one repayment');
 SELECT pg_temp.check_long((SELECT array_agg("Row ID"||'='||coalesce("Daily Collection Status",'-') ORDER BY "Row ID" COLLATE "C")
  =ARRAY['LD-1=Long Overdue','LD-1B=Overdue','LD-3=Overdue','LD-4=Long Overdue','LD-4B=Overdue','LD-5=Overdue','LD-5B=Long Overdue','LD-5C=Overdue',
-  'LD-5D=Long Overdue','LD-6=Overdue','LD-6B=Long Overdue','LD-7=Overdue','LD-DF10=Overdue']
+  'LD-5D=Long Overdue','LD-6=Overdue','LD-6B=Long Overdue','LD-7=Overdue','LD-DF10=-']
  FROM public.olap_borrowers_analytics WHERE "Row ID" LIKE 'LD-%'),
  'R190: Long Overdue needs the oldest unpaid charge 7 days past its date and 8 days since the last cash payment: 1, 4, 5b, 5d, 6b Long; '
- '1b, 3, 4b, 5, 5c, 6, 7 and a df10-only borrower Overdue');
-SELECT pg_temp.check_long((SELECT s."Borrowers with Overdue Payment"-b.o=8 AND s."Borrowers with Long Overdue Payment"-b.l=5
+ '1b, 3, 4b, 5, 5c, 6, 7 Overdue; a df10-only borrower has no status');
+SELECT pg_temp.check_long((SELECT s."Borrowers with Overdue Payment"-b.o=7 AND s."Borrowers with Long Overdue Payment"-b.l=5
  AND s."Borrowers Not Paid Today"=b.n AND s."Borrowers Partially Paid Today"=b.p AND s."Borrowers Fully Paid Today"=b.f
  FROM public.olap_portfolio_summary s CROSS JOIN ld_before b),
- 'R190 portfolio deltas: 8 more Overdue, 5 more Long Overdue, nothing else moved');
+ 'R190 portfolio deltas: 7 more Overdue, 5 more Long Overdue, nothing else moved');
 SELECT pg_temp.check_long((SELECT s."Borrowers Not Paid Today"+s."Borrowers Partially Paid Today"+s."Borrowers with Overdue Payment"
  +s."Borrowers with Long Overdue Payment"+s."Borrowers Fully Paid Today"
  =(SELECT count(*) FROM public.olap_borrowers_analytics WHERE "Daily Collection Status" IS NOT NULL) FROM public.olap_portfolio_summary s),

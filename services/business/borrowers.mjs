@@ -69,12 +69,14 @@ export async function readBorrowerRecord(client,id,lock=false,options={}){
  // ("Loan Status" ยังไม่ปิดยอด, defaulted included) has auto charge disabled (NULL counts as disabled): the Amount Remaining
  // of their recorded charges (late charges included; the df10: default postings excluded) dated up to today (Bangkok),
  // and of all of them, future-dated included. No projected rows (a manual loan has none). Otherwise both are null.
+ // R243: closedPrincipal is the principal of closed loans and closedReturn their interest over it (as V175's "Closed Loan
+ // Principle" and "Return on Closed Loans"); repaid or written-off principal of an open loan is no closed loan.
  const rules=await rebateRules(client);
  const details=(await client.query(`SELECT b."Total Amount Loaned"::text AS "totalAmountLoaned",b."Total Interest Earned"::text AS "totalInterestEarned",b."Total Number of Loans" AS "totalNumberOfLoans",b."Total Outstanding Principal"::text AS "outstandingPrincipal",b."Active Loan Interest Earned"::text AS "activeInterest",b."Has Active Loan" AS "hasActiveLoan",b."Has Closed Loan" AS "hasClosedLoan",
  CASE WHEN b."Total Outstanding Principal" IS NULL OR b."Active Loan Interest Earned" IS NULL THEN NULL WHEN b."Total Outstanding Principal">0 THEN b."Active Loan Interest Earned"/b."Total Outstanding Principal" ELSE 0 END::text AS "activeReturn",
  (b."Active Loan Interest Earned"-b."Total Outstanding Principal")::text AS "activeProfit",
- (b."Total Amount Loaned"-b."Total Outstanding Principal")::text AS "closedPrincipal",(b."Total Interest Earned"-b."Active Loan Interest Earned")::text AS "closedInterest",
- CASE WHEN b."Has Closed Loan" IS NULL OR b."Total Amount Loaned" IS NULL OR b."Total Outstanding Principal" IS NULL OR b."Total Interest Earned" IS NULL OR b."Active Loan Interest Earned" IS NULL THEN NULL WHEN b."Has Closed Loan" AND b."Total Amount Loaned"-b."Total Outstanding Principal">0 THEN (b."Total Interest Earned"-b."Active Loan Interest Earned")/(b."Total Amount Loaned"-b."Total Outstanding Principal") ELSE 0 END::text AS "closedReturn",
+ cl.principal::text AS "closedPrincipal",(b."Total Interest Earned"-b."Active Loan Interest Earned")::text AS "closedInterest",
+ CASE WHEN b."Has Closed Loan" IS NULL OR b."Total Interest Earned" IS NULL OR b."Active Loan Interest Earned" IS NULL THEN NULL WHEN b."Has Closed Loan" AND cl.principal>0 THEN (b."Total Interest Earned"-b."Active Loan Interest Earned")/cl.principal ELSE 0 END::text AS "closedReturn",
  CASE WHEN b."Total Outstanding Principal"<=0 THEN NULL WHEN b."Active Loan Interest Earned">=b."Total Outstanding Principal" THEN (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date WHEN b."Active Daily Interest">0 THEN (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date+ceil((b."Total Outstanding Principal"-b."Active Loan Interest Earned")/b."Active Daily Interest")::integer ELSE NULL END::text AS "coverageDate",
  r."Borrower Name" AS "referrerName",a."Account Label" AS "preferredReceivingAccountLabel",
  EXISTS(SELECT 1 FROM public."Borrowers" x WHERE x."Ref Referrer"=b."Row ID" AND x."Row ID"<>b."Row ID") AS "isReferrer",
@@ -85,6 +87,7 @@ export async function readBorrowerRecord(client,id,lock=false,options={}){
  ${terms?`(t.terms->>'rate')::float8 AS "referralRebateRateEffective",(t.terms->>'cap')::float8 AS "referralRebateCapEffective"`:'NULL::float8 AS "referralRebateRateEffective",NULL::float8 AS "referralRebateCapEffective"'}
  FROM public."Borrowers" b LEFT JOIN public."Borrowers" r ON r."Row ID"=b."Ref Referrer" LEFT JOIN public."Cash Accounts" a ON a."Row ID"=b."Ref Preferred Receiving Cash Account"
  CROSS JOIN LATERAL (SELECT coalesce(sum(x."Amount"::numeric),0)::numeric(20,2)::text AS amount,count(*)::int AS count FROM public."Business Expenses" x WHERE x."Ref Payee Borrower"=b."Row ID" AND ${expensePendingSql('x')}) eo
+ CROSS JOIN LATERAL (SELECT coalesce(sum(l."Principal Amount"::numeric) FILTER(WHERE l."Loan Status"='ปิดยอดแล้ว'),0) AS principal FROM public."Loans" l WHERE l."Ref Borrowers"=b."Row ID") cl
  LEFT JOIN LATERAL (SELECT coalesce(sum(c."Amount Remaining"::numeric) FILTER(WHERE c."Charge Date"<=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date),0)::numeric(20,2)::text AS due_now,coalesce(sum(c."Amount Remaining"::numeric),0)::numeric(20,2)::text AS due_all
   FROM public."Loans" l LEFT JOIN public."Charges" c ON c."Ref Loans"=l."Row ID" AND NOT starts_with(c."Row ID",'df10:') AND coalesce(c."Amount Remaining"::numeric,0)>0
   WHERE l."Ref Borrowers"=b."Row ID" AND l."Loan Status"='ยังไม่ปิดยอด' HAVING count(*)>0 AND NOT bool_or(coalesce(l."Auto Charge Enabled",false))) uc ON true${terms?' CROSS JOIN LATERAL (SELECT public.referral_rebate_terms(b."Row ID") AS terms) t':''} WHERE b."Row ID"=$1`,[id])).rows[0];

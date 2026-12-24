@@ -54,7 +54,7 @@ const referrerSql=filter=>`WITH referrers AS (
   FROM public."Business Expenses" x LEFT JOIN public."Payments" o ON o."Row ID"=x."Ref Offset Payment" LEFT JOIN public."Loans" l ON l."Row ID"=x."Ref Related Loan"
   WHERE x."Source Type"='Referral Rebate' AND x."Ref Payee Borrower" IN (SELECT id FROM referrers)),
  accruing AS (
-  SELECT b."Ref Referrer" referrer,l."Row ID" loan,coalesce((SELECT sum(y."Interest Paid"::numeric+y."Late Charge Paid"::numeric) FROM public."Repayments" y WHERE y."Ref Loans"=l."Row ID"),0) profit
+  SELECT b."Ref Referrer" referrer,l."Row ID" loan,coalesce((SELECT sum(y."Interest Paid"::numeric+y."Late Charge Paid"::numeric) FROM public."Repayments" y WHERE y."Ref Loans"=l."Row ID" AND NOT starts_with(y."Row ID",'df10:r:')),0) profit
   FROM public."Loans" l JOIN public."Borrowers" b ON b."Row ID"=l."Ref Borrowers"
   WHERE b."Ref Referrer" IN (SELECT id FROM referrers) AND b."Row ID"<>b."Ref Referrer" AND l."Loan Status"='ยังไม่ปิดยอด' AND NOT coalesce(l."Defaulted",false))
  SELECT r.id,b."Borrower Name" AS name,b."Description" AS description,t.terms,
@@ -95,7 +95,7 @@ const refereeSql=`WITH t AS (SELECT public.referral_rebate_terms($1) AS terms),
   ${money(`coalesce((SELECT sum(CASE WHEN x.rule='REFERRAL_REBATE_V3' THEN x.paid_direct ELSE greatest(x.amount-x.offset_amount,0) END) FROM rebates x WHERE x.borrower=b."Row ID"),0)`)} AS "paidAmount",
   ${money('coalesce((SELECT sum(least(x.offset_amount,x.amount)+x.paid_offset) FROM rebates x WHERE x.borrower=b."Row ID"),0)')} AS "offsetAmount",
   ${money(`CASE WHEN b."Ref Referrer"=$1 AND b."Row ID"<>$1 THEN coalesce((SELECT sum(CASE WHEN p.profit>0 AND (t.terms->>'rate')::numeric>0 THEN least(round(p.profit*(t.terms->>'rate')::numeric/100),(t.terms->>'cap')::numeric) ELSE 0 END)
-    FROM public."Loans" l CROSS JOIN LATERAL (SELECT coalesce(sum(y."Interest Paid"::numeric+y."Late Charge Paid"::numeric),0) profit FROM public."Repayments" y WHERE y."Ref Loans"=l."Row ID") p
+    FROM public."Loans" l CROSS JOIN LATERAL (SELECT coalesce(sum(y."Interest Paid"::numeric+y."Late Charge Paid"::numeric),0) profit FROM public."Repayments" y WHERE y."Ref Loans"=l."Row ID" AND NOT starts_with(y."Row ID",'df10:r:')) p
     WHERE l."Ref Borrowers"=b."Row ID" AND l."Loan Status"='ยังไม่ปิดยอด' AND NOT coalesce(l."Defaulted",false)),0) ELSE 0 END`)} AS "accruingAmount"
  FROM referees r JOIN public."Borrowers" b ON b."Row ID"=r.id CROSS JOIN t`;
 /** Referees sort: unpaid descending, then accruing descending, then the Thai name (then the id). */
@@ -138,7 +138,7 @@ export async function readReferrerRecord(client,id){
    b."Borrower Name" AS "borrowerName",b."Description" AS "borrowerDescription",${money('p.profit')} AS profit,
    ${money(`CASE WHEN p.profit>0 AND (t.terms->>'rate')::numeric>0 THEN least(round(p.profit*(t.terms->>'rate')::numeric/100),(t.terms->>'cap')::numeric) ELSE 0 END`)} AS estimate
   FROM (SELECT public.referral_rebate_terms($1) AS terms) t CROSS JOIN public."Loans" l JOIN public."Borrowers" b ON b."Row ID"=l."Ref Borrowers"
-  CROSS JOIN LATERAL (SELECT coalesce(sum(y."Interest Paid"::numeric+y."Late Charge Paid"::numeric),0) profit FROM public."Repayments" y WHERE y."Ref Loans"=l."Row ID") p
+  CROSS JOIN LATERAL (SELECT coalesce(sum(y."Interest Paid"::numeric+y."Late Charge Paid"::numeric),0) profit FROM public."Repayments" y WHERE y."Ref Loans"=l."Row ID" AND NOT starts_with(y."Row ID",'df10:r:')) p
   WHERE b."Ref Referrer"=$1 AND b."Row ID"<>$1 AND l."Loan Status"='ยังไม่ปิดยอด' AND NOT coalesce(l."Defaulted",false)
   ORDER BY l."Loan Date",l."Row ID" COLLATE "C"`,[id])).rows
   .map(r=>({loanId:r.loanId,loanDisplayKey:loanKey(r),borrowerLabel:borrowerDisplayName(r.borrowerName,r.borrowerDescription),loanDate:r.loanDate,profitToDate:r.profit,estimatedRebate:r.estimate}));
