@@ -1270,7 +1270,7 @@ class MuseAlerts(unittest.TestCase):
         self.assertEqual(f(bkk('12:59'), report('pin_mismatch', bkk('22:00', -1))), [], 'not checked before 13:00')
         self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('22:00', -1))), ['amount check'])
         self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('10:05'))), [])
-        for job, name, limit, early in (('ig_photo_sync', 'profile sync', '07:01', '06:59'), ('evening_close', 'evening close', '22:31', '22:29'),
+        for job, name, limit, early in (('ig_photo_sync', 'profile sync', '07:01', '06:59'), ('evening_close', 'evening close', '23:46', '23:44'),
                                         ('ack_unverified_list', 'unverified list', '22:31', '22:29')):
             with self.subTest(job=job):
                 yesterday, now = report(job, bkk('06:00', -1)), bkk(limit)

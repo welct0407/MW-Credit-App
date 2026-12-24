@@ -1,7 +1,8 @@
 # R242 alert "Muse job missed", one row per job, all in Asia/Bangkok (UTC+7, no DST). Interval jobs: group_monitor's last
 # successful run older than 30 minutes; pin_mismatch older than 3 hours, checked from 13:00 to 24:00 only (it runs from
 # 10:00). Armed once any report exists in the last 7 days; one that never succeeded is measured from its first report.
-# Fixed-time jobs: no successful run today after 07:00 (ig_photo_sync) or 22:30 (evening_close, ack_unverified_list).
+# Fixed-time jobs: no successful run today after 07:00 (ig_photo_sync), 22:30 (ack_unverified_list) or 23:45
+# (evening_close, which runs at 23:30).
 # Armed once a report from before today exists, so the set-up day is silent. The values are epoch seconds, so the 1 800 s
 # aligned maxima of the query are exact. Never reported: 0. Provider errors and truncation error.
 def day: (. + 25200) / 86400 | floor;
@@ -14,7 +15,7 @@ else
   ({key: "group_monitor", name: "group monitor", from: 0, limit: 1800},
    {key: "pin_mismatch", name: "amount check", from: 780, limit: 10800},
    {key: "ig_photo_sync", name: "profile sync", from: 420},
-   {key: "evening_close", name: "evening close", from: 1350},
+   {key: "evening_close", name: "evening close", from: 1425},
    {key: "ack_unverified_list", name: "unverified list", from: 1350}) as $job |
   [$points[] | select(.job == $job.key and .field == "reported_at") | .v] as $reports |
   ([$points[] | select(.job == $job.key and .field == "last_ok_at") | .v] | max) as $ok |
