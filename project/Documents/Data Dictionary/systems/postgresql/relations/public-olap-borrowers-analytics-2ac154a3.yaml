@@ -2288,6 +2288,6 @@
   - "A `df10:` row has no collection reference in olap_charges_analytics, so a borrower who paid everything on a partly written-off loan is no longer Overdue; a charge a write-off keeps, and its unpaid amount, still counts. A recovery row is no charge, due date, accrued interest or on-time count."
 "evidence":
   "/content/business_rules":
-    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reference": "https://github.com/welct0407/MW-Credit-App/blob/cc596e84/Change%20Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
     "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
     "state": "value"

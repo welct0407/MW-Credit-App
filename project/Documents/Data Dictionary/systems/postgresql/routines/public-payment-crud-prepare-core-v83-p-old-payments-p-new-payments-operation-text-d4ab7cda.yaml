@@ -80,6 +80,6 @@
   - "R243 (source review of migration V174, not a PROD capture; Released to DEV and PROD on 24 December 2026; the definition and columns above are the last PROD capture, to be reconciled by a new capture (R243-RECONCILE)). After the repayments are deleted, removes the `df10:r:<length>:<payment>:` rows of the changed or deleted payments and syncs each loan they touched, so a corrected payment takes its recovery back and posts it again."
 "evidence":
   "/content/business_rules":
-    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reference": "https://github.com/welct0407/MW-Credit-App/blob/cc596e84/Change%20Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
     "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
     "state": "value"

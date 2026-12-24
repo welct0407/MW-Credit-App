@@ -1,7 +1,7 @@
 # Change notes — R246 group chat summary shows where the chat stands now, and lost taps on quick page switches, 25 December 2026
 
 ## Purpose
-Owner, 25 December 2026 (Bangkok): the dialogue summary "is not updated or fully relevant"; for one group the owner still saw none of the partner's follow-up messages. The owner asked to review the whole summary process and make it do its original job: summarise the latest Instagram group dialogue and update the app. Second, "when I switch quickly among pages in the app, the app doesn't capture all my taps, and I had to tap again". PROD instruction: "push all the way to prod once both are tested". Batch state: development complete, not deployed or promoted.
+Owner, 25 December 2026 (Bangkok): the dialogue summary "is not updated or fully relevant"; for one group the owner still saw none of the partner's follow-up messages. The owner asked to review the whole summary process and make it do its original job: summarise the latest Instagram group dialogue and update the app. Second, "when I switch quickly among pages in the app, the app doesn't capture all my taps, and I had to tap again". PROD instruction: "push all the way to prod once both are tested". Batch state: Released to PROD on 24 December 2026 (UTC; PR #521, tag `R246`); owner acceptance open.
 
 ## Diagnosis (item 1, read-only PROD counts)
 - For one group the poll had recorded four partner messages sent within about a minute after the borrower's last message, and the summary run had read them, yet the text left them out and said nobody had answered.
@@ -36,7 +36,7 @@ Re-checked against the frozen tree (Byte, `ce47da8`).
 - Expected effect of item 1 on cost: pings, ticks and pictures now start model runs, so expect more runs and model cost than before (one extra run when the poll reads a reminder's picture before its reminder).
 
 ## Checks
-Source tree first frozen on `ce47da8`; the first CI run was on `61c5c610`; the results below are by Byte on `61c5c610` plus the two fixes (no commit yet).
+Source tree first frozen on `ce47da8`; the first CI run was on `61c5c610`; the local results below are by Byte on `61c5c610` plus the two fixes, the package that shipped is the tested head `cfbcc5ba`.
 | Command | Result |
 | --- | --- |
 | `npm run typecheck`; `npx biome lint` | Pass |
@@ -51,10 +51,12 @@ Source tree first frozen on `ce47da8`; the first CI run was on `61c5c610`; the r
 | Independent review (Chase), final tree with both fixes | Release once CI is green. Draft rule: 4,000 random form histories, nothing cancelled or submitted came back and no typed text lost (the old code lost it 1,235 times); 15 browser cases as expected. List position: 0 px off after Back, also after the page moved by itself; real scrolls kept. `list-place-independent`, `list-return-independent` 44 pass, 4 skipped; `draft-gate-independent` 3 pass; `domain-draft-flush` 17 pass |
 | `npm run check:docs` | Pass, 0 failures (after this edit) |
 | First CI run: PR #521, `Development checks` 51663021963 on `61c5c610` | **Failed**, three causes, all fixed locally (below) |
-| Second CI run: `Development checks` on the next pushed head | To be filled |
+| Second CI run: PR #521, `Development checks` 51673396987 on tested head `cfbcc5ba` | Pass: all check and e2e jobs; database evidence from run 51629901078 and terraform from run 51630101567 (identical inputs) |
+| Closure `npm run check:docs` | Pass, 0 failures, 0 warnings (closure batch, see Closure records) |
 
 ## Not run
-- Item 1: the Instagram read, the model call and the live card's text are PROD only (the agent has no DEV); to be filled after deploy.
+- Item 1: the agent has no DEV, so the Instagram read, the model call and the live cards were seen only in PROD (see the PROD promotion record). Not verified: a real slip on the new agent (none arrived), and the text of the cards beyond the structure read back.
+- Signed-in pages on DEV and PROD, and a real iPhone, were not checked.
 - Item 2, unproven: iOS WebKit behaviour of coasting taps, `touchend` cancelling, two thumbs and VoiceOver (all seen only in Chromium with real touch input); WebKit was not run locally and no real iPhone was used.
 
 ## Recovery
@@ -69,13 +71,24 @@ Item 1: redeploy the previous agent revision (R242 code) and run `group-chat-sum
 - Candidate, not authorized (needs SQL): each borrower has one stored summary, so when a newer group of that borrower is later found not relevant, its prune can remove the card although another group of the same borrower had a valid summary.
 
 ## Remaining work
-The second pull request run; deploy; promotion; owner acceptance.
+Owner acceptance.
 
-## Deployment record
-Agent code deploy, then `group-chat-summary --mark-all` once: to be filled (time, package, counts, read-back).
+## DEV deployment (main session, 24 December 2026 UTC)
+PWA Hosting only (the agent has no DEV). Hosting version `e43817c2647d541a`, release `1798150185327000`, public version `6310ef8b8bbb3ccedf41050e`, applied 22:09:36Z to 22:09:46Z; before it `514347436f23e8ba` (R243). No SQL, service or configuration change.
 
-## PROD promotion record
-To be filled.
+## PROD promotion record (main session, 24 December 2026 UTC)
+Owner instruction: "push all the way to prod once both are tested". No SQL (schema V176 and Flyway 176 unchanged), service, infrastructure, configuration, unit or catalogue change; no financial write, forced notification or job run.
+- Freeze: `main` `cc596e84bf255b17a5079048b82faea80661f957` (PR #521, merge commit tree `b5749404` identical to the tested head `cfbcc5babd34a819b6e532ba1bfcd0c960d745dc`); baseline R245 `a6c1ce95`.
+- PWA Hosting, PROD: version `b6e51c402350c027`, release `1798150257000000`, public version `44f82822a327fdb1cac3ec06`, applied 22:10:22Z to 22:11:03Z; before it `b4147850aa808205` (R245). Both origins serve R246, the published entry file equals the built one, `sw.js` is no-store; the services and Flyway 176 read back unchanged.
+- Integration agent: code `cc596e84`, R246, catalogue revision 51, agent schema V17 (all unchanged); freeze 22:12:31Z, activated 22:12:45Z, workers paused about 14 s; before it `7e936e6a` (R242). Rollback copy `runtime-20261224T221231794851Z`; rollback: `deploy-runtime.py rollback --commit cc596e84bf255b17a5079048b82faea80661f957`, then `group-chat-summary --mark-all` once.
+- `group-chat-summary --mark-all` 22:13:40Z to 22:13:44Z: 49 conversations, 7 small ones skipped, 42 marked. The queue was empty at 22:27:08Z after 9 runs: 42 groups summarised (14 stored, 28 cleared), 0 failed, 3 retries inside runs recovered, longest run 57.2 s. Cards: 24 before and after, 15 rewritten; on all 15 the last point's speaker equals the card's last speaker. Nine cards outside the 3-day window keep their old text.
+- Poll from the activation to 22:27:46Z: 35 runs completed, 0 failed. The receipt cycle had no failed run; no slip arrived in that time.
+- Card read-back (read-only, 22:29Z): the owner's example group's card was generated after the deploy from 73 messages with 4 points; its last point is the partner's follow-ups and the headline says who waits for whom. No chat text is recorded here.
+- Not verified: signed-in pages on DEV and PROD, a real iPhone, a real slip on the new agent. Owner acceptance is open.
+- Evidence (private): `promotion-packages/r246p/` in the operator bucket; receipt `promotion-receipts/R246-prod-receipt.json`.
 
 ## Tag record
-To be filled.
+Annotated tag `R246` (object `87c58331`) on `cc596e84bf255b17a5079048b82faea80661f957`, created by the Release tag workflow ([run 51678477019](https://github.com/welct0407/MW-Credit-App/actions/runs/51678477019), success; the GitHub Release is published).
+
+## Closure records
+R246 Released, R247 Open, next unused R248. Component versions rendered from the tag (`derive` and `render --write`: PWA frontend and Integration agent changed in R246, no other component). Deleted, outside the retention window, with links repointed to `cc596e84`: `https://github.com/welct0407/MW-Credit-App/blob/cc596e84/Change%20Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md`.

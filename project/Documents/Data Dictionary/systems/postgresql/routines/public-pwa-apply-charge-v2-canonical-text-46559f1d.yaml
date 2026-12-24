@@ -84,6 +84,6 @@
       \ (loan_manager_dev, V94); applied in PROD on 17 October 2026 04:09Z (loan_manager_prod, migrate 93 to 95; post-migration readback confirmed)."
     "state": "value"
   "/content/business_rules":
-    "reference": "Change Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
+    "reference": "https://github.com/welct0407/MW-Credit-App/blob/cc596e84/Change%20Logs/CHANGE_NOTES_R243_DEFAULT_RECOVERY_AND_MEASURE_ALIGNMENT_2026-12-24.md; database/migrations/V174 to V176"
     "reason": "R243 measure alignment and default loss recovery, from the migration source before PROD application"
     "state": "value"
