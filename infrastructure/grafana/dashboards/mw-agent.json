@@ -7153,7 +7153,7 @@
           "type": "yesoreyeram-infinity-datasource",
           "uid": "mw-gcp-monitoring"
         },
-        "description": "Instagram send calls Muse made from this account in the last 24 hours (rolling, not the calendar day), of the 30 Instagram allows: orange from 24, red from 30, when Instagram refuses further messages. Muse counts every call, whichever job or chat started it; a text with its picture is one call. Not counted: messages typed in the Instagram app. No report: no count from Muse for 30 minutes.",
+        "description": "Instagram send calls Muse made from this account in the last 24 hours (rolling, not the calendar day), of the 30 Instagram allows: orange from 24, red from 30, when Instagram refuses further messages. Muse counts the sends in its job records, failed ones too; a text with its picture is one call. Any other message from the account is in Other messages beside the bars. No report: no count from Muse for 30 minutes.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -7221,8 +7221,8 @@
           ]
         },
         "gridPos": {
-          "h": 4,
-          "w": 12,
+          "h": 5,
+          "w": 8,
           "x": 0,
           "y": 124
         },
@@ -7279,7 +7279,7 @@
           }
         ],
         "timeFrom": "24h",
-        "title": "Muse · 24 h sends · ack account",
+        "title": "Muse · 24 h sends · ack",
         "type": "bargauge"
       },
       {
@@ -7287,7 +7287,7 @@
           "type": "yesoreyeram-infinity-datasource",
           "uid": "mw-gcp-monitoring"
         },
-        "description": "Instagram send calls Muse made from this account in the last 24 hours (rolling, not the calendar day), of the 30 Instagram allows: orange from 24, red from 30, when Instagram refuses further messages. Muse counts every call, whichever job or chat started it; a text with its picture is one call. Not counted: messages typed in the Instagram app. No report: no count from Muse for 30 minutes.",
+        "description": "Instagram send calls Muse made from this account in the last 24 hours (rolling, not the calendar day), of the 30 Instagram allows: orange from 24, red from 30, when Instagram refuses further messages. Muse counts the sends in its job records, failed ones too; a text with its picture is one call. Any other message from the account is in Other messages beside the bars. No report: no count from Muse for 30 minutes.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -7355,9 +7355,9 @@
           ]
         },
         "gridPos": {
-          "h": 4,
-          "w": 12,
-          "x": 12,
+          "h": 5,
+          "w": 8,
+          "x": 8,
           "y": 124
         },
         "hideTimeOverride": true,
@@ -7413,8 +7413,181 @@
           }
         ],
         "timeFrom": "24h",
-        "title": "Muse · 24 h sends · daily account",
+        "title": "Muse · 24 h sends · daily",
         "type": "bargauge"
+      },
+      {
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "mw-gcp-monitoring"
+        },
+        "description": "Messages sent from each account in the last 24 hours that are not in Muse's job records, mostly typed by hand in the Instagram app. Instagram does not say how a message was sent, so one that Muse sent outside its jobs is here too: if you did not send these by hand, add them to the bar. The slip bot's own notices are left out. No report: no count from Muse for 30 minutes.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "fixedColor": "transparent",
+              "mode": "fixed"
+            },
+            "decimals": 0,
+            "displayName": "${__field.name}",
+            "mappings": [
+              {
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "color": "#6E7079",
+                    "index": 0,
+                    "text": "No report"
+                  }
+                },
+                "type": "special"
+              }
+            ],
+            "noValue": "No report",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "#2E7D32",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Ack account"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Daily account"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "options": {
+                        "0": {
+                          "color": "transparent",
+                          "index": 0,
+                          "text": "None"
+                        }
+                      },
+                      "type": "value"
+                    },
+                    {
+                      "options": {
+                        "match": "null",
+                        "result": {
+                          "color": "#6E7079",
+                          "index": 0,
+                          "text": "No report"
+                        }
+                      },
+                      "type": "special"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 5,
+          "w": 8,
+          "x": 16,
+          "y": 124
+        },
+        "hideTimeOverride": true,
+        "id": 55,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "horizontal",
+          "percentChangeColorMode": "standard",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "showPercentChange": false,
+          "text": {
+            "titleSize": 16,
+            "valueSize": 32
+          },
+          "textMode": "value_and_name",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "columns": [
+              {
+                "selector": "Ack account",
+                "text": "Ack account",
+                "type": "number"
+              },
+              {
+                "selector": "Daily account",
+                "text": "Daily account",
+                "type": "number"
+              }
+            ],
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "mw-gcp-monitoring"
+            },
+            "format": "table",
+            "parser": "jq-backend",
+            "refId": "A",
+            "root_selector": "# R242: figures of Muse's reports (POST /internal/muse/reports) as one row. [{\"label\":\"Ack account\",\"jobs\":[\"payment_ack\",\"ack_detector\",\"daily_amount\",\"pin_mismatch\",\"group_monitor\",\"ack_unverified_list\",\"evening_close\",\"ig_photo_sync\",\"ig_window_ping\"],\"keys\":[\"other_messages_24h:ack\"],\"newest\":true,\"fresh\":1800},{\"label\":\"Daily account\",\"jobs\":[\"payment_ack\",\"ack_detector\",\"daily_amount\",\"pin_mismatch\",\"group_monitor\",\"ack_unverified_list\",\"evening_close\",\"ig_photo_sync\",\"ig_window_ping\"],\"keys\":[\"other_messages_24h:daily\"],\"newest\":true,\"fresh\":1800}] is a list of\n# {label, jobs, keys, newest?, fresh?, idle?}. Muse reports running totals of the Bangkok day (UTC+7, no DST), so a\n# figure counts only while its newest sample is of today: the sum of today's newest sample of each job and key. newest:\n# take the single newest sample instead of the sum (the same figure from several jobs). fresh: a current state, not a day\n# total, valid for that many seconds. idle: the job runs at fixed times, so before its first report of the day the\n# figure is -1 (None today) when an older one is in the window. Anything else is null (No report), never zero.\n# Provider errors and truncation fail visibly.\ndef stamp: sub(\"[.][0-9]+Z$\"; \"Z\") | fromdateiso8601;\ndef day: (. + 25200) / 86400 | floor;\nif .error then error(\"Monitoring query failed\")\nelif .nextPageToken then error(\"Muse report response truncated\")\nelse\n  now as $now |\n  [.timeSeries[]? | .metric.labels as $l | .points[]? |\n    {job: $l.job, key: $l.field, t: (try (.interval.endTime | stamp) catch null), v: (try (.value.int64Value | tonumber) catch null)} |\n    select(.t != null and .v != null and .v >= 0 and .t <= $now + 120)] as $points |\n  [[{\"label\":\"Ack account\",\"jobs\":[\"payment_ack\",\"ack_detector\",\"daily_amount\",\"pin_mismatch\",\"group_monitor\",\"ack_unverified_list\",\"evening_close\",\"ig_photo_sync\",\"ig_window_ping\"],\"keys\":[\"other_messages_24h:ack\"],\"newest\":true,\"fresh\":1800},{\"label\":\"Daily account\",\"jobs\":[\"payment_ack\",\"ack_detector\",\"daily_amount\",\"pin_mismatch\",\"group_monitor\",\"ack_unverified_list\",\"evening_close\",\"ig_photo_sync\",\"ig_window_ping\"],\"keys\":[\"other_messages_24h:daily\"],\"newest\":true,\"fresh\":1800}][] as $f |\n    ([$points[] | select((.job as $j | any($f.jobs[]; . == $j)) and (.key as $k | any($f.keys[]; . == $k)))] |\n      if $f.newest then [max_by(.t) // empty] else group_by([.job, .key]) | map(max_by(.t)) end) as $samples |\n    [$samples[] | select(if $f.fresh then $now - .t <= $f.fresh else (.t | day) == ($now | day) end) | .v] as $current |\n    {key: $f.label, value: (if ($current | length) > 0 then ($current | add) elif $f.idle and ($samples | length) > 0 then -1 else null end)}] |\n  from_entries\nend\n",
+            "source": "url",
+            "type": "json",
+            "url": "https://monitoring.googleapis.com/v3/projects/clever-oasis-508610-n7/timeSeries?filter=metric.type%20%3D%20%22custom.googleapis.com%2Fmw_resource_monitoring%2Fmuse%22%20AND%20resource.type%20%3D%20%22global%22%20AND%20metric.labels.environment%20%3D%20%22prod%22%20AND%20metric.labels.job%20%3D%20one_of(%22payment_ack%22%2C%22ack_detector%22%2C%22daily_amount%22%2C%22pin_mismatch%22%2C%22group_monitor%22%2C%22ack_unverified_list%22%2C%22evening_close%22%2C%22ig_photo_sync%22%2C%22ig_window_ping%22)%20AND%20metric.labels.field%20%3D%20one_of(%22other_messages_24h%3Aack%22%2C%22other_messages_24h%3Adaily%22)&interval.startTime=${__timeFrom:date:iso}&interval.endTime=${__timeTo:date:iso}&pageSize=100000",
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        ],
+        "timeFrom": "24h",
+        "title": "Muse · other messages 24 h",
+        "type": "stat"
       },
       {
         "collapsed": false,
@@ -7422,7 +7595,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 128
+          "y": 129
         },
         "id": 23,
         "panels": [],
@@ -7588,7 +7761,7 @@
           "h": 10,
           "w": 24,
           "x": 0,
-          "y": 129
+          "y": 130
         },
         "id": 9,
         "options": {
@@ -7814,7 +7987,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 139
+          "y": 140
         },
         "id": 24,
         "panels": [],
@@ -7956,7 +8129,7 @@
           "h": 15,
           "w": 16,
           "x": 0,
-          "y": 140
+          "y": 141
         },
         "id": 10,
         "options": {
@@ -8232,7 +8405,7 @@
           "h": 12,
           "w": 8,
           "x": 16,
-          "y": 140
+          "y": 141
         },
         "id": 11,
         "options": {
@@ -8395,7 +8568,7 @@
           "h": 3,
           "w": 8,
           "x": 16,
-          "y": 152
+          "y": 153
         },
         "id": 13,
         "options": {
@@ -8458,7 +8631,7 @@
     "schemaVersion": 42,
     "tags": [
       "mw-credit",
-      "release:R244"
+      "release:R247"
     ],
     "templating": {
       "list": [

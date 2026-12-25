@@ -160,10 +160,11 @@ Rows by component (R204 adds): Review app (36: panels 37 to 41). Agent & Receipt
 | 47 | Muse · acknowledgments today (0, 116, 8, 8) | Acknowledged, Failed, Unconfirmed, Waiting for approval | Failed and Unconfirmed orange above 0 |
 | 49 | Muse · quick replies (8, 116, 8, 8) | Payments waiting, Oldest waiting, Answered at once, Left to 5-min job | The two waits need a fresh report |
 | 50 | Muse · daily amounts today (16, 116, 8, 8) | Sent, Held, Not reached, Failed or unconfirmed | "None today" before the day's first run |
-| 53 | Muse · 24 h sends · ack account (R244; 0, 124, 12, 4) | Send calls Muse made from the acknowledgment account in the last 24 hours, of Instagram's 30 | Rolling, not the calendar day; orange from 24, red from 30; No report after 30 minutes without a count |
-| 54 | Muse · 24 h sends · daily account (R244; 12, 124, 12, 4) | The same for the account that sends the daily amounts | |
+| 53 | Muse · 24 h sends · ack (R244, R247; 0, 124, 8, 5) | Send calls in Muse's job records from the acknowledgment account in the last 24 hours, of Instagram's 30 | Rolling, not the calendar day; orange from 24, red from 30; No report after 30 minutes without a count |
+| 54 | Muse · 24 h sends · daily (R244, R247; 8, 124, 8, 5) | The same for the account that sends the daily amounts | |
+| 55 | Muse · other messages 24 h (R247; 16, 124, 8, 5) | Messages from each account in the last 24 hours that are not in Muse's job records, mostly typed by hand in the app | No colour; not part of the bars; if nobody sent them by hand, Muse did, and they use the limit too |
 
-R242 moves the rows below the receipt pipeline: recognizer 52, group chat 64, Review app 88, Muse 101, workers 128, connectivity 139 (R244 moved the last two down by 4 for panels 53 and 54). `DASHBOARD_RELEASE` is `R244`.
+R242 moves the rows below the receipt pipeline: recognizer 52, group chat 64, Review app 88, Muse 101, workers 129, connectivity 140 (R244 moved the last two down by 4 for panels 53 and 54, R247 by 1 more for the taller tiles 53 to 55). `DASHBOARD_RELEASE` is `R247`.
 
 The bridge tiles of the previous row 5 (121 to 127) are not carried over; the Grafana-to-Dots bridge is being decommissioned and has no panel.
 
