@@ -14,9 +14,10 @@ export const MUSE_METRIC_TYPE='custom.googleapis.com/mw_resource_monitoring/muse
 export const MUSE_TIME_SERIES_URL=`https://monitoring.googleapis.com/v3/projects/${PROJECT_ID}/timeSeries`;
 const SCOPE='https://www.googleapis.com/auth/monitoring.write',TIMEOUT_MS=5000,DAY_MS=86400000,AHEAD_MS=60000;
 const RESULTS=['ok','partial','failed','skipped','running'],MODES=['live','draft','dry_run'],PHASES=['main','followup','final'];
-const KEYS=['job','runId','startedAt','finishedAt','result','mode','phase','today','connected','lastSendError','sendCalls24h'];
-// R244: Instagram send calls of the last 24 hours (rolling) per sending account, from Muse's log of its one send command.
-const SEND_ACCOUNTS=['ack','daily'];
+const KEYS=['job','runId','startedAt','finishedAt','result','mode','phase','today','connected','lastSendError','sendCalls24h','otherMessages24h'];
+// Counts of the last 24 hours (rolling) per sending account. sendCalls24h: the send calls in Muse's own job records (R244).
+// otherMessages24h: messages from the account that match none of them, typed in the app or sent outside the jobs (R247).
+const SEND_ACCOUNTS=['ack','daily'],ROLLING=Object.freeze({sendCalls24h:'send_calls_24h',otherMessages24h:'other_messages_24h'});
 // The running totals of the Bangkok day and their metric field names; `skipped` and `failed` are counts by code.
 const TOTALS=Object.freeze({sent:'sent',unconfirmed:'unconfirmed',unknownOrigin:'unknown_origin',awaitingApproval:'awaiting_approval',oldestAwaitingSeconds:'oldest_awaiting_seconds',held:'held',unreached:'unreached',
  triggersWaiting:'triggers_waiting',oldestTriggerSeconds:'oldest_trigger_seconds',fallbacks:'fallbacks',fastPath:'fast_path',ackMedianSeconds:'ack_median_seconds',ackMaxSeconds:'ack_max_seconds'});
@@ -41,8 +42,8 @@ export function readMuseReport(body,now=Date.now()){
  if(startedAt>finishedAt||finishedAt<now-DAY_MS||finishedAt>now+AHEAD_MS)invalid();
  const {connected,lastSendError}=body;
  if(![undefined,null,true,false].includes(connected)||(lastSendError!==undefined&&lastSendError!==null&&!MUSE_FAIL_CODES.includes(lastSendError)))invalid();
- const sendCalls=body.sendCalls24h??{};
- if(!onlyKeys(sendCalls,SEND_ACCOUNTS)||!Object.values(sendCalls).every(value=>value===null||count(value)))invalid();
+ const rolling=Object.entries(ROLLING).map(([key,field])=>[field,body[key]??{}]);
+ for(const [,counts] of rolling)if(!onlyKeys(counts,SEND_ACCOUNTS)||!Object.values(counts).every(value=>value===null||count(value)))invalid();
  const seconds=ms=>Math.floor(ms/1000),done=['ok','partial','skipped'].includes(result),fields=[];
  const state={ok:1,partial:2,failed:0,skipped:3,running:4}[result];
  fields.push(['state',state===1&&body.mode!=='live'?3:state],['duration_seconds',seconds(finishedAt-startedAt)],['reported_at',seconds(finishedAt)]);
@@ -62,7 +63,7 @@ export function readMuseReport(body,now=Date.now()){
  }
  if(typeof connected==='boolean')fields.push(['connected',connected?1:0]);
  if(lastSendError)fields.push(['last_send_error:'+lastSendError,1]);
- for(const account of SEND_ACCOUNTS)if(count(sendCalls[account]))fields.push(['send_calls_24h:'+account,sendCalls[account]]);
+ for(const [field,counts] of rolling)for(const account of SEND_ACCOUNTS)if(count(counts[account]))fields.push([field+':'+account,counts[account]]);
  return {job,result,finishedAt,fields};
 }
 /** The one timeSeries.create body of a report: a point per field, all ending at finishedAt. */
