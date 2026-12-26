@@ -115,6 +115,9 @@ jobs:
       - run: npm run test:monitoring
       - run: npm run build:live-dev
       - run: npm audit --omit=dev --audit-level=moderate
+      # Development packages too: the browser libraries (firebase, react) and the build tools are listed there.
+      # A separate step, because the promotion runner requires the step above by its exact name.
+      - run: npm audit --audit-level=high
       - name: Checks leave tracked files unchanged
         run: git diff --exit-code --stat && test -z "$(git status --porcelain)"
       # Last step, so it runs only when every step above passed.
