@@ -40,4 +40,4 @@ Revert this commit. Nothing was deployed.
 None.
 
 ## Remaining work
-- `project/scripts/monitoring/grafana-mcp-bridge` has its own lockfile, and its production audit reports 10 findings (1 critical in cross-spawn, Windows only; 8 moderate; 1 low). Its workflow will fail on the next change there. It is a separate component and was not changed here.
+- `project/scripts/monitoring/grafana-mcp-bridge` has its own lockfile, and its production audit reports 10 findings (1 critical in cross-spawn, Windows only; 8 moderate; 1 low). Its workflow will fail on the next change there. It is a separate component and was not changed here. Fixed in source later the same day ([change note](CHANGE_NOTES_GRAFANA_BRIDGE_NPM_AUDIT_2026-12-26.md)).
