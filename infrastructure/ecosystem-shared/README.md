@@ -8,6 +8,10 @@ Initialize this root with its pinned lockfile, then review an ordinary refreshed
 
 Recovery from ownership mistakes is a reviewed Terraform state ownership correction using the versioned protected backend, never `terraform destroy` or cloud deletion. Preserve existing remote objects and other state prefixes. See [sanitized adoption evidence](../../project/outputs/infrastructure-adoption-r057/import-results.json) for exact addresses, import IDs, saved-plan hashes and post-import results. Private saved plans/diagnostics are retained until review on 20 October 2026.
 
+## Second app on the instance (26 December 2026)
+
+MW Wallet (repository `welct0407/MW-Personal-Financials`) keeps its DEV database `personal_financials_dev` on `mw-credit-pg-20261017`, with roles `pf_dev_owner` and `pf_dev_api` (NOLOGIN) and the IAM login `mw-pf-api-dev@`. They are owned and changed there, not here. It uses at most 4 connections (database limit 20). A restore of the whole instance also rewinds that database.
+
 ## AppSheet retirement (14 October 2026 Bangkok)
 
 Owner-authorized retirement removed the73 AppSheet-only authorized networks. The sole retained public allowlist is the existing Flyway workstation; native Cloud SQL connectors/IAM and all other instance settings are preserved. Receipt bucket unchanged. The pinned Google provider attempted to resend the API-unset maintenance window and SQL rejected day0. A narrow SQL Admin PATCH applied only settingsVersion plus authorizedNetworks, omitting the window; live readback changed only networks/version/etag and refreshed Terraform plan has no changes. Do not invent a maintenance day to work around this provider limitation. [Evidence](../../project/outputs/r057-appsheet-retirement/network-retirement-evidence.json).

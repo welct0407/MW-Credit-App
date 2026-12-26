@@ -27,3 +27,21 @@ resource "cloudflare_dns_record" "dev_certificate" {
   ttl     = 1
   comment = "R052 Firebase public certificate challenge; managed by Terraform"
 }
+# MW Wallet DEV (repository MW-Personal-Financials). The zone is owned here, so its records are too.
+resource "cloudflare_dns_record" "wallet_dev_host" {
+  zone_id = "77d9da76cfeaaf21ae589f95a958965c"
+  name    = "dev-wallet.mw-credit.com"
+  type    = "CNAME"
+  content = "mw-personal-financials-dev-737787224638.web.app"
+  ttl     = 1
+  proxied = false
+  comment = "MW Wallet DEV Firebase Hosting; managed by MW-Credit-App Terraform"
+}
+resource "cloudflare_dns_record" "wallet_dev_certificate" {
+  zone_id = "77d9da76cfeaaf21ae589f95a958965c"
+  name    = "_acme-challenge.dev-wallet.mw-credit.com"
+  type    = "TXT"
+  content = "Guu2vchDc1mPTklXvBVaoxRQ-5k7Abdjgfw4ruKAE8o"
+  ttl     = 1
+  comment = "MW Wallet DEV Firebase public certificate challenge; managed by Terraform"
+}
