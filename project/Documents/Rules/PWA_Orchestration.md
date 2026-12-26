@@ -39,6 +39,18 @@ Names grant no authority; the authority and one-writer rules above are unchanged
 
 Use supported sub-agents in the current conversation, not new user-owned chats or messages to outside agents. Run roles in dependency order and in waves within the available worker limit; six roles need not run simultaneously. Reuse the running named workers for every later task and correction, as [above](#named-workers-started-once-per-session). If a required agent/model is unavailable, disclose the exact limitation once, use an available supported setting or cover that role directly, and record the fallback without claiming an agent ran. Do not stall authorized work or request the same standing delegation approval again.
 
+## Apple design skill
+
+Owner instruction of 26 December 2026: PWA interface work follows the `apple-design` skill in [`.claude/skills/apple-design/`](../../../.claude/skills/apple-design/SKILL.md). It applies to every change a user can see: screens, components, style, motion, icons and UI wording. Work with no visible effect does not load it.
+
+- **Who uses it.** The orchestrator, and Archie for a design question, use it to shape a new screen or flow. Byte reads it before writing UI code. Echo loads it before every UX review. Codex and any tool without a skill loader read `SKILL.md` directly.
+- **What to read.** `SKILL.md`, then only the guides the change touches: `references/web-build.md` and `references/tokens.md` to build, `references/hig/liquid-glass.md` for glass or blur, `references/code-audit.md` for a code review. Name the guides read in the handoff or review.
+- **How it applies here.** The PWA is a web app installed on iPhone, iPad and desktop: accessibility, colour, type, layout, writing and interaction guidance apply in full, and platform conventions apply where the web can follow them. Accessibility failures (contrast, target size, text scaling, colour as the only signal) are fixed in the batch that causes them.
+- **What wins over it.** The hard rules in [AGENTS.md](../../../AGENTS.md), owner decisions and established designs, and the app's own tokens ([Branding](../../../docs/Branding.md), `apps/pwa/src/tokens.css`). The skill's sample stylesheet and page are references, not files to copy in. A conflict with an owner decision is reported once, not changed.
+- **Scope and checks.** The skill adds no review round, device matrix or test run: Echo's one review in the [lean check routine](#lean-check-routine) uses it, in Echo's coded format with the skill's severity tags. A small text or style change needs only the matching guide.
+- **Citations.** This edition leaves out Apple's guideline pages, so a citation names the page and heading in the reviewer's own words. When exact wording decides a point, check Apple's current page first; otherwise call it judgment.
+- **Source and updates.** Unmodified plugin edition of [dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill) at commit `eb3fb3a0dccdd957c53a48a28c258cd9163d942b` (MIT; licence beside it). Do not edit the copy: put project rules here. Update it only on an owner request, after reading the difference. Never add the full edition's `references/hig/` pages: they are Apple's text, the MIT licence does not cover them, and this repository is public.
+
 ## One coherent delivery batch
 
 1. State the outcome and relevant checks in an existing log/development record and map impact across the evolving-document index. Reuse established design; resolve material design ambiguity in the existing record or chat. A separate design document needs explicit owner approval before creation.
