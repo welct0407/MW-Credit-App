@@ -50,7 +50,7 @@ test('R242 daily amounts: main start and end, final end; follow-ups add no time'
  assert.deepEqual(times(daily('final',{result:'failed'})),[undefined,undefined,undefined]);assert.deepEqual(times(daily('followup')),[undefined,undefined,undefined]);
 });
 test('R242 report body: exactly the contract, the fixed code lists and safe non-negative integers; anything else is refused',()=>{
- assert.equal(MUSE_REPORT_JOBS.length,9);assert.equal(MUSE_SKIP_CODES.length,10);assert.equal(MUSE_FAIL_CODES.length,19);
+ assert.equal(MUSE_REPORT_JOBS.length,10);assert.equal(MUSE_SKIP_CODES.length,10);assert.equal(MUSE_FAIL_CODES.length,19);
  for(const job of MUSE_REPORT_JOBS)assert.equal(readMuseReport(job==='daily_amount'?daily('main'):{...REPORT,job},NOW).job,job);
  const without=key=>Object.fromEntries(Object.entries(REPORT).filter(([name])=>name!==key));
  for(const bad of [null,[],'x',{},...Object.keys(REPORT).map(without),{...REPORT,extra:1},{...REPORT,job:'other'},{...REPORT,runId:''},{...REPORT,runId:'x'.repeat(81)},{...REPORT,runId:'a b'},{...REPORT,runId:7},

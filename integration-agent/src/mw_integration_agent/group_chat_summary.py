@@ -26,6 +26,10 @@ requests (GET /internal/agent/group-chat-refreshes), finds the requested borrowe
 member_borrower_ids, summarises those groups first (no marker, quiet period or backoff needed; within MAX_GROUPS and the
 run budget), and reports one outcome per request (POST /internal/agent/group-chat-refreshes).
 
+Group alerts (group_alerts, switch group_chat_alerts_enabled, off by default): the same model call also decides whether the
+group holds something new the owner should know and stores one short alert. With the switch on a group is due at once, at
+most once a minute (due(), finish()), and the groups without a summary are read for alerts only (alerts_only()).
+
 Chat text and the summary exist only in memory during a run. Results, audit plans, the state table and every exception
 carry counts, the hashed conversation key, digests and fixed error codes only. The model has no tools; its output is
 validated here before anything is posted. Nothing financial depends on a summary.
@@ -44,7 +48,7 @@ from datetime import datetime, UTC
 from pathlib import Path
 
 from . import chat_relay_api as relay
-from . import http
+from . import group_alerts, http
 from .config import ConfigurationError, aware_cutoff, cutoff_ts, load_controls
 from .receipt_people import service_names
 from .receipt_rules import username, usernames_of
@@ -192,6 +196,7 @@ def validate(config):
     letters = config.get('group_chat_summary_min_letters', 9)
     if type(letters) is not int or not 1 <= letters <= 50:
         raise ConfigurationError('group_chat_summary_min_letters must be 1..50')
+    group_alerts.validate(config)
     if not config.get('group_chat_summary_enabled'):
         return
     aware_cutoff(config, 'group_chat_summary_cutoff', 'group_chat_summary_cutoff required')
@@ -438,9 +443,13 @@ def poll_context(config, master, db):
         return None
     rows = db.execute('SELECT conversation_id,subjects_sha256,member_borrower_ids FROM group_chat_summary_state').fetchall()
     known = {row[0]: row[1] for row in rows}
+    alerts = {}
+    if group_alerts.enabled(config):
+        last = db.execute('SELECT conversation_id,last_text_at FROM group_chat_summary_state').fetchall()
+        alerts = {'alerts': {'cutoff': cutoff_ts(config, 'group_chat_alerts_cutoff'), 'last': {row[0]: row[1] for row in last}}}
     # R152 (agent V13): the borrowers seen in each group before, so the poll's subjects agree with the summariser's.
     return {'cutoff': cutoff_ts(config, 'group_chat_summary_cutoff'), 'known': known, 'members': {row[0]: member_ids(row[2]) for row in rows},
-            'partners': {username(p.get('username')) for p in master.get('partners', []) if username(p.get('username'))}}
+            'partners': {username(p.get('username')) for p in master.get('partners', []) if username(p.get('username'))}, **alerts}
 
 
 def subject_change(config, master, db, context, conversation, participants, now, messages=None):
@@ -467,14 +476,17 @@ def mark_text(db, context, conversation, resolution, newest, now):
 
     R246: it also restarts the back-off of a group whose last run failed: due again at most BACKOFF_SECONDS from now, with
     the doubling started over. An attempt still never comes sooner than BACKOFF_SECONDS after a failed one: fail() sets at
-    least that, and this only brings a later time forward to BACKOFF_SECONDS after a poll that ran since."""
+    least that, and this only brings a later time forward to BACKOFF_SECONDS after a poll that ran since. With group alerts
+    on the count of failures stays: their first retries are short (group_alerts.retry_delay), and messages that keep
+    arriving while Instagram or Claude is down must not start those over."""
     cid = conversation['id']
     if cid not in context['known']:
         db.execute('INSERT OR IGNORE INTO group_chat_summary_state(conversation_id,subjects_sha256) VALUES (?,?)', (cid, resolution['digest']))
         context['known'][cid] = resolution['digest']
+    attempts = '' if context.get('alerts') else 'attempts=0,'
     db.execute('''UPDATE group_chat_summary_state SET changed_at=CASE WHEN changed_at IS NULL THEN ? ELSE changed_at END,
         last_text_at=CASE WHEN last_text_at IS NULL OR last_text_at<? THEN ? ELSE last_text_at END,
-        attempts=0,next_attempt_at=CASE WHEN next_attempt_at>? THEN ? ELSE next_attempt_at END WHERE conversation_id=?''',
+        ''' + attempts + '''next_attempt_at=CASE WHEN next_attempt_at>? THEN ? ELSE next_attempt_at END WHERE conversation_id=?''',
         (now, newest, newest, now + BACKOFF_SECONDS, now + BACKOFF_SECONDS, cid))
 
 
@@ -640,22 +652,24 @@ def effort(config):
     return level
 
 
-def body(text, model_id, effort_level):
+def body(text, model_id, effort_level, alerts=None):
     """The receipt reader's request shape with text only (`text` is model_input()'s): adaptive thinking, explicit effort,
-    structured output, no tools."""
+    structured output, no tools. `alerts` (group_alerts.BOTH or ONLY) asks for the alert too, or for it alone."""
+    schema, instructions = group_alerts.request_parts(alerts, SCHEMA, INSTRUCTIONS) if alerts else (SCHEMA, INSTRUCTIONS)
     return {'model': model_id, 'max_tokens': MODEL_MAX_TOKENS, 'thinking': {'type': 'adaptive'},
-            'output_config': {'effort': effort_level, 'format': {'type': 'json_schema', 'schema': SCHEMA}},
-            'system': INSTRUCTIONS,
+            'output_config': {'effort': effort_level, 'format': {'type': 'json_schema', 'schema': schema}},
+            'system': instructions,
             'messages': [{'role': 'user', 'content': [{'type': 'text', 'text': text}]}]}
 
 
-def summarise(config, text, credentials=None, opener=None, timeout=MODEL_TIMEOUT):
-    """One Messages API call, one attempt. Returns the parsed JSON object; every failure is SummaryFailed with a code."""
+def summarise(config, text, credentials=None, opener=None, timeout=MODEL_TIMEOUT, alerts=None, usage=None):
+    """One Messages API call, one attempt. Returns the parsed JSON object; every failure is SummaryFailed with a code.
+    `alerts`: see body(). `usage` is given the raw reply before it is parsed: a reply that is then refused was paid for."""
     from .receipt_image import RecognitionUnavailable
     from .receipt_provider_claude import parse
     if any(os.environ.get(name) for name in relay.FORBIDDEN_ENVIRONMENT):
         raise SummaryFailed('MODEL_ENV_CREDENTIAL')
-    data = json.dumps(body(text, model(config), effort(config)), ensure_ascii=False, separators=(',', ':')).encode()
+    data = json.dumps(body(text, model(config), effort(config), alerts), ensure_ascii=False, separators=(',', ':')).encode()
     deadline = time.monotonic() + timeout
     credentials = credentials or credentials_provider()
     try:
@@ -683,6 +697,8 @@ def summarise(config, text, credentials=None, opener=None, timeout=MODEL_TIMEOUT
         raise SummaryFailed('MODEL_TIMEOUT' if timed_out else 'MODEL_UNREACHABLE') from None
     if len(raw) > RESPONSE_LIMIT:
         raise SummaryFailed('MODEL_RESPONSE_TOO_LARGE')
+    if usage is not None:
+        usage(raw)
     try:
         return parse(raw)
     except RecognitionUnavailable as exc:
@@ -856,38 +872,49 @@ def error_code(exc):
     return 'GROUP_SUMMARY_FAILED'
 
 
-def due(db, now):
-    """The due groups as (conversation id, attempts, changed_at); R166: changed_at gives the run's waits."""
+def due(db, now, at_once=False):
+    """The due groups as (conversation id, attempts, changed_at); R166: changed_at gives the run's waits. `at_once` (group
+    alerts on): no quiet wait; next_attempt_at holds the group's rate limit (finish()) or its back-off (fail())."""
+    if at_once:
+        rows = db.execute('''SELECT conversation_id,attempts,changed_at FROM group_chat_summary_state
+            WHERE changed_at IS NOT NULL AND next_attempt_at<=? ORDER BY changed_at LIMIT ?''', (now, MAX_GROUPS)).fetchall()
+        return [(row[0], row[1], row[2]) for row in rows]
     rows = db.execute('''SELECT conversation_id,attempts,changed_at FROM group_chat_summary_state
         WHERE changed_at IS NOT NULL AND next_attempt_at<=? AND (last_text_at IS NULL OR last_text_at<=? OR changed_at<=?)
         ORDER BY changed_at LIMIT ?''', (now, now - QUIET_SECONDS, now - MAX_WAIT_SECONDS, MAX_GROUPS)).fetchall()
     return [(row[0], row[1], row[2]) for row in rows]
 
 
-def finish(db, cid, digest, subjects, now, members=None, covered=None):
+def finish(db, cid, digest, subjects, now, members=None, covered=None, not_before=0):
     """Clear the marker unless a newer message than the ones this run read is recorded; then a new wait starts.
     `members` (R152, agent V13): the borrower ids to remember for the group (remembered_members); None keeps the value.
 
     R246: `covered` is the time of the newest message in the run's read, counted or not (None: nothing to compare, `now`). It was
     `now` for every run, so a message sent before the run started but recorded by the poll only after the run's read was
     lost. A message still missing from a later read (last_text_at at or before the previous summarised_at) was removed
-    from the chat: the marker then clears, so it costs one more run, not one every few minutes."""
+    from the chat: the marker then clears, so it costs one more run, not one every few minutes.
+
+    `not_before` (group alerts on, after a model call): the earliest time of the group's next run. Messages that arrive
+    before it set the marker as always and are read together then, so the last of them is never left out."""
     if members is not None:
         db.execute('UPDATE group_chat_summary_state SET member_borrower_ids=? WHERE conversation_id=?',
                    (json.dumps(sorted(set(members)), separators=(',', ':')), cid))
     cleared = db.execute('''UPDATE group_chat_summary_state SET changed_at=NULL,summarised_source_sha256=?,summarised_at=?,subjects_sha256=?,
-        attempts=0,next_attempt_at=0,last_error=NULL WHERE conversation_id=? AND (last_text_at IS NULL OR last_text_at<=? OR last_text_at<=summarised_at)''',
-        (digest, now, subjects, cid, now if covered is None else covered)).rowcount
+        attempts=0,next_attempt_at=?,last_error=NULL WHERE conversation_id=? AND (last_text_at IS NULL OR last_text_at<=? OR last_text_at<=summarised_at)''',
+        (digest, now, subjects, not_before, cid, now if covered is None else covered)).rowcount
     if not cleared:
         db.execute('''UPDATE group_chat_summary_state SET changed_at=?,summarised_source_sha256=?,summarised_at=?,subjects_sha256=?,
-            attempts=0,next_attempt_at=0,last_error=NULL WHERE conversation_id=?''', (now, digest, now, subjects, cid))
+            attempts=0,next_attempt_at=?,last_error=NULL WHERE conversation_id=?''', (now, digest, now, subjects, not_before, cid))
 
 
-def fail(db, cid, code, now):
+def fail(db, cid, code, now, alerts=None):
     """Keep the marker; back off from 10 minutes doubling to 6 hours. A new message starts that over (mark_text), so the
-    attempts are read here, after the run: one may have arrived while it ran."""
+    attempts are read here, after the run: one may have arrived while it ran. `alerts` (group_alerts.Run) while group
+    alerts are on: shorter first retries, counted from the failure."""
     row = db.execute('SELECT attempts FROM group_chat_summary_state WHERE conversation_id=?', (cid,)).fetchone()
     delay = min(BACKOFF_SECONDS * 2 ** min(row[0] if row else 0, 16), BACKOFF_LIMIT)
+    if alerts is not None:
+        now, delay = alerts.wall(), group_alerts.retry_delay(alerts.config, row[0] if row else 0, code)
     db.execute('UPDATE group_chat_summary_state SET attempts=attempts+1,next_attempt_at=?,last_error=? WHERE conversation_id=?',
                (now + delay, code, cid))
 
@@ -1013,19 +1040,19 @@ class CountingApi:
         return getattr(self._api, name)
 
 
-def summarise_group(config, api, master, conversation, now, model_call, post_call, remembered=None, known=None):
+def summarise_group(config, api, master, conversation, now, model_call, post_call, remembered=None, known=None, alerts=None):
     """One due group: read, resolve, summarise or prune, post. Returns (outcome kind, source digest, subjects digest,
     member borrower ids, posted). The subjects digest returned (and stored by finish) is the participants-only one; see
     resolve(). `remembered` is the row's member_borrower_ids; the ids returned are what finish() stores there.
     R165: `known` (a forced refresh only) is the row's summarised_source_sha256: a window with the same digest is
     'unchanged' with no model call and no post. `posted` is {'ids': the command's borrowerIds, 'summary': whether a
     summary was posted, 'covered': the time of the newest message read} (refresh_outcome() reads the first two per
-    borrower, finish() takes `covered`)."""
-    kind, digest, resolution, posted = _summarise_group(config, api, master, conversation, now, model_call, post_call, remembered, known)
+    borrower, finish() takes `covered`). `alerts` (group_alerts.Run, begun for this group) while group alerts are on."""
+    kind, digest, resolution, posted = _summarise_group(config, api, master, conversation, now, model_call, post_call, remembered, known, alerts)
     return kind, digest, resolution['digest'], remembered_members(master, resolution, remembered), posted
 
 
-def _summarise_group(config, api, master, conversation, now, model_call, post_call, remembered, known=None):
+def _summarise_group(config, api, master, conversation, now, model_call, post_call, remembered, known=None, alerts=None):
     from .audit import activity
     from .conversation_poll import history_since
     peers = conversation.get('participants', {})
@@ -1034,18 +1061,22 @@ def _summarise_group(config, api, master, conversation, now, model_call, post_ca
     key, model_id = conversation_key(conversation['id']), model(config)
     since = max(now - WINDOW_SECONDS, cutoff_ts(config, 'group_chat_summary_cutoff'))  # never read before the cutoff
     found = None
-    if resolve(config, master, peers.get('data'))['status'] != 'ambiguous':
+    if alerts is not None or resolve(config, master, peers.get('data'))['status'] != 'ambiguous':
         # R152: the window is read before the members are known, because its senders are members too (a borrower
         # Instagram no longer lists among the participants). An ambiguous participant list stays ambiguous: no read.
         # R169: the read stops once MAX_MESSAGES are found; the newest MAX_MESSAGES are the same as an unlimited read's.
         found = list(history_since(api, config, conversation, since, now, MAX_MESSAGES))[:MAX_MESSAGES]
     resolution = resolve(config, master, peers.get('data'), message_senders(found), remembered)
+    if alerts is not None:
+        resolution = group_alerts.widened(config, master, peers.get('data'), message_senders(found), remembered, resolution)
     subjects = resolution['subjects']
     if len(subjects) > MAX_SUBJECTS:
         raise SummaryFailed('GROUP_TOO_MANY_SUBJECTS')
     if not subjects:
         # Nobody gets this group's summary any more (or it is too small or ambiguous): its rows go.
         digest = source_sha256([], [], model_id)
+        if alerts is not None:
+            return alerts_only(config, master, resolution, found, since, now, model_call, post_call, key, digest, alerts)
         return post_call(config, command(key, [], digest)), digest, resolution, {'ids': [], 'summary': False, 'covered': None}
     rows = window(config, resolution, found)
     digest = source_sha256(rows, subjects, model_id)
@@ -1059,14 +1090,44 @@ def _summarise_group(config, api, master, conversation, now, model_call, post_ca
         return 'unchanged', digest, resolution, {'ids': list(subjects), 'summary': True, 'covered': covered}
     text = model_input(rows, resolution, now)
     plan = {'conversationKey': key, 'sourceSha256': digest, 'model': model_id, 'messages': len(rows), 'subjects': len(subjects)}
+    new = alerts.new_rows(rows) if alerts is not None else []
     with activity(config, 'group_chat_summary_model', plan=plan):
-        output = validated(model_call(config, text), transcript_tokens(rows, resolution))
+        if alerts is None:
+            output = model_call(config, text)
+        elif not new:
+            output = alerts.ask(model_call, text, None)
+        else:
+            # The alert is stored before the summary is checked and posted: whatever fails after this, a retry finds it.
+            names = group_alerts.display_names(master)
+            output = alerts.take(alerts.ask(model_call, text + '\n' + alerts.blocks(new, resolution, names), group_alerts.BOTH), new, resolution, names)
+        output = validated(output, transcript_tokens(rows, resolution))
     if output is None:
         # R148: nothing collection-relevant in the window, so this group shows no card: the same prune command as a group
         # without subjects (its rows go, nothing is stored). The digest is kept, so the marker clears as after any run.
         return post_call(config, command(key, [], digest)), digest, resolution, {'ids': [], 'summary': False, 'covered': covered}
     value = command(key, subjects, digest, summary_value(rows, resolution, output, since, now, model_id))
     return post_call(config, value), digest, resolution, {'ids': list(subjects), 'summary': True, 'covered': covered}
+
+
+def alerts_only(config, master, resolution, found, since, now, model_call, post_call, key, digest, alerts):
+    """A group without a summary while group alerts are on: the alert question alone, about its new messages only. The prune
+    command is posted only when an earlier run may have left a summary (`digest` is that of a group without subjects), so
+    a group that never had one stays unknown to the app. Same return value as _summarise_group."""
+    from .audit import activity
+    from .business_time import BANGKOK
+    covered = None
+    if resolution['status'] == 'ok':
+        rows = window(config, resolution, found)
+        covered, new = rows[-1]['ts'] if rows else since, alerts.new_rows(rows)
+        if new:
+            names = group_alerts.display_names(master)
+            text = '\n'.join([f"<now>{datetime.fromtimestamp(now, BANGKOK).strftime('%Y-%m-%d %H:%M, %A')}</now>",
+                              '<transcript>\n' + transcript(rows, resolution) + '\n</transcript>', alerts.blocks(new, resolution, names)])
+            with activity(config, 'group_chat_summary_model', plan={'conversationKey': key, 'model': model(config), 'messages': len(rows), 'alerts_only': True}):
+                alerts.take(alerts.ask(model_call, text, group_alerts.ONLY), new, resolution, names)
+    kind = 'alerts_only' if alerts.summary_digest in (None, digest) else post_call(config, command(key, [], digest))
+    alerts.counts['alerts_only'] += 1
+    return kind, digest, resolution, {'ids': [], 'summary': False, 'covered': covered, 'alerts_only': True}
 
 
 # Refresh requests (R165) ---------------------------------------------------------------------------
@@ -1186,6 +1247,10 @@ def cycle(config, api, master_reader, db, now=None, model_call=None, post_call=N
         refresh['requested'] = len(requests)
         if requests:
             wanted = requested_groups(db, requests)
+    alerts = None
+    if group_alerts.enabled(config):
+        alerts = group_alerts.Run(config, db, lambda: now + clock() - started)
+        result.update(usage=alerts.usage, alerts=alerts.counts)
     forced = []
     for request in requests:
         for cid in wanted.get(request['borrowerId'], []):
@@ -1193,7 +1258,7 @@ def cycle(config, api, master_reader, db, now=None, model_call=None, post_call=N
                 forced.append(cid)
     taken = forced[:MAX_GROUPS]
     selected = [(cid, None, None) for cid in taken]
-    due_rows = [row for row in due(db, now) if row[0] not in forced]
+    due_rows = [row for row in due(db, now, alerts is not None) if row[0] not in forced]
     selected += due_rows[:MAX_GROUPS - len(selected)]
     result['due'] = len(selected) - len(taken)
     if refreshes is not None:
@@ -1227,25 +1292,35 @@ def cycle(config, api, master_reader, db, now=None, model_call=None, post_call=N
                     stored = db.execute('SELECT member_borrower_ids,summarised_source_sha256,changed_at FROM group_chat_summary_state WHERE conversation_id=?', (cid,)).fetchone()
                     if requested and stored:
                         changed = stored[2]  # a requested group with a marker waited too; one without has no wait
+                    if alerts is not None:
+                        alerts.begin(cid)
                     kind, digest, subjects, members, posted = summarise_group(config, counted, master, listing[cid], now, timed_model, timed_post,
-                                                                              stored[0] if stored else None, stored[1] if stored and requested else None)
+                                                                              stored[0] if stored else None, stored[1] if stored and requested else None, alerts)
             except Exception as exc:  # the code only: never the exception text, which may quote the chat or the model
                 code = error_code(exc)
                 if not requested:
                     with db:
-                        fail(db, cid, code, now)
+                        fail(db, cid, code, now, alerts)
                 ran[cid] = ('failed', None)
                 result['failed'] += 1
                 if len(result['errors']) < 20:
                     result['errors'].append({'conversation_key': conversation_key(cid), 'error': code})
                 continue
+            not_before = 0
+            if alerts is not None:
+                not_before = alerts.called + group_alerts.interval(config) if alerts.called is not None else 0
+                if posted.get('alerts_only') and not member_ids(alerts.members):
+                    members = None  # a group that never had a summary stays unknown to a Refresh tap (no_group, as before)
             with db:
-                finish(db, cid, digest, subjects, now, members, posted['covered'])
+                finish(db, cid, digest, subjects, now, members, posted['covered'], not_before)
             if isinstance(changed, (int, float)) and not isinstance(changed, bool):
                 result['waits'].append(max(0, int(round(now - changed))))
             ran[cid] = (kind, posted)
             result['summarised'] += 1
-            result['outcomes'][kind] += 1
+            if kind in result['outcomes']:
+                result['outcomes'][kind] += 1
+    if alerts is not None and selected:
+        alerts.purge()
     if refreshes is not None:
         report_all(config, requests, wanted, ran, result['refresh'], report or report_refresh, now)
     result['seconds'] = {stage: round(value, 1) for stage, value in seconds.items()}
@@ -1319,6 +1394,9 @@ def run_effect(result):
     if isinstance(refresh, dict):
         effect['refresh'] = {'reported': refresh['reported'], 'pending': refresh['pending'], 'outcomes': dict(refresh['outcomes']),
                              'seconds': list(refresh.get('seconds', []))}
+    if isinstance(result.get('alerts'), dict):
+        # Group alerts on: token counts per model call and the alert counts; `seconds`, message sent to alert stored.
+        effect['usage'], effect['alerts'] = [dict(item) for item in result['usage']], dict(result['alerts'])
     return effect
 
 
@@ -1418,7 +1496,7 @@ def run(config_path, catalogue_path, dry=False, mark=False):
     from .instagram import Instagram
     from .receipt_journal import ReceiptJournal
     from .receipt_master import masters
-    from .state import ensure_group_chat_summary_state, is_postgres
+    from .state import GROUP_CHAT_ALERTS_SQLITE, ensure_group_chat_summary_state, is_postgres
     if dry and mark:
         raise ConfigurationError('GROUP_CHAT_SUMMARY_OPTIONS_EXCLUSIVE')
     config, catalogue = load_controls(config_path, catalogue_path)
@@ -1439,6 +1517,8 @@ def run(config_path, catalogue_path, dry=False, mark=False):
         try:
             if not is_postgres(journal.db):
                 ensure_group_chat_summary_state(journal.db)
+                if group_alerts.enabled(config):
+                    journal.db.executescript(GROUP_CHAT_ALERTS_SQLITE)
             if mark:
                 # R147: the same switches, lock and job fence as a run; it only sets markers for the next runs.
                 return mark_all(config, Instagram(config, read_timeout=READ_TIMEOUT), masters(config), journal.db)

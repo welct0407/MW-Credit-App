@@ -481,7 +481,7 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
 // maximum (35), every earlier id kept.
 {
   const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
-  assert.equal(L.DASHBOARD_RELEASE, 'R248');
+  assert.equal(L.DASHBOARD_RELEASE, 'R249');
   assert.deepEqual([36, 37, 38, 39, 40, 41].map(rowOf), Array(6).fill('Review app'));
   for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
   assert.equal(new Set(ids).size, ids.length, 'mw-agent panel ids are unique');

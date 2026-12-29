@@ -336,7 +336,7 @@ const MUSE_WORDS = {RATE_LIMITED_429: 'Rate limited', HTTP_400: 'Bad request', H
   FIGURES_INVALID: 'Bad figures', STATE_FATAL: 'State error', LOCK_LOST: 'Lock lost', RUNNER_FAILED: 'Runner failed', OTHER: 'Other error'};
 // Lane, job, how long a run's state holds (the alert's limit, or a day for fixed-time jobs) and its lookback.
 const MUSE_LANES = [['Acknowledgments', 'payment_ack', 1800, 'lookback_hour'], ['New payment check', 'ack_detector', 900, 'lookback_from'],
-  ['Daily amounts', 'daily_amount', 90000, 'lookback_day'], ['Amount check', 'pin_mismatch', 10800, 'lookback_day'], ['Group monitor', 'group_monitor', 1800, 'lookback_hour'],
+  ['Daily amounts', 'daily_amount', 90000, 'lookback_day'], ['Amount check', 'pin_mismatch', 10800, 'lookback_day'], ['Group alerts', 'group_alerts', 900, 'lookback_from'],
   ['Unverified list', 'ack_unverified_list', 90000, 'lookback_day'], ['Evening close', 'evening_close', 90000, 'lookback_day'],
   ['Profile sync', 'ig_photo_sync', 90000, 'lookback_day'], ['Window ping', 'ig_window_ping', 90000, 'lookback_day']];
 const MUSE_STATES = [[0, 'Failed', COLOR.down], [1, 'OK', COLOR.ok], [2, 'Partly done', COLOR.degraded], [3, 'Skipped', COLOR.paused],
@@ -355,7 +355,7 @@ function muse() {
   const seconds = name => byName(name, {unit: AGE.unit, decimals: AGE.decimals});
   const ack = ['payment_ack'], detector = ['ack_detector', 'payment_ack'], daily = ['daily_amount'];
   const jobs = L.stateTimeline({id: 46, title: 'Muse · jobs', gridPos: pos(0, y + 1, 16, 14), mappings: valueMap(MUSE_STATES),
-    description: 'One lane per Muse job, the result of each reported run: OK, Partly done, Failed, Skipped (blue; also a draft or dry run), Running (a start report). A run holds until the next one is due (acknowledgments and group monitor 30 minutes, new payment check 15 minutes, amount check 3 hours, which runs 10:00 to 24:00, the fixed-time jobs 25 hours), then the lane is an empty gap. No report: nothing from the job in that time. The alerts Muse acknowledgments stopped, Muse daily amounts incomplete and Muse job missed page; window ping does not.',
+    description: 'One lane per Muse job, the result of each reported run: OK, Partly done, Failed, Skipped (blue; also a draft or dry run), Running (a start report). A run holds until the next one is due (acknowledgments 30 minutes, new payment check and group alerts 15 minutes, amount check 3 hours, which runs 10:00 to 24:00, the fixed-time jobs 25 hours), then the lane is an empty gap. No report: nothing from the job in that time. The alerts Muse acknowledgments stopped, Muse daily amounts incomplete and Muse job missed page; window ping does not.',
     rows: MUSE_LANES.map(museLane)});
   const time = L.stat({id: 48, title: 'Muse · acknowledgment time', gridPos: pos(16, y + 1, 8, 5), ...day,
     description: 'Today (Bangkok): seconds from the recorded payment to Muse\'s acknowledgment message, median and longest, as Muse reports them (payment_ack). No colour: no owner-set limit. No report: Muse has not reported a time today.',
