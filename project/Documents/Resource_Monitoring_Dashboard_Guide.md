@@ -153,7 +153,7 @@ Rows by component (R204 adds): Review app (36: panels 37 to 41). Agent & Receipt
 
 | ID | Panel (grid x, y, w, h) | Shows | Notes |
 | --- | --- | --- | --- |
-| 46 | Muse · jobs (0, 102, 16, 14) | One lane per job: Acknowledgments, New payment check, Daily amounts, Amount check, Group monitor, Unverified list, Evening close, Profile sync, Window ping | Own words: OK, Partly done, Failed, Skipped (also a draft or dry run), Running, No report |
+| 46 | Muse · jobs (0, 102, 16, 14) | One lane per job: Acknowledgments, New payment check, Daily amounts, Amount check, Group alerts, Unverified list, Evening close, Profile sync, Window ping | Own words: OK, Partly done, Failed, Skipped (also a draft or dry run), Running, No report |
 | 48 | Muse · acknowledgment time (16, 102, 8, 5) | Median and longest time from the posted payment to the acknowledgment, today | |
 | 51 | Muse · Instagram connection (16, 107, 8, 6) | Connected (reports of the last hour) and the last send error in words with its age | None = no error in the last 24 h |
 | 52 | Muse · last profile sync (16, 113, 8, 3) | Time since the last successful profile sync | Reads 7 days |

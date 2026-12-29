@@ -1262,17 +1262,15 @@ class MuseAlerts(unittest.TestCase):
 
     def test_job_missed(self):
         f = lambda now, *r: self.firing('mw-muse-job-missed', now, *r)
-        monitor = lambda now, age=60: report('group_monitor', now - age)
+        delivery = lambda now, age=60, **more: report('group_alerts', now - age, **more)
         now = bkk('00:05', 1)
         fixed = [report('ig_photo_sync', bkk('06:10')), report('evening_close', bkk('22:05')), report('ack_unverified_list', bkk('22:10'))]
-        self.assertEqual(f(now, monitor(now, 1700), report('pin_mismatch', bkk('19:00')), *fixed), [], 'healthy just after midnight')
-        self.assertEqual(f(now, monitor(now, 1801), *fixed), ['group monitor'])
-        # Group alerts beside the group monitor: silent until Muse reports it; then late, or only failing, pages.
-        delivery = lambda age, **more: report('group_alerts', now - age, **more)
-        self.assertEqual(f(now, monitor(now), delivery(890), *fixed), [])
-        self.assertEqual(f(now, monitor(now), delivery(901), *fixed), ['group alerts'])
-        self.assertEqual(f(now, monitor(now), delivery(1000), delivery(60, ok=False), *fixed), ['group alerts'], 'an alert waits undelivered')
-        self.assertEqual(f(now, monitor(now, 1801), delivery(60), *fixed), ['group monitor'], 'one job does not hide the other')
+        self.assertEqual(f(now, delivery(now, 890), report('pin_mismatch', bkk('19:00')), *fixed), [], 'healthy just after midnight')
+        self.assertEqual(f(now, *fixed), [], 'group alerts not reported yet')
+        self.assertEqual(f(now, delivery(now, 901), *fixed), ['group alerts'])
+        self.assertEqual(f(now, delivery(now, 1000), delivery(now, ok=False), *fixed), ['group alerts'], 'an alert waits undelivered')
+        # R249: Muse's own group monitor is retired; its last reports never page.
+        self.assertEqual(f(now, report('group_monitor', now - 86400), delivery(now), *fixed), [])
         self.assertEqual(f(bkk('12:59'), report('pin_mismatch', bkk('22:00', -1))), [], 'not checked before 13:00')
         self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('22:00', -1))), ['amount check'])
         self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('10:05'))), [])
@@ -1341,7 +1339,7 @@ class MuseTiles(unittest.TestCase):
         """R244: Muse's own rolling count per account, the newest of any job, valid for 30 minutes."""
         now = bkk('00:20', 1)
         older = report('payment_ack', now - 900, send_calls_24h__ack=9, send_calls_24h__daily=12)
-        newer = report('group_monitor', now - 300, send_calls_24h__ack=8, send_calls_24h__daily=0)
+        newer = report('group_alerts', now - 300, send_calls_24h__ack=8, send_calls_24h__daily=0)
         both = lambda at, *r: [self.tile('mw-agent', pid, at, *r)['Sends'] for pid in (53, 54)]
         self.assertEqual(both(now, older, newer), [8, 0], 'the newest report, never the sum; zero is a real zero')
         self.assertEqual(both(now, older, report('payment_ack', now - 60)), [9, 12], 'a report without the count keeps the last one')
@@ -1350,7 +1348,7 @@ class MuseTiles(unittest.TestCase):
     def test_other_messages_stand_beside_the_send_calls(self):
         """R247: messages outside Muse's job records are never added to the bar."""
         now = bkk('14:00')
-        r = report('group_monitor', now - 300, send_calls_24h__ack=7, send_calls_24h__daily=13, other_messages_24h__ack=0, other_messages_24h__daily=8)
+        r = report('group_alerts', now - 300, send_calls_24h__ack=7, send_calls_24h__daily=13, other_messages_24h__ack=0, other_messages_24h__daily=8)
         self.assertEqual([self.tile('mw-agent', pid, now, r) for pid in (53, 54, 55)], [{'Sends': 7}, {'Sends': 13}, {'Ack account': 0, 'Daily account': 8}])
         self.assertEqual(set(self.tile('mw-agent', 55, now + 1501, r).values()), {None}, 'older than 30 minutes')
 
