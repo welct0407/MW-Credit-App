@@ -7,7 +7,7 @@ import {GoogleAuth} from 'google-auth-library';
 import {PROJECT_ID} from '../lib/identity.mjs';
 
 export const MUSE_REPORT_MAX_BYTES=16384;
-export const MUSE_REPORT_JOBS=Object.freeze(['payment_ack','ack_detector','daily_amount','ack_unverified_list','group_monitor','pin_mismatch','ig_photo_sync','evening_close','ig_window_ping']);
+export const MUSE_REPORT_JOBS=Object.freeze(['payment_ack','ack_detector','daily_amount','ack_unverified_list','group_monitor','group_alerts','pin_mismatch','ig_photo_sync','evening_close','ig_window_ping']);
 export const MUSE_SKIP_CODES=Object.freeze(['MESSAGES_OFF','NO_GROUP_LINK','ALREADY_SENT_TODAY','ALREADY_PAID','HELD_OPEN_SLIP','HELD_CHECK_FAILED','AFTER_CUTOFF','CHARGES_TODAY_ZERO','NO_PHOTO','ROUTINE']);
 export const MUSE_FAIL_CODES=Object.freeze(['DB_CONNECT','DB_QUERY','FIGURES_INVALID','THREAD_UNREADABLE','THREAD_NOT_GROUP','INVITE_UNRESOLVED','RATE_LIMITED_429','SEND_UNVERIFIED','SEND_UNRECORDED','MAY_HAVE_BEEN_SENT','STATE_FATAL','LOCK_LOST','HTTP_400','HTTP_401','HTTP_403','HTTP_5XX','TOKEN_REFRESH_FAILED','RUNNER_FAILED','OTHER']);
 export const MUSE_METRIC_TYPE='custom.googleapis.com/mw_resource_monitoring/muse';

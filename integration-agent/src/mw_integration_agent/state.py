@@ -23,7 +23,7 @@ TABLES = {
     'instagram-ingress.db': {'receipts': 'ingress_receipts', 'messages': 'ingress_messages', 'ingress_work': 'ingress_work'},
     'receipt-processing.db': {x: x for x in ('receipt_cursor','receipt_jobs','receipt_keys','receipt_emails',
         'partner_reviews','partner_review_replies','conversation_poll_state','conversation_poll_messages','receipt_reconsiderations',
-        'receipt_assets','receipt_payment_links','group_chat_summary_state')},
+        'receipt_assets','receipt_payment_links','group_chat_summary_state','group_chat_alerts')},
     'partner-notices.db': {'partner_notices':'partner_notices'},
     'cash-statement-delivery.db': {x:x for x in ('cash_statement_sends','cash_statement_emails')},
 }
@@ -42,6 +42,14 @@ def ensure_group_chat_summary_state(db):
     db.executescript(GROUP_CHAT_SUMMARY_STATE_SQLITE)
     if 'member_borrower_ids' not in {row[1] for row in db.execute('PRAGMA table_info(group_chat_summary_state)')}:
         db.executescript("ALTER TABLE group_chat_summary_state ADD COLUMN member_borrower_ids TEXT NOT NULL DEFAULT '[]';")
+
+
+# SQLite fallback of runtime.group_chat_alerts (agent V18), created by the group-chat-summary service only while
+# group_chat_alerts_enabled is on.
+GROUP_CHAT_ALERTS_SQLITE = '''CREATE TABLE IF NOT EXISTS group_chat_alerts
+  (id INTEGER PRIMARY KEY AUTOINCREMENT, alert_key TEXT NOT NULL UNIQUE, conversation_key TEXT NOT NULL, created_at REAL NOT NULL,
+   last_message_at REAL NOT NULL, borrowers TEXT NOT NULL, category TEXT NOT NULL, alert TEXT NOT NULL, need TEXT NOT NULL,
+   need_text TEXT NOT NULL);'''
 _pools = {}
 _lock = threading.Lock()
 

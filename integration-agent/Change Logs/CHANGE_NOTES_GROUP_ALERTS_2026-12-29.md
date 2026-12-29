@@ -1,0 +1,51 @@
+# Change notes — group alerts (agent V18), 29 December 2026
+
+**Not released.** Built and tested on branch `claude/group-alerts`. Nothing is applied to DEV or PROD, and the switch is off.
+
+## Purpose
+Two AIs read the same Instagram groups: the agent's group chat summary and Muse's group monitor, which reads every group again every 15 minutes only to decide whether the owner needs to know something. The agent now decides this in the Claude call it already makes and stores one short line; Muse only delivers it. Owner approval of 29 December 2026: design, code, tests, one small new table, documents, and push to this branch.
+
+## Changes
+- `integration-agent/src/mw_integration_agent/group_alerts.py` (new): settings, which messages are new, the alert rules for Claude, checks, storing, 14-day clean-up and token counts.
+- `group_chat_summary.py`: with the switch on, a group is due at once and at most once per 60 seconds; the call also answers the alert question; the alert is stored before the summary is posted; groups without a summary are read for alerts only. With the switch off every path is the old one.
+- `conversation_poll.py`: marks the groups without a summary, and wakes the summary when a group is due through the existing `group-chat-refresh-wake` file. Receipt handling is unchanged.
+- `database/migrations/V18__group_chat_alerts.sql` (new): table `runtime.group_chat_alerts`, its grants and the purge function. `state.py` and `state_migration.py` know the table.
+- `config.example.json`, `cli.py`: `group_chat_alerts_enabled` false, `group_chat_alerts_cutoff` null, `group_chat_alerts_interval_seconds` 60; `check` shows the switch. No service, unit or catalogue revision change.
+- `services/muse/report.mjs`: accepts the report job `group_alerts`.
+- `project/scripts/monitoring/muse-job-alert.jq` and its copy in `infrastructure/grafana/owned-services.tf.json`: also watch `group_alerts` (15 minutes). Prepared, not applied. The group monitor alarm is unchanged.
+- Tests: `test_group_alerts.py` (new), additions in `test_postgres_state.py`, `test_state_migration_postgres.py`, `test_audit_retention_postgres.py`, `test_dashboard_queries.py`, `muse-report.test.mjs`.
+- Documents: conversation poll (rules and reader contract), operations, PostgreSQL operations, service catalogue, agent README, resource monitoring, alert troubleshooting, monitoring scripts, development changes.
+
+## Checks
+| Command | Result |
+| --- | --- |
+| Agent unit suites, all 65 modules without a database, in four parallel parts (from `integration-agent/`) | 1,406 OK, 2 skipped (`test_group_alerts`: 40) |
+| Lab suites on a fresh `tests/lab/setup.sh` cluster with V18 (`test_postgres_state`, notice, operator, receipt audit, statement snapshot) | 69 OK, including poll to stored alert to reader on PostgreSQL |
+| `test_state_migration_postgres` and `test_audit_retention_postgres` on two empty PostgreSQL 18 clusters | 20 OK and 10 OK: V1 to V18, grants, checks, purge and the documented reader query |
+| `npm test` | 1,758 of 1,759 pass, 1 skipped |
+| `npm run test:monitoring` | Pass |
+| `ruff check --no-cache integration-agent`; `npm run check:docs`; `terraform fmt -check` on `infrastructure/grafana` | Clean |
+
+## Not run
+- Real Claude calls: this session has no key for them, so how well Claude chooses alerts is not tested. The side-by-side days are that test.
+- Muse's reader and worker: they are not in this repository.
+- `terraform plan` for the Grafana rule, and CI: no pull request was opened.
+- The path unit on a real host: the wake file is tested, systemd starting the service is not (it is the unit that already serves refresh taps).
+- Known, not from this batch: `test_group_chat_summary_first_page_guess_runs_on_postgres` can fail on a second run against the same lab cluster (rows of the first run stay). It passes on a fresh cluster, as CI uses.
+
+## Recovery
+Before release: drop the branch. After release: `config-only-change.py restore` turns the switch off and the old behaviour returns at the next run. V18 can stay unused, or be removed as its header says. Baseline: `14d1910`.
+
+## Open questions
+- Release: when, and under which release number.
+
+## Remaining work
+1. Merge the branch after review.
+2. Verified `mw_agent` backup, then apply agent V18.
+3. Deploy the command service (accepts the job `group_alerts`).
+4. Deploy the agent package with the switch off.
+5. Apply the Grafana rule change (step 1 in [Resource monitoring](../../project/Documents/Resource_Monitoring.md#muse-r242)).
+6. Set up Muse's reader; check that its first report arrives.
+7. Turn the switch on with the cutoff set to that moment.
+8. Compare with Muse's group monitor for 2 to 3 days: missed, extra and repeated alerts, time to the owner's chat, and tokens per day from `effect.usage`.
+9. Switch over: apply step 2 of the Grafana change, then stop Muse's group monitor.

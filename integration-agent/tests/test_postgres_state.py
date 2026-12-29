@@ -11,7 +11,7 @@ import threading
 import time
 import unittest
 import uuid
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import psycopg
 from mw_integration_agent import audit, state
@@ -440,6 +440,51 @@ class PostgreSQLStateTests(unittest.TestCase):
             statements=[r[0] for r in c.execute("""SELECT plan->>'statement' FROM audit.operations WHERE service_name='journal'
                 AND plan->>'statement' LIKE '%group_chat_summary_state%' ORDER BY created_at DESC LIMIT 20""")]
         self.assertTrue(statements)  # journal audit rows carry the statement and a parameter digest, never values
+
+    def test_group_alerts_from_the_poll_to_the_reader_on_postgres(self):
+        # Agent V18: a group without a summary, marked by the poll, checked by the cycle, stored once, read by a dashboard login.
+        from datetime import datetime,UTC
+        from mw_integration_agent import group_alerts as alerts,group_chat_summary as summary
+        from mw_integration_agent.conversation_poll import scan
+        self.assertIn('group_chat_alerts',state.TABLES['receipt-processing.db'])
+        receipt=ReceiptJournal('receipt-processing.db',self.config)
+        cid,now=self.key,float(int(time.time()))
+        iso=lambda ago:datetime.fromtimestamp(now-ago,UTC).isoformat()  # noqa: E731
+        config=dict(self.config,instagram_account_id='999',conversation_poll_cutoff=iso(3600),group_chat_summary_enabled=True,group_chat_summary_cutoff=iso(3600),
+                    group_chat_summary_model='claude-opus-5-5',group_chat_alerts_enabled=True,group_chat_alerts_cutoff=iso(3600))
+        master={'borrowers':[{'id':'B-D','username':'dao_invented','name_en':'Dao Invented','enabled':False,'referrer':None}],
+                'partners':[{'id':'P-1','username':'partner_invented'}],'accounts':[]}
+        chat={'id':cid,'participants':{'data':[{'id':'999','username':'business_invented'},{'id':'10','username':'partner_invented'},{'id':'40','username':'dao_invented'}]},
+              'messages':{'data':[{'id':cid+'-m','created_time':iso(20),'from':{'id':'40'},'message':'an invented promise'}]}}
+        api=Mock(request=Mock(return_value={'data':[chat]}))
+        for _ in range(2):  # the second poll finds nothing newer
+            self.assertEqual(scan(config,api,master,receipt,now)['failed_conversations'],0)
+        self.assertTrue(alerts.wanted(config,receipt.db,now))
+        answer={'needed':True,'category':'promise','text':'borrower_1 promises 1,200 on 14 Nov.','need':'awareness','need_text':''}
+        model=Mock(side_effect=lambda *a,**k:{'alert':answer});post=Mock()
+        real=summary.due
+        def cycle(at):
+            # This group only: the lab holds other tests' markers.
+            with patch.object(summary,'MAX_GROUPS',10_000),patch.object(summary,'due',lambda *a:[row for row in real(*a) if row[0]==cid]):
+                return summary.cycle(config,api,lambda:master,receipt.db,at,model,post,clock=lambda:0.0)
+        with patch.object(summary,'finish',side_effect=KeyboardInterrupt),self.assertRaises(KeyboardInterrupt):cycle(now)  # a crash after the store
+        self.assertEqual(cycle(now+1)['alerts'],{'checked':0,'stored':0,'repeated':0,'alerts_only':1,'purged':0,'seconds':[]})
+        self.assertEqual((model.call_count,post.call_count),(1,0))
+        key=summary.conversation_key(cid)
+        with psycopg.connect(**self.admin,autocommit=True) as c:
+            c.execute('SET ROLE mw_agent_dashboard')
+            rows=c.execute('SELECT last_message_at,borrowers,category,alert,need,need_text FROM runtime.group_chat_alerts WHERE conversation_key=%s',(key,)).fetchall()
+            self.assertEqual(rows,[(now-20,'["Dao Invented"]','promise','Dao Invented promises 1,200 on 14 Nov.','awareness','For your information.')])
+            c.execute('RESET ROLE')
+            self.assertEqual(c.execute('SELECT count(*) FROM runtime.conversation_poll_messages WHERE conversation_id=%s',(cid,)).fetchone()[0],0)
+            # The audit trail carries statements and digests, never the alert.
+            for table in ('audit.operations','audit.events'):
+                self.assertEqual(c.execute('SELECT count(*) FROM '+table+" t WHERE t::text LIKE '%%promises 1,200%%'").fetchone()[0],0)
+        # The same newest message again is refused by the key; the switch off leaves the table alone.
+        run=alerts.Run(config,receipt.db,lambda:now+2)
+        run.begin(cid)
+        run.store(answer,[{'sender':'40','ts':now-20,'token':'borrower_1'}],summary.resolve(config,master,chat['participants']['data']),{})
+        self.assertEqual((run.counts['stored'],run.counts['repeated']),(0,1))
 
     def test_group_chat_summary_first_page_guess_runs_on_postgres(self):
         # R170: first_page_likely's one read of the poll's records through the adapter (invented ids; a time far from

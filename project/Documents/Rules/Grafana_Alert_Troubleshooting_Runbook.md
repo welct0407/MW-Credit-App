@@ -187,7 +187,7 @@ Exact limits: [operating reference](../Resource_Monitoring.md#muse-r242). Paymen
 | Muse message failed or unconfirmed | Agent & Receipts 47, 50 and 51 (last send error). Failed: the message did not go out; the cause is in Muse's run. Unconfirmed: it may have arrived; read the Instagram chat first. Clears by itself 60 minutes after the last rise, which is not proof of recovery |
 | Muse acknowledgments stopped | 46: a red lane is a failing job, a lane that ends is a job that no longer runs or cannot report. 51: Instagram connection. 49: payments waiting. Then the job's schedule and last run in Muse |
 | Muse daily amounts incomplete | The alert names the step. Muse must send a final report every day, also when nothing was due, so a missing one is always a fault. Compare Sent, Held and Not reached in 50 with the run in Muse before a new run |
-| Muse job missed | The alert names the job; check its schedule and last run in Muse, and 46 |
+| Muse job missed | The alert names the job; check its schedule and last run in Muse, and 46. "group alerts" (prepared, not applied): Muse has not read or delivered the agent's alerts for 15 minutes; read the newest rows of `runtime.group_chat_alerts` directly so none is missed, then check Muse's reader |
 
 If every Muse lane stops at the same time, suspect reporting first: the command service (`POST /internal/muse/reports`), its metric permission, or Muse's credential. A Normal state because of missing reports is not recovery.
 

@@ -1267,6 +1267,12 @@ class MuseAlerts(unittest.TestCase):
         fixed = [report('ig_photo_sync', bkk('06:10')), report('evening_close', bkk('22:05')), report('ack_unverified_list', bkk('22:10'))]
         self.assertEqual(f(now, monitor(now, 1700), report('pin_mismatch', bkk('19:00')), *fixed), [], 'healthy just after midnight')
         self.assertEqual(f(now, monitor(now, 1801), *fixed), ['group monitor'])
+        # Group alerts beside the group monitor: silent until Muse reports it; then late, or only failing, pages.
+        delivery = lambda age, **more: report('group_alerts', now - age, **more)
+        self.assertEqual(f(now, monitor(now), delivery(890), *fixed), [])
+        self.assertEqual(f(now, monitor(now), delivery(901), *fixed), ['group alerts'])
+        self.assertEqual(f(now, monitor(now), delivery(1000), delivery(60, ok=False), *fixed), ['group alerts'], 'an alert waits undelivered')
+        self.assertEqual(f(now, monitor(now, 1801), delivery(60), *fixed), ['group monitor'], 'one job does not hide the other')
         self.assertEqual(f(bkk('12:59'), report('pin_mismatch', bkk('22:00', -1))), [], 'not checked before 13:00')
         self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('22:00', -1))), ['amount check'])
         self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('10:05'))), [])
