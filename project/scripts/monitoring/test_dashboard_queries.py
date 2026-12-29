@@ -607,9 +607,9 @@ class AnthropicCost(unittest.TestCase):
 
 
 class AnthropicCostMonth(unittest.TestCase):
-    """anthropic-cost-month.jq (owner, 8 November 2026): the current UTC calendar month against the US$200 limit,
+    """anthropic-cost-month.jq (owner, 8 November 2026): the current UTC calendar month against the US$100 limit,
     from a rolling 31 days of complete UTC days (the live report rounds the start up and the end down)."""
-    LIMIT = 200
+    LIMIT = 100
 
     def q(self, data):
         return query('anthropic-cost-month.jq', data, LIMIT=self.LIMIT)
@@ -628,11 +628,11 @@ class AnthropicCostMonth(unittest.TestCase):
         rows = self.q({'data': [self.bucket(1, '123.5', '10'), self.bucket(1), self.bucket(1, '557.5')], 'has_more': False, 'next_page': None})
         self.assertEqual(len(rows), 1)
         self.assertAlmostEqual(rows[0]['USD'], 6.91)
-        self.assertAlmostEqual(rows[0]['Share'], 6.91 / 200 * 100)
+        self.assertAlmostEqual(rows[0]['Share'], 6.91 / 100 * 100)
 
     def test_previous_month_buckets_are_dropped(self):
         rows = self.q({'data': self.previous('900', '4000', '12345') + [self.bucket(1, '100')], 'has_more': False})
-        self.assertEqual(rows, [{'USD': 1, 'Share': 0.5}])
+        self.assertEqual(rows, [{'USD': 1, 'Share': 1}])
 
     def test_empty_current_month_is_zero_percent(self):
         # On the 1st (UTC) the window holds only the month before: 0, never the previous month and never no data.
@@ -644,7 +644,7 @@ class AnthropicCostMonth(unittest.TestCase):
         row = self.q({'data': self.previous('99999') + [self.bucket(1, '15000'), self.bucket(1, '10000.5')], 'has_more': False})[0]
         self.assertAlmostEqual(row['USD'], 250.005)
         self.assertGreater(row['Share'], 100)
-        self.assertAlmostEqual(row['Share'], 125.0025)
+        self.assertAlmostEqual(row['Share'], 250.005)
 
     def test_truncated_or_unreadable_report_fails_visibly(self):
         for bad in ({'data': [self.bucket(1, '5')], 'has_more': True, 'next_page': 'page_x'},
@@ -1129,9 +1129,9 @@ class GeneratedSelectors(unittest.TestCase):
 
     def test_cost_claude_api_tile_uses_the_month_selector(self):
         t = self.panel('mw-cost', 65)['targets'][0]
-        self.assertEqual(t['root_selector'], (ROOT / 'anthropic-cost-month.jq').read_text().replace('__LIMIT__', '200'))
+        self.assertEqual(t['root_selector'], (ROOT / 'anthropic-cost-month.jq').read_text().replace('__LIMIT__', '100'))
         self.assertNotIn('group_by', t['url'])
-        self.assertEqual(run(t['root_selector'], {'data': [AnthropicCostMonth().bucket(1, '5000')], 'has_more': False}), [{'USD': 50, 'Share': 25}])
+        self.assertEqual(run(t['root_selector'], {'data': [AnthropicCostMonth().bucket(1, '5000')], 'has_more': False}), [{'USD': 50, 'Share': 50}])
 
 
 def bkk(clock, days=0):

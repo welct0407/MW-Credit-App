@@ -18,7 +18,7 @@
         }
       ]
     },
-    "description": "Cloud spending month to date in SGD (GCP and Railway) with every provider detail in collapsed rows; the Claude API UTC month (complete UTC days) in USD against its US$200 limit, kept out of the SGD total.",
+    "description": "Cloud spending month to date in SGD (GCP and Railway) with every provider detail in collapsed rows; the Claude API UTC month (complete UTC days) in USD against its US$100 limit, kept out of the SGD total.",
     "editable": false,
     "fiscalYearStartMonth": 0,
     "graphTooltip": 1,
@@ -91,7 +91,7 @@
           "type": "mixed",
           "uid": "-- Mixed --"
         },
-        "description": "SGD. Available costs only: the sum of the platforms that answered (GCP for the selected dates, Railway for its billing cycle), Railway converted from USD at the current ECB USD/SGD reference rate. When a platform cannot be read its tile shows the error and this total is incomplete (it then covers only the other platform). Query host for the GCP and Railway tiles. The Claude API · US$200 limit tile (USD) is not included. The previous month's figure is below.",
+        "description": "SGD. Available costs only: the sum of the platforms that answered (GCP for the selected dates, Railway for its billing cycle), Railway converted from USD at the current ECB USD/SGD reference rate. When a platform cannot be read its tile shows the error and this total is incomplete (it then covers only the other platform). Query host for the GCP and Railway tiles. The Claude API · US$100 limit tile (USD) is not included. The previous month's figure is below.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -787,7 +787,7 @@
           "type": "yesoreyeram-infinity-datasource",
           "uid": "mw-anthropic-cost"
         },
-        "description": "Anthropic's billed Claude API cost for the current UTC calendar month, whatever the selected range, every API key and workspace of the organization, against the owner's US$200 monthly limit: To yesterday (UTC) in USD and Limit used (orange from 80 %, red from 100 %). Complete UTC days only, so up to yesterday (UTC); today's cost appears after 07:00 Bangkok. On the 1st it is 0. Not included in the SGD total. Admin API cost report over the last 31 days, kept to this UTC month; detail by model in the collapsed Anthropic row.",
+        "description": "Anthropic's billed Claude API cost for the current UTC calendar month, whatever the selected range, every API key and workspace of the organization, against the owner's US$100 monthly limit: To yesterday (UTC) in USD and Limit used (orange from 80 %, red from 100 %). Complete UTC days only, so up to yesterday (UTC); today's cost appears after 07:00 Bangkok. On the 1st it is 0. Not included in the SGD total. Admin API cost report over the last 31 days, kept to this UTC month; detail by model in the collapsed Anthropic row.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -927,7 +927,7 @@
             "format": "table",
             "parser": "jq-backend",
             "refId": "A",
-            "root_selector": "# Anthropic Claude API billed cost of the current UTC calendar month against the owner's monthly limit of\n# US$200 (cost_report without group_by over a rolling 31 days). The report holds complete UTC days only\n# (start rounded up, end down), so the figure runs to the end of yesterday (UTC). Buckets of earlier months are\n# left out. One row: USD (field To yesterday (UTC)) and Share (field Limit used, percent); a month without a complete day or without\n# spending is 0, never no data. Amounts are US cents as decimal strings. A truncated report is an error, not an\n# undercount.\nif .has_more then error(\"Anthropic cost report has more pages; it needs more than 31 daily buckets\")\nelif (.data | type) != \"array\" then error(\"Anthropic cost report unavailable\")\nelse (now | strftime(\"%Y-%m\")) as $month\n  | (([.data[] | select((.starting_at // \"\")[0:7] == $month) | .results[]? | .amount | tonumber] | add // 0) / 100) as $usd\n  | {USD: $usd, Share: ($usd / 200 * 100)}\nend\n",
+            "root_selector": "# Anthropic Claude API billed cost of the current UTC calendar month against the owner's monthly limit of\n# US$100 (cost_report without group_by over a rolling 31 days). The report holds complete UTC days only\n# (start rounded up, end down), so the figure runs to the end of yesterday (UTC). Buckets of earlier months are\n# left out. One row: USD (field To yesterday (UTC)) and Share (field Limit used, percent); a month without a complete day or without\n# spending is 0, never no data. Amounts are US cents as decimal strings. A truncated report is an error, not an\n# undercount.\nif .has_more then error(\"Anthropic cost report has more pages; it needs more than 31 daily buckets\")\nelif (.data | type) != \"array\" then error(\"Anthropic cost report unavailable\")\nelse (now | strftime(\"%Y-%m\")) as $month\n  | (([.data[] | select((.starting_at // \"\")[0:7] == $month) | .results[]? | .amount | tonumber] | add // 0) / 100) as $usd\n  | {USD: $usd, Share: ($usd / 100 * 100)}\nend\n",
             "source": "url",
             "type": "json",
             "url": "https://api.anthropic.com/v1/organizations/cost_report?starting_at=${__timeFrom:date:iso}&ending_at=${__timeTo:date:iso}&bucket_width=1d&limit=31",
@@ -943,7 +943,7 @@
           }
         ],
         "timeFrom": "now-31d",
-        "title": "Claude API · US$200 limit",
+        "title": "Claude API · US$100 limit",
         "type": "stat"
       },
       {
@@ -1321,7 +1321,7 @@
             "showLineNumbers": false,
             "showMiniMap": false
           },
-          "content": "Delayed, provisional; no data is not zero; not an invoice. The Claude API tile is USD against its US$200 monthly limit (UTC month, to yesterday) and is not in the SGD total.",
+          "content": "Delayed, provisional; no data is not zero; not an invoice. The Claude API tile is USD against its US$100 monthly limit (UTC month, to yesterday) and is not in the SGD total.",
           "mode": "markdown"
         },
         "title": "Unchanged rules of reading",
@@ -1345,7 +1345,7 @@
           "type": "grafana-postgresql-datasource",
           "uid": "mw-agent-questions"
         },
-        "description": "The selected range (month to date by default): chat turns (Turns = answered and failed, as on Now and PWA & APIs; a question that got no reply is not counted), failed turns (orange above 0) and the estimated cost, in total and per turn, from monitoring.pwa_chat_usage_v1, read live from loan_manager_prod through Grafana PDC (not stored in Cloud Monitoring). Cost = input, cached input and output + thinking tokens (thinking bills as output; every round of a turn, tool calls included) at the unit prices in model-prices.json (Claude API prices for Claude models, converted at a fixed rate; Vertex AI billed prices for Gemini), SGD per million tokens: gemini-4-argon S$5.11 input, S$0.26 cached, S$25.56 output; gemini-3.8-flash S$1.92 input, S$0.19 cached, S$9.59 output; gemini-3.5-flash S$1.91 input, S$0.19 cached, S$11.50 output; claude-opus-5-6 S$5.13 input, S$0.26 cached, S$25.63 output; claude-opus-5-5 S$5.13 input, S$0.26 cached, S$25.63 output; claude-sonnet-5-5 S$2.56 input, S$0.26 cached, S$12.82 output; claude-haiku-5-5 S$0.13 input, S$0.01 cached, S$0.64 output. A model without a price shows No price. An estimate: the billed truth is the Claude API · US$200 limit tile and the collapsed Anthropic row (USD) for Claude models, the Vertex AI line of GCP by service · net for Gemini.",
+        "description": "The selected range (month to date by default): chat turns (Turns = answered and failed, as on Now and PWA & APIs; a question that got no reply is not counted), failed turns (orange above 0) and the estimated cost, in total and per turn, from monitoring.pwa_chat_usage_v1, read live from loan_manager_prod through Grafana PDC (not stored in Cloud Monitoring). Cost = input, cached input and output + thinking tokens (thinking bills as output; every round of a turn, tool calls included) at the unit prices in model-prices.json (Claude API prices for Claude models, converted at a fixed rate; Vertex AI billed prices for Gemini), SGD per million tokens: gemini-4-argon S$5.11 input, S$0.26 cached, S$25.56 output; gemini-3.8-flash S$1.92 input, S$0.19 cached, S$9.59 output; gemini-3.5-flash S$1.91 input, S$0.19 cached, S$11.50 output; claude-opus-5-6 S$5.13 input, S$0.26 cached, S$25.63 output; claude-opus-5-5 S$5.13 input, S$0.26 cached, S$25.63 output; claude-sonnet-5-5 S$2.56 input, S$0.26 cached, S$12.82 output; claude-haiku-5-5 S$0.13 input, S$0.01 cached, S$0.64 output. A model without a price shows No price. An estimate: the billed truth is the Claude API · US$100 limit tile and the collapsed Anthropic row (USD) for Claude models, the Vertex AI line of GCP by service · net for Gemini.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -1557,7 +1557,7 @@
           "type": "grafana-postgresql-datasource",
           "uid": "mw-agent-questions"
         },
-        "description": "One row per model over the selected range (month to date by default) from monitoring.pwa_chat_usage_v1, read live from loan_manager_prod through Grafana PDC (not stored in Cloud Monitoring): turns, failed turns (orange above 0), Input = uncached input tokens, Cached = cached input, Output + thinking = generated tokens, and the estimated cost. Cost = input, cached input and output + thinking tokens (thinking bills as output; every round of a turn, tool calls included) at the unit prices in model-prices.json (Claude API prices for Claude models, converted at a fixed rate; Vertex AI billed prices for Gemini), SGD per million tokens: gemini-4-argon S$5.11 input, S$0.26 cached, S$25.56 output; gemini-3.8-flash S$1.92 input, S$0.19 cached, S$9.59 output; gemini-3.5-flash S$1.91 input, S$0.19 cached, S$11.50 output; claude-opus-5-6 S$5.13 input, S$0.26 cached, S$25.63 output; claude-opus-5-5 S$5.13 input, S$0.26 cached, S$25.63 output; claude-sonnet-5-5 S$2.56 input, S$0.26 cached, S$12.82 output; claude-haiku-5-5 S$0.13 input, S$0.01 cached, S$0.64 output. The footer sums the cost. An estimate: the billed truth is the Claude API · US$200 limit tile and the collapsed Anthropic row (USD) for Claude models, the Vertex AI line of GCP by service · net for Gemini.",
+        "description": "One row per model over the selected range (month to date by default) from monitoring.pwa_chat_usage_v1, read live from loan_manager_prod through Grafana PDC (not stored in Cloud Monitoring): turns, failed turns (orange above 0), Input = uncached input tokens, Cached = cached input, Output + thinking = generated tokens, and the estimated cost. Cost = input, cached input and output + thinking tokens (thinking bills as output; every round of a turn, tool calls included) at the unit prices in model-prices.json (Claude API prices for Claude models, converted at a fixed rate; Vertex AI billed prices for Gemini), SGD per million tokens: gemini-4-argon S$5.11 input, S$0.26 cached, S$25.56 output; gemini-3.8-flash S$1.92 input, S$0.19 cached, S$9.59 output; gemini-3.5-flash S$1.91 input, S$0.19 cached, S$11.50 output; claude-opus-5-6 S$5.13 input, S$0.26 cached, S$25.63 output; claude-opus-5-5 S$5.13 input, S$0.26 cached, S$25.63 output; claude-sonnet-5-5 S$2.56 input, S$0.26 cached, S$12.82 output; claude-haiku-5-5 S$0.13 input, S$0.01 cached, S$0.64 output. The footer sums the cost. An estimate: the billed truth is the Claude API · US$100 limit tile and the collapsed Anthropic row (USD) for Claude models, the Vertex AI line of GCP by service · net for Gemini.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -3764,7 +3764,7 @@
     "schemaVersion": 42,
     "tags": [
       "mw-credit",
-      "release:R247"
+      "release:R248"
     ],
     "templating": {
       "list": []

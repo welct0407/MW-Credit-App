@@ -25,8 +25,8 @@ const consumer = () => [{datasource: DS.dashboard, panelId: HOST, refId: 'A', wi
 const SGD = {unit: 'prefix:S$', decimals: 2};
 // USD money (Anthropic, Railway detail): a US$ prefix, never Grafana's bare-$ currencyUSD.
 const USD = {unit: 'prefix:US$', decimals: 2};
-// Owner, 8 November 2026: the Claude API monthly limit in USD (tile 65; see the Anthropic section below).
-const ANTHROPIC_LIMIT_USD = 200;
+// Owner, 29 December 2026 (US$200 before): the Claude API monthly limit in USD (tile 65; see the Anthropic section below).
+const ANTHROPIC_LIMIT_USD = 100;
 const WINDOW = "usage_start_time >= TIMESTAMP('${__timeFrom:date:iso}') AND usage_start_time < TIMESTAMP('${__timeTo:date:iso}')";
 
 function bigQueryBody(t, query) {
