@@ -3,13 +3,14 @@
 **Not released.** Built and tested on branch `claude/group-alerts`. Nothing is applied to DEV or PROD, and the switch is off.
 
 ## Purpose
-Two AIs read the same Instagram groups: the agent's group chat summary and Muse's group monitor, which reads every group again every 15 minutes only to decide whether the owner needs to know something. The agent now decides this in the Claude call it already makes and stores one short line; Muse only delivers it. Owner approval of 29 December 2026: design, code, tests, one small new table, documents, and push to this branch.
+Two AIs read the same Instagram groups: the agent's group chat summary and Muse's group monitor, which reads every group again every 15 minutes only to decide whether the owner needs to know something. The agent now decides this in the Claude call it already makes and stores a short alert; Muse only delivers it. Owner approval of 29 December 2026: design, code, tests, one small new table, documents, and push to this branch.
 
 ## Changes
 - `integration-agent/src/mw_integration_agent/group_alerts.py` (new): settings, which messages are new, the alert rules for Claude, checks, storing, 14-day clean-up and token counts.
+- Wording (owner's style, given later the same day): `**Name** — HH:MM Bangkok: one to three sentences. Awareness only.` (or `Decision needed: …`, `Action needed: …`). The code writes the name, the time and the ending; the model writes the sentences, links them to earlier context and says what is missing. The app's summary card is unchanged.
 - `group_chat_summary.py`: with the switch on, a group is due at once and at most once per 60 seconds; the call also answers the alert question; the alert is stored before the summary is posted; groups without a summary are read for alerts only. With the switch off every path is the old one.
 - `conversation_poll.py`: marks the groups without a summary, and wakes the summary when a group is due through the existing `group-chat-refresh-wake` file. Receipt handling is unchanged.
-- `database/migrations/V18__group_chat_alerts.sql` (new): table `runtime.group_chat_alerts`, its grants and the purge function. `state.py` and `state_migration.py` know the table.
+- `database/migrations/V18__group_chat_alerts.sql` (new): table `runtime.group_chat_alerts`, its grants and the purge function. Changed once on this branch before any use (one complete `alert` text of at most 1,000 characters, no `need_text` column); it was never applied to a shared database. `state.py` and `state_migration.py` know the table.
 - `config.example.json`, `cli.py`: `group_chat_alerts_enabled` false, `group_chat_alerts_cutoff` null, `group_chat_alerts_interval_seconds` 60; `check` shows the switch. No service, unit or catalogue revision change.
 - `services/muse/report.mjs`: accepts the report job `group_alerts`.
 - `project/scripts/monitoring/muse-job-alert.jq` and its copy in `infrastructure/grafana/owned-services.tf.json`: also watch `group_alerts` (15 minutes). Prepared, not applied. The group monitor alarm is unchanged.
@@ -19,15 +20,15 @@ Two AIs read the same Instagram groups: the agent's group chat summary and Muse'
 ## Checks
 | Command | Result |
 | --- | --- |
-| Agent unit suites, all 65 modules without a database, in four parallel parts (from `integration-agent/`) | 1,406 OK, 2 skipped (`test_group_alerts`: 40) |
+| Agent unit suites, all 65 modules without a database, in four parallel parts (from `integration-agent/`) | 1,413 OK, 2 skipped (`test_group_alerts`: 47) |
 | Lab suites on a fresh `tests/lab/setup.sh` cluster with V18 (`test_postgres_state`, notice, operator, receipt audit, statement snapshot) | 69 OK, including poll to stored alert to reader on PostgreSQL |
 | `test_state_migration_postgres` and `test_audit_retention_postgres` on two empty PostgreSQL 18 clusters | 20 OK and 10 OK: V1 to V18, grants, checks, purge and the documented reader query |
-| `npm test` | 1,758 of 1,759 pass, 1 skipped |
-| `npm run test:monitoring` | Pass |
+| `npm test`, `npm run test:monitoring` at `778e838f` (their inputs have not changed since) | 1,758 of 1,759 pass, 1 skipped; pass |
+| Wording check: a separate Claude agent answered the real prompt for ten invented Thai chats, formatted by the real code | 7 alerts in the owner's style, 3 correctly silent (paid and confirmed, repeated request, small talk). Not the configured model call, effort or real chats |
 | `ruff check --no-cache integration-agent`; `npm run check:docs`; `terraform fmt -check` on `infrastructure/grafana` | Clean |
 
 ## Not run
-- Real Claude calls: this session has no key for them, so how well Claude chooses alerts is not tested. The side-by-side days are that test.
+- Real API calls with the configured model and effort: this session has no key for them, so how well alerts are chosen in real chats is not tested. The side-by-side days are that test.
 - Muse's reader and worker: they are not in this repository.
 - `terraform plan` for the Grafana rule, and CI: no pull request was opened.
 - The path unit on a real host: the wake file is tested, systemd starting the service is not (it is the unit that already serves refresh taps).

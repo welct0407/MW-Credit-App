@@ -357,7 +357,7 @@ def check_group_chat_alerts(case, agent, server):
     but alert_key; the purge removes only rows older than 14 days and only the worker may call it; bad rows are refused."""
     login = 'mw_v18_dashboard_probe'
     row = dict(alert_key='a' * 64, conversation_key='b' * 32, created_at=time.time(), last_message_at=0.0, borrowers='["Anan Invented"]',
-               category='promise', alert='Anan Invented promises 1,200 on 14 Nov.', need='awareness', need_text='For your information.')
+               category='promise', alert='**Anan Invented** — 23:24 Bangkok: Anan Invented promises ฿1,200 on 14 Nov. Awareness only.', need='awareness')
     insert = 'INSERT INTO runtime.group_chat_alerts(' + ','.join(row) + ') VALUES (' + ','.join(f'%({name})s' for name in row) + ')'
 
     def cleanup():
@@ -380,7 +380,7 @@ def check_group_chat_alerts(case, agent, server):
         for age, key in ((14 * 86400 + 60, 'c'), (14 * 86400 - 60, 'd')):
             conn.execute(insert, {**row, 'alert_key': key * 64, 'created_at': row['created_at'] - age})
         for change in ({}, {'alert_key': 'x'}, {'alert_key': 'e' * 64, 'category': 'other'}, {'alert_key': 'e' * 64, 'need': 'none'}, {'alert_key': 'e' * 64, 'alert': ' '},
-                       {'alert_key': 'e' * 64, 'alert': 'two\nlines'}, {'alert_key': 'e' * 64, 'alert': 'x' * 401}, {'alert_key': 'e' * 64, 'borrowers': '{}'},
+                       {'alert_key': 'e' * 64, 'alert': 'two\nlines'}, {'alert_key': 'e' * 64, 'alert': 'x' * 1001}, {'alert_key': 'e' * 64, 'borrowers': '{}'},
                        {'alert_key': 'e' * 64, 'conversation_key': 'g1'}):
             with case.subTest(change=change), case.assertRaises(psycopg.IntegrityError):
                 conn.execute(insert, {**row, **change})

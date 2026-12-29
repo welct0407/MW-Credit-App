@@ -48,8 +48,7 @@ def ensure_group_chat_summary_state(db):
 # group_chat_alerts_enabled is on.
 GROUP_CHAT_ALERTS_SQLITE = '''CREATE TABLE IF NOT EXISTS group_chat_alerts
   (id INTEGER PRIMARY KEY AUTOINCREMENT, alert_key TEXT NOT NULL UNIQUE, conversation_key TEXT NOT NULL, created_at REAL NOT NULL,
-   last_message_at REAL NOT NULL, borrowers TEXT NOT NULL, category TEXT NOT NULL, alert TEXT NOT NULL, need TEXT NOT NULL,
-   need_text TEXT NOT NULL);'''
+   last_message_at REAL NOT NULL, borrowers TEXT NOT NULL, category TEXT NOT NULL, alert TEXT NOT NULL, need TEXT NOT NULL);'''
 _pools = {}
 _lock = threading.Lock()
 

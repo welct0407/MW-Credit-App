@@ -200,15 +200,16 @@ class TimingTests(AlertBase):
 
 class AlertRuleTests(AlertBase):
     def test_the_row_holds_the_contract_and_no_token_number_or_at_sign(self):
-        self.answers = [alert('the borrower_1 (@borrower_1) sent 1,200 to 123-4-56789-0;\nthe partner disagrees.', 'dispute', 'action', 'ask partner\x00 about it')]
+        self.answers = [alert('the borrower_1 (@borrower_1) says they sent ฿1,200 to 123-4-56789-0;\nthe partner disagrees', 'dispute', 'action', 'ask partner\x00 about it.')]
         self.say('10', 'ยอดไม่ตรงนะคะ')
         self.say('20', 'โอนไปแล้วค่ะ')
         self.step()
         row, = self.stored()
         self.assertRegex(row.pop('alert_key'), '^[0-9a-f]{64}$')
         self.assertEqual(row, {'id': 1, 'conversation_key': summary.conversation_key('g1'), 'created_at': self.now, 'last_message_at': self.now,
-                               'borrowers': '["Anan Invented"]', 'category': 'dispute', 'need': 'action', 'need_text': 'ask partner about it',
-                               'alert': 'Anan Invented (Anan Invented) sent 1,200 to [number]; the partner disagrees.'})
+                               'borrowers': '["Anan Invented"]', 'category': 'dispute', 'need': 'action',
+                               'alert': '**Anan Invented** — 15:00 Bangkok: Anan Invented (Anan Invented) says they sent ฿1,200 to [number]; the partner disagrees. '
+                                        'Action needed: ask the partner about it.'})
 
     def test_own_messages_never_ask_for_an_alert(self):
         self.say('20', 'before the cutoff', at=-9 * 3600)
@@ -256,11 +257,11 @@ class AlertRuleTests(AlertBase):
             self.clock = at
             self.say('10', text)
             self.step()
-        self.assertEqual([(row['category'], row['alert'], row['need_text']) for row in self.stored()],
-                         [('chase', 'partner chases Anan Invented, who does not answer.', 'For your information.'),
-                          ('urgent', 'partner threatens Anan Invented with the police.', 'approve or refuse 14 Nov')])
+        self.assertEqual([(row['category'], row['alert']) for row in self.stored()],
+                         [('chase', '**Anan Invented** — 15:00 Bangkok: The partner chases Anan Invented, who does not answer. Awareness only.'),
+                          ('urgent', '**Anan Invented** — 15:03 Bangkok: The partner threatens Anan Invented with the police. Decision needed: approve or refuse 14 Nov.')])
         told = block(self.asked[1][2], 'already_alerted')
-        self.assertEqual(told, ['[11-12 15:00] chase: partner chases borrower_1, who does not answer. / For your information.'])  # no name goes back
+        self.assertEqual(told, ['[11-12 15:00] chase: The partner chases borrower_1, who does not answer. Awareness only.'])  # no name goes back
 
     def test_a_new_message_shows_the_model_only_what_the_last_alert_did_not_cover(self):
         self.answers = [alert(), NO_ALERT]
@@ -288,6 +289,81 @@ class AlertRuleTests(AlertBase):
             self.assertEqual(raised.exception.code, 'ALERT_OUTPUT_INVALID')
         self.assertIsNone(alerts.checked(NO_ALERT))
         self.assertEqual(len(alerts.one_line('x' * 900, alerts.TEXT_LIMIT)), alerts.TEXT_LIMIT)
+
+
+class StyleTests(AlertBase):
+    """The owner's style: name and Bangkok time from the data, one to three sentences, what is needed at the end."""
+    def compose(self, text, need='awareness', need_text='', members=None, sent=0, now=0, names=None):
+        resolution = summary.resolve(self.config, self.master, members or self.members)
+        names = names or alerts.display_names(self.master)
+        value = alert(text, 'promise', need, need_text)
+        return alerts.composed(value, alerts.group_names(names, resolution, [], text), self.now + sent, self.now + now, resolution, names)
+
+    def test_a_full_alert_reads_as_the_owner_asked(self):
+        said = ("borrower_1 says they are still at work, so today's ฿500 payment is still outstanding late tonight. "
+                'Earlier today they said they were waiting for money to come in and might close in full.')
+        self.assertEqual(self.compose(said), '**Anan Invented** — 15:00 Bangkok: ' + said.replace('borrower_1', 'Anan Invented') + ' Awareness only.')
+        self.assertEqual(self.compose('borrower_1 asks for more time.', 'decision', 'Approve or refuse the extension to 14 Nov.'),
+                         '**Anan Invented** — 15:00 Bangkok: Anan Invented asks for more time. Decision needed: approve or refuse the extension to 14 Nov.')
+        self.assertTrue(self.compose('borrower_1 asks.', 'action').endswith(' asks. Action needed.'))
+
+    def test_the_time_is_the_messages_and_an_older_day_is_named(self):
+        # NOW is 12 November 2026, 15:00 in Bangkok.
+        for sent, now, shown in ((-60, 0, '14:59'), (9 * 3600 - 60, 9 * 3600 - 1, '23:59'), (9 * 3600 - 60, 9 * 3600 + 30, '12 Nov 23:59'), (9 * 3600, 9 * 3600 + 30, '00:00')):
+            with self.subTest(sent=sent, now=now):
+                self.assertTrue(self.compose('borrower_1 writes.', sent=sent, now=now).startswith(f'**Anan Invented** — {shown} Bangkok: Anan'))
+
+    def test_role_words_and_tokens_become_names(self):
+        for text, shown in (
+                ('partner reminds borrower_1. partner waits.', 'The partner reminds Anan Invented. The partner waits.'),
+                ("Their partner and MW Credit's partner agree with partner.", "Their partner and MW Credit's partner agree with the partner."),
+                ("The borrower's sister writes for the borrower.", "Anan Invented's sister writes for Anan Invented."),
+                ('BORROWER_1 answers business_1.', 'Anan Invented answers MW Credit.'),
+                ('other_9 asks. other_9 waits.', 'Another person asks. Another person waits.')):
+            with self.subTest(text=text):
+                self.assertEqual(self.compose(text), f'**Anan Invented** — 15:00 Bangkok: {shown} Awareness only.')
+        self.assertIn('The borrower writes', self.compose('borrower_7 writes'))  # nobody behind the token: no invented name
+
+    def test_a_referrer_is_introduced_once_and_two_borrowers_are_told_apart(self):
+        self.master['borrowers'][0]['referrer'] = 'B-X'
+        people = [*self.members, member('60', 'xena_invented')]
+        self.assertEqual(self.compose('referrer_1 vouches for borrower_1. referrer_1 will pay.', members=people),
+                         '**Anan Invented** — 15:00 Bangkok: Xena Invented (referrer) vouches for Anan Invented. Xena Invented will pay. Awareness only.')
+        two = [*self.members, member('30', 'chai_invented')]
+        self.assertTrue(self.compose('borrower_2 writes.', members=two).startswith('**Chai Invented** — '))
+        self.assertTrue(self.compose('partner asks both.', members=two).startswith('**Anan Invented and Chai Invented** — '))
+        self.assertIn('the borrower', self.compose('partner asks the borrower.', members=two))  # which one is not known
+
+    def test_nothing_the_model_adds_breaks_the_frame(self):
+        self.assertEqual(self.compose('**borrower_1** says `later`! Awareness only.'), '**Anan Invented** — 15:00 Bangkok: Anan Invented says later! Awareness only.')
+        long = self.compose('borrower_1 says one thing. ' * 60, 'decision', 'decide ' * 60)
+        self.assertRegex(long, r'^\*\*Anan Invented\*\* — 15:00 Bangkok: .*one thing\. Decision needed: decide .*…\.$')
+        names = {'B-A': 'A' * 60, 'B-C': 'C' * 60, 'B-D': 'D' * 60, 'B-X': 'X' * 60}
+        run, resolution = ['B-A', 'B-C', 'B-D', 'B-X'], summary.resolve(self.config, self.master, self.members)
+        longest = alerts.composed(alert('x' * 900, need_text='y' * 900), [names[i] for i in run], self.now - 86400, self.now, resolution, names)
+        self.assertIn(' and 1 more** — 11 Nov 15:00 Bangkok: ', longest)
+        self.assertLessEqual(len(longest), 1000)  # agent V18's limit
+
+    def test_the_heading_never_goes_back_to_the_model_and_no_name_does(self):
+        self.group('g1', [member(ACCOUNT, 'business_invented'), member('10', 'partner_invented'), member('77', 'stranger_invented')])
+        self.answers = [alert('other_1 asks for a loan of ฿5,000.')]
+        self.say('77', 'ขอกู้ 5,000')
+        self.step()
+        self.clock = 70
+        self.say('77', 'hello?')
+        self.step()
+        self.assertEqual(block(self.asked[1][2], 'already_alerted'),
+                         ['[11-12 15:00] borrower_request: other_1 asks for a loan of ฿5,000. Decision needed: approve or refuse 14 Nov.'])
+
+    def test_the_model_sees_the_daily_amount_and_our_own_messages_as_background(self):
+        self.say('10', REMINDER, at=-7200)
+        self.say(ACCOUNT, 'ปิดยอดวันนี้ได้ไหมคะ', at=-3600)
+        self.say('20', 'ยังทำงานอยู่ค่ะ')
+        self.step()
+        text = self.asked[0][2]
+        self.assertEqual(len(block(text, 'check_for_alert')), 1)
+        for line in ('partner: ' + REMINDER, 'business: ปิดยอดวันนี้ได้ไหมคะ'):
+            self.assertIn(line, text)
 
 
 class RetryTests(AlertBase):
@@ -370,7 +446,8 @@ class AlertsOnlyTests(AlertBase):
         self.say('40', image=True)
         result = self.step()
         self.assertEqual([(row['borrowers'], row['alert']) for row in self.stored()],
-                         [('["Dao Invented"]', 'Dao Invented asks to pay 1,200 on 14 Nov instead of today.')])
+                         [('["Dao Invented"]', '**Dao Invented** — 15:00 Bangkok: Dao Invented asks to pay 1,200 on 14 Nov instead of today. '
+                                                   'Decision needed: approve or refuse 14 Nov.')])
         self.assertEqual((self.posts, self.rows('receipt_jobs'), self.rows('conversation_poll_messages'), self.rows('conversation_poll_state')), ([], 0, 0, 0))
         self.assertEqual((result['alerts']['alerts_only'], result['outcomes']), (1, dict.fromkeys(summary.OUTCOMES, 0)))
         (_, mode, text), = self.asked
@@ -405,7 +482,8 @@ class AlertsOnlyTests(AlertBase):
         self.say('10', REMINDER, cid='g2')
         self.step()
         self.assertEqual([(row['borrowers'], row['alert']) for row in self.stored()],
-                         [('["@stranger_invented"]', 'another person asks for a loan of 5,000.'), ('["@chai_invented"]', 'another person asks for a loan of 5,000.')])
+                         [(f'["@{name}"]', f'**@{name}** — 15:00 Bangkok: {name} asks for a loan of 5,000. Decision needed: approve or refuse 14 Nov.')
+                          for name in ('stranger_invented', 'chai_invented')])
         self.assertEqual(self.posts, [])
 
     def test_two_people_are_never_a_group(self):
@@ -505,7 +583,7 @@ class StatisticsAndRetentionTests(AlertBase):
 
     def test_alerts_older_than_fourteen_days_go_after_a_run_that_did_work(self):
         for index, days in enumerate((15, 13)):
-            self.db.execute("INSERT INTO group_chat_alerts VALUES (NULL,?,'k',?,0,'[]','chase','a','awareness','b')", (str(index), self.now - days * 86400))
+            self.db.execute("INSERT INTO group_chat_alerts VALUES (NULL,?,'k',?,0,'[]','chase','a','awareness')", (str(index), self.now - days * 86400))
         self.db.commit()
         self.assertEqual(self.cycle()['status'], 'idle')
         self.assertEqual(len(self.stored()), 2)

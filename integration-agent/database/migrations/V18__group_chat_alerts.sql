@@ -7,7 +7,8 @@
 --  conversation_key   the hashed group key the summary already uses, never the Instagram id
 --  created_at         when the alert was stored; last_message_at: the time of the newest message it covers
 --  borrowers          JSON array of display names (an Instagram username when the group has no known borrower)
---  category, alert, need, need_text   what happened in one line of our own words and what is needed from the owner
+--  alert              the text to post, complete: name, Bangkok time, one to three sentences of our own words, what is needed
+--  category, need     what kind of alert it is and what it asks of the owner
 -- No chat text. Times are epoch seconds (double precision), as in the neighbouring tables (V2, V12).
 -- Retention: 14 days, by runtime.purge_group_chat_alerts(), which the service calls after a run that did work. The worker
 -- has no DELETE: the function's cutoff is fixed here, so nothing newer can be removed through it.
@@ -29,14 +30,13 @@ CREATE TABLE runtime.group_chat_alerts (
  last_message_at double precision NOT NULL,
  borrowers text NOT NULL CHECK (octet_length(borrowers) <= 4096 AND left(borrowers, 1) = '[' AND jsonb_typeof(borrowers::jsonb) = 'array'),
  category text NOT NULL CHECK (category IN ('question', 'borrower_request', 'dispute', 'urgent', 'promise', 'arrangement', 'chase')),
- alert text NOT NULL CHECK (btrim(alert) <> '' AND char_length(alert) <= 400 AND alert !~ '[\r\n]'),
- need text NOT NULL CHECK (need IN ('decision', 'action', 'awareness')),
- need_text text NOT NULL CHECK (btrim(need_text) <> '' AND char_length(need_text) <= 250 AND need_text !~ '[\r\n]')
+ alert text NOT NULL CHECK (btrim(alert) <> '' AND char_length(alert) <= 1000 AND alert !~ '[\r\n]'),
+ need text NOT NULL CHECK (need IN ('decision', 'action', 'awareness'))
 );
 
 GRANT SELECT,INSERT ON runtime.group_chat_alerts TO mw_agent_worker;
 GRANT SELECT ON runtime.group_chat_alerts TO mw_agent_auditor;
-GRANT SELECT (id, conversation_key, created_at, last_message_at, borrowers, category, alert, need, need_text)
+GRANT SELECT (id, conversation_key, created_at, last_message_at, borrowers, category, alert, need)
  ON runtime.group_chat_alerts TO mw_agent_dashboard;
 
 CREATE FUNCTION runtime.purge_group_chat_alerts() RETURNS bigint

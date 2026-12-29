@@ -473,8 +473,9 @@ class PostgreSQLStateTests(unittest.TestCase):
         key=summary.conversation_key(cid)
         with psycopg.connect(**self.admin,autocommit=True) as c:
             c.execute('SET ROLE mw_agent_dashboard')
-            rows=c.execute('SELECT last_message_at,borrowers,category,alert,need,need_text FROM runtime.group_chat_alerts WHERE conversation_key=%s',(key,)).fetchall()
-            self.assertEqual(rows,[(now-20,'["Dao Invented"]','promise','Dao Invented promises 1,200 on 14 Nov.','awareness','For your information.')])
+            sent=alerts.composed({'text':'x','need':'awareness'},['x'],now-20,now,{'usernames':{},'labels':{}},{}).split(' — ')[1].split(' Bangkok')[0]
+            rows=c.execute('SELECT last_message_at,borrowers,category,alert,need FROM runtime.group_chat_alerts WHERE conversation_key=%s',(key,)).fetchall()
+            self.assertEqual(rows,[(now-20,'["Dao Invented"]','promise',f'**Dao Invented** — {sent} Bangkok: Dao Invented promises 1,200 on 14 Nov. Awareness only.','awareness')])
             c.execute('RESET ROLE')
             self.assertEqual(c.execute('SELECT count(*) FROM runtime.conversation_poll_messages WHERE conversation_id=%s',(cid,)).fetchone()[0],0)
             # The audit trail carries statements and digests, never the alert.

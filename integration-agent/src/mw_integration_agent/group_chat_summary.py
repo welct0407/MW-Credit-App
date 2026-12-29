@@ -27,7 +27,7 @@ member_borrower_ids, summarises those groups first (no marker, quiet period or b
 run budget), and reports one outcome per request (POST /internal/agent/group-chat-refreshes).
 
 Group alerts (group_alerts, switch group_chat_alerts_enabled, off by default): the same model call also decides whether the
-group holds something new the owner should know and stores one short line. With the switch on a group is due at once, at
+group holds something new the owner should know and stores one short alert. With the switch on a group is due at once, at
 most once a minute (due(), finish()), and the groups without a summary are read for alerts only (alerts_only()).
 
 Chat text and the summary exist only in memory during a run. Results, audit plans, the state table and every exception

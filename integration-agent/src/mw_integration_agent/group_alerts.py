@@ -1,4 +1,4 @@
-"""Group alerts: one short line when an Instagram group holds something new the owner should know.
+"""Group alerts: one to three short sentences when an Instagram group holds something new the owner should know.
 
 Part of the group chat summary service (group_chat_summary) behind its own switch, group_chat_alerts_enabled, off by
 default; with it off nothing here runs and the summary is unchanged. The service's one model call per group also answers
@@ -17,8 +17,10 @@ message, after its last finished run (less OVERLAP_SECONDS, for messages that ar
 group_chat_alerts_cutoff. None of those: the model is not asked about an alert. An alert is stored before the summary is
 posted, so a retry after a crash or a refused post finds it and does not ask about the same messages again.
 
-Chat text exists only in memory. The table holds our own words, a category, what is needed, display names and the hashed
-conversation key; results and errors carry counts and fixed codes only.
+The stored alert is ready to post (composed()): the code writes the name and the Bangkok time of the message in front and
+what is needed at the end; the model writes only the sentences between them, with speaker tokens for names.
+
+Chat text exists only in memory. The table holds our own words, a category, display names and the hashed conversation key; results and errors carry counts and fixed codes only.
 """
 import hashlib
 import json
@@ -31,17 +33,19 @@ from .receipt_rules import usernames_of
 
 CATEGORIES = ('question', 'borrower_request', 'dispute', 'urgent', 'promise', 'arrangement', 'chase')
 NEEDS = ('decision', 'action', 'awareness')
-NEED_WORDS = {'decision': 'Your decision is needed.', 'action': 'Something for you to do.', 'awareness': 'For your information.'}
+NEED_WORDS = {'decision': 'Decision needed', 'action': 'Action needed', 'awareness': 'Awareness only'}
 DEFAULT_INTERVAL = 60
 INTERVAL_RANGE = (30, 600)
 RETENTION_SECONDS = 14 * 86400  # agent V18 holds the same number for PostgreSQL
 RECENT_SECONDS = 3 * 86400  # the model sees this group's alerts of the last three days (the chat window's length)
 RECENT_LIMIT = 10
 OVERLAP_SECONDS = 300  # the poll's own re-read overlap
-TEXT_LIMIT = 300
+TEXT_LIMIT = 500  # the model is asked for about 250 characters
 NEED_LIMIT = 160
 NAME_LIMIT = 60
 MAX_NAMES = 20
+NAMES_SHOWN = 3  # in the alert's first words; with these limits an alert stays below agent V18's 1,000 characters
+HEADING = re.compile(r'^\*\*[^*]+\*\* — [^:]*\d\d:\d\d Bangkok: ')  # what composed() writes in front
 OUTPUT_INVALID = 'ALERT_OUTPUT_INVALID'
 KEY_SALT = 'mw-credit-agent-group-alert-v1'
 BOTH, ONLY = 'both', 'only'  # the summary and the alert in one call; the alert alone
@@ -59,10 +63,10 @@ RULES = '''"alert": does the lender's owner need to know now about something in 
 
 Set "needed" to true when the new messages hold one of these, and choose its "category":
 "question": a question or request addressed to the owner or the lender, or the partner escalating something or asking for a decision.
-"borrower_request": a borrower who cannot pay, will pay late, or asks for more time, a discount, the closing amount (ปิดยอด), a new loan or a top-up.
+"borrower_request": a borrower who cannot pay, has not paid yet and says why, will pay late, or asks for more time, a discount, the closing amount (ปิดยอด), a new loan or a top-up.
 "dispute": a disagreement about an amount, a payment said to be made but not recorded, a slip rejected or unreadable, wrong account details.
 "urgent": suspected fraud, a threat, somebody leaving the group, a change of bank account, a deadline today, anything else unusual that cannot wait.
-"promise": a promise to pay a stated amount by a stated time or date.
+"promise": a promise to pay, or to pay in full, also one without an amount or a time (say what is missing), and a borrower accepting the partner's terms.
 "arrangement": the partner sets terms, such as part today, clear by a time, or start closing by a date, whether or not the borrower agreed. Say whether the borrower agreed, refused or has not answered.
 "chase": the partner chases a borrower who has not paid, beyond the fixed daily amount message. One alert for the whole chase, not one per ping: alert again only when the partner escalates or the borrower answers with something new.
 When more than one fits, choose the one that matters most to the owner and mention the others in the text.
@@ -71,9 +75,20 @@ Set "needed" to false for the daily amount message and its bank picture, a slip 
 Set it to false as well when <already_alerted> already covers it. The same matter needs a new alert only when something changed: a new amount, date or time, a refusal, a missed promise, a stronger demand, a new problem.
 When you are not sure whether it is routine or a promise, an arrangement or a chase, set it to true and keep it brief.
 
-"text": one plain English sentence, at most 160 characters: who said or did what, with the amounts, dates and times as they were written. Write today, tonight and tomorrow as the date (23 Dec). In this field, and in "need_text", name people by their token exactly as it stands in the chat (borrower_1, referrer_1, partner); the token is replaced by the name afterwards. Use your own words: do not quote or translate a message word for word. No phone numbers, bank account numbers, usernames, links or line breaks.
-"need": "decision" when the owner has to decide or answer, "action" when the owner has to do something else, "awareness" when it is only good to know.
-"need_text": what exactly is needed from the owner, at most 80 characters, such as: approve or refuse the extension to 25 Dec. For awareness, a few words are enough.
+"text": what the owner reads, in one to three short sentences of natural, plain English, about 250 characters and never more than 400. The card's rules on wording, length and tokens do not apply here.
+- Begin with what was said now and by whom, then what it means for today's payment or for the arrangement in place.
+- Then link it to what came before, when that helps the owner: something said earlier today, an earlier promise or arrangement, the amount due. Take it from the whole chat and from <already_alerted>. Messages from business and the partner's daily amount message count as such background, although they are never the reason for an alert. Leave out what does not help the owner to judge the new message.
+- Say plainly what is missing instead of guessing, such as (no amount or time stated).
+- Only facts from the chat. Attribute what people claim: borrower_1 says they have transferred, not borrower_1 has paid. Call a payment received only when partner or business confirms it. Call it outstanding only when the chat shows it, for example because the borrower says they have not paid yet; a chat without a payment does not prove that none was made. A picture is a slip only when the chat says so.
+- Write money with ฿ and the figures of the chat (฿1,200); never add, subtract or correct figures. Compare each message's date with <now>: write today, earlier today or tonight only for the date in <now>, and give every other day its date. A deadline always has its date, today's too (by tomorrow, 30 Dec; before 20:00 today, 29 Dec).
+- Here, and in "need_text", name people by their token exactly as it stands in the chat (borrower_1, referrer_1, other_1, partner); the name replaces it afterwards. Never write "the borrower" or another role word for somebody who has a token. After the first mention use "they", unless the chat makes another pronoun clear; repeat the token where "they" could mean somebody else. Call business MW Credit.
+- Use your own words: do not quote or translate a message word for word. No phone numbers, bank account numbers, usernames, links, markdown or line breaks.
+- Do not begin with a name label or a time, and do not end with what is needed: both are added afterwards.
+Two examples of the style, not of facts:
+borrower_1 says they are still at work, so today's ฿500 payment is still outstanding late tonight. Earlier today they said they were waiting for money to come in and might close in full.
+borrower_1 says they will transfer shortly (no amount or time stated), following their agreement to have no outstanding balance by today, 29 Dec.
+"need": "decision" when the owner has to decide or answer, "action" when the owner has to do something else, "awareness" when it is only good to know, also when partner is already dealing with it.
+"need_text": for a decision or an action, what exactly the owner has to decide or do, at most 100 characters, starting with a verb: approve or refuse the extension to 25 Dec. Empty for awareness.
 When "needed" is false, use "none" for "category" and "need" and leave both texts empty.'''
 
 WITH_SUMMARY = '\n\nWrite one more thing, apart from the card and judged on its own, whatever "relevant" is.\n'
@@ -195,11 +210,14 @@ def wanted(config, db, now):
 
 def one_line(value, limit):
     """`value` as one bounded line: control characters become spaces, a run of nine or more digits (a phone or account
-    number) becomes [number], @ goes."""
+    number) becomes [number], @ and the marks of bold text go. Too long: it ends after the last whole sentence that fits."""
     from .group_chat_summary import DIGIT_RUN
     text = ''.join(' ' if unicodedata.category(c) in ('Cc', 'Cs', 'Zl', 'Zp') else c for c in value)
-    text = ' '.join(DIGIT_RUN.sub('[number]', text.replace('@', '').replace('＠', '')).split())
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+    text = ' '.join(DIGIT_RUN.sub('[number]', re.sub('[@＠*`]', '', text)).split())
+    if len(text) <= limit:
+        return text
+    sentence = max(text.rfind(mark, 0, limit) for mark in ('. ', '! ', '? '))
+    return text[:sentence + 1] if sentence > limit // 3 else text[:limit - 1].rstrip() + '…'
 
 
 def display_names(master):
@@ -212,11 +230,14 @@ def display_names(master):
     return found
 
 
-def group_names(names, resolution, new):
+def group_names(names, resolution, new, text=''):
     """The alert's `borrowers`: the group's subjects, else its borrowers who refer nobody in it, else any borrower; a
-    group without a known borrower gives up to three unknown members' usernames, those who just wrote first."""
+    group without a known borrower gives up to three unknown members' usernames, those who just wrote first. With several
+    borrowers it is those whose tokens stand in `text` (the model's), if any do."""
+    from .group_chat_summary import TOKEN_IN_TEXT
+    meant = {resolution['labels'].get((match[2] + (match[3] or '')).lower(), {}).get('borrowerId') for match in TOKEN_IN_TEXT.finditer(text)}
     for ids in (resolution['subjects'], [i for i in resolution['borrowers'] if i not in resolution['referrers']], resolution['borrowers']):
-        found = [names[i] for i in ids if i in names]
+        found = [names[i] for i in ids if i in names and i in meant] or [names[i] for i in ids if i in names]
         if found:
             return found[:MAX_NAMES]
     wrote = {row['token'] for row in new}
@@ -225,26 +246,61 @@ def group_names(names, resolution, new):
 
 
 def named(text, resolution, names):
-    """`text` with speaker tokens replaced by names (a role word when there is no name)."""
+    """`text` with speaker tokens replaced by names: a borrower's or a referrer's own, an unknown person's username, else a
+    role word. "the borrower" becomes the name too when the group has one borrower."""
     from .group_chat_summary import TOKEN_IN_TEXT
+    labels, unknown, introduced = resolution['labels'], {token: name for name, token in resolution['usernames'].items() if name}, set()
 
     def word(match):
         ping, role, number = match[1], match[2].lower(), match[3] or ''
         if not number and not ping:
-            return match[0]  # an ordinary word: the borrower, the partner
-        name = names.get(resolution['labels'].get(role + number, {}).get('borrowerId'))
+            before = match.string[:match.start()].split()
+            # The partner's token is an ordinary word too: it only gets its article when it stands alone.
+            return 'the partner' if role == 'partner' and (not before or not (before[-1].lower() in ARTICLES or before[-1].endswith(("'s", '’s')))) else match[0]
+        name = names.get(labels.get(role + number, {}).get('borrowerId'))
         if role in ('borrower', 'referrer') and name:
-            return name if role == 'borrower' else name + ' (referrer)'
-        return {'business': 'MW Credit', 'other': 'another person'}.get(role, 'the ' + role)
-    return TOKEN_IN_TEXT.sub(word, re.sub(r'\bthe (?=@?(?:borrower|referrer|other|partner)_\d)', '', text, flags=re.IGNORECASE))
+            first = role == 'referrer' and name not in introduced
+            introduced.add(name)
+            return name + ' (referrer)' if first else name
+        if role == 'other':
+            return unknown.get(role + number) or 'another person'
+        return 'MW Credit' if role == 'business' else 'the ' + role
+    borrowers = [names.get(label.get('borrowerId')) for label in labels.values() if label['role'] == 'borrower']
+    if len(borrowers) == 1 and borrowers[0]:
+        text = re.sub(r'\bthe borrower\b', lambda match: borrowers[0], text, flags=re.IGNORECASE)
+    text = TOKEN_IN_TEXT.sub(word, re.sub(r'\bthe (?=@?(?:borrower|referrer|other|partner)_\d)', '', text, flags=re.IGNORECASE))
+    return re.sub(r'(?:^|(?<=[.!?] ))(?:the|another)\b', lambda match: match[0].capitalize(), text)
+
+
+ARTICLES = ('the', 'a', 'an', 'this', 'that', 'our', 'your', 'their', 'his', 'her', 'my', 'business', 'another', 'new')
 
 
 def tokenised(text, resolution, names):
-    """The reverse of named(), for an earlier alert sent back to the model: no borrower name leaves in it."""
-    tokens = {names[label['borrowerId']]: token for token, label in resolution['labels'].items() if names.get(label.get('borrowerId'))}
+    """The reverse of named(), for an earlier alert sent back to the model: no person's name leaves in it."""
+    tokens = {name: token for name, token in resolution['usernames'].items() if name and resolution['labels'][token]['role'] == 'other'}
+    tokens.update({names[label['borrowerId']]: token for token, label in resolution['labels'].items() if names.get(label.get('borrowerId'))})
     for name in sorted(tokens, key=len, reverse=True):
         text = re.sub(r'(?<!\w)' + re.escape(name) + r'(?!\w)', tokens[name], text)
     return text.replace('<', '‹').replace('>', '›')
+
+
+def composed(alert, borrowers, sent, now, resolution, names):
+    """The alert as the owner reads it, one paragraph that stands on its own:
+    **Anna** — 23:24 Bangkok: <one to three sentences> Awareness only.
+    Name, time and the last sentence come from the data and `need`; the day is added when the message is not from today."""
+    from .business_time import BANGKOK
+    at, today = datetime.fromtimestamp(sent, BANGKOK), datetime.fromtimestamp(now, BANGKOK).date()
+    shown = borrowers[:NAMES_SHOWN]
+    if len(borrowers) > NAMES_SHOWN:
+        shown.append(f'{len(borrowers) - NAMES_SHOWN} more')
+    who = ' and '.join(filter(None, (', '.join(shown[:-1]), shown[-1])))
+    when = at.strftime('%H:%M') if at.date() == today else f"{at.day} {at.strftime('%b %H:%M')}"
+    text = one_line(named(alert['text'], resolution, names), TEXT_LIMIT)
+    text = re.sub(r'\s*awareness only\.?$', '', text, flags=re.IGNORECASE) or text
+    wanted_text = re.sub(r'^\s*[A-Z](?=[a-z])', lambda match: match[0].lower(), alert['need_text']) if alert['need'] != 'awareness' else ''
+    need = one_line(named(wanted_text, resolution, names), NEED_LIMIT).rstrip('. ')
+    return (f"**{who}** — {when} Bangkok: {text}{'' if text[-1] in '.!?…' else '.'} "
+            f"{NEED_WORDS[alert['need']]}{': ' + need if need else ''}.")
 
 
 # The model call -------------------------------------------------------------------------------------
@@ -296,12 +352,12 @@ class Run:
         try:
             row = self.db.execute('SELECT summarised_at,summarised_source_sha256,member_borrower_ids FROM group_chat_summary_state WHERE conversation_id=?',
                                   (cid,)).fetchone()
-            recent = self.db.execute('''SELECT created_at,last_message_at,category,alert,need_text FROM group_chat_alerts
+            recent = self.db.execute('''SELECT created_at,last_message_at,category,alert FROM group_chat_alerts
                 WHERE conversation_key=? AND created_at>=? ORDER BY id DESC LIMIT ?''', (self.key, self.wall() - RECENT_SECONDS, RECENT_LIMIT)).fetchall()
         except Exception:
             raise SummaryFailed('ALERT_READ_FAILED') from None
         self.summary_digest, self.members = (row[1], row[2]) if row else (None, '[]')
-        self.recent = [tuple(item[i] for i in range(5)) for item in reversed(recent)]
+        self.recent = [tuple(item[i] for i in range(4)) for item in reversed(recent)]
         self.after = max([row[0] - OVERLAP_SECONDS if row and row[0] is not None else 0, *(item[1] for item in self.recent)])
 
     def new_rows(self, rows):
@@ -313,8 +369,8 @@ class Run:
         from .group_chat_summary import transcript
         parts = ['<check_for_alert>\n' + transcript(new, resolution) + '\n</check_for_alert>']
         if self.recent:
-            lines = [f"[{datetime.fromtimestamp(at, BANGKOK).strftime('%m-%d %H:%M')}] {category}: {tokenised(text + ' / ' + need, resolution, names)}"
-                     for at, _, category, text, need in self.recent]
+            lines = [f"[{datetime.fromtimestamp(at, BANGKOK).strftime('%m-%d %H:%M')}] {category}: {tokenised(HEADING.sub('', text), resolution, names)}"
+                     for at, _, category, text in self.recent]
             parts.append('<already_alerted>\n' + '\n'.join(lines) + '\n</already_alerted>')
         return '\n'.join(parts)
 
@@ -343,13 +399,13 @@ class Run:
         from .group_chat_summary import SummaryFailed
         newest, at = new[-1], self.wall()
         key = hashlib.sha256(json.dumps([KEY_SALT, self.key, newest['sender'], round(newest['ts'], 3)], separators=(',', ':')).encode()).hexdigest()
-        need_text = one_line(named(alert['need_text'], resolution, names), NEED_LIMIT) or NEED_WORDS[alert['need']]
+        borrowers = group_names(names, resolution, new, alert['text'])
         try:
             with self.db:
                 stored = self.db.execute('''INSERT OR IGNORE INTO group_chat_alerts
-                    (alert_key,conversation_key,created_at,last_message_at,borrowers,category,alert,need,need_text) VALUES (?,?,?,?,?,?,?,?,?)''',
-                    (key, self.key, at, newest['ts'], json.dumps(group_names(names, resolution, new), ensure_ascii=False, separators=(',', ':')),
-                     alert['category'], one_line(named(alert['text'], resolution, names), TEXT_LIMIT), alert['need'], need_text)).rowcount
+                    (alert_key,conversation_key,created_at,last_message_at,borrowers,category,alert,need) VALUES (?,?,?,?,?,?,?,?)''',
+                    (key, self.key, at, newest['ts'], json.dumps(borrowers, ensure_ascii=False, separators=(',', ':')),
+                     alert['category'], composed(alert, borrowers, newest['ts'], at, resolution, names), alert['need'])).rowcount
         except Exception:
             raise SummaryFailed('ALERT_STORE_FAILED') from None
         self.counts['stored' if stored else 'repeated'] += 1
