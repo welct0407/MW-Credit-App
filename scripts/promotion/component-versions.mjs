@@ -83,7 +83,18 @@ function readBlobs(git,commit,files){
  return out;
 }
 const withoutScripts=text=>{try{const value=JSON.parse(text);if(!value||typeof value!=='object'||Array.isArray(value))return null;const {scripts:_scripts,...rest}=value;return JSON.stringify(rest);}catch{return null;}};
-/** The generic roles whose image changes between two commits (closures at `to`), as the generic release kind derives them. */
+/** A package-lock.json without its development packages (`dev: true`), which the image never installs (Dockerfile: npm ci
+ * --omit=dev); `devOptional` packages stay. Null when it is not a readable lockfile version 3. */
+export function runtimeLock(text){
+ try{
+  const lock=JSON.parse(text),{packages}=lock;
+  if(lock.lockfileVersion!==3||!packages||typeof packages!=='object'||Array.isArray(packages)||!packages[''])return null;
+  return JSON.stringify({...lock,packages:Object.entries(packages).filter(([,entry])=>entry?.dev!==true)});
+ }catch{return null;}
+}
+/** The generic roles whose image changes between two commits (closures at `to`), as the generic release kind derives them,
+ * except that a lockfile change in development packages only changes none. The promotion runner stays stricter on purpose:
+ * it counts every lockfile change, so it can only deploy too much. */
 export function changedRoles(git,from,to,changed=namesBetween(git,from,to)){
  if(!changed.length)return [];
  const tree=git(['ls-tree','-r','-z','--name-only',to,'--','services']).split('\0').filter(Boolean),files=new Set(tree);
@@ -91,7 +102,9 @@ export function changedRoles(git,from,to,changed=namesBetween(git,from,to)){
  const closures=genericRoleClosures(files,file=>blobs.get(file)??'');
  const show=commit=>git(['show',commit+':package.json'],{allowFail:true});
  const packageScriptsOnly=changed.includes('package.json')&&(()=>{const a=withoutScripts(show(from)??''),b=withoutScripts(show(to)??'');return a!==null&&a===b;})();
- return genericChangedRoles(changed,{closures,packageScriptsOnly});
+ const lock=commit=>runtimeLock(git(['show',commit+':package-lock.json'],{allowFail:true})??'');
+ const lockDevOnly=changed.includes('package-lock.json')&&(!changed.includes('package.json')||packageScriptsOnly)&&(()=>{const a=lock(from);return a!==null&&a===lock(to);})();
+ return genericChangedRoles(lockDevOnly?changed.filter(file=>file!=='package-lock.json'):changed,{closures,packageScriptsOnly});
 }
 /** Whether a component changed between two commits (`changed` = the file names between them). */
 export function touched(git,component,from,to,changed=namesBetween(git,from,to),roleCache){

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {derive,render,checkSource,drift,main,gitIn,loadRegistry,changedRoles,pathMatcher,facts,START,END} from '../../scripts/promotion/component-versions.mjs';
+import {derive,render,checkSource,drift,main,gitIn,loadRegistry,changedRoles,runtimeLock,pathMatcher,facts,START,END} from '../../scripts/promotion/component-versions.mjs';
 import * as roles from '../../scripts/promotion/generic-roles.mjs';
 import * as hosting from '../../scripts/promotion/deploy-business-hosting.mjs';
 
@@ -85,6 +85,34 @@ test('derive reuses the generic release kind role derivation (parity)',async t=>
  assert.deepEqual(changedRoles(f.git,f.shas.head,shared),['read','command','notify','jobs']);
  const deps=commit(f.root,'deps',{'package.json':JSON.stringify({name:'x',scripts:{a:'2'},dependencies:{pg:'2'}})});
  assert.deepEqual(changedRoles(f.git,shared,deps),[...roles.GENERIC_ROLES]);
+});
+
+test('a lockfile change in development packages only changes no service; anything else changes all five',t=>{
+ const f=fixture(t),all=[...roles.GENERIC_ROLES];
+ const pack=(scripts,dependencies={pg:'1'})=>JSON.stringify({name:'x',scripts:{a:scripts},dependencies});
+ const lock=(edit={},rest={})=>JSON.stringify({name:'x',lockfileVersion:3,requires:true,packages:{'':{name:'x',dependencies:{pg:'1'},devDependencies:{vite:'^7'}},
+  'node_modules/pg':{version:'1.0.0',integrity:'sha512-a'},'node_modules/vite':{version:'7.3.7',integrity:'sha512-b',dev:true},'node_modules/maybe':{version:'1.0.0',devOptional:true},...edit},...rest});
+ const vite={'node_modules/vite':{version:'7.3.8',integrity:'sha512-c',dev:true}};
+ const first=commit(f.root,'lock',{'package-lock.json':lock()});
+ assert.deepEqual(changedRoles(f.git,f.shas.head,first),all,'a new lockfile has nothing to compare with');
+ const step=(files,expected,message)=>{const base=commit(f.root,'base',{'notes.txt':'before '+message,'package.json':pack('2'),'package-lock.json':lock()}),next=commit(f.root,message,files);assert.deepEqual(changedRoles(f.git,base,next),expected,message);return [base,next];};
+ step({'package-lock.json':lock(vite)},[],'development package updated');
+ step({'package-lock.json':lock({'node_modules/re2js':{version:'2.8.8',dev:true}})},[],'development package added');
+ step({'package-lock.json':lock(vite),'package.json':pack('3')},[],'development package and scripts');
+ step({'package-lock.json':lock(vite),'services/chat/engine.mjs':'export const engine=3;\n'},['chat'],'development package and one service');
+ step({'package-lock.json':lock({...vite,'node_modules/pg':{version:'1.0.1',integrity:'sha512-d'}})},all,'mixed: a runtime package too');
+ step({'package-lock.json':lock({'node_modules/vite':{version:'7.3.7',integrity:'sha512-b'}})},all,'a development package becomes a runtime package');
+ step({'package-lock.json':lock({'node_modules/pg':{version:'1.0.0',integrity:'sha512-a',dev:true}})},all,'a runtime package becomes a development package');
+ step({'package-lock.json':lock({'node_modules/maybe':{version:'1.0.1',devOptional:true}})},all,'devOptional is installed in the image');
+ step({'package-lock.json':lock({'node_modules/pg/node_modules/nested':{version:'1.0.0',optional:true}})},all,'an optional runtime package');
+ step({'package-lock.json':lock(vite),'package.json':pack('2',{pg:'2'})},all,'package.json dependencies changed');
+ step({'package-lock.json':lock(vite,{lockfileVersion:2})},all,'another lockfile version');
+ step({'package-lock.json':'{ not json'},all,'unreadable');
+ const [base]=step({'package-lock.json':lock(vite)},[],'before the deletion');
+ rmSync(path.join(f.root,'package-lock.json'));assert.deepEqual(changedRoles(f.git,base,commit(f.root,'deleted',{})),all,'deleted');
+ for(const bad of ['','null','[]','{}','{"lockfileVersion":3}','{"lockfileVersion":3,"packages":[]}','{"lockfileVersion":3,"packages":{}}'])assert.equal(runtimeLock(bad),null,bad);
+ // The promotion runner's shared derivation is unchanged: every lockfile change still counts there.
+ assert.deepEqual(roles.genericChangedRoles(['package-lock.json'],{closures:Object.fromEntries(all.map(role=>[role,new Set()]))}),all);
 });
 
 test('a missing release tag (shallow clone) or a moved tag fails closed',t=>{
