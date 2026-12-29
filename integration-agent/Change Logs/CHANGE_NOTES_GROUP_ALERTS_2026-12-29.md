@@ -8,6 +8,8 @@ Two AIs read the same Instagram groups: the agent's group chat summary and Muse'
 ## Changes
 - `integration-agent/src/mw_integration_agent/group_alerts.py` (new): settings, which messages are new, the alert rules for Claude, checks, storing, 14-day clean-up and token counts.
 - Wording (owner's style, given later the same day): `**Name** — HH:MM Bangkok: one to three sentences. Awareness only.` (or `Decision needed: …`, `Action needed: …`). The code writes the name, the time and the ending; the model writes the sentences, links them to earlier context and says what is missing. The app's summary card is unchanged.
+- After review (same day): with alerts on, a failed group is retried after 1, 2 and 5 minutes before the old back-off, except after a rate-limit reply, and new messages do not restart that; the per-group minute is stored before the call; the partner's name from the master replaces "the partner"; each message is judged once (`group-alert-checks.json` in the state directory, digests only).
+- `scripts/try-group-alerts.py` (new): six invented chats through the real request code, for judging the wording with or without a real call.
 - `group_chat_summary.py`: with the switch on, a group is due at once and at most once per 60 seconds; the call also answers the alert question; the alert is stored before the summary is posted; groups without a summary are read for alerts only. With the switch off every path is the old one.
 - `conversation_poll.py`: marks the groups without a summary, and wakes the summary when a group is due through the existing `group-chat-refresh-wake` file. Receipt handling is unchanged.
 - `database/migrations/V18__group_chat_alerts.sql` (new): table `runtime.group_chat_alerts`, its grants and the purge function. Changed once on this branch before any use (one complete `alert` text of at most 1,000 characters, no `need_text` column); it was never applied to a shared database. `state.py` and `state_migration.py` know the table.
@@ -20,11 +22,11 @@ Two AIs read the same Instagram groups: the agent's group chat summary and Muse'
 ## Checks
 | Command | Result |
 | --- | --- |
-| Agent unit suites, all 65 modules without a database, in four parallel parts (from `integration-agent/`) | 1,413 OK, 2 skipped (`test_group_alerts`: 47) |
+| Agent unit suites, all 65 modules without a database, in four parallel parts (from `integration-agent/`) | 1,428 OK, 2 skipped (`test_group_alerts`: 62) |
 | Lab suites on a fresh `tests/lab/setup.sh` cluster with V18 (`test_postgres_state`, notice, operator, receipt audit, statement snapshot) | 69 OK, including poll to stored alert to reader on PostgreSQL |
 | `test_state_migration_postgres` and `test_audit_retention_postgres` on two empty PostgreSQL 18 clusters | 20 OK and 10 OK: V1 to V18, grants, checks, purge and the documented reader query |
 | `npm test`, `npm run test:monitoring` at `778e838f` (their inputs have not changed since) | 1,758 of 1,759 pass, 1 skipped; pass |
-| Wording check: a separate Claude agent answered the real prompt for ten invented Thai chats, formatted by the real code | 7 alerts in the owner's style, 3 correctly silent (paid and confirmed, repeated request, small talk). Not the configured model call, effort or real chats |
+| Wording check: separate Claude agents answered the real prompt for invented Thai chats, formatted by the real code | Ten chats: 7 alerts in the owner's style, 3 correctly silent. The six of `try-group-alerts.py`: 5 alerts, the repeat silent. Not the configured model call, effort or real chats |
 | `ruff check --no-cache integration-agent`; `npm run check:docs`; `terraform fmt -check` on `infrastructure/grafana` | Clean |
 
 ## Not run

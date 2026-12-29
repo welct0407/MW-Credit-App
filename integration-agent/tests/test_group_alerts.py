@@ -3,8 +3,12 @@
 Every conversation is invented; the Instagram API and the model are stubs. The timed tests run the real poll scan and the
 real cycle against one growing chat, in the order the host runs them.
 """
+import contextlib
+import importlib.util
+import io
 import json
 import re
+import tempfile
 import unittest
 from datetime import datetime, UTC
 from pathlib import Path
@@ -272,14 +276,15 @@ class AlertRuleTests(AlertBase):
         self.step()
         self.assertEqual([line[14:] for line in block(self.asked[1][2], 'check_for_alert')], ['borrower_1: second'])
 
-    def test_a_late_message_is_still_new_within_the_overlap(self):
+    def test_a_late_message_is_still_judged_and_the_ones_judged_before_are_not(self):
         self.say('20', 'first')
         self.step()
         self.clock = 90
         self.say('20', 'sent before the first run, seen after it', at=-60)
         self.say('20', 'second')
         self.step()
-        self.assertEqual(len(block(self.asked[1][2], 'check_for_alert')), 3)
+        self.assertEqual([line[26:] for line in block(self.asked[1][2], 'check_for_alert')], ['sent before the first run, seen after it', 'second'])
+        self.assertIn('borrower_1: first', self.asked[1][2])  # context
 
     def test_an_alert_needs_a_valid_shape(self):
         for bad in (None, {}, {**alert(), 'extra': 1}, {**alert(), 'needed': 'yes'}, {**alert(), 'category': 'none'}, {**alert(), 'need': 'none'},
@@ -317,12 +322,27 @@ class StyleTests(AlertBase):
         for text, shown in (
                 ('partner reminds borrower_1. partner waits.', 'The partner reminds Anan Invented. The partner waits.'),
                 ("Their partner and MW Credit's partner agree with partner.", "Their partner and MW Credit's partner agree with the partner."),
+                ('partner_1 and @partner agree; the lender\'s partner too.', 'The partner and the partner agree; the lender\'s partner too.'),
                 ("The borrower's sister writes for the borrower.", "Anan Invented's sister writes for Anan Invented."),
                 ('BORROWER_1 answers business_1.', 'Anan Invented answers MW Credit.'),
                 ('other_9 asks. other_9 waits.', 'Another person asks. Another person waits.')):
             with self.subTest(text=text):
                 self.assertEqual(self.compose(text), f'**Anan Invented** — 15:00 Bangkok: {shown} Awareness only.')
         self.assertIn('The borrower writes', self.compose('borrower_7 writes'))  # nobody behind the token: no invented name
+
+    def test_the_partners_name_is_used_when_the_master_has_it_and_goes_back_as_the_token(self):
+        self.master['partner_names'] = {'P-1': 'Paula  Invented', 'P-2': ''}
+        for text, shown in (('partner reminds borrower_1. The partner waits.', 'Paula Invented reminds Anan Invented. Paula Invented waits.'),
+                            ("partner's terms: borrower_1 and their partner pay.", "Paula Invented's terms: Anan Invented and their partner pay."),
+                            ('borrower_1 answers @partner.', 'Anan Invented answers Paula Invented.')):
+            with self.subTest(text=text):
+                made = self.compose(text)
+                self.assertEqual(made, f'**Anan Invented** — 15:00 Bangkok: {shown} Awareness only.')
+                resolution = summary.resolve(self.config, self.master, self.members)
+                self.assertNotRegex(alerts.tokenised(alerts.HEADING.sub('', made), resolution, alerts.display_names(self.master)), 'Paula|Anan')
+        self.master['partners'].append({'id': 'P-2', 'username': 'second_partner'})
+        two = [*self.members, member('11', 'second_partner')]
+        self.assertIn('Paula Invented asks the partner about the partner.', self.compose('partner asks partner_2 about the partner.', members=two))
 
     def test_a_referrer_is_introduced_once_and_two_borrowers_are_told_apart(self):
         self.master['borrowers'][0]['referrer'] = 'B-X'
@@ -408,7 +428,7 @@ class RetryTests(AlertBase):
                 self.poll()
                 self.assertEqual(self.cycle(**kwargs)['failed'], 1)
                 self.assertEqual(len(self.stored()), index + 1)
-                self.assertEqual((self.state(cid)['attempts'], self.state(cid)['next_attempt_at']), (1, self.now + summary.BACKOFF_SECONDS))
+                self.assertEqual((self.state(cid)['attempts'], self.state(cid)['next_attempt_at']), (1, self.now + 60))
 
     def test_a_failed_model_call_keeps_the_group_due_and_the_messages_new(self):
         self.answers = [summary.SummaryFailed('MODEL_HTTP_529'), alert()]
@@ -416,11 +436,74 @@ class RetryTests(AlertBase):
         result = self.step()
         self.assertEqual((result['failed'], self.stored(), self.state()['last_error']), (1, [], 'MODEL_HTTP_529'))
         self.assertIsNotNone(self.state()['changed_at'])
-        self.clock = 599
+        self.clock = 59
         self.assertFalse(self.poll())
-        self.clock = 600
+        self.clock = 60
         self.step()
-        self.assertEqual(len(self.stored()), 1)
+        self.assertEqual((len(self.stored()), self.state()['attempts']), (1, 0))
+
+    def attempts_while_failing(self, code, until, chatter=None, step=25):
+        """When the model was asked while every call fails with `code`: a poll every `step` s, a new message every `chatter` s."""
+        self.answers = [summary.SummaryFailed(code)] * 500
+        self.say('20', PROMISE)
+        for at in range(0, until, step):
+            self.clock = at
+            if chatter and at and at % chatter == 0:
+                self.say('20', f'still here {at}')
+            self.step()
+        return [at for at, *_ in self.asked]
+
+    def test_an_outage_is_retried_after_1_2_and_5_minutes_and_then_as_before(self):
+        times = self.attempts_while_failing('MODEL_UNREACHABLE', 3600, step=5)
+        self.assertEqual([b - a for a, b in zip(times, times[1:])], [60, 120, 300, 600, 1200])
+        self.assertEqual(self.state()['attempts'], 6)
+
+    def test_new_messages_during_an_outage_do_not_start_the_short_retries_over(self):
+        times = self.attempts_while_failing('INSTAGRAM_TIMEOUT', 4 * 3600, chatter=25)
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        self.assertEqual(gaps[:3], [75, 125, 300])
+        self.assertTrue(all(600 <= gap <= 625 for gap in gaps[3:]), gaps)  # a new message still brings the next one to 10 minutes
+
+    def test_a_rate_limit_reply_keeps_the_longer_wait(self):
+        times = self.attempts_while_failing('MODEL_HTTP_429', 3600, step=5)
+        self.assertEqual([b - a for a, b in zip(times, times[1:])], [600, 1200])
+        for code in ('INSTAGRAM_HTTP_429', 'INSTAGRAM_HTTP_429_4', 'INSTAGRAM_HTTP_403_4', 'INSTAGRAM_HTTP_400_613', 'INSTAGRAM_HTTP_400_80002'):
+            self.assertEqual([alerts.retry_delay(self.config, n, code) for n in (0, 1, 9)], [600, 1200, 21600], code)
+        for code in ('MODEL_HTTP_529', 'INSTAGRAM_HTTP_500_2', 'INSTAGRAM_HTTP_400_100', 'INSTAGRAM_HTTP_400_40', 'POST_REFUSED'):
+            self.assertEqual([alerts.retry_delay(self.config, n, code) for n in (0, 1, 2, 3, 9)], [60, 120, 300, 600, 21600], code)
+
+    def test_no_retry_comes_before_the_rate_limit(self):
+        self.config['group_chat_alerts_interval_seconds'] = 200
+        self.assertEqual([alerts.retry_delay(self.config, n, 'MODEL_TIMEOUT') for n in range(3)], [200, 200, 300])
+
+        def slow(config, text, **kwargs):  # the call itself took 36 s: the wait counts from its end
+            self.clock += 36
+            raise summary.SummaryFailed('MODEL_TIMEOUT')
+        self.say('20', PROMISE)
+        self.poll()
+        self.cycle(model=slow)
+        self.assertEqual(self.state()['next_attempt_at'], self.now + 236)
+
+    def test_a_killed_run_keeps_the_rate_limit(self):
+        self.say('20', PROMISE)
+        self.poll()
+        with self.assertRaises(KeyboardInterrupt):
+            self.cycle(model=Mock(side_effect=KeyboardInterrupt))
+        self.assertEqual((self.state()['next_attempt_at'], self.state()['attempts']), (self.now + 60, 0))
+        self.clock = 25
+        self.assertFalse(self.poll())
+
+    def test_with_the_switch_off_the_back_off_is_as_before(self):
+        self.config['group_chat_alerts_enabled'] = False
+        self.say('20', PROMISE)
+        self.poll()
+        self.clock = 200
+        failing = Mock(side_effect=summary.SummaryFailed('MODEL_UNREACHABLE'))
+        self.cycle(model=failing)
+        self.assertEqual((self.state()['attempts'], self.state()['next_attempt_at']), (1, self.now + 800))
+        self.say('20', 'more')
+        self.poll()
+        self.assertEqual(self.state()['attempts'], 0)
 
     def test_a_table_that_cannot_be_read_or_written_fails_the_run_with_a_code(self):
         self.say('20', PROMISE)
@@ -428,6 +511,154 @@ class RetryTests(AlertBase):
         self.db.execute('DROP TABLE group_chat_alerts')
         self.assertEqual(self.cycle()['errors'][0]['error'], 'ALERT_READ_FAILED')
         self.assertEqual(self.asked, [])
+
+
+class JudgedOnceTests(AlertBase):
+    def judged(self):
+        return [line.split(': ', 1)[1] for _, mode, text in self.asked if mode for line in block(text, 'check_for_alert')]
+
+    def test_every_message_of_a_busy_chat_is_judged_exactly_once(self):
+        for at in range(0, 900, 20):
+            self.say('20', f'line {at}', at=at)
+        everything = self.chats['g1'][1]
+        for at in range(0, 1000, 25):
+            self.clock = at
+            self.chats['g1'] = (self.members, [m for m in everything if datetime.fromisoformat(m['created_time']).timestamp() <= self.now + at])
+            self.step()
+        self.assertEqual(self.judged(), [f'line {at}' for at in range(0, 900, 20)])
+
+    def test_what_was_judged_survives_a_failed_post_however_long(self):
+        self.say('20', PROMISE)
+        self.poll()
+        self.cycle(post=Mock(side_effect=summary.SummaryFailed('POST_REFUSED')))
+        self.clock = 3000
+        self.say('20', 'one more')
+        self.step()
+        self.assertEqual(self.judged(), [PROMISE, 'one more'])
+
+    def test_a_message_that_arrives_after_the_alert_that_followed_it_is_judged(self):
+        self.answers = [alert()]
+        self.say('20', 'first', at=-20)
+        self.say('20', 'third', at=0)
+        self.step()
+        self.clock = 75
+        self.say('20', 'second, delivered late', at=-5)
+        self.say('20', 'fourth, in the same second as the third', at=0)
+        self.step()
+        self.assertEqual(self.judged()[:3], ['first', 'third', 'second, delivered late'])
+        self.assertEqual(sorted(self.judged()[3:]), ['fourth, in the same second as the third', 'third'])  # which is new cannot be told: both
+
+    def test_a_lost_file_means_once_more_and_never_a_failure(self):
+        path = Path(self.tmp.name) / alerts.CHECKS_FILE
+        self.say('20', 'first')
+        self.step()
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertNotRegex(path.read_text(), 'first|g1|20"')
+        for index, spoil in enumerate((lambda: path.write_text('{"groups": 5}'), path.unlink, lambda: path.write_text('not json'))):
+            spoil()
+            self.clock += 75
+            self.say('20', f'next {index}')
+            self.assertEqual(self.step()['failed'], 0)
+        self.assertEqual(self.judged(), ['first', 'first', 'next 0', 'first', 'next 0', 'next 1', 'first', 'next 0', 'next 1', 'next 2'])
+        with patch.object(alerts.os, 'open', side_effect=OSError):
+            self.clock += 75
+            self.say('20', 'last')
+            self.assertEqual(self.step()['alerts']['checks_failed'], 1)
+
+    def test_the_file_forgets_after_the_chat_window(self):
+        self.say('20', 'first')
+        self.step()
+        self.clock = summary.WINDOW_SECONDS + 100
+        self.group('g2', self.members)
+        self.say('20', 'other group', cid='g2')
+        self.step()
+        self.assertEqual(list(json.loads((Path(self.tmp.name) / alerts.CHECKS_FILE).read_text())['groups']), [summary.conversation_key('g2')])
+
+
+class Reader:
+    """The reader contract of docs/CONVERSATION_POLL.md in code: `saved` is what survives a crash."""
+    def __init__(self, db, chat):
+        self.db, self.chat, self.saved = db, chat, {'delivered': 0, 'pending': None}
+
+    def run(self):
+        pending = self.saved['pending']
+        if pending is None:
+            rows = self.db.execute('SELECT id,alert FROM group_chat_alerts WHERE id>? ORDER BY id LIMIT 20', (self.saved['delivered'],)).fetchall()
+            if not rows:
+                return
+            pending = self.saved['pending'] = {'last': rows[-1][0], 'text': '\n\n'.join(row[1] for row in rows), 'tried': False}
+        if not (pending['tried'] and pending['text'] in self.chat.messages):
+            pending['tried'] = True
+            self.chat.post(pending['text'])
+        self.saved = {'delivered': pending['last'], 'pending': None}
+
+
+class ReaderContractTests(AlertBase):
+    def test_a_failed_combined_message_loses_and_repeats_nothing(self):
+        def store(index):
+            self.db.execute("INSERT INTO group_chat_alerts VALUES (NULL,?,'k',?,0,'[]','chase',?,'awareness')", (str(index), self.now, f'**Anna {index}** — alert'))
+        for accepted in (False, True):  # the post failed before, or after, the chat took it
+            with self.subTest(accepted=accepted):
+                self.db.execute('DELETE FROM group_chat_alerts')
+                for index in range(3):
+                    store(index)
+                chat = Mock(messages=[])
+
+                def post(text, chat=chat, accepted=accepted, failures=[1, 1]):  # noqa: B006
+                    if failures:
+                        failures.pop()
+                        if accepted:
+                            chat.messages.append(text)
+                            failures.clear()
+                        raise TimeoutError
+                    chat.messages.append(text)
+                chat.post = post
+                reader = Reader(self.db, chat)
+                for index in range(3, 7):  # more alerts arrive while it retries
+                    with contextlib.suppress(TimeoutError):
+                        reader.run()
+                    store(index)
+                reader.run()
+                self.assertEqual('\n\n'.join(chat.messages).split('\n\n'), [f'**Anna {index}** — alert' for index in range(7)])
+                self.assertEqual(chat.messages[0].count('\n\n'), 2)  # the retry sends the same three, not what came later
+
+
+class TryScriptTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('try_group_alerts', ROOT / 'scripts/try-group-alerts.py')
+        self.script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.script)
+
+    def run_script(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch('socket.socket', side_effect=AssertionError('no network')):
+            code = self.script.main(list(args))
+        return code, out.getvalue()
+
+    def test_show_asks_about_the_new_lines_only(self):
+        code, shown = self.run_script('--show')
+        self.assertEqual((code, shown.count('SYSTEM\n'), shown.count('\nUSER (')), (0, 1, len(self.script.CASES)))
+        for name, (_, told, chat) in self.script.CASES.items():
+            text = shown.split(f'USER ({name})\n')[1].split('\nUSER (')[0]
+            self.assertEqual((len(block(text, 'check_for_alert')), len(block(text, 'already_alerted') or [])), (sum(line[5] for line in chat), len(told)), name)
+            self.assertNotRegex(text, 'Anna|Paula|invented')
+
+    def test_call_uses_the_agents_own_request_and_only_the_named_settings(self):
+        seen = []
+
+        def summarise(config, text, alerts=None, usage=None):
+            seen.append(config)
+            usage(json.dumps({'usage': {'input_tokens': 9, 'output_tokens': 2}}).encode())
+            return {'alert': alert('partner asks borrower_1.', 'chase', 'awareness', ''), 'relevant': False, 'points': [], 'latest': {'th': '', 'en': ''}, 'headline': {'th': '', 'en': ''}}
+        with tempfile.TemporaryDirectory() as directory, patch.object(self.script.summary, 'summarise', summarise):
+            path = Path(directory) / 'config.json'
+            path.write_text(json.dumps({'group_chat_summary_model': 'claude-opus-5-5', 'state_backend': 'postgres', 'agent_database_host': 'x', 'state_directory': directory}))
+            code, shown = self.run_script('--call', str(path), '--case', 'chase', '--case', 'repeat')
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ['config.json'])
+        self.assertEqual((code, len(seen), seen[0]['group_chat_summary_model']), (0, 2, 'claude-opus-5-5'))
+        self.assertFalse({'state_backend', 'agent_database_host', 'state_directory'} & set(seen[0]))
+        self.assertIn('-> (chase) **Anna** — 20:04 Bangkok: Paula asks Anna. Awareness only.', shown)
+        self.assertIn("tokens in all {'input': 18, 'output': 4,", shown)
 
 
 class AlertsOnlyTests(AlertBase):

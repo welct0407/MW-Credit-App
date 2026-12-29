@@ -476,14 +476,17 @@ def mark_text(db, context, conversation, resolution, newest, now):
 
     R246: it also restarts the back-off of a group whose last run failed: due again at most BACKOFF_SECONDS from now, with
     the doubling started over. An attempt still never comes sooner than BACKOFF_SECONDS after a failed one: fail() sets at
-    least that, and this only brings a later time forward to BACKOFF_SECONDS after a poll that ran since."""
+    least that, and this only brings a later time forward to BACKOFF_SECONDS after a poll that ran since. With group alerts
+    on the count of failures stays: their first retries are short (group_alerts.retry_delay), and messages that keep
+    arriving while Instagram or Claude is down must not start those over."""
     cid = conversation['id']
     if cid not in context['known']:
         db.execute('INSERT OR IGNORE INTO group_chat_summary_state(conversation_id,subjects_sha256) VALUES (?,?)', (cid, resolution['digest']))
         context['known'][cid] = resolution['digest']
+    attempts = '' if context.get('alerts') else 'attempts=0,'
     db.execute('''UPDATE group_chat_summary_state SET changed_at=CASE WHEN changed_at IS NULL THEN ? ELSE changed_at END,
         last_text_at=CASE WHEN last_text_at IS NULL OR last_text_at<? THEN ? ELSE last_text_at END,
-        attempts=0,next_attempt_at=CASE WHEN next_attempt_at>? THEN ? ELSE next_attempt_at END WHERE conversation_id=?''',
+        ''' + attempts + '''next_attempt_at=CASE WHEN next_attempt_at>? THEN ? ELSE next_attempt_at END WHERE conversation_id=?''',
         (now, newest, newest, now + BACKOFF_SECONDS, now + BACKOFF_SECONDS, cid))
 
 
@@ -904,11 +907,14 @@ def finish(db, cid, digest, subjects, now, members=None, covered=None, not_befor
             attempts=0,next_attempt_at=?,last_error=NULL WHERE conversation_id=?''', (now, digest, now, subjects, not_before, cid))
 
 
-def fail(db, cid, code, now):
+def fail(db, cid, code, now, alerts=None):
     """Keep the marker; back off from 10 minutes doubling to 6 hours. A new message starts that over (mark_text), so the
-    attempts are read here, after the run: one may have arrived while it ran."""
+    attempts are read here, after the run: one may have arrived while it ran. `alerts` (group_alerts.Run) while group
+    alerts are on: shorter first retries, counted from the failure."""
     row = db.execute('SELECT attempts FROM group_chat_summary_state WHERE conversation_id=?', (cid,)).fetchone()
     delay = min(BACKOFF_SECONDS * 2 ** min(row[0] if row else 0, 16), BACKOFF_LIMIT)
+    if alerts is not None:
+        now, delay = alerts.wall(), group_alerts.retry_delay(alerts.config, row[0] if row else 0, code)
     db.execute('UPDATE group_chat_summary_state SET attempts=attempts+1,next_attempt_at=?,last_error=? WHERE conversation_id=?',
                (now + delay, code, cid))
 
@@ -1294,7 +1300,7 @@ def cycle(config, api, master_reader, db, now=None, model_call=None, post_call=N
                 code = error_code(exc)
                 if not requested:
                     with db:
-                        fail(db, cid, code, now)
+                        fail(db, cid, code, now, alerts)
                 ran[cid] = ('failed', None)
                 result['failed'] += 1
                 if len(result['errors']) < 20:

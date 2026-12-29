@@ -468,7 +468,8 @@ class PostgreSQLStateTests(unittest.TestCase):
             with patch.object(summary,'MAX_GROUPS',10_000),patch.object(summary,'due',lambda *a:[row for row in real(*a) if row[0]==cid]):
                 return summary.cycle(config,api,lambda:master,receipt.db,at,model,post,clock=lambda:0.0)
         with patch.object(summary,'finish',side_effect=KeyboardInterrupt),self.assertRaises(KeyboardInterrupt):cycle(now)  # a crash after the store
-        self.assertEqual(cycle(now+1)['alerts'],{'checked':0,'stored':0,'repeated':0,'alerts_only':1,'purged':0,'seconds':[]})
+        self.assertFalse(alerts.wanted(config,receipt.db,now+1) and cycle(now+1)['due'])  # the rate limit holds after the crash
+        self.assertEqual(cycle(now+60)['alerts'],{'checked':0,'stored':0,'repeated':0,'alerts_only':1,'purged':0,'seconds':[]})
         self.assertEqual((model.call_count,post.call_count),(1,0))
         key=summary.conversation_key(cid)
         with psycopg.connect(**self.admin,autocommit=True) as c:
