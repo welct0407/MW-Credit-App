@@ -373,18 +373,6 @@ def pwa_api_status(component, origins, fetcher=bounded_fetch):
     return 1 if status == 200 else 0
 
 
-# MW Wallet DEV, a separate app. Cloud Run stops an idle copy, and starting one again made its first screen wait almost 5 s.
-KEEP_AWAKE_URL = 'https://mw-pf-api-dev-737787224638.asia-southeast1.run.app/health'
-
-
-def keep_awake(fetcher=bounded_fetch):
-    """One call per run keeps the wallet's server running. It is no check: nothing is exported and no alert goes by it."""
-    try:
-        fetcher(KEEP_AWAKE_URL)
-    except Exception:
-        pass
-
-
 def recognizer_health(config, fetcher=bounded_fetch):
     """GET /healthz of mw-receipt-recognition: {status: ok, enabled: true} = 1, enabled false = 3 (paused), else 0."""
     host = config.get('receipt_recognition_listen_host')
@@ -1050,9 +1038,8 @@ def collect_r089(config, token, uptime, now, result, polling_timing, extras, rep
     """
     props = props or properties
     origins = origins_loader()
-    # One worker per concurrent call (11 checks since R093 added the two chat probes, and keep_awake), so none waits for another.
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        pool.submit(keep_awake, fetcher)
+    # One worker per concurrent check (11 since R093 added the two chat probes), so no bounded probe waits for another.
+    with ThreadPoolExecutor(max_workers=11) as pool:
         metabase = pool.submit(metabase_collect)
         api = {c: pool.submit(pwa_api_status, c, origins, fetcher) for c in PWA_API_COMPONENTS}
         recognizer = pool.submit(recognizer_health, config, fetcher)
