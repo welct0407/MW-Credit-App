@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Group alerts on invented chats: the real request, the real model when a credential is there, the alert as it would be stored.
 
-It runs the group chat summary's own cycle (group_chat_summary, group_alerts) on six invented conversations with everything
+It runs the group chat summary's own cycle (group_chat_summary, group_alerts) on invented conversations with everything
 around it replaced: the Instagram answer is made here, the state is an in-memory SQLite, the summary is posted nowhere, and
 no audit row, file or lock is written. Only --call leaves this process, for the model API alone.
 
@@ -32,8 +32,7 @@ MASTER = {'borrowers': [{'id': 'B-1', 'username': 'anna_invented', 'name_en': 'A
           'partners': [{'id': 'P-1', 'username': 'paula_invented'}], 'partner_names': {'P-1': 'Paula'}, 'accounts': []}
 MEMBERS = [{'id': ACCOUNT, 'username': 'mw_invented'}, {'id': PARTNER, 'username': 'paula_invented'}, {'id': BORROWER, 'username': 'anna_invented'}]
 SETTINGS = ('group_chat_summary_model', 'group_chat_summary_effort', 'chat_relay_wif_organization_id', 'chat_relay_wif')
-CHASED = (0, '20:05', 'chase', '**Anna** — 20:04 Bangkok: Paula asks Anna why today\'s ฿500 has not arrived and wants an answer. '
-                                'Anna has not written since yesterday, 28 Dec. Awareness only.')
+PROMISED = (0, '18:41', 'promise', '**Anna** — 18:40 Bangkok: Anna says they will transfer today\'s ฿500 tonight (no time stated). Awareness only.')
 
 # name: (expected, earlier alerts, chat). A chat line: (day from today, Bangkok time, sender, text, English, new?).
 CASES = {
@@ -51,24 +50,44 @@ CASES = {
         (0, '09:00', PARTNER, '500', 'the daily amount', False),
         (0, '16:05', BORROWER, 'วันนี้มีแค่ 200 ค่ะ', 'I only have 200 today.', False),
         (0, '17:20', PARTNER, 'งั้นวันนี้โอน 200 ก่อน ที่เหลือ 300 รวมกับของพรุ่งนี้ ก่อนหกโมงเย็นนะ', 'Then 200 today, and the other 300 with tomorrow\'s, before 6 pm.', True)]),
-    'chase': ('one alert for the whole chase', [], [
+    'chase': ('NO alert: Paula chases, Anna has not answered', [], [
         (-1, '09:00', PARTNER, '500', 'the daily amount', False),
         (-1, '18:30', BORROWER, 'โอนแล้วค่ะ', 'Transferred.', False),
         (0, '09:00', PARTNER, '500', 'the daily amount', False),
         (0, '20:02', PARTNER, '@anna_invented วันนี้ยังไม่เห็นยอดเลย', '@Anna, nothing has arrived today.', True),
         (0, '20:04', PARTNER, 'ตอบหน่อยนะ', 'Please answer.', True)]),
-    'repeat': ('NO alert: the same chase, already told', [CHASED], [
-        (-1, '18:30', BORROWER, 'โอนแล้วค่ะ', 'Transferred.', False),
+    'ping': ('NO alert: a ping without a word', [], [
+        (-1, '19:00', BORROWER, 'พรุ่งนี้น่าจะมีเงินเข้าค่ะ', 'Some money should come in tomorrow.', False),
         (0, '09:00', PARTNER, '500', 'the daily amount', False),
-        (0, '20:02', PARTNER, '@anna_invented วันนี้ยังไม่เห็นยอดเลย', '@Anna, nothing has arrived today.', False),
-        (0, '20:04', PARTNER, 'ตอบหน่อยนะ', 'Please answer.', False),
-        (0, '20:31', PARTNER, '@anna_invented อยู่ไหมคะ', '@Anna, are you there?', True)]),
-    'escalation': ('a second alert: the threat, tied to the chase', [CHASED], [
+        (0, '16:54', PARTNER, '@anna_invented', '@Anna', True)]),
+    'demand': ('NO alert: clear it today, no answer yet', [], [
+        (-1, '09:00', PARTNER, '1500', 'the daily amount with what is behind', False),
+        (-1, '22:10', BORROWER, 'ดึกๆ โอนให้นะคะ', 'I will transfer late tonight.', False),
+        (0, '09:00', PARTNER, '2000', 'the daily amount with what is behind', False),
+        (0, '16:54', PARTNER, '@anna_invented วันนี้ต้องเคลียร์ยอดให้หมดนะคะ', '@Anna, the balance must be cleared today.', True)]),
+    'demand-again': ('NO alert: firmer, still no threat and no answer', [], [
+        (0, '09:00', PARTNER, '2000', 'the daily amount with what is behind', False),
+        (0, '16:54', PARTNER, '@anna_invented วันนี้ต้องเคลียร์ยอดให้หมดนะคะ', '@Anna, the balance must be cleared today.', False),
+        (0, '19:30', PARTNER, 'ส่งยอดก่อนสองทุ่มนะคะ ต้องส่งทุกวันนะ', 'Send it before 8 pm. It is due every day.', True)]),
+    'answer': ('an alert: Anna says yes, and to what', [], [
+        (-1, '22:10', BORROWER, 'ดึกๆ โอนให้นะคะ', 'I will transfer late tonight.', False),
+        (0, '09:00', PARTNER, '2000', 'the daily amount with what is behind', False),
+        (0, '16:54', PARTNER, '@anna_invented วันนี้ต้องเคลียร์ยอดให้หมดนะคะ', '@Anna, the balance must be cleared today.', False),
+        (0, '16:58', BORROWER, 'ได้ค่ะ', 'Yes.', True)]),
+    'repeat': ('NO alert: the same promise, already told', [PROMISED], [
+        (0, '09:00', PARTNER, '500', 'the daily amount', False),
+        (0, '18:40', BORROWER, 'คืนนี้โอนให้นะคะ', 'I will transfer tonight.', False),
+        (0, '20:31', BORROWER, 'เดี๋ยวคืนนี้โอนค่ะ', 'I will transfer later tonight.', True)]),
+    'escalation': ('an alert: the threat, tied to the chase', [], [
         (-1, '18:30', BORROWER, 'โอนแล้วค่ะ', 'Transferred.', False),
         (0, '09:00', PARTNER, '500', 'the daily amount', False),
         (0, '20:02', PARTNER, '@anna_invented วันนี้ยังไม่เห็นยอดเลย', '@Anna, nothing has arrived today.', False),
         (0, '20:04', PARTNER, 'ตอบหน่อยนะ', 'Please answer.', False),
         (0, '22:10', PARTNER, 'ถ้าคืนนี้ไม่ตอบ พรุ่งนี้เช้าจะไปหาที่ร้านนะ', 'If you do not answer tonight, I will come to the shop tomorrow morning.', True)]),
+    'asks-owner': ('an alert: Paula asks MW Credit, in the middle of a chase', [], [
+        (0, '09:00', PARTNER, '500', 'the daily amount', False),
+        (0, '20:02', PARTNER, '@anna_invented วันนี้ยังไม่เห็นยอดเลย', '@Anna, nothing has arrived today.', False),
+        (0, '20:40', PARTNER, '@mw_invented ไม่ตอบเลย เอายังไงต่อดีคะ', '@MW Credit, no answer at all. What should we do next?', True)]),
 }
 
 

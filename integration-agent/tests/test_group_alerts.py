@@ -255,17 +255,41 @@ class AlertRuleTests(AlertBase):
             told, new = block(text, 'already_alerted') or [], ' '.join(block(text, 'check_for_alert'))
             if 'police' in new:
                 return alert('partner threatens borrower_1 with the police.', 'urgent')
-            return NO_ALERT if any('chase' in line for line in told) else alert('partner chases borrower_1, who does not answer.', 'chase', 'awareness', '')
+            return NO_ALERT if any('arrangement' in line for line in told) else alert('partner asks borrower_1 for part today and the rest tomorrow.', 'arrangement', 'awareness', '')
         self.answers = [model] * 4
         for at, text in ((0, '@anan_invented where are you'), (70, '@anan_invented'), (140, 'hello?'), (210, 'I will go to the police')):
             self.clock = at
             self.say('10', text)
             self.step()
         self.assertEqual([(row['category'], row['alert']) for row in self.stored()],
-                         [('chase', '**Anan Invented** — 15:00 Bangkok: The partner chases Anan Invented, who does not answer. Awareness only.'),
+                         [('arrangement', '**Anan Invented** — 15:00 Bangkok: The partner asks Anan Invented for part today and the rest tomorrow. Awareness only.'),
                           ('urgent', '**Anan Invented** — 15:03 Bangkok: The partner threatens Anan Invented with the police. Decision needed: approve or refuse 14 Nov.')])
         told = block(self.asked[1][2], 'already_alerted')
-        self.assertEqual(told, ['[11-12 15:00] chase: The partner chases borrower_1, who does not answer. Awareness only.'])  # no name goes back
+        self.assertEqual(told, ['[11-12 15:00] arrangement: The partner asks borrower_1 for part today and the rest tomorrow. Awareness only.'])  # no name goes back
+
+    def test_chasing_is_no_alert_and_the_answer_to_it_is(self):
+        # The owner's choice of 30 December 2026: the model cannot name a chase any more; the chase stays in the chat it reads.
+        self.assertNotIn('chase', alerts.ALERT_SCHEMA['properties']['category']['enum'])
+        self.assertIn('Chasing is not a reason for an alert while the borrower has not answered', alerts.RULES)
+        self.answers = [NO_ALERT, alert('borrower_1 says yes to clearing the balance today.', 'promise', 'awareness', '')]
+        self.say('10', '@anan_invented clear it today')
+        self.step()
+        self.assertEqual(self.stored(), [])
+        self.clock = 70
+        self.say('20', 'yes')
+        self.step()
+        self.assertEqual([line[14:] for line in block(self.asked[1][2], 'check_for_alert')], ['borrower_1: yes'])
+        self.assertIn('clear it today', self.asked[1][2])
+        self.assertEqual([row['category'] for row in self.stored()], ['promise'])
+
+    def test_a_chase_alert_from_before_still_goes_back_to_the_model(self):
+        self.answers = [NO_ALERT]
+        self.db.execute("INSERT INTO group_chat_alerts VALUES (NULL,'old',?,?,?,'[]','chase','**Anan Invented** — 14:00 Bangkok: The partner chases Anan Invented. Awareness only.','awareness')",
+                        (summary.conversation_key('g1'), NOW.timestamp() - 3600, NOW.timestamp() - 3600))
+        self.db.commit()
+        self.say('20', 'later')
+        self.step()
+        self.assertEqual(block(self.asked[0][2], 'already_alerted'), ['[11-12 14:00] chase: The partner chases borrower_1. Awareness only.'])
 
     def test_a_new_message_shows_the_model_only_what_the_last_alert_did_not_cover(self):
         self.answers = [alert(), NO_ALERT]
@@ -649,7 +673,7 @@ class TryScriptTests(unittest.TestCase):
         def summarise(config, text, alerts=None, usage=None):
             seen.append(config)
             usage(json.dumps({'usage': {'input_tokens': 9, 'output_tokens': 2}}).encode())
-            return {'alert': alert('partner asks borrower_1.', 'chase', 'awareness', ''), 'relevant': False, 'points': [], 'latest': {'th': '', 'en': ''}, 'headline': {'th': '', 'en': ''}}
+            return {'alert': alert('partner asks borrower_1.', 'question', 'awareness', ''), 'relevant': False, 'points': [], 'latest': {'th': '', 'en': ''}, 'headline': {'th': '', 'en': ''}}
         with tempfile.TemporaryDirectory() as directory, patch.object(self.script.summary, 'summarise', summarise):
             path = Path(directory) / 'config.json'
             path.write_text(json.dumps({'group_chat_summary_model': 'claude-opus-5-5', 'state_backend': 'postgres', 'agent_database_host': 'x', 'state_directory': directory}))
@@ -657,7 +681,7 @@ class TryScriptTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ['config.json'])
         self.assertEqual((code, len(seen), seen[0]['group_chat_summary_model']), (0, 2, 'claude-opus-5-5'))
         self.assertFalse({'state_backend', 'agent_database_host', 'state_directory'} & set(seen[0]))
-        self.assertIn('-> (chase) **Anna** — 20:04 Bangkok: Paula asks Anna. Awareness only.', shown)
+        self.assertIn('-> (question) **Anna** — 20:04 Bangkok: Paula asks Anna. Awareness only.', shown)
         self.assertIn("tokens in all {'input': 18, 'output': 4,", shown)
 
 
