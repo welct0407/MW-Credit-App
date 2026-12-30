@@ -633,7 +633,9 @@ class CollectR089Tests(unittest.TestCase):
     """The whole addition with every external call faked."""
     def test_one_run(self):
         import json
+        asked=[]
         def fetcher(url,headers=None,timeout=None):
+            asked.append(url)
             if url.endswith('/health'):return (200,'{"ok":true}') if 'prod' in url else (503,'')
             if url.endswith('/healthz'):return (200,'{"status":"ok","enabled":true}')
             if 'backupRuns' in url:return (200,json.dumps({'items':[{'status':'SUCCESSFUL','type':'AUTOMATED','windowStartTime':iso(30000),'endTime':iso(25200)}]}))
@@ -646,6 +648,7 @@ class CollectR089Tests(unittest.TestCase):
         out=health.collect_r089({'receipt_recognition_listen_host':'10.148.0.2','code_version':'abc'},'token',1000,NOW,{'polling':1},
             {'last_completion':int(NOW)-40},extras,'abc',{},lambda:{'metabase_platform':{'status':1}},fetcher=fetcher,
             props=lambda name:units[name],origins_loader=lambda:ORIGINS,reader=lambda c,s:AgentSnapshotTests().rows())
+        self.assertEqual(asked.count(health.KEEP_AWAKE_URL),1)  # called, and in no result below
         self.assertEqual(out['metabase'],{'metabase_platform':{'status':1}})
         self.assertEqual(out['health'],{'pwa_api_reader_prod':1,'pwa_api_command_prod':1,'pwa_api_reader_dev':0,'pwa_api_command_dev':0,'pwa_api_chat_prod':1,'pwa_api_chat_dev':0,'recognizer':1,
                                         'group_chat_summary':3,  # R166: switch off in this config: Paused
@@ -672,6 +675,11 @@ class CollectR089Tests(unittest.TestCase):
         timing={c:f for c,f,_ in out['timing']}
         self.assertEqual((timing['pwa_jobs'],timing['pwa_notify'],timing['cloud_sql_backup'],timing['debian_snapshot']),({'status':4},{},{},{'error':'TimeoutError'}))
         self.assertNotIn('conversation_turn',timing)
+
+    def test_keep_awake_never_fails_a_run(self):
+        fetcher=Mock(side_effect=TimeoutError())
+        self.assertIsNone(health.keep_awake(fetcher))
+        fetcher.assert_called_once_with(health.KEEP_AWAKE_URL)
 
 def timing_of(out):return {c:f for c,f,_ in out['timing']}
 
