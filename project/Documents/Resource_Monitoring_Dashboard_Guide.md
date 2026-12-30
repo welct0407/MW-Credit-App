@@ -153,18 +153,17 @@ Rows by component (R204 adds): Review app (36: panels 37 to 41). Agent & Receipt
 
 | ID | Panel (grid x, y, w, h) | Shows | Notes |
 | --- | --- | --- | --- |
-| 46 | Muse · jobs (0, 102, 16, 14) | One lane per job: Acknowledgments, New payment check, Daily amounts, Amount check, Group alerts, Unverified list, Evening close, Profile sync, Window ping | Own words: OK, Partly done, Failed, Skipped (also a draft or dry run), Running, No report |
+| 46 | Muse · jobs (0, 102, 16, 14) | One lane per job: Acknowledgments, New payment check, Daily amounts, Group alerts, Unverified list, Evening close, Profile sync, Window ping | Own words: OK, Partly done, Failed, Skipped (also a draft or dry run), Running, No report |
 | 48 | Muse · acknowledgment time (16, 102, 8, 5) | Median and longest time from the posted payment to the acknowledgment, today | |
-| 51 | Muse · Instagram connection (16, 107, 8, 6) | Connected (reports of the last hour) and the last send error in words with its age | None = no error in the last 24 h |
+| 51 | Muse · Instagram connection (16, 107, 8, 6) | Connected at the last check with its age, such as "Yes · 3 h" (R251; No report after 13 hours), and the last send error in words with its age | None = no error in the last 24 h |
 | 52 | Muse · last profile sync (16, 113, 8, 3) | Time since the last successful profile sync | Reads 7 days |
 | 47 | Muse · acknowledgments today (0, 116, 8, 8) | Acknowledged, Failed, Unconfirmed, Waiting for approval | Failed and Unconfirmed orange above 0 |
-| 49 | Muse · quick replies (8, 116, 8, 8) | Payments waiting, Oldest waiting, Answered at once, Left to 5-min job | The two waits need a fresh report |
+| 49 | Muse · quick replies (8, 116, 8, 8) | Payments waiting, Oldest waiting, Answered at once, Left to backup | The two waits need a fresh report |
 | 50 | Muse · daily amounts today (16, 116, 8, 8) | Sent, Held, Not reached, Failed or unconfirmed | "None today" before the day's first run |
-| 53 | Muse · 24 h sends · ack (R244, R247; 0, 124, 8, 5) | Send calls in Muse's job records from the acknowledgment account in the last 24 hours, of Instagram's 30 | Rolling, not the calendar day; orange from 24, red from 30; No report after 30 minutes without a count |
-| 54 | Muse · 24 h sends · daily (R244, R247; 8, 124, 8, 5) | The same for the account that sends the daily amounts | |
-| 55 | Muse · other messages 24 h (R247; 16, 124, 8, 5) | Messages from each account in the last 24 hours that are not in Muse's job records, mostly typed by hand in the app | No colour; not part of the bars; if nobody sent them by hand, Muse did, and they use the limit too |
+| 53 | Muse · 24 h sends · ack (R244, R247; 0, 124, 12, 5) | Send calls in Muse's job records from the acknowledgment account in the last 24 hours, of Instagram's 30 | Rolling, not the calendar day; orange from 24, red from 30; No report after 30 minutes without a count |
+| 54 | Muse · 24 h sends · daily (R244, R247; 12, 124, 12, 5) | The same for the account that sends the daily amounts | |
 
-R242 moves the rows below the receipt pipeline: recognizer 52, group chat 64, Review app 88, Muse 101, workers 129, connectivity 140 (R244 moved the last two down by 4 for panels 53 and 54, R247 by 1 more for the taller tiles 53 to 55). `DASHBOARD_RELEASE` is `R247`.
+R242 moves the rows below the receipt pipeline: recognizer 52, group chat 64, Review app 88, Muse 101, workers 129, connectivity 140 (R244 moved the last two down by 4 for panels 53 and 54, R247 by 1 more for the taller tiles 53 and 54). R251 removed panel 55. `DASHBOARD_RELEASE` is `R251`.
 
 The bridge tiles of the previous row 5 (121 to 127) are not carried over; the Grafana-to-Dots bridge is being decommissioned and has no panel.
 
