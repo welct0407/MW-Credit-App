@@ -414,6 +414,10 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
         if summary is not None and conversation.get('id') in summary['known']:
             from .group_chat_summary import mark_unscanned
             with db:mark_unscanned(config,master,db,summary,conversation,participants,now)
+        # Group alerts (off by default): a skipped group is still marked for the alert check. Nothing else changes for it.
+        if summary is not None and summary.get('alerts') and conversation.get('id'):
+            from .group_alerts import mark_unscanned as mark_alert
+            mark_alert(config,master,db,summary,conversation,participants,now)
         return 0,0,False
     cid=conversation['id']
     # R095: the C4' group evidence (group_context; R119 shares it with recheck_ignored); R151 classify.
@@ -427,7 +431,7 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
     added=images=0
     # Cursor and job reservations commit together. A failed read never advances this cursor.
     with db:
-        resolution=newest_text=None
+        resolution=newest_text=alert=None
         if summary is not None:
             # R146: subjects, referrers and speaker roles of this group; a changed subject set marks a known group.
             from .group_chat_summary import mark_text,poll_counted,reminder_times,subject_change
@@ -437,6 +441,10 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
             seen=(first.get('data') if isinstance(first,dict) and isinstance(first.get('data'),list) else [])+[m for m,_ in found]
             resolution=subject_change(config,master,db,summary,conversation,participants,now,seen)
             reminders=reminder_times(config,resolution,seen)  # R246: a picture beside the partner's reminder is not new
+            if summary.get('alerts'):
+                # A scanned group without a summary: its messages mark it for the alert check instead.
+                from .group_alerts import PollMarker
+                alert=PollMarker(config,master,summary,conversation,participants,seen,resolution)
         ordered=list(reversed(found))
         read=read_rows(ordered)
         for position,(message,ts) in enumerate(ordered):
@@ -450,7 +458,8 @@ def capture_conversation(config,api,master,db,conversation,enabled,cutoff,now,da
             if not inserted:continue
             added+=1
             # R146: a newly recorded message (R246: any but an empty one or the daily reminder and its picture) sets the summary marker below.
-            if resolution is not None and poll_counted(config,summary,resolution,message,ts,reminders):
+            if resolution is not None and (poll_counted(config,summary,resolution,message,ts,reminders)
+                                           or (alert is not None and alert.counts(message,ts))):
                 newest_text=ts if newest_text is None else max(newest_text,ts)
             if outcome not in JOB_OUTCOMES:continue
             for index,item in enumerate(items):
@@ -585,12 +594,19 @@ def run(config_path,catalogue_path,day=None):
                 if result.get('recheck_errors'):plan['status']='recheck_incomplete'
                 else:write_snapshot(root,plan['current']);plan['status']='rechecked'
             if plan.get('status'):result['recheck']=plan['status']
+            # Group alerts: whether a group may be read now (its first message, or the next ones after the rate limit).
+            from .group_alerts import wanted
+            alerts_due=wanted(config,journal.db,time.time())
         finally:
             if worker:worker.close()
             journal.close()
         if result.get('image_jobs') or result.get('recheck_jobs') or result.get('held_requeued'):
             from .receipt_wake import wake
             wake(config)
+        if alerts_due:
+            from .group_chat_summary import REFRESH_WAKE
+            from .receipt_wake import wake
+            wake(config,REFRESH_WAKE)
         return result
 
 

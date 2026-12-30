@@ -215,6 +215,7 @@ def execute(args, outcome=None) -> int:
                 "receipt_recognition": config.get('receipt_recognition_enabled',False),
                 "chat_relay": config.get('chat_relay_enabled',False),
                 "group_chat_summary": config.get('group_chat_summary_enabled',False),
+                "group_chat_alerts": config.get('group_chat_alerts_enabled',False),
                 "pay_forward_options": config.get('pay_forward_options_enabled',False),
                 "loan_close_execution": config.get('loan_close_execution_enabled',False),
                 "loan_settle_options": config.get('loan_settle_options_enabled',False),

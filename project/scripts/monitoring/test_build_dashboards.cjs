@@ -212,11 +212,11 @@ assert.ok(host.transformations.some(t => t.options.binary && t.options.binary.le
 const costText = L.serialize(built['mw-cost']);
 assert.ok(!costText.includes('mw-azure-monitoring') && !costText.includes('management.azure.com') && !/azure/i.test(costText), 'mw-cost names no Azure');
 for (const {panel: p} of allPanels(cost)) assert.ok(!/azure/i.test(p.title + ' ' + (p.description || '')), 'mw-cost panel ' + p.id + ' title and description without Azure');
-// Owner, 8 November 2026: the Claude API month against the US$200 limit, on top, in USD, with its own query.
+// Owner, 8 November 2026: the Claude API month against the owner's limit (US$100 from 29 December 2026), on top, in USD, with its own query.
 const {ANTHROPIC_LIMIT_USD} = require('./dashboards/cost.cjs');
-assert.equal(ANTHROPIC_LIMIT_USD, 200, 'owner limit US$200');
+assert.equal(ANTHROPIC_LIMIT_USD, 100, 'owner limit US$100');
 const claude = cost.panels.find(p => p.id === 65);
-assert.deepEqual([claude.type, claude.title, claude.gridPos, claude.timeFrom, claude.hideTimeOverride], ['stat', 'Claude API · US$200 limit', {x: 16, y: 4, w: 8, h: 4}, 'now-31d', true]);
+assert.deepEqual([claude.type, claude.title, claude.gridPos, claude.timeFrom, claude.hideTimeOverride], ['stat', 'Claude API · US$100 limit', {x: 16, y: 4, w: 8, h: 4}, 'now-31d', true]);
 // Live read (8 November 2026): complete UTC days only, so a rolling 31 days (never now/M, which holds no complete
 // day early in the month); the selector keeps the current UTC month.
 assert.ok(/complete UTC days/i.test(claude.description) && !/five minutes/.test(costText), 'complete UTC days, no five-minute claim');
@@ -225,8 +225,8 @@ const claudeQuery = claude.targets[0];
 assert.equal(claudeQuery.datasource.uid, 'mw-anthropic-cost');
 assert.equal(claudeQuery.url, 'https://api.anthropic.com/v1/organizations/cost_report?starting_at=${__timeFrom:date:iso}&ending_at=${__timeTo:date:iso}&bucket_width=1d&limit=31', 'month report without group_by');
 assert.deepEqual(claudeQuery.url_options.headers, [{key: 'anthropic-version', value: '2023-06-01'}]);
-assert.equal(claudeQuery.root_selector, L.jq('anthropic-cost-month.jq', {LIMIT: 200}), 'month selector with the US$200 limit');
-assert.ok(claudeQuery.root_selector.includes('/ 200 * 100'), 'limit 200 in the selector');
+assert.equal(claudeQuery.root_selector, L.jq('anthropic-cost-month.jq', {LIMIT: 100}), 'month selector with the US$100 limit');
+assert.ok(claudeQuery.root_selector.includes('/ 100 * 100'), 'limit 100 in the selector');
 // Echo COST-A2: the amount is named by the days it covers.
 assert.deepEqual(claudeQuery.columns.map(c => c.text), ['To yesterday (UTC)', 'Limit used']);
 const claudeProps = name => Object.fromEntries(claude.fieldConfig.overrides.filter(o => o.matcher.options === name).flatMap(o => o.properties.map(x => [x.id, x.value])));
@@ -254,7 +254,7 @@ assert.ok(panelOf0('mw-cost', 62).fieldConfig.overrides.some(o => o.matcher.opti
 // Echo COST-C1/C2/C3/C5: wording.
 for (const id of [3, 4]) assert.ok(cost.panels.find(p => p.id === id).description.startsWith('SGD amount from TOTAL\'s shared queries.') && !/stacked-bar/.test(costText), 'tile ' + id + ' reads TOTAL\'s queries');
 assert.equal(cost.panels.find(p => p.id === 9).title, 'Last month, same day · GCP');
-assert.ok(host.description.includes('The Claude API · US$200 limit tile (USD) is not included.'), 'TOTAL names the Claude API tile');
+assert.ok(host.description.includes('The Claude API · US$100 limit tile (USD) is not included.'), 'TOTAL names the Claude API tile');
 assert.ok(!/AppSheet/.test(costText) && panelOf0('mw-cost', 201).description.includes('Restricted to project clever-oasis-508610-n7;'), 'panel 201 names this project, not AppSheet');
 assert.deepEqual(claudeProps('Limit used').thresholds.steps, [{color: L.COLOR.ok, value: null}, {color: L.COLOR.degraded, value: 80}, {color: L.COLOR.down, value: 100}], 'orange from 80 %, red from 100 %');
 assert.ok(!cost.panels.some(p => p.id !== 65 && JSON.stringify(p.targets || []).includes('panelId":65')), 'nothing reads the Claude API tile');
@@ -264,7 +264,7 @@ const rulesText = cost.panels.find(p => p.id === 40);
 const rulesBox = M.contentBox(rulesText.gridPos, 'phone');
 assert.equal(rulesText.gridPos.h, 4);
 assert.ok(M.lines(rulesText.options.content, 14, 'title', rulesBox.width) * 14 * 1.5 <= rulesBox.height, 'rules text fits a phone: ' + rulesText.options.content.length + ' characters');
-assert.ok(rulesText.options.content.includes('The Claude API tile is USD against its US$200 monthly limit (UTC month, to yesterday) and is not in the SGD total.'));
+assert.ok(rulesText.options.content.includes('The Claude API tile is USD against its US$100 monthly limit (UTC month, to yesterday) and is not in the SGD total.'));
 // LIVE-10: the Cost reading rules sit above the collapsed provider rows.
 assert.ok(cost.panels.find(p => p.id === 40).gridPos.y < Math.min(...cost.panels.filter(p => p.type === 'row').map(p => p.gridPos.y)));
 // Previous-month figure: Azure Custom windows shifted by the panel (TheLastMonth is refused by Cost Management).
@@ -481,7 +481,7 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
 // maximum (35), every earlier id kept.
 {
   const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
-  assert.equal(L.DASHBOARD_RELEASE, 'R247');
+  assert.equal(L.DASHBOARD_RELEASE, 'R249');
   assert.deepEqual([36, 37, 38, 39, 40, 41].map(rowOf), Array(6).fill('Review app'));
   for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
   assert.equal(new Set(ids).size, ids.length, 'mw-agent panel ids are unique');
@@ -855,7 +855,7 @@ assert.ok(selectable.includes('claude-opus-5-6') && selectable.includes('claude-
 for (const m of new Set([...selectable, transliterate])) assert.ok(m in prices.models, 'chat model ' + m + ' has a price (else No price)');
 // The No price rule is the LEFT JOIN: a usage row whose model matches no VALUES row. Each Claude model has its row.
 for (const id of [50, 51, 52]) for (const m of Object.keys(claudeUsd)) assert.ok(new RegExp("\\('" + m + "', [0-9.]+, [0-9.]+, [0-9.]+\\)").test(sqlOf(id)), 'Cost ' + id + ' prices ' + m);
-assert.ok(!/billed Vertex AI unit prices/.test(costText) && panelOf('mw-cost', 51).description.includes('the Claude API · US$200 limit tile and the collapsed Anthropic row (USD) for Claude models'), 'chat billed truth names the Claude API tile');
+assert.ok(!/billed Vertex AI unit prices/.test(costText) && panelOf('mw-cost', 51).description.includes('the Claude API · US$100 limit tile and the collapsed Anthropic row (USD) for Claude models'), 'chat billed truth names the Claude API tile');
 assert.deepEqual(panelOf('mw-cost', 51).transformations[0].options.include.names, ['Turns', 'Failed', 'Est. cost', 'Per turn']);
 assert.ok(!/"Questions"|Per question/.test(L.serialize(built['mw-cost'])), 'Cost counts turns, as Now and PWA');
 assert.equal(built['mw-cost'].spec.panels.find(p => p.id === 49).title, 'In-app chat · usage and cost');

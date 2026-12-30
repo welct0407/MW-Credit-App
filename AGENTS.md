@@ -33,7 +33,7 @@ Start with this page, the continuation note, the affected files and Git status, 
 | Trigger | Read |
 | --- | --- |
 | Working method, records, local work, environments, cross-directory or host work, local storage cleanup | [Development workflow](project/Documents/Rules/Development_Workflow.md); [VM-01 storage](project/Documents/Rules/VM01_Local_Storage.md); the destination AGENTS or catalogue |
-| Product development or promotion | Current [release row](project/Documents/Release_Tracker.md#current-development-release); [PWA orchestration](project/Documents/Rules/PWA_Orchestration.md) for checks |
+| Product development or promotion | Current [release row](project/Documents/Release_Tracker.md#current-development-release); [PWA orchestration](project/Documents/Rules/PWA_Orchestration.md) for checks; [UI design](project/Documents/Rules/PWA_Orchestration.md#apple-design-skill) |
 | Delegation or model selection | [Model mapping](project/Documents/Rules/Model_Work_Mapping.md); not for routine solo execution |
 | Promotion, tags, publication; rollback, hotfix | [Release workflow](project/Documents/Rules/Release_Workflow.md); [Release recovery](project/Documents/Rules/Release_Recovery_Runbook.md) |
 | Live target or access change | Affected [environment inventory](project/Documents/Environment_Inventory.md) entry and the owning access runbook |
