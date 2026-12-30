@@ -23,9 +23,11 @@ resource "google_identity_platform_config" "dev" {
     "clever-oasis-508610-n7.firebaseapp.com",
     "mw-credit-app-dev-737787224638.web.app",
     "dev-lm.mw-credit.com",
-    # MW Wallet DEV (repository MW-Personal-Financials) shares this sign-in.
+    # MW Wallet, DEV and PROD (repository MW-Personal-Financials), shares this sign-in.
     "dev-wallet.mw-credit.com",
-    "mw-personal-financials-dev-737787224638.web.app"
+    "mw-personal-financials-dev-737787224638.web.app",
+    "wallet.mw-credit.com",
+    "mw-personal-financials-prod-737787224638.web.app"
   ], var.additional_authorized_domains)
   sign_in {
     allow_duplicate_emails = false

@@ -10,7 +10,7 @@ Recovery from ownership mistakes is a reviewed Terraform state ownership correct
 
 ## Second app on the instance (26 December 2026)
 
-MW Wallet (repository `welct0407/MW-Personal-Financials`) keeps its DEV database `personal_financials_dev` on `mw-credit-pg-20261017`, with roles `pf_dev_owner` and `pf_dev_api` (NOLOGIN) and the IAM login `mw-pf-api-dev@`. They are owned and changed there, not here. It uses at most 4 connections (database limit 20). A restore of the whole instance also rewinds that database.
+MW Wallet (repository `welct0407/MW-Personal-Financials`) keeps its databases `personal_financials_dev` and `personal_financials_prod` on `mw-credit-pg-20261017`, each with its roles `pf_<env>_owner` and `pf_<env>_api` (NOLOGIN) and the IAM login `mw-pf-api-<env>@`. They are owned and changed there, not here. Each uses at most 4 connections (database limit 20). A restore of the whole instance also rewinds those databases; `personal_financials_prod` holds real personal data and relies on this server's daily backups and point-in-time recovery (owner decision, 30 December 2026).
 
 ## AppSheet retirement (14 October 2026 Bangkok)
 
