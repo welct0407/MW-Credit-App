@@ -336,7 +336,7 @@ const MUSE_WORDS = {RATE_LIMITED_429: 'Rate limited', HTTP_400: 'Bad request', H
   FIGURES_INVALID: 'Bad figures', STATE_FATAL: 'State error', LOCK_LOST: 'Lock lost', RUNNER_FAILED: 'Runner failed', OTHER: 'Other error'};
 // Lane, job, how long a run's state holds (the alert's limit, or a day for fixed-time jobs) and its lookback.
 const MUSE_LANES = [['Acknowledgments', 'payment_ack', 1800, 'lookback_hour'], ['New payment check', 'ack_detector', 900, 'lookback_from'],
-  ['Daily amounts', 'daily_amount', 90000, 'lookback_day'], ['Amount check', 'pin_mismatch', 10800, 'lookback_day'], ['Group alerts', 'group_alerts', 900, 'lookback_from'],
+  ['Daily amounts', 'daily_amount', 90000, 'lookback_day'], ['Group alerts', 'group_alerts', 900, 'lookback_from'],
   ['Unverified list', 'ack_unverified_list', 90000, 'lookback_day'], ['Evening close', 'evening_close', 90000, 'lookback_day'],
   ['Profile sync', 'ig_photo_sync', 90000, 'lookback_day'], ['Window ping', 'ig_window_ping', 90000, 'lookback_day']];
 const MUSE_STATES = [[0, 'Failed', COLOR.down], [1, 'OK', COLOR.ok], [2, 'Partly done', COLOR.degraded], [3, 'Skipped', COLOR.paused],
@@ -355,17 +355,17 @@ function muse() {
   const seconds = name => byName(name, {unit: AGE.unit, decimals: AGE.decimals});
   const ack = ['payment_ack'], detector = ['ack_detector', 'payment_ack'], daily = ['daily_amount'];
   const jobs = L.stateTimeline({id: 46, title: 'Muse · jobs', gridPos: pos(0, y + 1, 16, 14), mappings: valueMap(MUSE_STATES),
-    description: 'One lane per Muse job, the result of each reported run: OK, Partly done, Failed, Skipped (blue; also a draft or dry run), Running (a start report). A run holds until the next one is due (acknowledgments 30 minutes, new payment check and group alerts 15 minutes, amount check 3 hours, which runs 10:00 to 24:00, the fixed-time jobs 25 hours), then the lane is an empty gap. No report: nothing from the job in that time. The alerts Muse acknowledgments stopped, Muse daily amounts incomplete and Muse job missed page; window ping does not.',
+    description: 'One lane per Muse job, the result of each reported run: OK, Partly done, Failed, Skipped (blue; also a draft or dry run), Running (a start report). A run holds until the next one is due (acknowledgments 30 minutes, new payment check and group alerts 15 minutes, the fixed-time jobs 25 hours), then the lane is an empty gap. No report: nothing from the job in that time. The alerts Muse acknowledgments stopped, Muse daily amounts incomplete and Muse job missed page; window ping does not.',
     rows: MUSE_LANES.map(museLane)});
   const time = L.stat({id: 48, title: 'Muse · acknowledgment time', gridPos: pos(16, y + 1, 8, 5), ...day,
     description: 'Today (Bangkok): seconds from the recorded payment to Muse\'s acknowledgment message, median and longest, as Muse reports them (payment_ack). No colour: no owner-set limit. No report: Muse has not reported a time today.',
     targets: [totals('A', [{label: 'Median', jobs: ack, keys: ['ack_median_seconds']}, {label: 'Longest', jobs: ack, keys: ['ack_max_seconds']}])],
     overrides: [seconds('Median'), seconds('Longest')]});
   const connection = L.stat({id: 51, title: 'Muse · Instagram connection', gridPos: pos(16, y + 6, 8, 6), ...day,
-    description: 'Connected: the Instagram account is in Muse\'s connector list, from the newest report of any job (No report when over an hour old). Last send error: the newest send error Muse reported in 24 hours, in words, and how long ago; None when it reported none.',
+    description: 'Connected: whether Instagram was connected in Muse at the last check, and how long ago that was. Only the daily amounts, profile sync and window ping check it, so 12 hours between checks is normal; No report after 13 hours. Last send error: the newest send error Muse reported in 24 hours, in words, and how long ago; None when it reported none.',
     targets: [target('A', DS.gcp, monitoringUrl(L.museFilter({field: {matching: 'connected|reported_at|last_send_error:.*'}})), jq('muse-connection.jq', {WORDS: MUSE_WORDS}),
-      [col('Connected', 'Connected'), col('Last send error', 'Last send error', 'string')])],
-    overrides: [byName('Connected', {mappings: valueMap([[0, 'No', COLOR.down], [1, 'Yes', COLOR.ok]], 'No report'), color: {mode: 'fixed', fixedColor: COLOR.unknown}}),
+      [col('Connected', 'Connected', 'string'), col('Last send error', 'Last send error', 'string')])],
+    overrides: [byName('Connected', {mappings: L.codedMappings('No report')}),
       byName('Last send error', {mappings: [{type: 'value', options: {None: {text: 'None', color: COLOR.ok, index: 0}}}, L.nullMap('No report')]})],
     options: {reduceOptions: {calcs: ['last'], fields: L.namedFields(['Connected', 'Last send error']), values: false}, text: L.TEXT_TILE}});
   const sync = L.stat({id: 52, title: 'Muse · last profile sync', gridPos: pos(16, y + 12, 8, 3), timeFrom: '7d', hideTimeOverride: true,
@@ -378,29 +378,25 @@ function muse() {
       {label: 'Waiting for approval', jobs: ack, keys: ['awaiting_approval']}])],
     overrides: [work('Acknowledged'), problem('Failed'), problem('Unconfirmed'), work('Waiting for approval')]});
   const fast = L.stat({id: 49, title: 'Muse · quick replies', gridPos: pos(8, y + 15, 8, 8), ...day,
-    description: 'The quick route from a recorded payment to its acknowledgment. Payments waiting and the age of the oldest: the newest report, No report when over 30 minutes old. Today (Bangkok): acknowledgments answered at once, and those left to the 5-minute job. No colour: the 5-minute job still sends them; the alert Muse acknowledgments stopped covers both.',
+    description: 'The quick route from a recorded payment to its acknowledgment. Payments waiting and the age of the oldest: the newest report, No report when over 30 minutes old. Today (Bangkok): acknowledgments answered at once, and those left to the backup (a check every 20 minutes and a full run every 90). No colour: the backup still sends them; the alert Muse acknowledgments stopped covers both.',
     targets: [totals('A', [{label: 'Payments waiting', jobs: detector, keys: ['triggers_waiting'], newest: true, fresh: 1800},
       {label: 'Oldest waiting', jobs: detector, keys: ['oldest_trigger_seconds'], newest: true, fresh: 1800},
-      {label: 'Answered at once', jobs: detector, keys: ['fast_path'], newest: true}, {label: 'Left to 5-min job', jobs: detector, keys: ['fallbacks'], newest: true}])],
-    overrides: [work('Payments waiting'), byName('Oldest waiting', {unit: AGE.unit, decimals: AGE.decimals, mappings: zero('None', COLOR.info)}), work('Answered at once'), work('Left to 5-min job')]});
+      {label: 'Answered at once', jobs: detector, keys: ['fast_path'], newest: true}, {label: 'Left to backup', jobs: detector, keys: ['fallbacks'], newest: true}])],
+    overrides: [work('Payments waiting'), byName('Oldest waiting', {unit: AGE.unit, decimals: AGE.decimals, mappings: zero('None', COLOR.info)}), work('Answered at once'), work('Left to backup')]});
   const amounts = L.stat({id: 50, title: 'Muse · daily amounts today', gridPos: pos(16, y + 15, 8, 8), ...day,
-    description: 'The daily amount messages today (Bangkok), Muse\'s running totals from its newest daily_amount report: sent, held (an open slip or a failed check), borrowers not reached and messages failed or unconfirmed (both orange above 0; the alerts page). None today: the day\'s first run (about 12:30) has not reported yet. No report: nothing in 24 hours.',
+    description: 'The daily amount messages today (Bangkok), Muse\'s running totals from its newest daily_amount report: sent, held (an open slip or a failed check), borrowers not reached and messages failed or unconfirmed (both orange above 0; the alerts page). None today: the day\'s first run (from 12:00) has not reported yet. No report: nothing in 24 hours.',
     targets: [totals('A', [{label: 'Sent', jobs: daily, keys: ['sent'], idle: true}, {label: 'Held', jobs: daily, keys: ['held'], idle: true},
       {label: 'Not reached', jobs: daily, keys: ['unreached'], idle: true}, {label: 'Failed or unconfirmed', jobs: daily, keys: ['failed', 'unconfirmed'], idle: true}])],
     overrides: [work('Sent', true), work('Held', true), problem('Not reached', true), problem('Failed or unconfirmed', true)]});
   // R244: Instagram's own limit, 30 send calls per account in any 24 hours, one bar per sending account. R247: the bar holds
-  // only the sends in Muse's job records; messages that match none of them, mostly typed in the app, stand beside the bars.
-  const calls = (id, name, x, account) => ({...require('./now.cjs').gauge({id, title: 'Muse · 24 h sends · ' + name, gridPos: pos(x, y + 23, 8, 5),
-    description: 'Instagram send calls Muse made from this account in the last 24 hours (rolling, not the calendar day), of the 30 Instagram allows: orange from 24, red from 30, when Instagram refuses further messages. Muse counts the sends in its job records, failed ones too; a text with its picture is one call. Any other message from the account is in Other messages beside the bars. No report: no count from Muse for 30 minutes.',
+  // only the sends in Muse's job records. R251: the tile for other messages is gone, Muse no longer counts them.
+  const calls = (id, name, x, account) => ({...require('./now.cjs').gauge({id, title: 'Muse · 24 h sends · ' + name, gridPos: pos(x, y + 23, 12, 5),
+    description: 'Instagram send calls Muse made from this account in the last 24 hours (rolling, not the calendar day), of the 30 Instagram allows: orange from 24, red from 30, when Instagram refuses further messages. Muse counts the sends in its job records, failed ones too; a text with its picture is one call. Messages typed by hand in the Instagram app are not counted and do not use this limit. No report: no count from Muse for 30 minutes.',
     targets: [totals('A', [{label: 'Sends', jobs: MUSE_LANES.map(lane => lane[1]), keys: ['send_calls_24h:' + account], newest: true, fresh: 1800}])],
     overrides: [byRef('A', {displayName: 'Last 24 h', noValue: 'No report', unit: 'suffix: of ' + L.LIMITS.museSends, max: L.LIMITS.museSends,
       thresholds: steps([null, COLOR.ok], [L.LIMITS.museSends * 0.8, COLOR.degraded], [L.LIMITS.museSends, COLOR.down])})]}), timeFrom: '24h', hideTimeOverride: true});
-  const others = L.stat({id: 55, title: 'Muse · other messages 24 h', gridPos: pos(16, y + 23, 8, 5), ...day,
-    description: 'Messages sent from each account in the last 24 hours that are not in Muse\'s job records, mostly typed by hand in the Instagram app. Instagram does not say how a message was sent, so one that Muse sent outside its jobs is here too: if you did not send these by hand, add them to the bar. The slip bot\'s own notices are left out. No report: no count from Muse for 30 minutes.',
-    targets: [totals('A', [['Ack account', 'ack'], ['Daily account', 'daily']].map(([label, account]) => ({label, jobs: MUSE_LANES.map(lane => lane[1]), keys: ['other_messages_24h:' + account], newest: true, fresh: 1800})))],
-    overrides: [work('Ack account'), work('Daily account')]});
   return [L.row({id: 45, title: 'Muse · Instagram messages to borrowers', gridPos: pos(0, y, 24, 1)}), jobs, time, connection, sync, acks, fast, amounts,
-    calls(53, 'ack', 0, 'ack'), calls(54, 'daily', 8, 'daily'), others];
+    calls(53, 'ack', 0, 'ack'), calls(54, 'daily', 12, 'daily')];
 }
 
 function workers() {

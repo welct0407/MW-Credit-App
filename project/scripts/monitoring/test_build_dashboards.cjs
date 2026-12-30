@@ -391,7 +391,7 @@ for (const [uid, id] of [['mw-pwa', 32], ['mw-agent', 6]]) {
 const MODEL = {'mw-pwa:30': {names: ['Clean', 'Slip not confirmed', 'Amount unreadable', 'Reference unreadable']},
   // UX-CSMON-10: the longest Last error the selector can build (the longest words, +N and an age).
   // R242: the longest last send error in words, with an age.
-  'mw-agent:51': {samples: {'Last send error': ['Chat unreadable · 59 min', 'Invite unclear · 23 h']}},
+  'mw-agent:51': {samples: {'Connected': ['Yes · 12 h', 'No report'], 'Last send error': ['Chat unreadable · 59 min', 'Invite unclear · 23 h']}},
   'mw-agent:28': {samples: {'Last error': ['Bad model reply +2 · 59 min', 'Group too large +2 · 23 h', 'Members unclear · 59 min', 'Other error +2 · 6 d']}}};
 // R093: ten Cloud Run services; Cost 50 ten questions and 52 three models, each with a footer row.
 const TABLE_ROWS = {'mw-now:3': 4, 'mw-now:19': 6, 'mw-infra:5': 1, 'mw-infra:6': 4, 'mw-infra:8': 1, 'mw-infra:9': 10, 'mw-infra:17': 7, 'mw-cost:7': 11,
@@ -481,7 +481,7 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
 // maximum (35), every earlier id kept.
 {
   const ids = agent.flatMap(p => [p.id, ...(p.panels || []).map(c => c.id)]);
-  assert.equal(L.DASHBOARD_RELEASE, 'R249');
+  assert.equal(L.DASHBOARD_RELEASE, 'R251');
   assert.deepEqual([36, 37, 38, 39, 40, 41].map(rowOf), Array(6).fill('Review app'));
   for (const id of [1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]) assert.ok(ids.includes(id), 'mw-agent keeps panel ' + id);
   assert.equal(new Set(ids).size, ids.length, 'mw-agent panel ids are unique');
@@ -624,12 +624,12 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
   assert.ok(tile.description.includes('may add to 99–101 %') && tile.description.includes('÷ genuine incoming slips'));
 }
 // R242: receipt stage times (42-44) below the first-time-right panels, in the owner-confirmed mock-up's order and colours, and
-// the Muse row (45, tiles 46-55) and Now tile (18). Selectors and queries: test_dashboard_queries.py.
+// the Muse row (45, tiles 46-54) and Now tile (18). Selectors and queries: test_dashboard_queries.py.
 {
   const ids = agent.map(p => p.id), panel = id => agent.find(p => p.id === id);
-  assert.equal(Math.max(...ids), 55);
+  assert.equal(Math.max(...ids), 54);
   assert.deepEqual([42, 43, 44].map(rowOf), Array(3).fill('Receipt pipeline'));
-  assert.deepEqual([45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55].map(rowOf), Array(11).fill('Muse'));
+  assert.deepEqual([45, 46, 47, 48, 49, 50, 51, 52, 53, 54].map(rowOf), Array(10).fill('Muse'));
   assert.deepEqual([42, 43, 44].map(id => panel(id).gridPos), [{x: 0, y: 25, w: 24, h: 7}, {x: 0, y: 32, w: 24, h: 13}, {x: 0, y: 45, w: 24, h: 7}]);
   assert.deepEqual([45, 46, 47, 48, 49, 50, 51, 52].map(id => panel(id).gridPos), [{x: 0, y: 101, w: 24, h: 1}, {x: 0, y: 102, w: 16, h: 14}, {x: 0, y: 116, w: 8, h: 8},
     {x: 16, y: 102, w: 8, h: 5}, {x: 8, y: 116, w: 8, h: 8}, {x: 16, y: 116, w: 8, h: 8}, {x: 16, y: 107, w: 8, h: 6}, {x: 16, y: 113, w: 8, h: 3}]);
@@ -643,19 +643,15 @@ for (const p of agent) if (p.type !== 'row') assert.ok(/^(Receipt pipeline|Recei
     assert.deepEqual([p.type, p.timeFrom, p.hideTimeOverride], ['stat', p.id === 52 ? '7d' : '24h', true], p.title);
     assert.ok(JSON.stringify(p.fieldConfig).includes('No report'), p.title + ' reads No report');
   }
-  for (const p of [now18, ...[46, 47, 48, 49, 50, 51, 52, 53, 54, 55].map(panel)]) for (const t of p.targets) {
+  for (const p of [now18, ...[46, 47, 48, 49, 50, 51, 52, 53, 54].map(panel)]) for (const t of p.targets) {
     assert.ok(decodeURIComponent(t.url).includes('mw_resource_monitoring/muse" AND resource.type = "global" AND metric.labels.environment = "prod"'), p.title + ' ' + t.refId);
   }
   // R244: send calls in the last 24 hours, one bar per Instagram account, against Instagram's limit of 30.
-  for (const [id, x] of [[53, 0], [54, 8]]) {
+  for (const [id, x] of [[53, 0], [54, 12]]) {
     const p = panel(id), props = Object.fromEntries(p.fieldConfig.overrides[0].properties.map(o => [o.id, o.value]));
-    assert.deepEqual([p.type, p.timeFrom, p.hideTimeOverride, p.gridPos], ['bargauge', '24h', true, {x, y: 124, w: 8, h: 5}], p.title);
+    assert.deepEqual([p.type, p.timeFrom, p.hideTimeOverride, p.gridPos], ['bargauge', '24h', true, {x, y: 124, w: 12, h: 5}], p.title);
     assert.deepEqual([props.max, props.noValue, props.unit, props.thresholds.steps.map(s => s.value)], [30, 'No report', 'suffix: of 30', [null, 24, 30]], p.title);
   }
-  // R247: the accounts' other messages stand beside the bars, without a colour or a limit.
-  const others = panel(55);
-  assert.deepEqual([others.type, others.timeFrom, others.hideTimeOverride, others.gridPos], ['stat', '24h', true, {x: 16, y: 124, w: 8, h: 5}]);
-  assert.ok(JSON.stringify(others.fieldConfig).includes('No report') && !JSON.stringify(others.fieldConfig.overrides).includes('thresholds'));
   assert.deepEqual(now18.gridPos, {x: 0, y: 29, w: 8, h: 8});
   assert.ok(!/codex/i.test(JSON.stringify(panel(10))), 'no Codex lane');
 }

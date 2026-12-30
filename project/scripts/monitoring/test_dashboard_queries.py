@@ -1265,15 +1265,14 @@ class MuseAlerts(unittest.TestCase):
         delivery = lambda now, age=60, **more: report('group_alerts', now - age, **more)
         now = bkk('00:05', 1)
         fixed = [report('ig_photo_sync', bkk('06:10')), report('evening_close', bkk('22:05')), report('ack_unverified_list', bkk('22:10'))]
-        self.assertEqual(f(now, delivery(now, 890), report('pin_mismatch', bkk('19:00')), *fixed), [], 'healthy just after midnight')
+        self.assertEqual(f(now, delivery(now, 890), *fixed), [], 'healthy just after midnight')
         self.assertEqual(f(now, *fixed), [], 'group alerts not reported yet')
         self.assertEqual(f(now, delivery(now, 901), *fixed), ['group alerts'])
         self.assertEqual(f(now, delivery(now, 1000), delivery(now, ok=False), *fixed), ['group alerts'], 'an alert waits undelivered')
         # R249: Muse's own group monitor is retired; its last reports never page.
         self.assertEqual(f(now, report('group_monitor', now - 86400), delivery(now), *fixed), [])
-        self.assertEqual(f(bkk('12:59'), report('pin_mismatch', bkk('22:00', -1))), [], 'not checked before 13:00')
-        self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('22:00', -1))), ['amount check'])
-        self.assertEqual(f(bkk('13:01'), report('pin_mismatch', bkk('10:05'))), [])
+        # R251: the hourly amount check is retired too.
+        self.assertEqual(f(bkk('23:30'), report('pin_mismatch', bkk('20:10'))), [])
         for job, name, limit, early in (('ig_photo_sync', 'profile sync', '07:01', '06:59'), ('evening_close', 'evening close', '23:46', '23:44'),
                                         ('ack_unverified_list', 'unverified list', '22:31', '22:29')):
             with self.subTest(job=job):
@@ -1286,7 +1285,7 @@ class MuseAlerts(unittest.TestCase):
 
 
 class MuseTiles(unittest.TestCase):
-    """R242: the Muse tile on Now (18) and the Muse row on Agent (46-55), exactly as the builder wrote them."""
+    """R242: the Muse tile on Now (18) and the Muse row on Agent (46-54), exactly as the builder wrote them."""
     def tile(self, uid, pid, now, *reports, target=0):
         panel = GeneratedSelectors.panel(self, uid, pid)
         rows = run_at(panel['targets'][target]['root_selector'], now, muse(*[p for r in reports for p in r]))
@@ -1295,7 +1294,7 @@ class MuseTiles(unittest.TestCase):
         return rows[0]
 
     def test_before_the_first_report_everything_is_no_report(self):
-        for uid, pid, targets in (('mw-now', 18, 2), ('mw-agent', 47, 1), ('mw-agent', 48, 1), ('mw-agent', 49, 1), ('mw-agent', 50, 1), ('mw-agent', 51, 1), ('mw-agent', 52, 1), ('mw-agent', 53, 1), ('mw-agent', 54, 1), ('mw-agent', 55, 1)):
+        for uid, pid, targets in (('mw-now', 18, 2), ('mw-agent', 47, 1), ('mw-agent', 48, 1), ('mw-agent', 49, 1), ('mw-agent', 50, 1), ('mw-agent', 51, 1), ('mw-agent', 52, 1), ('mw-agent', 53, 1), ('mw-agent', 54, 1)):
             for t in range(targets):
                 self.assertEqual(set(self.tile(uid, pid, bkk('10:00'), target=t).values()), {None}, (uid, pid, t))
             for data in FAILURES:
@@ -1321,15 +1320,17 @@ class MuseTiles(unittest.TestCase):
     def test_fast_path_takes_one_newest_sample_and_waits_must_be_fresh(self):
         both = [report('ack_detector', bkk('09:50'), triggers_waiting=1, oldest_trigger_seconds=40, fast_path=6, fallbacks=1),
                 report('payment_ack', bkk('09:55'), triggers_waiting=0, oldest_trigger_seconds=0, fast_path=7, fallbacks=1)]
-        self.assertEqual(self.tile('mw-agent', 49, bkk('10:00'), *both), {'Payments waiting': 0, 'Oldest waiting': 0, 'Answered at once': 7, 'Left to 5-min job': 1})
-        self.assertEqual(self.tile('mw-agent', 49, bkk('11:00'), *both), {'Payments waiting': None, 'Oldest waiting': None, 'Answered at once': 7, 'Left to 5-min job': 1})
+        self.assertEqual(self.tile('mw-agent', 49, bkk('10:00'), *both), {'Payments waiting': 0, 'Oldest waiting': 0, 'Answered at once': 7, 'Left to backup': 1})
+        self.assertEqual(self.tile('mw-agent', 49, bkk('11:00'), *both), {'Payments waiting': None, 'Oldest waiting': None, 'Answered at once': 7, 'Left to backup': 1})
 
     def test_connection_and_last_send_error_in_words(self):
         now = bkk('10:00')
-        self.assertEqual(self.tile('mw-agent', 51, now, report('group_monitor', now - 60, connected=1)), {'Connected': 1, 'Last send error': 'None'})
+        self.assertEqual(self.tile('mw-agent', 51, now, report('ig_window_ping', now - 60, connected=1)), {'Connected': '1|Yes · 1 min', 'Last send error': 'None'})
         failed = report('payment_ack', now - 7300, connected=1, last_send_error__RATE_LIMITED_429=1)
-        self.assertEqual(self.tile('mw-agent', 51, now, failed, report('payment_ack', now - 60, connected=0)), {'Connected': 0, 'Last send error': 'Rate limited · 2 h'})
-        self.assertEqual(self.tile('mw-agent', 51, now, failed)['Connected'], None, 'over an hour old')
+        self.assertEqual(self.tile('mw-agent', 51, now, failed, report('payment_ack', now - 60, connected=0)), {'Connected': '0|No · 1 min', 'Last send error': 'Rate limited · 2 h'})
+        self.assertEqual(self.tile('mw-agent', 51, now, failed)['Connected'], '1|Yes · 2 h', 'the last known result stays')
+        self.assertEqual(self.tile('mw-agent', 51, now, report('ig_window_ping', now - 46700, connected=1))['Connected'], '1|Yes · 12 h')
+        self.assertEqual(self.tile('mw-agent', 51, now, report('ig_window_ping', now - 46900, connected=1))['Connected'], None, 'over 13 hours old')
         self.assertEqual(self.tile('mw-agent', 51, now, report('payment_ack', now - 90, last_send_error__NEW=1))['Last send error'], 'Other error · 1 min')
 
     def test_profile_sync_age(self):
@@ -1345,12 +1346,11 @@ class MuseTiles(unittest.TestCase):
         self.assertEqual(both(now, older, report('payment_ack', now - 60)), [9, 12], 'a report without the count keeps the last one')
         self.assertEqual(both(now + 1501, older, newer), [None, None], 'older than 30 minutes')
 
-    def test_other_messages_stand_beside_the_send_calls(self):
+    def test_other_messages_never_count_as_send_calls(self):
         """R247: messages outside Muse's job records are never added to the bar."""
         now = bkk('14:00')
         r = report('group_alerts', now - 300, send_calls_24h__ack=7, send_calls_24h__daily=13, other_messages_24h__ack=0, other_messages_24h__daily=8)
-        self.assertEqual([self.tile('mw-agent', pid, now, r) for pid in (53, 54, 55)], [{'Sends': 7}, {'Sends': 13}, {'Ack account': 0, 'Daily account': 8}])
-        self.assertEqual(set(self.tile('mw-agent', 55, now + 1501, r).values()), {None}, 'older than 30 minutes')
+        self.assertEqual([self.tile('mw-agent', pid, now, r) for pid in (53, 54)], [{'Sends': 7}, {'Sends': 13}])
 
     def test_overall_state(self):
         now = bkk('14:00')
@@ -1381,7 +1381,8 @@ class MuseTiles(unittest.TestCase):
         panel = GeneratedSelectors.panel(self, 'mw-agent', 46)
         now, start = bkk('14:00'), bkk('08:00')
         lanes = {t['columns'][1]['text']: t['root_selector'].replace('${__from}', str(start * 1000)) for t in panel['targets']}
-        self.assertEqual(len(lanes), 9)
+        self.assertEqual(len(lanes), 8)
+        self.assertNotIn('Amount check', lanes)
         at = lambda name, *r: [(stamp_s(e['time']), e['value']) for e in run_at(lanes[name], now, muse(*[p for p in sum(r, []) if p[1] == 'state']))]
         for name in lanes:
             self.assertEqual(at(name), [(start, 5), (now, 5)], name + ': No report across the range')
