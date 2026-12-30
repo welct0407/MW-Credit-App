@@ -1,6 +1,6 @@
 # Change notes — R249 group alerts (agent V18), 29 December 2026
 
-**R249, not released yet.** Built and tested on branch `claude/group-alerts`. Nothing is applied to DEV or PROD, and the switch is off. Release instruction: "Release R249 to PROD" (owner, 29 December 2026 UTC).
+**R249, Released to PROD on 29 December 2026 (UTC)** (PR #532, tag `R249`); the alerts are on. Release instruction: "Release R249 to PROD" (owner, 29 December 2026 UTC).
 
 ## Purpose
 Two AIs read the same Instagram groups: the agent's group chat summary and Muse's group monitor, which reads every group again every 15 minutes only to decide whether the owner needs to know something. The agent now decides this in the Claude call it already makes and stores a short alert; Muse only delivers it. Owner approval of 29 December 2026: design, code, tests, one small new table, documents, and push to this branch.
@@ -31,24 +31,37 @@ Two AIs read the same Instagram groups: the agent's group chat summary and Muse'
 | `ruff check --no-cache integration-agent`; `npm run check:docs`; `terraform fmt -check` on `infrastructure/grafana` | Clean |
 
 ## Not run
-- Real chats: the side-by-side days are that test.
+- Real chats before the release: the first days in PROD are that test (no side-by-side days, owner decision).
 - Muse's reader and worker: they are not in this repository.
-- `terraform plan` for the Grafana rule, and CI: no pull request was opened.
 - The path unit on a real host: the wake file is tested, systemd starting the service is not (it is the unit that already serves refresh taps).
 - Known, not from this batch: `test_group_chat_summary_first_page_guess_runs_on_postgres` can fail on a second run against the same lab cluster (rows of the first run stay). It passes on a fresh cluster, as CI uses.
 
 ## Recovery
-Before release: drop the branch. After release: `config-only-change.py restore` turns the switch off and the old behaviour returns at the next run. V18 can stay unused, or be removed as its header says. Baseline: `14d1910`.
+`config-only-change.py restore --tag r249-group-alerts` turns the switch off and the old behaviour returns at the next run. V18 can stay unused, or be removed as its header says. Baseline: `14d1910`.
 
 ## Open questions
 - None. The owner chose no side-by-side days (29 December 2026): once the alerts are on, Muse's group monitor is switched off.
 
 ## Remaining work
-1. Merge the branch after review.
-2. Verified `mw_agent` backup, then apply agent V18.
-3. Deploy the command service (accepts the job `group_alerts`).
-4. Deploy the agent package with the switch off.
-5. Set up Muse's reader; check that its first report arrives.
-6. Turn the switch on with the cutoff set to that moment; check the first alert from message to the owner's chat.
-7. Apply the Grafana change (rule and jobs lane), then the owner stops Muse's group monitor.
-8. Watch the first days: missed, extra and repeated alerts, and tokens per day from `effect.usage`.
+- Watch the first days: missed, extra and repeated alerts, and the model tokens per day from `effect.usage`.
+- Delivery cost in Muse: the first alert used about 440,000 input tokens (200,000 to post, 239,000 to confirm), because each wake carries the whole chat. A separate short chat and a script check are to be proposed to the owner.
+- Owner acceptance.
+
+## PROD promotion record (main session, 29 and 30 December 2026 UTC)
+Owner instruction: "Release R249 to PROD", then no side-by-side days: once the alerts work, the old monitor goes off. No business SQL, financial write, forced notification or job run.
+- Freeze: `main` `4482c4edb35be0d01a7ea1f4ac45fdd581369381` (PR #532, tested head `4806e8f6`, identical tree); baseline R248 `14d6cee0`. CI: Development checks 52568971262, Agent tests 52568971221; e2e by evidence from run 51968129144 and Database migrations from run 52565662563 (identical inputs). Business schema V176 read back at 17:01:17Z.
+- Services: Cloud Build `1a1a683b`; saved plan 0 add, 3 change (read, command and chat image), 0 destroy, applied 17:03:08Z to 17:03:44Z; re-plan clean; notify and jobs unchanged.
+- Hosting: generic-v1 kind, applied 17:06:38Z to 17:07:25Z. The app itself is unchanged.
+- Agent database: backup of `mw_agent` (49,407,591 bytes, sha256 `7c3ad46392eda99ff5d469d0aa580b1aa89c069fbf62434011be8e07fda5b085`), restored and compared in a disposable PostgreSQL 18 cluster (28 tables, 588,848 rows equal); V18 applied 17:10:12Z.
+- Agent: freeze 17:09:40Z, install 17:10:16Z, activate 17:10:21Z to 17:10:26Z; catalogue revision 51; ten timers and paths active, no failed unit. Rights read back: the worker may insert but not update or delete, the reader login sees every column but `alert_key` and may not insert.
+- Wording: six invented chats with the real model call on the VM, six as expected (27,525 input and 2,974 output tokens, about US$0.17). One small flaw: a word for partner was rendered as "their spouse or Paula".
+- Alerts on: 17:23:08Z, after Muse's first good `group_alerts` report. Grafana: saved plan 0 add, 6 change, 0 destroy, applied 17:23:40Z to 17:24:01Z; re-plan clean.
+- Muse: its group monitor was switched off at 18:11Z (last report 18:11:35Z), before the first alert, on the owner's word. Its count of messages sent by hand was dropped the same night, because a timer that reads Instagram asked the owner for approval at every read; its own send count now comes only from its records.
+- First real alert, 30 December 2026: borrower message 06:18:26Z, seen 06:18:31Z, alert stored 06:18:49Z, posted once and word for word in the owner's chat 48 seconds later (71 seconds in all). The facts in it agree with the chat summary and the loan records. The three borrower messages between the switch-on and this one (three groups) rightly gave no alert: two payment slips and one "yes" to a payment reminder.
+- Evidence (private): `promotion-packages/r249p/` in the operator bucket; receipt `promotion-receipts/R249-prod-receipt.json`.
+
+## Tag record
+Tag `R249` on `4482c4edb35be0d01a7ea1f4ac45fdd581369381`, created by the Release tag workflow ([run 52574519802](https://github.com/welct0407/MW-Credit-App/actions/runs/52574519802)).
+
+## Closure records
+R249 Released, R250 Open, next unused R251. Component versions rendered from the tag. Deleted, outside the retention window, with links repointed to `4482c4ed`: `Change Logs/CHANGE_NOTES_R246_CHAT_SUMMARY_LATEST_AND_RAPID_TAPS_2026-12-25.md`.
