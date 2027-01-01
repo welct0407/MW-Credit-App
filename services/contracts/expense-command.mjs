@@ -1,5 +1,5 @@
 import {validBorrowerId} from '../business/borrowers.mjs';
-export const expenseCategories=Object.freeze(['Collection Cost / ค่าใช้จ่ายติดตามหนี้','Transportation / ค่าเดินทาง','Bank / Transfer Fee / ค่าธรรมเนียมธนาคารและโอนเงิน','Software / Subscription / ค่าซอฟต์แวร์และสมาชิก','Other / อื่น ๆ','Referral Rebate / เงินคืนค่าแนะนำลูกค้า']);
+export const expenseCategories=Object.freeze(['Collection Cost / ค่าใช้จ่ายติดตามหนี้','Transportation / ค่าเดินทาง','Bank / Transfer Fee / ค่าธรรมเนียมธนาคารและโอนเงิน','Software / Subscription / ค่าซอฟต์แวร์และสมาชิก','Other / อื่น ๆ','Referral Rebate / เงินคืนค่าแนะนำลูกค้า','Balance Adjustment / ปรับยอดคงเหลือ']);
 export const expenseFields=Object.freeze(['expenseDate','category','amount','payeeName','relatedBorrowerId','relatedLoanId','notes','paidByAccountId']);
 /** Source-aware category/account compatibility is checked under lock, never inferred by the client. */
 export function canonicalExpenseFields(input,{create=false}={}){
