@@ -97,7 +97,7 @@ INSERT INTO r008_cash_account_cutover("Ref Cash Account","Cutover At","Opening B
 SET LOCAL r008.initializing='off';
 INSERT INTO "Statistics"("Row ID") VALUES('RC-ST');
 INSERT INTO "Daily Analytics"("Row ID","Snapshot Date") VALUES('RC-DA',current_date-400);
-INSERT INTO "Loan Assessment SQL Lab"("Row ID") VALUES('RC-LA');
+INSERT INTO "Loan Assessment SQL Lab"("Row ID","SQL Forecast End") VALUES('RC-LA',current_date+30); -- the column default, 2026-12-31, is past
 DO $$ DECLARE got text; BEGIN
  SELECT string_agg(table_name||':'||row_key,' ' ORDER BY seq) INTO got FROM public.pwa_row_changes WHERE seq>(SELECT seq FROM rc_mark) AND row_key IN ('ch:rc','RC-ACC','RC-ST','RC-DA','RC-LA');
  IF got IS DISTINCT FROM 'Cash Holders:ch:rc Cash Accounts:RC-ACC r008_cash_account_cutover:RC-ACC Statistics:RC-ST Daily Analytics:RC-DA Loan Assessment SQL Lab:RC-LA' THEN RAISE EXCEPTION 'Change log for keyed tables differs: %',got; END IF;
