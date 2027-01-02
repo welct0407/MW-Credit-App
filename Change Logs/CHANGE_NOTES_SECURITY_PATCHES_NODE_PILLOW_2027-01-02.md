@@ -32,16 +32,67 @@ All on the working tree of this commit, in a cloud session, with Node 24.24.0 an
 - Browser, Terraform, database and PostgreSQL lab suites: left to the pull request's CI run, under the lean check routine.
 - Reading real slips with the new Pillow. No borrower picture was used.
 - The new workflow on GitHub. Its command was run locally.
-- No deployment, VM change or promotion.
+- No deployment, VM change or promotion as part of the preparation; the DEV deployment is below.
+
+## DEV deployment of Node, 2 January 2027 (UTC)
+Authority: owner, 2 January 2027, "Update Node on DEV". PROD was not changed.
+
+- Image: build `72ea1db8` from a clean archive of `main` `b447648c`, labelled R253 (the open release). Against the running R252 image only the Node version differs; the files the two workers load have not changed since their R228 image.
+- Terraform: no differences before the change; saved plan 0 add, 5 change (images), 0 destroy; applied 16:21:55Z to 16:22:30Z; re-plan clean. No SQL, Hosting or setting change.
+
+| Check in DEV | Result |
+| --- | --- |
+| `/health` of read, command and chat | R253, `b447648c` |
+| 22 requests with the DEV test account, before and after | Identical: 18 answer 200 with the same content, 4 sent without required parameters are refused the same way |
+| The same requests without sign-in | All refused (401) |
+| A synthetic unpaid expense of 1 baht: create, edit, delete, each sent twice | Pass; the repeats change nothing and the expense is gone |
+| Notification worker, called every minute | 200 |
+| Errors in the log after the change | None |
+
+Not run in DEV: a chat answer, a receipt upload, and a browser pass (the app itself did not change).
+
+The two jobs were also started by hand at 16:33Z. The worker refused them (409, `job_boundary_changed`), as it should: it accepts a job only at its scheduled time. This shows that it starts, checks the caller and reaches its database, but not a complete run.
+
+## PROD promotion record (R253, 2 January 2027 UTC)
+Authority: owner, 2 January 2027: first "Update PROD if jobs pass", then "can we do it now without waiting?". The promotion therefore went ahead before the first complete job run on the new image.
+
+- Package: `main` `b447648c`, the same source as DEV. Services only: no SQL, no Hosting and no setting change, so no database backup was needed and the app keeps its R252 label.
+- Image: build `94e87761`, labelled R253; its smoke passed.
+- Terraform: no differences before the change; saved plan 0 add, 5 change (images), 0 destroy; applied 16:34:43Z to 16:35:20Z; re-plan clean.
+- `/health` of read, command and chat: R253, `b447648c`. Requests without sign-in: 401. The web address answers 200.
+- Ordinary app requests after the change were answered with 200 and 204 by the new revisions. No error in the log. Two refused requests (403) to the notification worker come from a Google address range and also follow earlier deployments.
+- No forced notification, job run or financial write.
+- First scheduled runs on the new image, in DEV and PROD: `recent-analytics` at 17:00Z and `daily-charges` at 17:05Z all completed (200). No error since the change, and every notification run answered 200.
+- Before the change, on the old image, four PROD notification runs ended in 503 (15:59Z, 16:31Z, 16:33Z and 16:34Z): a database statement timeout while the shared instance was busy, at the same times as this session's checks of Metabase and DEV. The next good run a minute or two later delivers what is waiting. Space heavy checks out.
+- Tag `R253` on `b447648c` by the Release tag workflow, run 53332297705. Its component table lists "Metabase reports" because that folder also holds the Metabase image; the reports did not change.
+- Removed at closure: the R250 change note, now outside the retention window; links point to the commit that still has it.
+
+## Agent VM preparation (2 January 2027 UTC)
+Owner request: "Prepare the Debian VM update". Nothing on the VM was changed; it was only read.
+
+- From the live agent commit to `b447648c`, only `pyproject.toml`, `requirements.lock` and the README differ in the agent: no code, unit, schema or catalogue change. The deploy tool's dry run found no drift on the VM.
+- Rehearsed on Python 3.13 with the VM's pip version: old lock, new lock and back to the old lock, offline with hashes. Only Pillow changes, in under a second.
+- Agent unit tests on the exact new lock: all 74 test files pass; 87 tests are skipped without a database. Three files first failed because the trimmed copy lacked repository files; in the full checkout they pass with both the old and the new lock.
+- Procedure, including the way back: [dependency update and system restart](../integration-agent/docs/OPERATIONS.md#dependency-update-and-system-restart).
+- Not rehearsed: the restart itself.
+
+## Agent VM update and restart (2 January 2027 UTC)
+Authority: owner, 2 January 2027, "Update VM tonight". Done after the daily cash statement, which was accepted for both recipients.
+
+- Boot-disk snapshot `vm-mw-credit-agent-pre-r253-202701021720`, `READY` before the start.
+- Agent: freeze 17:22:05Z, Pillow 17:22:08Z, install 17:22:10Z, activate 17:22:15Z to 17:22:20Z; workers paused about 15 seconds. `pip check` is clean and only Pillow changed. In the configuration only `code_release` and `code_version` changed.
+- Restart: workers stopped and idle at 17:24:30Z, the system up again at 17:25:06Z on the newest installed kernel.
+- Afterwards: the same services, timers and paths are active as before and no unit failed. `/ready` and `/healthz` report R253 and `b447648c`. Each of the eight frequent workers finished at least one run without error. The three daily ones are scheduled and have not run since. No app service logged an error during the restart.
+- Not verified yet: a real slip with the new Pillow. Google and Tailscale packages were left as they are.
 
 ## Recovery
-Revert this commit. Nothing was deployed.
+PROD: apply the previous activation (generation `1798782342855715`). DEV: apply the previous activation (generation `1798781803665174`). Neither needs a schema or Hosting step. Code: revert this commit. Agent: install the earlier lock, then run `deploy-runtime.py rollback`, as in the procedure above; if the VM itself fails, recover its disk from the snapshot.
 
 ## Open questions
 None.
 
 ## Remaining work
 Each step needs the owner's go-ahead. This repository is public, so the details of the live systems are kept out of this note.
-- Deploy the new images to DEV, then to PROD, for every service, and redeploy the Grafana bridge.
-- Install the new lock on the agent VM, and check the first slips read afterwards.
+- Redeploy the Grafana bridge.
+- Check the first real slip read by the agent with the new Pillow, then delete the snapshot and the two package folders kept on the VM for the way back.
 - Paste the updated setup script into the cloud environment's settings. `scripts/Enter-Dev.ps1` and `Set-IdeaadminToolPath.ps1` still name the Node 24.21.0 folder installed on the Windows workstation; change them when Node is updated there.

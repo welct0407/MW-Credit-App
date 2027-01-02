@@ -93,6 +93,20 @@ The long-lived Instagram token lasts 60 days; on 10 November 2026 an unrenewed t
 - Force a renewal (the token must be at least 24 hours old): `sudo /usr/bin/python3 -I /opt/mw-instagram-token-refresh/instagram-token-refresh.py --force`.
 - Install or update: copy the script and both `systemd/mw-instagram-token-refresh.*` units (root, 0755 and 0644), `systemd-analyze verify`, `daemon-reload`, `systemctl enable --now mw-instagram-token-refresh.timer`. Rollback: `systemctl disable --now mw-instagram-token-refresh.timer`; the file keeps working until its token expires.
 
+### Dependency update and system restart
+
+Needs an owner go for the exact commit and for the restart. `deploy-runtime.py` neither installs nor rolls back dependencies, so the lock is a step of its own. Keep clear of the daily jobs at 00:15, 03:40 and 04:23 to 04:33 Bangkok time. Everything on the VM is away for a few minutes: receipt reading, the chat relay, report charts and the Grafana data connection.
+
+1. Take a boot-disk snapshot and wait for `READY`. In the checkout: `git fetch origin main`, then `git merge --ff-only <sha>`.
+2. Before any pause, download both locks as the way forward and back, each into its own root-only directory: `pip download --require-hashes --only-binary :all: -d <dir> -r <lock>`. The old lock is `git show <live code_version>:integration-agent/requirements.lock`.
+3. `deploy-runtime.py freeze`.
+4. `/opt/mw-integration-agent/.venv/bin/python -m pip install --no-index --find-links <new dir> --require-hashes -r integration-agent/requirements.lock`, with umask 022.
+5. `deploy-runtime.py install`, `pip check`, then `activate` with `--release`. Wait for one clean run of each frequent worker.
+6. Restart. Stop the worker timers and both wake paths, wait until no worker service is active, so that no send or write is cut off, then `systemctl reboot`. Enabled timers start again by themselves, the slowest 3 minutes after boot.
+7. Verify: `uname -r` is the newest installed kernel; no failed unit; every enabled timer and path active; `/ready` and `/healthz` report the commit and release; each frequent worker has finished a run; the Grafana data connection, relay, charts service and Tailscale are running. Check the first real slip afterwards.
+
+Way back for the dependencies: stop the worker timers and both wake paths, wait for the workers, install the old lock from its directory, then run `deploy-runtime.py rollback`, which restarts the services and resumes the timers. Way back for the restart: the previous kernel stays installed; if the VM does not come up, read the serial console output and recover the boot disk from the snapshot of step 1. Do not replay journals or sends from it.
+
 ## Verification
 
 ```bash
