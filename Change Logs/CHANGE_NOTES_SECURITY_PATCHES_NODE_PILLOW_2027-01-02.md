@@ -51,15 +51,27 @@ Authority: owner, 2 January 2027, "Update Node on DEV". PROD was not changed.
 
 Not run in DEV: a chat answer, a receipt upload, and a browser pass (the app itself did not change).
 
+The two jobs were also started by hand at 16:33Z. The worker refused them (409, `job_boundary_changed`), as it should: it accepts a job only at its scheduled time. This shows that it starts, checks the caller and reaches its database, but not a complete run.
+
+## PROD promotion record (R253, 2 January 2027 UTC)
+Authority: owner, 2 January 2027: first "Update PROD if jobs pass", then "can we do it now without waiting?". The promotion therefore went ahead before the first complete job run on the new image.
+
+- Package: `main` `b447648c`, the same source as DEV. Services only: no SQL, no Hosting and no setting change, so no database backup was needed and the app keeps its R252 label.
+- Image: build `94e87761`, labelled R253; its smoke passed.
+- Terraform: no differences before the change; saved plan 0 add, 5 change (images), 0 destroy; applied 16:34:43Z to 16:35:20Z; re-plan clean.
+- `/health` of read, command and chat: R253, `b447648c`. Requests without sign-in: 401. The web address answers 200.
+- Ordinary app requests after the change were answered with 200 and 204 by the new revisions. No error in the log. Two refused requests (403) to the notification worker come from a Google address range and also follow earlier deployments.
+- No forced notification, job run or financial write.
+
 ## Recovery
-DEV: apply the previous activation (generation `1798781803665174`). Code: revert this commit. PROD and the VM were not changed.
+PROD: apply the previous activation (generation `1798782342855715`). DEV: apply the previous activation (generation `1798781803665174`). Neither needs a schema or Hosting step. Code: revert this commit. The VM was not changed.
 
 ## Open questions
 None.
 
 ## Remaining work
 Each step needs the owner's go-ahead. This repository is public, so the details of the live systems are kept out of this note.
-- Deploy the new image to PROD for every service, and redeploy the Grafana bridge.
-- Confirm the first hourly and daily runs of the DEV jobs worker on the new image.
+- Confirm the first hourly and daily runs of the jobs workers on the new image in DEV and PROD (17:00Z and 17:05Z), then tag and close R253.
+- Redeploy the Grafana bridge.
 - Install the new lock on the agent VM, and check the first slips read afterwards.
 - Paste the updated setup script into the cloud environment's settings. `scripts/Enter-Dev.ps1` and `Set-IdeaadminToolPath.ps1` still name the Node 24.21.0 folder installed on the Windows workstation; change them when Node is updated there.
