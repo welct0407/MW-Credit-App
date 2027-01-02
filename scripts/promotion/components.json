@@ -406,9 +406,9 @@
       },
       "seed": {
         "release": null,
-        "native": "v0.63.18.1",
+        "native": "v0.64.15",
         "verified": true,
-        "note": "Read live from /api/session/properties on 12 November 2026 (GET)."
+        "note": "Read live from /api/session/properties on 2 January 2027 (GET)."
       }
     },
     {
