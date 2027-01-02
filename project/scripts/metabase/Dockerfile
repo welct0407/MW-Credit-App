@@ -1,5 +1,5 @@
 FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.25.4 AS proxy
-FROM metabase/metabase:v0.63.18.1
+FROM metabase/metabase:v0.64.15
 ENV MB_JDBC_DATA_WAREHOUSE_MAX_CONNECTION_POOL_SIZE=3
 
 COPY --from=proxy /cloud-sql-proxy /usr/local/bin/cloud-sql-proxy
