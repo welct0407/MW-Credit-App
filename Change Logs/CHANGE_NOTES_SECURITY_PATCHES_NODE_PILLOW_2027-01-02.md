@@ -32,16 +32,34 @@ All on the working tree of this commit, in a cloud session, with Node 24.24.0 an
 - Browser, Terraform, database and PostgreSQL lab suites: left to the pull request's CI run, under the lean check routine.
 - Reading real slips with the new Pillow. No borrower picture was used.
 - The new workflow on GitHub. Its command was run locally.
-- No deployment, VM change or promotion.
+- No deployment, VM change or promotion as part of the preparation; the DEV deployment is below.
+
+## DEV deployment of Node, 2 January 2027 (UTC)
+Authority: owner, 2 January 2027, "Update Node on DEV". PROD was not changed.
+
+- Image: build `72ea1db8` from a clean archive of `main` `b447648c`, labelled R253 (the open release). Against the running R252 image only the Node version differs; the files the two workers load have not changed since their R228 image.
+- Terraform: no differences before the change; saved plan 0 add, 5 change (images), 0 destroy; applied 16:21:55Z to 16:22:30Z; re-plan clean. No SQL, Hosting or setting change.
+
+| Check in DEV | Result |
+| --- | --- |
+| `/health` of read, command and chat | R253, `b447648c` |
+| 22 requests with the DEV test account, before and after | Identical: 18 answer 200 with the same content, 4 sent without required parameters are refused the same way |
+| The same requests without sign-in | All refused (401) |
+| A synthetic unpaid expense of 1 baht: create, edit, delete, each sent twice | Pass; the repeats change nothing and the expense is gone |
+| Notification worker, called every minute | 200 |
+| Errors in the log after the change | None |
+
+Not run in DEV: a chat answer, a receipt upload, and a browser pass (the app itself did not change).
 
 ## Recovery
-Revert this commit. Nothing was deployed.
+DEV: apply the previous activation (generation `1798781803665174`). Code: revert this commit. PROD and the VM were not changed.
 
 ## Open questions
 None.
 
 ## Remaining work
 Each step needs the owner's go-ahead. This repository is public, so the details of the live systems are kept out of this note.
-- Deploy the new images to DEV, then to PROD, for every service, and redeploy the Grafana bridge.
+- Deploy the new image to PROD for every service, and redeploy the Grafana bridge.
+- Confirm the first hourly and daily runs of the DEV jobs worker on the new image.
 - Install the new lock on the agent VM, and check the first slips read afterwards.
 - Paste the updated setup script into the cloud environment's settings. `scripts/Enter-Dev.ps1` and `Set-IdeaadminToolPath.ps1` still name the Node 24.21.0 folder installed on the Windows workstation; change them when Node is updated there.
