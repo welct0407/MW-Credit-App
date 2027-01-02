@@ -62,6 +62,10 @@ Authority: owner, 2 January 2027: first "Update PROD if jobs pass", then "can we
 - `/health` of read, command and chat: R253, `b447648c`. Requests without sign-in: 401. The web address answers 200.
 - Ordinary app requests after the change were answered with 200 and 204 by the new revisions. No error in the log. Two refused requests (403) to the notification worker come from a Google address range and also follow earlier deployments.
 - No forced notification, job run or financial write.
+- First scheduled runs on the new image, in DEV and PROD: `recent-analytics` at 17:00Z and `daily-charges` at 17:05Z all completed (200). No error since the change, and every notification run answered 200.
+- Before the change, on the old image, four PROD notification runs ended in 503 (15:59Z, 16:31Z, 16:33Z and 16:34Z): a database statement timeout while the shared instance was busy, at the same times as this session's checks of Metabase and DEV. The next good run a minute or two later delivers what is waiting. Space heavy checks out.
+- Tag `R253` on `b447648c` by the Release tag workflow, run 53332297705. Its component table lists "Metabase reports" because that folder also holds the Metabase image; the reports did not change.
+- Removed at closure: the R250 change note, now outside the retention window; links point to the commit that still has it.
 
 ## Agent VM preparation (2 January 2027 UTC)
 Owner request: "Prepare the Debian VM update". Nothing on the VM was changed; it was only read.
@@ -72,15 +76,23 @@ Owner request: "Prepare the Debian VM update". Nothing on the VM was changed; it
 - Procedure, including the way back: [dependency update and system restart](../integration-agent/docs/OPERATIONS.md#dependency-update-and-system-restart).
 - Not rehearsed: the restart itself.
 
+## Agent VM update and restart (2 January 2027 UTC)
+Authority: owner, 2 January 2027, "Update VM tonight". Done after the daily cash statement, which was accepted for both recipients.
+
+- Boot-disk snapshot `vm-mw-credit-agent-pre-r253-202701021720`, `READY` before the start.
+- Agent: freeze 17:22:05Z, Pillow 17:22:08Z, install 17:22:10Z, activate 17:22:15Z to 17:22:20Z; workers paused about 15 seconds. `pip check` is clean and only Pillow changed. In the configuration only `code_release` and `code_version` changed.
+- Restart: workers stopped and idle at 17:24:30Z, the system up again at 17:25:06Z on the newest installed kernel.
+- Afterwards: the same services, timers and paths are active as before and no unit failed. `/ready` and `/healthz` report R253 and `b447648c`. Each of the eight frequent workers finished at least one run without error. The three daily ones are scheduled and have not run since. No app service logged an error during the restart.
+- Not verified yet: a real slip with the new Pillow. Google and Tailscale packages were left as they are.
+
 ## Recovery
-PROD: apply the previous activation (generation `1798782342855715`). DEV: apply the previous activation (generation `1798781803665174`). Neither needs a schema or Hosting step. Code: revert this commit. The VM was not changed.
+PROD: apply the previous activation (generation `1798782342855715`). DEV: apply the previous activation (generation `1798781803665174`). Neither needs a schema or Hosting step. Code: revert this commit. Agent: install the earlier lock, then run `deploy-runtime.py rollback`, as in the procedure above; if the VM itself fails, recover its disk from the snapshot.
 
 ## Open questions
 None.
 
 ## Remaining work
 Each step needs the owner's go-ahead. This repository is public, so the details of the live systems are kept out of this note.
-- Confirm the first hourly and daily runs of the jobs workers on the new image in DEV and PROD (17:00Z and 17:05Z), then tag and close R253.
 - Redeploy the Grafana bridge.
-- Install the new lock on the agent VM, and check the first slips read afterwards.
+- Check the first real slip read by the agent with the new Pillow, then delete the snapshot and the two package folders kept on the VM for the way back.
 - Paste the updated setup script into the cloud environment's settings. `scripts/Enter-Dev.ps1` and `Set-IdeaadminToolPath.ps1` still name the Node 24.21.0 folder installed on the Windows workstation; change them when Node is updated there.
