@@ -10,7 +10,7 @@
 # database/toolchain.json and infrastructure required_version.
 set -euo pipefail
 
-NODE_VERSION=24.21.0
+NODE_VERSION=24.24.0
 FLYWAY_VERSION=13.6.0
 FLYWAY_SHA256=7c94a0d27025b9d18d414c90efeb0ac6c3d3cdade82ab41471b3c1c31781331e
 POSTGRES_MAJOR=18

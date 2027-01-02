@@ -39,6 +39,8 @@ CI routes by changed files: `Development checks` runs typecheck/unit/build for a
 
 The `check` job runs two npm audits: `npm audit --omit=dev --audit-level=moderate` for the packages in the API image, and since 26 December 2026 `npm audit --audit-level=high` for all packages, because the browser libraries (`firebase`, `react`, `react-dom`) and the build tools are development dependencies. Keep the first step's text unchanged: `scripts/promotion/deploy-business-hosting.mjs` requires it by name. An audit runs only when the `check` stage runs, so a new advisory shows on the next change to that stage's files, not on its own.
 
+Since 2 January 2027 `Python audit` (`.github/workflows/python-audit.yml`) runs `pip-audit` on `integration-agent/requirements.lock` every Monday and when that lock changes. A finding fails only that workflow. Regenerate the lock with the `uv pip compile` command in its header after changing a version in `pyproject.toml`.
+
 ## Toolchain and lint
 
 Biome 2.5.14 lints TS/JS (`npm run lint`, rules in `biome.json`, formatter off); it blocks CI on errors, while warnings are reported as annotations and do not fail the job. Since 25 October 2026 the repository lints with 0 warnings and 0 infos, so any new warning is new. A suppression (`biome-ignore`) carries a reason on a `//` line directly above it, because the comment applies to the whole following line; the `useExhaustiveDependencies` suppressions (111 in `apps/pwa/src`) were reviewed site by site and are not to be "fixed" by adding dependencies without the covering spec. Ruff 0.16.8 checks `integration-agent` with the rule set in its `pyproject.toml` and blocks CI.
