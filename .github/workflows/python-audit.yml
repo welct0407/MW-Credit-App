@@ -1,0 +1,21 @@
+name: Python audit
+# Known vulnerabilities in the integration agent's hash-pinned Python packages (npm has its own audit steps in
+# ci.yml and grafana-mcp-bridge.yml). Weekly as well as on a change, because an advisory appears without one. It is
+# a separate workflow so that a finding never blocks an unrelated app pull request.
+on:
+  schedule:
+    - cron: '23 2 * * 1'
+  pull_request:
+    paths: ['integration-agent/requirements.lock', '.github/workflows/python-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # Reads the lock only and installs none of its packages. A finding without a fix can be accepted with --ignore-vuln <id>.
+      - run: pipx run pip-audit==2.10.1 --disable-pip --require-hashes -r integration-agent/requirements.lock
