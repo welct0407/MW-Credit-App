@@ -63,6 +63,15 @@ Authority: owner, 2 January 2027: first "Update PROD if jobs pass", then "can we
 - Ordinary app requests after the change were answered with 200 and 204 by the new revisions. No error in the log. Two refused requests (403) to the notification worker come from a Google address range and also follow earlier deployments.
 - No forced notification, job run or financial write.
 
+## Agent VM preparation (2 January 2027 UTC)
+Owner request: "Prepare the Debian VM update". Nothing on the VM was changed; it was only read.
+
+- From the live agent commit to `b447648c`, only `pyproject.toml`, `requirements.lock` and the README differ in the agent: no code, unit, schema or catalogue change. The deploy tool's dry run found no drift on the VM.
+- Rehearsed on Python 3.13 with the VM's pip version: old lock, new lock and back to the old lock, offline with hashes. Only Pillow changes, in under a second.
+- Agent unit tests on the exact new lock: all 74 test files pass; 87 tests are skipped without a database. Three files first failed because the trimmed copy lacked repository files; in the full checkout they pass with both the old and the new lock.
+- Procedure, including the way back: [dependency update and system restart](../integration-agent/docs/OPERATIONS.md#dependency-update-and-system-restart).
+- Not rehearsed: the restart itself.
+
 ## Recovery
 PROD: apply the previous activation (generation `1798782342855715`). DEV: apply the previous activation (generation `1798781803665174`). Neither needs a schema or Hosting step. Code: revert this commit. The VM was not changed.
 
